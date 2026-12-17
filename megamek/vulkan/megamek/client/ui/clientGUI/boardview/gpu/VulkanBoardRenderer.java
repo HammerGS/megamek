@@ -82,7 +82,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanOcean ocean;
     private final BoundingBox heatBounds;
     private final float[] heatParams = new float[32];
-    private final VulkanMeshPass mesh, roads, foliage, impostors, magma, water, fringe, glass, edges, tokens;
+    private final VulkanMeshPass mesh, roads, models, foliage, impostors, magma, water, fringe, glass, edges, tokens;
     private final VulkanAirPass spray, shimmer;
     private final BoundingBox sprayBounds;
     private final float[] sprayParams = new float[32];
@@ -101,6 +101,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private VulkanShadow nearShadow;
     private boolean tacticalShadow;
     private final int firstRoad, afterRoad;
+    private final int[] modelRanges;
     private boolean eid;
     private final GpuLavaMotion melt;
     private final VulkanLocalLights.Visibility lights;
@@ -133,7 +134,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** The session owns the passes. Keep the CPU revision and its upload buffers out of the installed set. */
     record Terrain(VulkanInstancePass visibility, VulkanMeshPass mesh, VulkanMeshPass roads, VulkanCover cover,
-          VulkanMeshPass foliage, VulkanMeshPass impostors, VulkanMeshPass fringe) { }
+          VulkanMeshPass models, VulkanMeshPass foliage, VulkanMeshPass impostors, VulkanMeshPass fringe) { }
 
     record Liquids(VulkanMaterials volcanic, VulkanMeshPass magma, VulkanAirPass shimmer, VulkanWaveField waves,
           VulkanIcePass ice, VulkanMeshPass water, VulkanAirPass spray) { }
@@ -243,6 +244,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         cover = passes.terrain.cover;
         firstRoad = revision.firstRoad();
         afterRoad = revision.afterRoad();
+        modelRanges = revision.modelRanges();
+        models = passes.terrain.models;
         foliage = passes.terrain.foliage;
         impostors = passes.terrain.impostors;
         meshDraws = revision.meshDraws();
@@ -1082,6 +1085,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (roads != null) {
             calls += drawRange(cmd, target, mesh, first, firstRoad, view);
             first = afterRoad;
+        }
+        for (int i = 0; i < modelRanges.length; i += 2) {
+            calls += drawRange(cmd, target, mesh, first, modelRanges[i], view);
+            first = modelRanges[i + 1];
+            calls += drawRange(cmd, target, models, modelRanges[i], first, view);
         }
         calls += drawRange(cmd, target, mesh, first, trees.firstDraw(), view);
         if (foliage != null) { calls += drawRange(cmd, target, foliage, trees.firstDraw(), meshDraws, view); }

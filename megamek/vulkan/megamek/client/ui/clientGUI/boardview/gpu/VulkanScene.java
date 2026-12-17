@@ -178,7 +178,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanMaterials.Masks masks,
           float[] terrain, boolean terrainMetalMaps, int altitudeLayers, int scorchSlot, BoundingBox box, int firstRoad,
-          int afterRoad, int[] plainGround,
+          int afterRoad, int[] plainGround, int[] modelRanges, boolean treeSurfaceTable,
           int meshDraws, int firstMagma, int opaqueDraws, int translucentDraws, int paintDraws,
           VulkanMagma magma, VulkanIce.Plan ice, VulkanMaterials.Water water,
           BoundingBox[] waterBoxes, BoundingBox[] iceBoxes, Map<Coords, BoardFlow.Current> currents,
@@ -1779,7 +1779,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               || BoardFungus.SCATTER.contains(species) || BoardFungus.CLIFF.contains(species);
     }
 
-    private void appendTrees(VulkanTextures textures, boolean impostors) {
+    private boolean appendTrees(VulkanTextures textures, boolean impostors) {
+        boolean usesTable = false;
         for (var entry : treeModels.entrySet()) {
             var name = entry.getKey();
             var models = entry.getValue();
@@ -1792,7 +1793,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 if (model != previous) {
                     start = indices.size;
                     base = vertices.size / 16;
-                    model.appendTo(textures, vertices);
+                    usesTable |= model.appendTo(textures, vertices);
                     indices.addAll(model.indices());
                     previous = model;
                 }
@@ -1804,6 +1805,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 bounds.addAll(model.bounds());
             }
         }
+        return usesTable;
     }
 
     // The ground and planting passes use the same edge lists, keyed by the hex picking ID.
@@ -2024,9 +2026,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         decals.meshes.clear();
     }
 
-    private void appendGroups(List<Group> pass, VulkanTextures textures) {
+    private void appendGroups(List<Group> pass, VulkanTextures textures, IntArray modelRanges) {
         int first = instances.size;
         for (var group : pass) {
+            int start = draws.size();
             var model = group.model();
             boolean filter = model.transmits(), fade = model.fades();
             for (var run : group.runs().entrySet()) {
@@ -2039,8 +2042,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 bounds.addAll(model.bounds());
                 instances.addAll(records);
             }
-            model.appendTo(textures, vertices, group.runs().containsKey(VulkanLod.STONES)
-                  || group.runs().containsKey(VulkanLod.FINE_STONES));
+            boolean projected = group.runs().containsKey(VulkanLod.STONES)
+                  || group.runs().containsKey(VulkanLod.FINE_STONES);
+            model.appendTo(textures, vertices, projected);
+            // Coalesce adjacent UV meshes in place. Moving the stones would change depth ties and picks.
+            if (!projected && modelRanges != null && start < draws.size()) {
+                if (modelRanges.notEmpty() && modelRanges.peek() == start) {
+                    modelRanges.set(modelRanges.size - 1, draws.size());
+                } else {
+                    modelRanges.add(start, draws.size());
+                }
+            }
             indices.addAll(model.indices());
         }
         cutaways.index(scene, instances, first);
@@ -2226,9 +2238,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 vertices.items[i] = layers[index];
             }
         }
-        appendGroups(placements, textures);
+        var modelRanges = new IntArray();
+        appendGroups(placements, textures, modelRanges);
         falls.first(instances.size / InstancePass.INSTANCE_FLOATS);
-        appendGroups(falling, textures);
+        appendGroups(falling, textures, modelRanges);
         // Keep large tree meshes at stable addresses when a structure is added or removed.
         if (geometry != null && draws.size() > afterRoad && (flags != null || !treeModels.isEmpty())) {
             geometry.section(vertices.size / 16, indices.size, draws.size(), previousGeometry);
@@ -2244,7 +2257,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
         }
         trees.prepare(instances, draws.size());
-        appendTrees(textures, false);
+        boolean treeSurfaceTable = appendTrees(textures, false);
         int meshDraws = draws.size();
         appendTrees(textures, true);
         treeModels.clear();
@@ -2304,7 +2317,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         appendPaint(textures);
         int paintDraws = draws.size() - firstTranslucent;
-        appendGroups(panes, textures);
+        appendGroups(panes, textures, null);
         var visibility = lights.pack(scene, textures, terrain.items);
         water.habitat(scene, textures, groundCover);
         int jobsCount = draws.size() + trees.casterCount();
@@ -2358,8 +2371,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (props != null) { props.ext(span.bounds()); }
         });
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), terrainMetalMaps, altitudeLayers, scorch, extent,
-              firstRoad, afterRoad, plain, meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent,
-              paintDraws, volcanic, frozen, liquid,
+              firstRoad, afterRoad, plain, modelRanges.toArray(), treeSurfaceTable, meshDraws, firstMagma,
+              opaqueDraws, draws.size() - firstTranslucent, paintDraws, volcanic, frozen, liquid,
               waterBoxes, iceBoxes, currents, water.spray(), flags, trees, transmitting, fading,
               groups.toArray(VulkanLod.Group[]::new),
               Collections.unmodifiableMap(roofs), elevators, cutaways, falls, atmosphere, groundCover, planting, reeds, sky,

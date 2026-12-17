@@ -405,11 +405,13 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
 
     int packedSize() { return Math.multiplyExact(vertices.length / RigidGlb.STRIDE, 16); }
 
-    void appendTo(VulkanTextures textures, FloatArray stream) {
-        appendTo(textures, stream, false);
+    boolean appendTo(VulkanTextures textures, FloatArray stream) {
+        return appendTo(textures, stream, false);
     }
 
-    void appendTo(VulkanTextures textures, FloatArray stream, boolean projected) {
+    /** Return whether any packed material references the paint and emission table. */
+    boolean appendTo(VulkanTextures textures, FloatArray stream, boolean projected) {
+        boolean usesTable = false;
         int offset = stream.size;
         int count = packedSize();
         float[] result = stream.ensureCapacity(count);
@@ -438,6 +440,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                 response = 3 + textures.layer(material.emission());
             } else if (!projected && (material.light() != null || material.paintMask() || material.buildingPaint())) {
                 roughness = textures.modelSurface(material);
+                usesTable = true;
             }
             for (int index = range.first(); index < range.end(); index++) {
                 int at = offset + index * 16;
@@ -456,5 +459,6 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                 result[at + 15] = layer;
             }
         }
+        return usesTable;
     }
 }

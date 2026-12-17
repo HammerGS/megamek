@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
@@ -33,23 +34,37 @@ final class VulkanFallCheck {
     private final VulkanScene.EditCache cache = new VulkanScene.EditCache();
     private final VulkanPlayback timeline = new VulkanPlayback();
     private final BoardSource.Frame before, destroyed, after;
+    private final int expectedSites;
     private int step;
     private float roof;
     private ByteBuffer settled;
 
-    private VulkanFallCheck(BoardSource.Frame before, BoardSource.Frame destroyed) {
+    private VulkanFallCheck(BoardSource.Frame before, BoardSource.Frame destroyed, int expectedSites) {
         this.before = before;
         this.destroyed = destroyed;
+        this.expectedSites = expectedSites;
         after = destroyed.withTimeline(List.of());
     }
 
-    private static VulkanFallCheck setup() {
+    private static VulkanFallCheck setup(boolean district) {
         var editor = new BoardEditorSession();
         var cells = new Hex[49];
-        for (int i = 0; i < cells.length; i++) { cells[i] = new Hex(0); }
-        for (var at : List.of(CENTER, OTHER)) {
-            cells[at.getY() * 7 + at.getX()] = new Hex(0, "building:2:0;bldg_elev:4;bldg_cf:40;pavement:1", "");
+        var sites = new HashSet<Coords>();
+        // Collapse the western block together, leaving the grove and the separate eastern building intact.
+        for (int i = 0; i < cells.length; i++) {
+            cells[i] = new Hex(0);
+            var at = new Coords(i % 7, i / 7);
+            if (district && at.getX() <= CENTER.getX() && !at.equals(WOODS)) { sites.add(at); }
         }
+        sites.add(CENTER);
+        for (var at : sites) {
+            int exits = 0;
+            for (int dir = 0; dir < 6; dir++) {
+                if (sites.contains(at.translated(dir))) { exits |= 1 << dir; }
+            }
+            cells[at.getY() * 7 + at.getX()] = building(exits);
+        }
+        cells[OTHER.getY() * 7 + OTHER.getX()] = building(0);
         cells[WOODS.getY() * 7 + WOODS.getX()] = new Hex(0, "woods:2", "");
         var board = new Board();
         board.newData(7, 7, cells, null);
@@ -58,14 +73,24 @@ final class VulkanFallCheck {
             long generation = source.takeFrame().boardGeneration();
             source.editorCommand(new Command(Action.SELECT_AT, "3,3", ""), generation);
             var initial = source.takeFrame();
-            source.editorCommand(new Command(Action.DESTROYED, "", "true"), generation);
-            return new VulkanFallCheck(initial, source.takeFrame());
+            source.editorCommand(new Command(Action.DESTROYED, district ? "structure" : "", "true"), generation);
+            return new VulkanFallCheck(initial, source.takeFrame(), sites.size());
         }
+    }
+
+    private static Hex building(int exits) {
+        return new Hex(0, "building:2:" + exits + ";bldg_elev:4;bldg_cf:40;pavement:1", "");
     }
 
     static void verify(String device, boolean offsets) throws Exception {
         VulkanBridgeFallCheck.verify();
-        var task = new FutureTask<>(VulkanFallCheck::setup);
+        verify(device, offsets, false);
+        verify(device, offsets, true);
+        System.out.println("Verified Vulkan bridge fragments, strike timing, single and mass collapse, pause and skip");
+    }
+
+    private static void verify(String device, boolean offsets, boolean district) throws Exception {
+        var task = new FutureTask<>(() -> setup(district));
         SwingUtilities.invokeAndWait(task);
         var check = task.get();
         check.front();
@@ -73,11 +98,10 @@ final class VulkanFallCheck {
         camera.resize(SIZE, SIZE);
         camera.setPerspective(false);
         camera.setIsometric(false);
-        camera.camera.zoom = BoardGeometry.width() / 150;
+        camera.camera.zoom = BoardGeometry.width() / (district ? 38 : 150);
         camera.center(BoardGeometry.center(CENTER, 0));
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> check.load(),
               false, offsets, null, check::sample);
-        System.out.println("Verified Vulkan bridge fragments, strike arrival, editor collapse, pause and skip");
     }
 
     private VulkanScene.Revision load() {
@@ -114,6 +138,10 @@ final class VulkanFallCheck {
                 }
                 tick(board, .32);
                 var falling = copy(render(view, buffer));
+                int active = board.falls().source(board.picking().bridges()).moving().size();
+                if (active != expectedSites) {
+                    throw new AssertionError("Expected " + expectedSites + " sites in motion, got " + active);
+                }
                 if (board.combatDraws() == 0 || board.falls().clouds().isEmpty()) {
                     throw new AssertionError("Missing collapse dust");
                 }

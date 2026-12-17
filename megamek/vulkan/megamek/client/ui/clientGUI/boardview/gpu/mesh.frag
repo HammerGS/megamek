@@ -1077,13 +1077,15 @@ void rejectCutout(vec4 base, float lod) {
 }
 #endif
 #if defined(VK_BOARD) && defined(THIN_LIGHTING)
-// The contiguous stand draws contain only model UVs, never ground, sky, flags or damaged structures.
-layout(constant_id=0) const bool foliageOnly = false;
+// VulkanBoardSession selects a contiguous draw range. Terrain and projected stones stay in range 0.
+layout(constant_id=0) const int meshRange = 0;
 layout(constant_id=1) const bool editorCard = false;
 #else
-const bool foliageOnly = false;
+const int meshRange = 0;
 const bool editorCard = false;
 #endif
+const bool foliageOnly = meshRange >= 2;
+const bool plainFoliage = meshRange == 3;
 
 void main() {
 #ifdef SOIL_PASS
@@ -1134,7 +1136,7 @@ void main() {
     const bool mixed = false, coat = true;
     float roadOpacity, roadWater, roadResponse;
 #else
-    bool mixed = !foliageOnly && surface.w < 0.0;
+    bool mixed = meshRange == 0 && surface.w < 0.0;
 #ifdef SHADOW_PASS
     bool coat = surface.z < 0.0;
 #else
@@ -1187,7 +1189,7 @@ void main() {
     }
     vec3 anchored = uv;
 #else
-    bool projected = topOnly || (!foliageOnly && (mixed || surface.x < 0.0));
+    bool projected = topOnly || (meshRange == 0 && (mixed || surface.x < 0.0));
 #endif
 #ifdef THIN_LIGHTING
     bool tunnel = !foliageOnly && !projected && surface.y == 2.0;
@@ -1199,7 +1201,7 @@ void main() {
 #endif
 #ifdef VK_BOARD
     // Opaque Classic magma uses the same animated atlas as the translucent pools in glass.frag.
-    if (!projected && !foliageOnly && surface.y == 1.75) {
+    if (!projected && meshRange == 0 && surface.y == 1.75) {
         float span = tint.z - 6.0 / float(textureSize(u_albedo, 0).x);
         uv.xy = tint.xy + (fract(texCoord) - .5) * span;
         vec3 lava = modelSample(albedoMap, uv, max(0.0, lod + log2(span))).rgb;
@@ -1209,13 +1211,13 @@ void main() {
         return;
     }
     // Ultra-sublevels absorb even grazing reflections, with the same pick and depth as a solid hex.
-    if (!topOnly && !foliageOnly && !coat && surface.y == -12.0) {
+    if (!topOnly && meshRange == 0 && !coat && surface.y == -12.0) {
         outColor = vec4(0.0, 0.0, 0.0, 1.0);
         outID = objectID;
         return;
     }
     // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
-    if (!topOnly && !foliageOnly && !coat && surface.y == -10.0) {
+    if (!topOnly && meshRange == 0 && !coat && surface.y == -10.0) {
         float skyPixel = max(length(du), length(dv));
         vec3 sky = backdropClouds(texCoord, skyPixel, normalize(-u_light[2].xyz));
         outColor = vec4(toDisplay(exposed(sky)), 1.0);
@@ -1282,7 +1284,7 @@ void main() {
         if (!earlyCutout) {
             base = modelSample(albedoMap, uv, lod);
 #if defined(VK_BOARD) && defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
-        if (surface.x >= 16777216.0) { base = modelPaint(int(surface.x - 16777216.0), base); }
+        if (!plainFoliage && surface.x >= 16777216.0) { base = modelPaint(int(surface.x - 16777216.0), base); }
         else
 #endif
         if (!coat && !tunnel) { base *= tint; }
@@ -1294,7 +1296,7 @@ void main() {
         vec2 finish = surface.xy;
 #ifdef VK_BOARD
         // Classic art uses its original UVs and shares only the elevation cue with projected terrain.
-        if (surface.y == 1.25) {
+        if (meshRange == 0 && surface.y == 1.25) {
             finish.y = 0.0;
             base.rgb = levelGrade(base.rgb, world.z / u_boardScale.y);
         }
@@ -1308,7 +1310,7 @@ void main() {
 #endif
 #if defined(VK_BOARD) && (defined(THIN_LIGHTING) || defined(ROAD_PASS))
         // Ordinary coats use at most 24 bits for their finish. Paint and lights reference four aligned vectors.
-        if (surface.x >= 16777216.0) {
+        if (!plainFoliage && surface.x >= 16777216.0) {
             emission = materialEmission(int(surface.x - 16777216.0), uv.xy, lod, dot(face, V), base.rgb, finish);
         }
 #endif
@@ -1797,7 +1799,7 @@ void main() {
 #ifdef THIN_LIGHTING
     if (canopy || scatteringModel()) {
         metal = orm.b;
-    } else if (!projected && !coat && surface.y < 0.0) {
+    } else if (!foliageOnly && !projected && !coat && surface.y < 0.0) {
         // Doubled fabric at the hem transmits less sunlight. Filter the narrow band at distance.
         vec2 edge = min(texCoord, 1.0 - texCoord) * vec2(1.6, 1.0);
         vec2 pixel = max((abs(du) + abs(dv)) * vec2(1.6, 1.0), vec2(.0001));

@@ -20,6 +20,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     private static final MMLogger LOGGER = MMLogger.create(VulkanBoardSession.class);
 
     private static final int SHADOW_SIZE = 2048;
+    // mesh.frag specialization 0. The default range also accepts terrain and Classic tiles.
+    private static final int MODELS = 1, FOLIAGE = 2, PLAIN_FOLIAGE = 3;
 
     record Filters(VulkanSmaa smaa, VulkanFsr fsr, VulkanHexInk ink, Shadows shadows, long cache) { }
 
@@ -311,8 +313,12 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         lava.heat().plumes.toArray(), shader("lava-heat.vert"), shader("lava-heat.frag")) : null;
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                         modelVertex, fragment, false);
+                  var models = revision.modelRanges().length == 0 ? null
+                        : VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials,
+                              modelVertex, fragment, MODELS);
                   var foliage = revision.trees().firstDraw() == revision.meshDraws() ? null
-                        : VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials, modelVertex, fragment, 1);
+                        : VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials,
+                              modelVertex, fragment, revision.treeSurfaceTable() ? FOLIAGE : PLAIN_FOLIAGE);
                   var roads = revision.firstRoad() < revision.afterRoad() ? VulkanMeshPass.coverage(gpu,
                         cache.handle(), target.renderPass(), materials, vertex, shader("road.frag"), 0) : null;
                   var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
@@ -341,8 +347,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         : new VulkanCover(gpu, cache.handle(), target.renderPass(), materials, revision, offsets);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision,
                         new VulkanBoardRenderer.Passes(
-                              new VulkanBoardRenderer.Terrain(visibility, mesh, roads, cover, foliage, impostors,
-                                    fringe),
+                              new VulkanBoardRenderer.Terrain(visibility, mesh, roads, cover, models, foliage,
+                                    impostors, fringe),
                               new VulkanBoardRenderer.Liquids(volcanic, magma, shimmer, waves, ice, water, spray),
                               glass, edges, new VulkanBoardRenderer.Actors(units, tokens, ghost, unitDepth),
                               shadow, depth, background, filters, weather, effects ? combat : null, damage),
