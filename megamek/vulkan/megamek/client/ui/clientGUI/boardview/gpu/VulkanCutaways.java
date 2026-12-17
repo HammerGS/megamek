@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -42,12 +41,12 @@ final class VulkanCutaways {
     boolean present() { return !buildings.isEmpty(); }
 
     /** Consume the temporary building tag in the packed copy. A frame and its panes share source poses. */
-    void index(BoardScene scene, FloatArray instances, int first, BitSet unpowered) {
+    void index(BoardScene scene, FloatArray instances, int first) {
         for (int at = first; at < instances.size; at += STRIDE) {
             if (instances.items[at + 11] == 0) { continue; }
             int index = (int) instances.items[at + 13] - 1;
             // A static building never uses the wind lane. Keep its outage in the pose restored after a cutaway.
-            instances.items[at + 11] = unpowered.get(index) ? -1 : 0;
+            if (instances.items[at + 11] > 0) { instances.items[at + 11] = 0; }
             var owner = scene.tiles().get(index).coords();
             var building = buildings.get(owner);
             if (building != null) {

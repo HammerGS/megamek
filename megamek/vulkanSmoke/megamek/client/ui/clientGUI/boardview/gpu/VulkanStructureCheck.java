@@ -96,10 +96,11 @@ final class VulkanStructureCheck {
         camera.camera.zoom = BoardGeometry.width() / 78;
         camera.center(BoardGeometry.center(new Coords(2, 6), 0));
         var cache = new VulkanScene.EditCache();
-        // Disconnect after hex six and reconnect. Drop the wing once when dark and once after repairs.
-        record Step(int floors, int lastDark) { }
-        var steps = List.of(new Step(4, 0), new Step(3, 10), new Step(3, 6), new Step(3, 10),
-              new Step(0, 10), new Step(4, 0), new Step(0, 10));
+        // Cut the link after six, then isolate the damaged hex. Losing that hex also darkens the surviving wing.
+        record Step(int floors, int lastDark, boolean drop) { }
+        var steps = List.of(new Step(4, 0, false), new Step(3, 10, false), new Step(3, 6, false),
+              new Step(3, 1, false), new Step(0, 6, false), new Step(0, 10, false),
+              new Step(3, 10, false), new Step(0, 10, true), new Step(4, 0, false), new Step(0, 10, true));
         var previous = new VulkanFalls.Source[1];
         int[] step = { 0 };
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
@@ -107,20 +108,22 @@ final class VulkanStructureCheck {
             var state = steps.get(step[0]);
             for (int y = 1; y <= 11; y++) {
                 int exits = y == 11 ? 0 : (y > 1 ? 1 : 0) | (y < 10 ? 8 : 0);
-                if (state.lastDark() == 6 && y == 6) { exits = 1; }
-                if (state.lastDark() == 6 && y == 7) { exits = 8; }
+                int split = state.lastDark();
+                if (split > 0 && split < 10) {
+                    if (y == split) { exits &= ~8; }
+                    if (y == split + 1) { exits &= ~1; }
+                }
                 var hex = new Hex(0, "building:3:" + exits + ";bldg_elev:4;bldg_cf:40;pavement:1", "");
                 hex.setAppearance(Map.of("footprint", HexAppearance.SQUARE));
-                if (state.floors() == 0 && y <= 10) { hex.setStandingFloors(0); }
-                else if (state.floors() == 3 && y == 1) { hex.setStandingFloors(3); }
+                if (y == 1 || state.drop() && y <= 10) { hex.setStandingFloors(state.floors()); }
                 board.setHex(new Coords(2, y), hex);
             }
             var load = new VulkanScene.Load(GpuEditorTerrainPreviews.scene(board), camera, BoardAtmosphere.DEFAULTS);
-            if (state.floors() == 0) { load.fallSource = previous[0]; }
+            if (state.drop()) { load.fallSource = previous[0]; }
             return load.build(cache);
         }, false, offsets, null, view -> {
             var board = view.board();
-            if (steps.get(step[0]).floors() == 0) {
+            if (steps.get(step[0]).drop()) {
                 var change = BoardScene.TileTransition.of(previous[0].scene(), board.scene(), ignored -> null);
                 if (board.falls().pieces() == 0) { throw new AssertionError("Missing falling walls"); }
                 var clock = new VulkanFallClock();

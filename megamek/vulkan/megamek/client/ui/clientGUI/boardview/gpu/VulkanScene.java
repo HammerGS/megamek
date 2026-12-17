@@ -287,11 +287,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         for (int i = 0; i < scene.tiles().size(); i++) {
             var tile = scene.tiles().get(i);
             frozen |= tile.frozen() || tile.blackIce();
-            if (tile.cover().structure() != 0) {
+            if (tile.cover().structure() != 0 && !unpowered.get(i)) {
                 for (var feature : tile.features()) {
-                    if (feature.kind() == BoardScene.FeatureKind.BUILDING && feature.ruined()) {
+                    if (feature.kind() == BoardScene.FeatureKind.BUILDING
+                          && (feature.ruined() || ConnectedKit.brokenLinks(scene, tile) != 0)) {
                         ConnectedKit.blackout(scene, tile, unpowered);
+                        break;
                     }
+                }
+            } else if (tile.cover().reference() != null && !unpowered.get(i)) {
+                // Authored buildings retain the original membership of their collapsed slices.
+                for (var member : GpuAuthoredBuilding.members(scene, tile.cover().reference())) {
+                    unpowered.set(scene.index(member));
                 }
             }
             if (tile.fireSmoke().fire() > 0) { lights.add(GpuLavaLighting.fire(i, tile), false); }
@@ -1500,7 +1507,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int first = output.size - InstancePass.INSTANCE_FLOATS;
         // An installed floor cut cannot follow a moved shell. Restore it with the rebuilt footprint.
         if (editor != null && editor.authored != null && mask == VulkanLod.FLOORS) { output.items[first + 10] = 1; }
-        if (building || placedGroup != null) { output.items[first + 11] = 1; }
+        // Placed objects can share the cutaway, but only the building and its panes lose power.
+        if (building || placedGroup != null) {
+            output.items[first + 11] = building && unpowered.get(scene.index(at)) ? -1 : 1;
+        }
         // Negative x marks structures for surface damage. White retains the original -1.
         output.items[first + 12] = buildingPaint - (1 << 24);
         output.items[first + 15] = placedGroup == null ? groups.size() : placedGroup.index;
@@ -1715,7 +1725,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     @Override
     public void authored(GpuAuthoredBuilding.Layout layout, Matrix4 transform, VulkanModel shell, List<Vector3> roof,
           VulkanModel floors) {
-        nightLights(layout.cell(), transform, GpuAuthoredBuilding.nightLights(layout));
+        if (!building || !unpowered.get(scene.index(layout.cell()))) {
+            nightLights(layout.cell(), transform, GpuAuthoredBuilding.nightLights(layout));
+        }
         if (shell == null) { return; }
         var part = new VulkanBuildingPick(layout.cell(), transform, shell, roof, floors);
         buildings.add(part);
@@ -2031,7 +2043,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                   || group.runs().containsKey(VulkanLod.FINE_STONES));
             indices.addAll(model.indices());
         }
-        cutaways.index(scene, instances, first, unpowered);
+        cutaways.index(scene, instances, first);
         pass.clear();
     }
 

@@ -222,13 +222,17 @@ final class GpuAuthoredBuilding {
               && BuildingVolumes.of(feature.asset()).present();
     }
 
+    static List<Coords> members(BoardScene scene, BuildingVolumes.Reference reference) {
+        return cached(scene).members().get(reference.id());
+    }
+
     static Layout layout(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature) {
         if (feature.kind() == BoardScene.FeatureKind.PROP) {
             return new Layout(tile.coords(), tile.coords(), feature.decoration(), feature.elevation(), tile.elevation(),
                   0, BuildingInteriors.NO, List.of(tile.coords()), scene.width(), scene.height());
         }
         var reference = tile.cover().reference();
-        var members = cached(scene).members().get(reference.id());
+        var members = members(scene, reference);
         return new Layout(tile.coords(), reference.anchor(), feature.decoration(), feature.elevation(), tile.elevation(),
               tile.cover().height(), tile.cover().interiors(), members, scene.width(), scene.height());
     }

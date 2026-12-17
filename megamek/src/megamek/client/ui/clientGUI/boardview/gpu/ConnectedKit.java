@@ -503,6 +503,23 @@ final class ConnectedKit {
         return count;
     }
 
+    /** Sides torn open by an actual collapse. An empty lot or a pile from a different building has no return link. */
+    static int brokenLinks(BoardScene scene, BoardScene.Tile tile) {
+        int broken = 0;
+        for (int d = 0; d < 6; d++) {
+            if ((tile.cover().exits() & 1 << d) == 0) { continue; }
+            var other = scene.neighbor(tile, d);
+            if (other == null || other.cover().structure() != 0) { continue; }
+            for (var feature : other.features()) {
+                if (feature.buildingRubble() && (feature.connections() & 1 << ((d + 3) % 6)) != 0) {
+                    broken |= 1 << d;
+                    break;
+                }
+            }
+        }
+        return broken;
+    }
+
     /** Follow the same two-way links as the facade. A damaged wing cuts power even beyond the edited chunk. */
     static void blackout(BoardScene scene, BoardScene.Tile start, BitSet dark) {
         int first = scene.index(start.coords());
