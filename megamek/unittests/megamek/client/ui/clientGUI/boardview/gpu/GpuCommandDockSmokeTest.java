@@ -29,7 +29,6 @@ import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
@@ -43,9 +42,11 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.Slider;
@@ -1597,15 +1598,15 @@ class GpuCommandDockSmokeTest {
                 verify(moves, never()).holdAll();
 
                 clickAndShow(hud, dock, plan, "dock-hold-all");
-                hud.stage.keyDown(Input.Keys.ENTER);
-                hud.stage.keyUp(Input.Keys.ENTER);
+                hud.stage.keyDown(Keys.ENTER);
+                hud.stage.keyUp(Keys.ENTER);
                 assertFalse(dock.dock().confirmation().isOpen(), "Enter initially chooses Cancel");
                 clickAndShow(hud, dock, plan, "dock-hold-all");
-                hud.stage.keyDown(Input.Keys.TAB);
+                hud.stage.keyDown(Keys.TAB);
                 assertSame(button(dock, "dock-confirm-yes"), hud.stage.getKeyboardFocus());
-                hud.stage.keyDown(Input.Keys.TAB);
+                hud.stage.keyDown(Keys.TAB);
                 assertSame(button(dock, "dock-confirm-no"), hud.stage.getKeyboardFocus(), "Tab stays in the card");
-                hud.stage.keyDown(Input.Keys.ESCAPE);
+                hud.stage.keyDown(Keys.ESCAPE);
                 assertFalse(dock.dock().confirmation().isOpen());
                 assertSame(trigger, hud.stage.getKeyboardFocus());
 
@@ -2390,8 +2391,8 @@ class GpuCommandDockSmokeTest {
         assertNotNull(actor);
         Vector2 point = hud.stage.stageToScreenCoordinates(
               actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 
     /** The text of the dock's label with this name. */

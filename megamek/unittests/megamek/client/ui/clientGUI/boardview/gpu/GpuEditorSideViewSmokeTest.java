@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.boardeditor.BoardEditorSession;
@@ -21,6 +20,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;
 import megamek.common.Hex;
 import megamek.common.board.Board;
@@ -300,21 +300,21 @@ class GpuEditorSideViewSmokeTest {
         var stage = GpuBoardTestUi.stage();
         var input = Gdx.input.getInputProcessor();
         Vector2 start = stage.stageToScreenCoordinates(actor.localToStageCoordinates(from.cpy()));
-        input.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
+        input.touchDown(Math.round(start.x), Math.round(start.y), 0, Buttons.LEFT);
         Vector2 point = start;
         for (int i = 1; i <= 4; i++) {
             point = stage.stageToScreenCoordinates(actor.localToStageCoordinates(from.cpy().lerp(to, i / 4f)));
             input.touchDragged(Math.round(point.x), Math.round(point.y), 0);
         }
-        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
     }
 
     private static void click(Actor actor, Vector2 local) {
         var stage = GpuBoardTestUi.stage();
         Vector2 point = stage.stageToScreenCoordinates(actor.localToStageCoordinates(local.cpy()));
         var input = Gdx.input.getInputProcessor();
-        input.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        input.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
     }
 
     private static com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration configuration() {

@@ -6,10 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Vector2;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Table;
 import org.junit.jupiter.api.Tag;
@@ -60,8 +60,8 @@ class UiModalSmokeTest {
             ui.capture("modal-stack-three").dispose();
 
             Vector2 outside = ui.stage.stageToScreenCoordinates(new Vector2(20, 20));
-            assertTrue(ui.stage.touchDown((int) outside.x, (int) outside.y, 0, Input.Buttons.LEFT));
-            ui.stage.touchUp((int) outside.x, (int) outside.y, 0, Input.Buttons.LEFT);
+            assertTrue(ui.stage.touchDown((int) outside.x, (int) outside.y, 0, Buttons.LEFT));
+            ui.stage.touchUp((int) outside.x, (int) outside.y, 0, Buttons.LEFT);
             assertTrue(!third.isVisible() && second.isVisible() && first.isVisible(), "only the top dialog closes");
             second.focus();
             ui.draw();

@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -31,6 +30,8 @@ import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Table;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
@@ -136,10 +137,10 @@ class GpuUnitCardSmokeTest {
         capture(harness, hud, frame, ATLAS, SheetTab.SYSTEMS, name + "-critical");
         Actor slot = hud.stage.getRoot().findActor("crit-LT-8");
         Vector2 point = hud.stage.stageToScreenCoordinates(slot.localToStageCoordinates(new Vector2(20, 7)));
-        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
         capture(harness, hud, frame, ATLAS, SheetTab.SYSTEMS, name + "-popover");
-        hud.keyDown(Input.Keys.ESCAPE, java.awt.event.KeyEvent.VK_ESCAPE, 0);
+        hud.keyDown(Keys.ESCAPE, java.awt.event.KeyEvent.VK_ESCAPE, 0);
         capture(harness, hud, frame, ATLAS, null, name + "-card");
         GpuPaperdoll doll = hud.stage.getRoot().findActor("unit-card-doll");
         Vector2 leg = null;
@@ -198,7 +199,7 @@ class GpuUnitCardSmokeTest {
         Vector2 from = grip.localToStageCoordinates(new Vector2(grip.getWidth() / 2, grip.getHeight() / 2));
         Vector2 to = new Vector2(from.x, from.y - 1.4f * (row.getHeight() + 1));
         Vector2 press = hud.stage.stageToScreenCoordinates(from.cpy());
-        hud.stage.touchDown(Math.round(press.x), Math.round(press.y), 0, Input.Buttons.LEFT);
+        hud.stage.touchDown(Math.round(press.x), Math.round(press.y), 0, Buttons.LEFT);
         for (int step = 1; step <= 6; step++) {
             Vector2 point = hud.stage.stageToScreenCoordinates(from.cpy().lerp(to, step / 6f));
             hud.stage.touchDragged(Math.round(point.x), Math.round(point.y), 0);
@@ -208,7 +209,7 @@ class GpuUnitCardSmokeTest {
         }
         capture(harness, hud, frame, ATLAS, SheetTab.WEAPONS, name + "-weapons-drag");
         Vector2 drop = hud.stage.stageToScreenCoordinates(to.cpy());
-        hud.stage.touchUp(Math.round(drop.x), Math.round(drop.y), 0, Input.Buttons.LEFT);
+        hud.stage.touchUp(Math.round(drop.x), Math.round(drop.y), 0, Buttons.LEFT);
         UiTestStage.settle(hud.stage);
         hud.stage.mouseMoved(0, 0);
     }
@@ -248,10 +249,10 @@ class GpuUnitCardSmokeTest {
               .orElseThrow().slots().stream().filter(slot -> slot.eqNum2() >= 0).findFirst().orElseThrow().index();
         Actor slot = hud.stage.getRoot().findActor("crit-RA-" + index);
         Vector2 point = hud.stage.stageToScreenCoordinates(slot.localToStageCoordinates(new Vector2(20, 7)));
-        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
         capture(harness, hud, dualFrame, ATLAS, SheetTab.SYSTEMS, name + "-popover-dual");
-        hud.keyDown(Input.Keys.ESCAPE, java.awt.event.KeyEvent.VK_ESCAPE, 0);
+        hud.keyDown(Keys.ESCAPE, java.awt.event.KeyEvent.VK_ESCAPE, 0);
     }
 
     /** The frame with the View menu's sensor range switch, on, as a running game's menu has it. */

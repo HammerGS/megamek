@@ -3,10 +3,10 @@ package megamek.client.ui.gdx;
 
 import java.util.function.DoubleConsumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
@@ -46,7 +46,7 @@ public final class UiAngleDial extends Widget {
             double aim;
             boolean dragged;
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                if (button != Input.Buttons.LEFT || pointer != 0) { return false; }
+                if (button != Buttons.LEFT || pointer != 0) { return false; }
                 float dx = x - getWidth() / 2, dy = y - getHeight() / 2;
                 aim = Math.hypot(dx, dy) < HUB / 2 ? Double.NaN : UP - Math.toDegrees(Math.atan2(dy, dx));
                 dragged = false;

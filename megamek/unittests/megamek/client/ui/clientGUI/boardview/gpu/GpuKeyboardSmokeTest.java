@@ -29,6 +29,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Keys;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -72,17 +73,17 @@ class GpuKeyboardSmokeTest {
                         try {
                             // Alt goes down reporting Alt itself: the nameplate key, which never reaches Swing.
                             press(keyboard, InputEvent.ALT_DOWN_MASK);
-                            assertTrue(processor.keyDown(Input.Keys.ALT_LEFT));
+                            assertTrue(processor.keyDown(Keys.ALT_LEFT));
                             assertTrue(hud.state.allNameplates, "Alt shows every nameplate while held");
                             press(keyboard, 0);
-                            processor.keyUp(Input.Keys.ALT_LEFT);
+                            processor.keyUp(Keys.ALT_LEFT);
                             assertFalse(hud.state.allNameplates);
                             verify(source, never()).key(anyInt(), anyBoolean(), anyInt());
 
                             // A bare Shift has no bind: Swing gets it with the mask it reports.
                             press(keyboard, InputEvent.SHIFT_DOWN_MASK);
-                            processor.keyDown(Input.Keys.SHIFT_LEFT);
-                            processor.keyUp(Input.Keys.SHIFT_LEFT);
+                            processor.keyDown(Keys.SHIFT_LEFT);
+                            processor.keyUp(Keys.SHIFT_LEFT);
                             verify(source).key(KeyEvent.VK_SHIFT, true, InputEvent.SHIFT_DOWN_MASK);
                             verify(source).key(KeyEvent.VK_SHIFT, false, InputEvent.SHIFT_DOWN_MASK);
 
@@ -90,10 +91,10 @@ class GpuKeyboardSmokeTest {
                             // and an auto-repeated press does not reach Swing twice.
                             clearInvocations(source);
                             press(keyboard, InputEvent.CTRL_DOWN_MASK);
-                            processor.keyDown(Input.Keys.W);
-                            processor.keyDown(Input.Keys.W);
+                            processor.keyDown(Keys.W);
+                            processor.keyDown(Keys.W);
                             press(keyboard, 0);
-                            processor.keyUp(Input.Keys.W);
+                            processor.keyUp(Keys.W);
                             verify(source, times(1)).key(KeyEvent.VK_W, true, InputEvent.CTRL_DOWN_MASK);
                             verify(source, times(1)).key(KeyEvent.VK_W, false, InputEvent.CTRL_DOWN_MASK);
 
@@ -104,27 +105,27 @@ class GpuKeyboardSmokeTest {
                             super.render();
                             assertEquals(KeyEvent.VK_K, KeyCommandBind.KEY_BINDS.key);
                             clearInvocations(source);
-                            processor.keyDown(Input.Keys.F9);
-                            processor.keyUp(Input.Keys.F9);
+                            processor.keyDown(Keys.F9);
+                            processor.keyUp(Keys.F9);
                             assertEquals(GpuHudState.Dialog.HELP, hud.state.dialog, "F9 opens Help now");
                             // Help consumes every key while open; close it before checking board-key forwarding.
-                            processor.keyDown(Input.Keys.ESCAPE);
-                            processor.keyUp(Input.Keys.ESCAPE);
+                            processor.keyDown(Keys.ESCAPE);
+                            processor.keyUp(Keys.ESCAPE);
                             assertEquals(GpuHudState.Dialog.NONE, hud.state.dialog);
                             super.render();
                             press(keyboard, InputEvent.CTRL_DOWN_MASK);
-                            processor.keyDown(Input.Keys.K);
-                            processor.keyUp(Input.Keys.K);
+                            processor.keyDown(Keys.K);
+                            processor.keyUp(Keys.K);
                             assertEquals(GpuHudState.Dialog.NONE, hud.state.dialog, "Ctrl+K no longer toggles Help");
                             verify(source).key(KeyEvent.VK_K, true, InputEvent.CTRL_DOWN_MASK);
                             press(keyboard, 0);
-                            processor.keyDown(Input.Keys.I);
+                            processor.keyDown(Keys.I);
                             assertTrue(keys.held.containsValue(KeyCommandBind.SCROLL_NORTH), "I scrolls north");
-                            processor.keyUp(Input.Keys.I);
-                            assertCameraBoost(keyboard, processor, Input.Keys.I);
-                            processor.keyDown(Input.Keys.W);
+                            processor.keyUp(Keys.I);
+                            assertCameraBoost(keyboard, processor, Keys.I);
+                            processor.keyDown(Keys.W);
                             assertTrue(keys.held.isEmpty(), "W no longer scrolls");
-                            processor.keyUp(Input.Keys.W);
+                            processor.keyUp(Keys.W);
                             verify(source).key(KeyEvent.VK_W, true, 0);
                             verify(source, never()).key(KeyEvent.VK_I, true, 0);
                             verify(source, never()).key(KeyEvent.VK_I, true, InputEvent.SHIFT_DOWN_MASK);
@@ -142,17 +143,17 @@ class GpuKeyboardSmokeTest {
                                     boardCamera.camera.position.z += 5000;
                                     boardCamera.update();
                                 }
-                                for (int key : new int[] { Input.Keys.W, Input.Keys.A, Input.Keys.S, Input.Keys.D,
-                                      Input.Keys.Q, Input.Keys.E }) {
+                                for (int key : new int[] { Keys.W, Keys.A, Keys.S, Keys.D,
+                                      Keys.Q, Keys.E }) {
                                     assertCameraBoost(keyboard, processor, key);
                                 }
                             }
                             var start = boardCamera.camera.position.cpy();
-                            processor.keyDown(Input.Keys.W);
-                            processor.keyDown(Input.Keys.S);
+                            processor.keyDown(Keys.W);
+                            processor.keyDown(Keys.S);
                             super.render();
-                            processor.keyUp(Input.Keys.W);
-                            processor.keyUp(Input.Keys.S);
+                            processor.keyUp(Keys.W);
+                            processor.keyUp(Keys.S);
                             assertEquals(start, boardCamera.camera.position, "Opposing flight keys cancel");
                             verify(source, never()).key(anyInt(), anyBoolean(), anyInt());
                             boardCamera.setFirstPerson(false);
@@ -161,14 +162,14 @@ class GpuKeyboardSmokeTest {
                                 boardCamera.setIsometric(false);
                                 boardCamera.pan(100000, 0);
                                 Vector3 edge = boardCamera.focus.cpy();
-                                processor.keyDown(Input.Keys.A);
+                                processor.keyDown(Keys.A);
                                 super.render();
                                 super.render();
-                                processor.keyUp(Input.Keys.A);
+                                processor.keyUp(Keys.A);
                                 assertTrue(edge.epsilonEquals(boardCamera.focus, .01f), "Held panning stops at the map edge");
-                                processor.keyDown(Input.Keys.D);
+                                processor.keyDown(Keys.D);
                                 super.render();
-                                processor.keyUp(Input.Keys.D);
+                                processor.keyUp(Keys.D);
                                 assertTrue(boardCamera.focus.x > edge.x, "Reversing away from the map edge moves immediately");
                             }
                             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
@@ -188,7 +189,7 @@ class GpuKeyboardSmokeTest {
                     float normal = advanceCamera(key);
                     processor.keyUp(key);
                     assertTrue(normal > .01f, "The unmodified camera key must move");
-                    for (int shift : new int[] { Input.Keys.SHIFT_LEFT, Input.Keys.SHIFT_RIGHT }) {
+                    for (int shift : new int[] { Keys.SHIFT_LEFT, Keys.SHIFT_RIGHT }) {
                         when(keyboard.isKeyPressed(shift)).thenReturn(true);
                         processor.keyDown(key);
                         assertEquals(normal * 4, advanceCamera(key), .03f, "Shift held before the camera key boosts it");
@@ -211,7 +212,7 @@ class GpuKeyboardSmokeTest {
                     Vector3 position = boardCamera.camera.position.cpy();
                     float azimuth = boardCamera.azimuth();
                     super.render();
-                    if (!boardCamera.firstPerson() && (key == Input.Keys.Q || key == Input.Keys.E)) {
+                    if (!boardCamera.firstPerson() && (key == Keys.Q || key == Keys.E)) {
                         return Math.abs(((boardCamera.azimuth() - azimuth) % 360 + 540) % 360 - 180);
                     }
                     return position.dst(boardCamera.camera.position);
@@ -239,9 +240,9 @@ class GpuKeyboardSmokeTest {
 
     /** The modifier keys the mocked input reports as held, as GLFW does while they are down. */
     private static void press(Input keyboard, int modifiers) {
-        when(keyboard.isKeyPressed(Input.Keys.CONTROL_LEFT)).thenReturn((modifiers & InputEvent.CTRL_DOWN_MASK) != 0);
-        when(keyboard.isKeyPressed(Input.Keys.SHIFT_LEFT)).thenReturn((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
-        when(keyboard.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
-        when(keyboard.isKeyPressed(Input.Keys.SYM)).thenReturn((modifiers & InputEvent.META_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn((modifiers & InputEvent.CTRL_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.SHIFT_LEFT)).thenReturn((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.SYM)).thenReturn((modifiers & InputEvent.META_DOWN_MASK) != 0);
     }
 }

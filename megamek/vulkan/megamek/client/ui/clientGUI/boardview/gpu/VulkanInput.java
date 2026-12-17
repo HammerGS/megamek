@@ -427,7 +427,7 @@ final class VulkanInput implements AutoCloseable {
             return;
         }
         int mask = modifiers(mods);
-        if (action == GLFW_PRESS && GpuBattleView.isFullscreenSwitch(VulkanHudServices.gdxKey(key), mask,
+        if (action == GLFW_PRESS && GpuBattleView.isFullscreenSwitch(VulkanHudServices.keyCode(key), mask,
               Platform.get() == Platform.MACOSX)) {
             fullscreenKey = key;
             host.fullscreen(!host.fullscreen());

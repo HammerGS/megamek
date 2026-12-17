@@ -22,6 +22,7 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.widgets.Buttons;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -127,17 +128,17 @@ class GpuFoliagePickingSmokeTest {
             assertEquals(ground.coords(), field(view, "hovered"));
             verify(source).setHover(eq(ground.coords()), anyFloat());
             if (source.isEditor()) {
-                processor.touchDown(x, y, 0, Input.Buttons.LEFT);
+                processor.touchDown(x, y, 0, Buttons.LEFT);
                 processor.touchDragged(x, y, 0);
-                processor.touchUp(x, y, 0, Input.Buttons.LEFT);
+                processor.touchUp(x, y, 0, Buttons.LEFT);
                 // The press's editor pointer event (BoardSource.editorPointer) lands on the hex behind the canopy.
                 verify(source).editorPointer(eq(ground.coords()), anyDouble(), anyDouble(), eq(false), isNull(),
                       eq(false), any(), eq(false), eq(generation));
                 verify(source).endEditorStroke();
             } else {
                 // A map preview inspects the hex behind the canopy on a right click.
-                processor.touchDown(x, y, 0, Input.Buttons.RIGHT);
-                processor.touchUp(x, y, 0, Input.Buttons.RIGHT);
+                processor.touchDown(x, y, 0, Buttons.RIGHT);
+                processor.touchUp(x, y, 0, Buttons.RIGHT);
                 verify(source).inspect(ground.coords());
             }
         } finally {

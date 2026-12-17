@@ -29,7 +29,6 @@ import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -61,8 +60,10 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
@@ -439,7 +440,7 @@ class GpuBotSheetSmokeTest {
                           1 / density);
                     hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
                     if (hud.state.dialog != Dialog.BOTS) {
-                        assertTrue(hud.keyDown(Input.Keys.G, KeyEvent.VK_G,
+                        assertTrue(hud.keyDown(Keys.G, KeyEvent.VK_G,
                               InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK));
                         hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
                     }
@@ -722,7 +723,7 @@ class GpuBotSheetSmokeTest {
                       1 / density);
                 draw(hud, frame, preferences);
 
-                hud.boardClick(first, Entity.NONE, Input.Buttons.LEFT, 0, 520, 300, Float.NaN);
+                hud.boardClick(first, Entity.NONE, Buttons.LEFT, 0, 520, 300, Float.NaN);
                 draw(hud, frame, preferences);
                 UiPopover popover = hud.stage.getRoot().findActor("waypoint-popover");
                 assertTrue(popover.isVisible());
@@ -812,7 +813,7 @@ class GpuBotSheetSmokeTest {
                 verify(orders, times(1)).moveWaypoint(anyInt(), any(), anyInt(), anyInt(), any(), any());
 
                 // The last waypoint leaves the board, or stays.
-                hud.boardClick(last, Entity.NONE, Input.Buttons.LEFT, 0, 520, 300, Float.NaN);
+                hud.boardClick(last, Entity.NONE, Buttons.LEFT, 0, 520, 300, Float.NaN);
                 draw(hud, frame, preferences);
                 assertTrue(popover.isVisible());
                 UiSegmented ending = popover.findActor("waypoint-end");
@@ -827,7 +828,7 @@ class GpuBotSheetSmokeTest {
                 assertFalse(edits.getValue().apply(end).isExitBoard());
                 UiTestStage.assertTexts(popover);
                 harness.capture("hud-waypoint-last").dispose();
-                assertTrue(hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0));
+                assertTrue(hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0));
                 draw(hud, frame, preferences);
                 assertFalse(popover.isVisible(), "Esc closes it");
             } finally {
@@ -850,8 +851,8 @@ class GpuBotSheetSmokeTest {
         assertFalse(points.isEmpty(), "No side " + side);
         Vector2 point = hud.stage.stageToScreenCoordinates(facing.localToStageCoordinates(
               points.get(points.size() / 2)));
-        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 
     /** The texts of every label under {@code actor}. */
@@ -883,8 +884,8 @@ class GpuBotSheetSmokeTest {
         assertNotNull(actor);
         Vector2 point = hud.stage.stageToScreenCoordinates(
               actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 
     /** The own roster's five units, and three units of the allied CASPAR bot: one hot and worn, one that moved. */

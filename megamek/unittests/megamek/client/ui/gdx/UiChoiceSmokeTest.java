@@ -7,12 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Keys;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -91,7 +92,7 @@ class UiChoiceSmokeTest {
             click(ui, total);
             assertTrue(total.isChecked(), "a click leaves a selected radio button selected");
             ui.stage.setKeyboardFocus(total);
-            ui.stage.keyDown(Input.Keys.SPACE);
+            ui.stage.keyDown(Keys.SPACE);
             assertTrue(total.isChecked(), "so does Space");
         });
     }
@@ -121,12 +122,12 @@ class UiChoiceSmokeTest {
             UiChoice check = place(ui, ui.kit.check("Double blind", false));
             AtomicInteger changes = count(check);
             ui.stage.setKeyboardFocus(check);
-            ui.stage.keyDown(Input.Keys.SPACE);
+            ui.stage.keyDown(Keys.SPACE);
             assertTrue(check.isChecked());
-            ui.stage.keyDown(Input.Keys.ENTER);
+            ui.stage.keyDown(Keys.ENTER);
             assertFalse(check.isChecked());
             assertEquals(2, changes.get());
-            ui.stage.keyDown(Input.Keys.A);
+            ui.stage.keyDown(Keys.A);
             assertFalse(check.isChecked(), "other keys pass through");
         });
     }
@@ -151,8 +152,8 @@ class UiChoiceSmokeTest {
 
     private static void click(UiTestStage ui, Actor actor) {
         Vector2 point = screen(ui, actor);
-        ui.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+        ui.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
         ui.draw();
     }
 

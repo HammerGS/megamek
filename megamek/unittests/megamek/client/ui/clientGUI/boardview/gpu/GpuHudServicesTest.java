@@ -38,6 +38,7 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRequest;
 import megamek.client.ui.panels.phaseDisplay.FiringDisplay;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widget.MegaMekButton;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -141,12 +142,12 @@ class GpuHudServicesTest {
         // GL: libGDX marks ALT_LEFT as pressed before it delivers ALT_LEFT's own keyDown.
         Input original = Gdx.input;
         Input keyboard = mock(Input.class);
-        when(keyboard.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn(true);
+        when(keyboard.isKeyPressed(Keys.ALT_LEFT)).thenReturn(true);
         Gdx.input = keyboard;
         try {
-            int alt = GpuBattleView.awtKey(Input.Keys.ALT_LEFT);
+            int alt = GpuBattleView.awtKey(Keys.ALT_LEFT);
             assertTrue(KeyCommandBind.getAllBindsByKey(alt, GpuBattleView.modifiers()).contains(nameplates));
-            when(keyboard.isKeyPressed(Input.Keys.CONTROL_LEFT)).thenReturn(true);
+            when(keyboard.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn(true);
             assertFalse(KeyCommandBind.getAllBindsByKey(alt, GpuBattleView.modifiers()).contains(nameplates),
                   "Ctrl+Alt is another chord");
         } finally {

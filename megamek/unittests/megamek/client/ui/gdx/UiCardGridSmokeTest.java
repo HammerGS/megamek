@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -96,7 +96,7 @@ class UiCardGridSmokeTest {
 
     private static void click(UiTestStage ui, Actor actor) {
         Vector2 point = ui.stage.stageToScreenCoordinates(actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        ui.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        ui.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        ui.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        ui.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 }

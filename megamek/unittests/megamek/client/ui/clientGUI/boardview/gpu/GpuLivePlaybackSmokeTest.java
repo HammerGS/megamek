@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
@@ -26,6 +25,7 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuLiveBoardSpaceSmokeTest.Live;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
@@ -605,8 +605,8 @@ class GpuLivePlaybackSmokeTest {
         void click(Actor actor) {
             Vector2 point = live.hud.stage.stageToScreenCoordinates(actor.localToStageCoordinates(
                   new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-            live.hud.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-            live.hud.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+            live.hud.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+            live.hud.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
             frames(1);
         }
 

@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.Batch;
 
 /** Two clipped panels sharing a draggable horizontal divider. The split is measured from the top. */
@@ -136,7 +135,7 @@ public final class SplitPane extends WidgetGroup {
 
         @Override
         public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-            if (button != Input.Buttons.LEFT || dragging >= 0 || !onHandle(x, y)) {
+            if (button != Buttons.LEFT || dragging >= 0 || !onHandle(x, y)) {
                 return false;
             }
             dragging = pointer;

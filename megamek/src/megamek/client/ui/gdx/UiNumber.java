@@ -4,17 +4,18 @@ package megamek.client.ui.gdx;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Stack;
@@ -83,7 +84,7 @@ public final class UiNumber extends Table {
         UiKit.onChange(slider, () -> preview(slider.getValue()));
         slider.addListener(new InputListener() {
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                return pointer == 0 && button == Input.Buttons.LEFT && !slider.isDisabled();
+                return pointer == 0 && button == Buttons.LEFT && !slider.isDisabled();
             }
             @Override public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
                 finish();
@@ -96,7 +97,7 @@ public final class UiNumber extends Table {
             double start;
             boolean dragged;
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                if (button != Input.Buttons.LEFT || pointer != 0 || held) { return false; }
+                if (button != Buttons.LEFT || pointer != 0 || held) { return false; }
                 stage.setKeyboardFocus(null);
                 origin = event.getStageX(); originY = event.getStageY(); start = value; dragged = false; held = true;
                 syncSlider(value, true);
@@ -134,8 +135,8 @@ public final class UiNumber extends Table {
         });
         field.addListener(new InputListener() {
             @Override public boolean keyDown(InputEvent event, int key) {
-                if (key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) { stage.setKeyboardFocus(null); return true; }
-                if (key == Input.Keys.ESCAPE) { field.setText(format(value)); stage.setKeyboardFocus(null); return true; }
+                if (key == Keys.ENTER || key == Keys.NUMPAD_ENTER) { stage.setKeyboardFocus(null); return true; }
+                if (key == Keys.ESCAPE) { field.setText(format(value)); stage.setKeyboardFocus(null); return true; }
                 return false;
             }
         });

@@ -4,13 +4,13 @@ package megamek.client.ui.gdx;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Input;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 
@@ -113,11 +113,11 @@ public final class UiMenuList extends Table {
         int size = enabled.size();
         int index = enabled.indexOf(highlighted);
         switch (key) {
-            case Input.Keys.DOWN -> index = (index + 1) % size;
-            case Input.Keys.UP -> index = index < 0 ? size - 1 : (index + size - 1) % size;
-            case Input.Keys.HOME -> index = 0;
-            case Input.Keys.END -> index = size - 1;
-            case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> {
+            case Keys.DOWN -> index = (index + 1) % size;
+            case Keys.UP -> index = index < 0 ? size - 1 : (index + size - 1) % size;
+            case Keys.HOME -> index = 0;
+            case Keys.END -> index = size - 1;
+            case Keys.ENTER, Keys.NUMPAD_ENTER -> {
                 if (index < 0) {
                     return false;
                 }

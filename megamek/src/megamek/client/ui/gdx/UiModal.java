@@ -1,15 +1,16 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
@@ -47,7 +48,7 @@ public final class UiModal extends Table {
         setTransform(false);
         setTouchable(Touchable.enabled);
         setVisible(false);
-        addListener(new ClickListener(Input.Buttons.LEFT) {
+        addListener(new ClickListener(Buttons.LEFT) {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 if (dismissOnBackdrop && event.getTarget() == UiModal.this && hit(x, y, true) == UiModal.this) {
@@ -68,7 +69,7 @@ public final class UiModal extends Table {
 
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (!event.isHandled() && keycode == Input.Keys.ESCAPE) {
+                if (!event.isHandled() && keycode == Keys.ESCAPE) {
                     dismiss.run();
                 }
                 return true;

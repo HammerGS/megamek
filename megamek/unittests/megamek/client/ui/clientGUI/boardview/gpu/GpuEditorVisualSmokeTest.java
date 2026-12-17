@@ -11,7 +11,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import megamek.client.ui.boardeditor.BoardEditorSession;
@@ -20,6 +19,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -119,8 +119,8 @@ class GpuEditorVisualSmokeTest {
                             source.editorCommand(new Command(Action.UNDO), source.takeFrame().boardGeneration()); next();
                         } else if (step == 6) {
                             assertEquals("", source.editorState().theme());
-                            Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE);
-                            Gdx.input.getInputProcessor().keyUp(Input.Keys.ESCAPE);
+                            Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE);
+                            Gdx.input.getInputProcessor().keyUp(Keys.ESCAPE);
                             assertFalse(root.findActor("editor-settings").isVisible());
                             GpuBoardTestUi.category("transportation");
                             ((TextField) root.findActor("editor-search")).setText("vehicles/car"); next();

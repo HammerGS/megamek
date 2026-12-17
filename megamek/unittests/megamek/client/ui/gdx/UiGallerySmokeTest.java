@@ -13,17 +13,18 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
@@ -231,22 +232,22 @@ class UiGallerySmokeTest {
             ui.draw();
             Stage stage = ui.stage;
             assertSame(list, stage.getKeyboardFocus(), "an open popover gives its list the keyboard");
-            assertFalse(stage.keyDown(Input.Keys.ENTER), "Enter without a highlight stays with the view");
+            assertFalse(stage.keyDown(Keys.ENTER), "Enter without a highlight stays with the view");
             List<UiButton> items = List.of(first, off, second, last);
-            assertTrue(stage.keyDown(Input.Keys.DOWN));
+            assertTrue(stage.keyDown(Keys.DOWN));
             assertEquals(List.of(first), pressed(items), "Down starts at the first item");
-            stage.keyDown(Input.Keys.DOWN);
+            stage.keyDown(Keys.DOWN);
             assertEquals(List.of(second), pressed(items), "the disabled item is skipped");
-            stage.keyDown(Input.Keys.END);
+            stage.keyDown(Keys.END);
             assertEquals(List.of(last), pressed(items));
-            stage.keyDown(Input.Keys.DOWN);
+            stage.keyDown(Keys.DOWN);
             assertEquals(List.of(first), pressed(items), "Down wraps to the first item");
-            stage.keyDown(Input.Keys.UP);
+            stage.keyDown(Keys.UP);
             assertEquals(List.of(last), pressed(items), "Up wraps to the last item");
-            stage.keyDown(Input.Keys.HOME);
+            stage.keyDown(Keys.HOME);
             assertEquals(List.of(first), pressed(items));
-            assertFalse(stage.keyDown(Input.Keys.A), "other keys stay with the view");
-            assertTrue(stage.keyDown(Input.Keys.ENTER));
+            assertFalse(stage.keyDown(Keys.A), "other keys stay with the view");
+            assertTrue(stage.keyDown(Keys.ENTER));
             assertEquals(List.of("First"), chosen, "Enter chooses the highlighted item once");
             click(stage, off);
             click(stage, second);
@@ -258,7 +259,7 @@ class UiGallerySmokeTest {
             fresh.item("Never", null, null, false, false, () -> { });
             popover.content(fresh);
             assertSame(fresh, stage.getKeyboardFocus(), "new content of an open popover takes the keyboard");
-            stage.keyDown(Input.Keys.UP);
+            stage.keyDown(Keys.UP);
             assertTrue(only.isChecked(), "Up from no highlight starts at the last enabled item");
         });
     }
@@ -276,16 +277,16 @@ class UiGallerySmokeTest {
             frame.add(scroll).size(240, 200);
             place(ui.window, frame, 100, 100);
             ui.draw();
-            assertTrue(list.keyDown(Input.Keys.END));
+            assertTrue(list.keyDown(Keys.END));
             showScrolled(ui, scroll);
             assertInView(scroll, items.getLast(), "End: the last item, below the view");
-            assertTrue(list.keyDown(Input.Keys.HOME));
+            assertTrue(list.keyDown(Keys.HOME));
             showScrolled(ui, scroll);
             assertInView(scroll, items.getFirst(), "Home: the first item, above the view");
-            assertTrue(list.keyDown(Input.Keys.UP));
+            assertTrue(list.keyDown(Keys.UP));
             showScrolled(ui, scroll);
             assertInView(scroll, items.getLast(), "Up wraps to the last item, below the view");
-            assertTrue(list.keyDown(Input.Keys.DOWN));
+            assertTrue(list.keyDown(Keys.DOWN));
             showScrolled(ui, scroll);
             assertInView(scroll, items.getFirst(), "Down wraps to the first item, above the view");
         });
@@ -447,7 +448,7 @@ class UiGallerySmokeTest {
             assertEquals(height - 20, area.height, .01f, "a content taller than the window scrolls");
             assertEquals(10, area.y, .01f);
             for (int step = 0; step < 59; step++) {
-                tall.keyDown(Input.Keys.DOWN);
+                tall.keyDown(Keys.DOWN);
             }
             ui.draw();
             ScrollPane scroll = (ScrollPane) tall.getParent();
@@ -582,7 +583,7 @@ class UiGallerySmokeTest {
         list.item("Show nameplates", "Alt", false, false, true, () -> { });
         list.item("View", null, null, true, true, () -> { });
         list.item("Line of sight", "no acting unit", null, false, false, () -> { });
-        list.keyDown(Input.Keys.DOWN);
+        list.keyDown(Keys.DOWN);
         popover.add(list).growX();
         states.add(popover).width(260);
         return states;
@@ -695,7 +696,7 @@ class UiGallerySmokeTest {
     private static void holdMidDrag(Stage stage, Actor grip, float rise) {
         Vector2 from = grip.localToStageCoordinates(new Vector2(grip.getWidth() / 2, grip.getHeight() / 2));
         Vector2 press = stage.stageToScreenCoordinates(from.cpy());
-        stage.touchDown(Math.round(press.x), Math.round(press.y), 0, Input.Buttons.LEFT);
+        stage.touchDown(Math.round(press.x), Math.round(press.y), 0, Buttons.LEFT);
         for (int step = 1; step <= 6; step++) {
             Vector2 point = stage.stageToScreenCoordinates(new Vector2(from.x, from.y + rise * step / 6));
             stage.touchDragged(Math.round(point.x), Math.round(point.y), 0);
@@ -823,7 +824,7 @@ class UiGallerySmokeTest {
     private static void click(Stage stage, Actor actor) {
         Vector2 point = stage.stageToScreenCoordinates(
               actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 }

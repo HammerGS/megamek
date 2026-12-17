@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
@@ -25,6 +24,8 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.gdx.UiTree.Node;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
@@ -188,31 +189,31 @@ class UiTreeSmokeTest {
 
             // The keys, while the tree holds the keyboard focus.
             stage.setKeyboardFocus(tree);
-            key(stage, Input.Keys.UP);
+            key(stage, Keys.UP);
             assertEquals("a1x", tree.cursor());
             assertTrue(((UiButton) tree.findActor("a1x")).isOver(), "The keyboard's row shows the hover look");
-            key(stage, Input.Keys.LEFT);
+            key(stage, Keys.LEFT);
             assertEquals("a1", tree.cursor(), "Left on a leaf goes to its parent");
-            key(stage, Input.Keys.LEFT);
+            key(stage, Keys.LEFT);
             assertFalse(tree.expanded("a1"), "Left on an expanded row collapses it");
-            key(stage, Input.Keys.RIGHT);
+            key(stage, Keys.RIGHT);
             assertTrue(tree.expanded("a1"), "Right expands");
-            key(stage, Input.Keys.RIGHT);
+            key(stage, Keys.RIGHT);
             assertEquals("a1x", tree.cursor(), "Right on an expanded row goes to its first child");
-            key(stage, Input.Keys.DOWN);
-            key(stage, Input.Keys.DOWN);
+            key(stage, Keys.DOWN);
+            key(stage, Keys.DOWN);
             assertEquals("a2", tree.cursor());
             assertTrue(selections.isEmpty(), "Moving the keyboard's row selects nothing");
-            key(stage, Input.Keys.ENTER);
+            key(stage, Keys.ENTER);
             assertEquals(List.of("a2"), selections, "Enter selects as a click does");
             assertEquals("a2", tree.selected());
-            key(stage, Input.Keys.END);
+            key(stage, Keys.END);
             ui.draw();
             assertEquals("c12", tree.cursor());
             assertHit(stage, tree.findActor("c12"));
-            key(stage, Input.Keys.HOME);
+            key(stage, Keys.HOME);
             assertEquals("a", tree.cursor());
-            assertFalse(stage.keyDown(Input.Keys.Z), "Other keys stay with the view");
+            assertFalse(stage.keyDown(Keys.Z), "Other keys stay with the view");
             ui.draw();
 
             // A click selects its row, takes the keys and is heard; an action is heard and selects nothing.
@@ -290,8 +291,8 @@ class UiTreeSmokeTest {
     private static void click(Stage stage, Actor actor) {
         Vector2 screen = stage.stageToScreenCoordinates(actor.localToStageCoordinates(
               new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        stage.touchDown(Math.round(screen.x), Math.round(screen.y), 0, Input.Buttons.LEFT);
-        stage.touchUp(Math.round(screen.x), Math.round(screen.y), 0, Input.Buttons.LEFT);
+        stage.touchDown(Math.round(screen.x), Math.round(screen.y), 0, Buttons.LEFT);
+        stage.touchUp(Math.round(screen.x), Math.round(screen.y), 0, Buttons.LEFT);
     }
 
     private static void move(Stage stage, Actor actor) {
@@ -303,7 +304,7 @@ class UiTreeSmokeTest {
     }
 
     private static void key(Stage stage, int key) {
-        assertTrue(stage.keyDown(key), "The tree takes " + Input.Keys.toString(key));
+        assertTrue(stage.keyDown(key), "The tree takes key " + key);
         stage.keyUp(key);
     }
 

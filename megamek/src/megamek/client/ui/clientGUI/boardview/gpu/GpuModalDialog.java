@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Vector2;
@@ -32,6 +31,7 @@ import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Modifiers;
 import megamek.client.ui.widgets.ScrollPane;
@@ -509,16 +509,16 @@ final class GpuModalDialog implements GpuHud.Component {
                 return true;
             }
             boolean typing = event.getTarget() instanceof TextField;
-            if (key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) {
+            if (key == Keys.ENTER || key == Keys.NUMPAD_ENTER) {
                 press(request.defaultButton());
-            } else if (key == Input.Keys.TAB) {
+            } else if (key == Keys.TAB) {
                 next(Modifiers.shift() ? -1 : 1, event.getTarget());
             } else if (typing) {
                 return false;
-            } else if (list != null && (key == Input.Keys.UP || key == Input.Keys.DOWN || key == Input.Keys.HOME
-                  || key == Input.Keys.END)) {
+            } else if (list != null && (key == Keys.UP || key == Keys.DOWN || key == Keys.HOME
+                  || key == Keys.END)) {
                 list.keyDown(key);
-            } else if (key == Input.Keys.SPACE) {
+            } else if (key == Keys.SPACE) {
                 toggle();
             } else {
                 return false;

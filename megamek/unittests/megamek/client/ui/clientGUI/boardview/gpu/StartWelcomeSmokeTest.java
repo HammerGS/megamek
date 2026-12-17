@@ -8,15 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Touchable;
 import org.junit.jupiter.api.Tag;
@@ -105,7 +106,7 @@ class StartWelcomeSmokeTest {
             StartWelcome again = megaMek(ui, false, said);
             again.show(ui.stage);
             ui.draw();
-            ui.stage.keyDown(Input.Keys.ENTER);
+            ui.stage.keyDown(Keys.ENTER);
             assertEquals(List.of("acknowledged false"), said, "Enter acknowledges, the box unticked");
 
             said.clear();
@@ -113,7 +114,7 @@ class StartWelcomeSmokeTest {
             quit.show(ui.stage);
             ui.draw();
             click(ui, quit.quit());
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
             assertEquals(List.of("quit", "quit"), said, "Quit and Escape end MegaMek, as closing the Swing form did");
             ui.draw();
             ui.capture("start-welcome").dispose();
@@ -131,7 +132,7 @@ class StartWelcomeSmokeTest {
             List<String> texts = texts(welcome.dialog().layer());
             assertTrue(texts.contains("WELCOME TO MEKHQ"), "the heading, in capitals, names MekHQ: " + texts);
             assertTrue(texts(welcome.quit()).contains("QUIT MEKHQ"), "Quit names MekHQ");
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
             assertEquals(List.of("quit"), said);
         });
     }
@@ -189,8 +190,8 @@ class StartWelcomeSmokeTest {
 
     private static void clickScreen(UiTestStage ui, int x, int y) {
         ui.stage.mouseMoved(x, y);
-        ui.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(x, y, 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(x, y, 0, Buttons.LEFT);
+        ui.stage.touchUp(x, y, 0, Buttons.LEFT);
         ui.draw();
     }
 }

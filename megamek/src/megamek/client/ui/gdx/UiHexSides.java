@@ -3,7 +3,6 @@ package megamek.client.ui.gdx;
 
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
@@ -11,6 +10,7 @@ import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Label;
@@ -59,7 +59,7 @@ public final class UiHexSides extends WidgetGroup {
             @Override public boolean mouseMoved(InputEvent event, float x, float y) { hover = partAt(x, y); return true; }
             @Override public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) { hover = -1; }
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                if (button != Input.Buttons.LEFT) { return false; }
+                if (button != Buttons.LEFT) { return false; }
                 pressed = partAt(x, y);
                 return pressed >= 0;
             }

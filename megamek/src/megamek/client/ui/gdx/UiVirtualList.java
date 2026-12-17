@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
 import megamek.client.ui.widgets.Actor;
@@ -14,6 +13,7 @@ import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
@@ -147,12 +147,12 @@ public final class UiVirtualList<T> extends WidgetGroup {
             return -1;
         }
         int next = switch (keycode) {
-            case Input.Keys.UP -> (current < 0) ? count - 1 : current - 1;
-            case Input.Keys.DOWN -> current + 1;
-            case Input.Keys.HOME -> 0;
-            case Input.Keys.END -> count - 1;
-            case Input.Keys.PAGE_UP -> current - Math.max(1, page);
-            case Input.Keys.PAGE_DOWN -> Math.max(0, current) + Math.max(1, page);
+            case Keys.UP -> (current < 0) ? count - 1 : current - 1;
+            case Keys.DOWN -> current + 1;
+            case Keys.HOME -> 0;
+            case Keys.END -> count - 1;
+            case Keys.PAGE_UP -> current - Math.max(1, page);
+            case Keys.PAGE_DOWN -> Math.max(0, current) + Math.max(1, page);
             default -> current;
         };
         return Math.max(0, Math.min(count - 1, next));
@@ -228,7 +228,7 @@ public final class UiVirtualList<T> extends WidgetGroup {
         if (items.isEmpty()) {
             return false;
         }
-        if ((keycode == Input.Keys.ENTER) || (keycode == Input.Keys.NUMPAD_ENTER)) {
+        if ((keycode == Keys.ENTER) || (keycode == Keys.NUMPAD_ENTER)) {
             if (selected >= 0) {
                 onActivate.accept(items.get(selected), selected);
                 return true;
@@ -237,7 +237,7 @@ public final class UiVirtualList<T> extends WidgetGroup {
         }
         int page = (int) Math.max(1, Math.floor(viewHeight() / rowHeight) - 1);
         int next = step(selected, items.size(), keycode, page);
-        if ((next == selected) && (keycode != Input.Keys.HOME) && (keycode != Input.Keys.END)) {
+        if ((next == selected) && (keycode != Keys.HOME) && (keycode != Keys.END)) {
             return isNavigation(keycode);
         }
         select(next, true);
@@ -246,8 +246,8 @@ public final class UiVirtualList<T> extends WidgetGroup {
 
     private static boolean isNavigation(int keycode) {
         return switch (keycode) {
-            case Input.Keys.UP, Input.Keys.DOWN, Input.Keys.HOME, Input.Keys.END, Input.Keys.PAGE_UP,
-                 Input.Keys.PAGE_DOWN -> true;
+            case Keys.UP, Keys.DOWN, Keys.HOME, Keys.END, Keys.PAGE_UP,
+                 Keys.PAGE_DOWN -> true;
             default -> false;
         };
     }

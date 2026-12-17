@@ -71,6 +71,8 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.panels.phaseDisplay.DeployMinefieldDisplay;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
@@ -186,50 +188,50 @@ class GpuHudRoutingSmokeTest {
     void boardClicksFollowThePhaseAndDragsOnlyMoveTheCamera() throws Exception {
         run(routing -> {
             routing.show(SCENARIOS.get(2));
-            routing.click(EMPTY_HEX, Input.Buttons.LEFT, 0, 0);
+            routing.click(EMPTY_HEX, Buttons.LEFT, 0, 0);
             // With the surface height the pointer picked, which chooses a building's floor.
             verify(routing.moves).planTo(eq(EMPTY_HEX), eq(0), eq(false), anyFloat());
             // Ctrl pins the waypoint; Shift released before the button still turns the facing, as at its press
             // (GpuHud.leftClick).
-            routing.click(OTHER_HEX, Input.Buttons.LEFT, InputEvent.CTRL_DOWN_MASK, InputEvent.CTRL_DOWN_MASK);
+            routing.click(OTHER_HEX, Buttons.LEFT, InputEvent.CTRL_DOWN_MASK, InputEvent.CTRL_DOWN_MASK);
             verify(routing.moves).planTo(eq(OTHER_HEX), eq(0), eq(true), anyFloat());
-            routing.click(OTHER_HEX, Input.Buttons.LEFT, InputEvent.SHIFT_DOWN_MASK, 0);
+            routing.click(OTHER_HEX, Buttons.LEFT, InputEvent.SHIFT_DOWN_MASK, 0);
             verify(routing.moves).faceToward(OTHER_HEX, 0);
-            routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
+            routing.click(FOE_HEX, Buttons.LEFT, 0, 0);
             assertEquals(FOE_ID, routing.hud.state.inspected, "An enemy is inspected, never planned to");
-            routing.click(EMPTY_HEX, Input.Buttons.LEFT, InputEvent.ALT_DOWN_MASK, InputEvent.ALT_DOWN_MASK);
+            routing.click(EMPTY_HEX, Buttons.LEFT, InputEvent.ALT_DOWN_MASK, InputEvent.ALT_DOWN_MASK);
             // MegaMek's ruler on Alt (GpuBoardSource.isMeasurement), at the height the pointer shows.
             verify(routing.source).measure(eq(EMPTY_HEX), eq(InputEvent.ALT_DOWN_MASK), anyFloat());
             verify(routing.moves, times(2)).planTo(any(), anyInt(), anyBoolean(), anyFloat());
             clearInvocations(routing.moves);
-            routing.click(EMPTY_HEX, Input.Buttons.RIGHT, 0, 0);
+            routing.click(EMPTY_HEX, Buttons.RIGHT, 0, 0);
             assertTrue(shown(routing.find("context-menu-popover")), "A right click opens the context menu");
             verifyNoInteractions(routing.moves);
             routing.reset();
 
             routing.show(SCENARIOS.get(3));
-            routing.click(EMPTY_HEX, Input.Buttons.LEFT, 0, 0);
+            routing.click(EMPTY_HEX, Buttons.LEFT, 0, 0);
             verify(routing.source).hover(EMPTY_HEX, 0);
             verify(routing.source).click(EMPTY_HEX, false, 0);
             verifyNoInteractions(routing.moves);
 
             routing.show(SCENARIOS.get(6));
-            routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
+            routing.click(FOE_HEX, Buttons.LEFT, 0, 0);
             verify(routing.fire).focusTarget(TargetKey.unit(FOE_ID));
             for (Scenario unplanned : List.of(SCENARIOS.get(8), SCENARIOS.get(9))) {
                 clearInvocations(routing.source, routing.fire);
                 routing.show(unplanned);
-                routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
+                routing.click(FOE_HEX, Buttons.LEFT, 0, 0);
                 verify(routing.source).hover(FOE_HEX, 0);
                 verify(routing.source).click(FOE_HEX, false, 0);
                 verifyNoInteractions(routing.fire);
             }
             routing.show(SCENARIOS.get(11));
-            routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
+            routing.click(FOE_HEX, Buttons.LEFT, 0, 0);
             verify(routing.physical).target(FOE_ID);
             routing.show(SCENARIOS.get(4));
             clearInvocations(routing.source);
-            routing.click(OWN_HEX, Input.Buttons.LEFT, 0, 0);
+            routing.click(OWN_HEX, Buttons.LEFT, 0, 0);
             assertEquals(List.of(Entity.NONE, OWN_ID), List.of(routing.hud.state.inspected, routing.hud.state.focus()),
                   "Outside the local turn an own unit is the shown unit, not an inspected one");
             verify(routing.source, never()).selectUnit(anyInt());
@@ -240,18 +242,18 @@ class GpuHudRoutingSmokeTest {
             BoardCamera camera = routing.view.boardCamera;
             Vector3 focus = camera.focus.cpy();
             float azimuth = camera.azimuth();
-            routing.drag(EMPTY_HEX, Input.Buttons.LEFT, 0);
+            routing.drag(EMPTY_HEX, Buttons.LEFT, 0);
             verifyNoInteractions(routing.moves);
             verify(routing.source, never()).click(any(), anyBoolean(), anyInt());
             assertTrue(focus.epsilonEquals(camera.focus, .001f) && azimuth == camera.azimuth(), "A left drag");
-            routing.drag(EMPTY_HEX, Input.Buttons.RIGHT, 0);
+            routing.drag(EMPTY_HEX, Buttons.RIGHT, 0);
             assertFalse(focus.epsilonEquals(camera.focus, .001f), "A right drag pans");
             assertEquals(azimuth, camera.azimuth(), .001f);
             assertFalse(shown(routing.find("context-menu-popover")), "A drag opens no menu");
-            routing.drag(EMPTY_HEX, Input.Buttons.MIDDLE, 0);
+            routing.drag(EMPTY_HEX, Buttons.MIDDLE, 0);
             assertNotEquals(azimuth, camera.azimuth(), .001f, "A middle drag orbits");
             azimuth = camera.azimuth();
-            routing.drag(EMPTY_HEX, Input.Buttons.RIGHT, InputEvent.SHIFT_DOWN_MASK);
+            routing.drag(EMPTY_HEX, Buttons.RIGHT, InputEvent.SHIFT_DOWN_MASK);
             assertNotEquals(azimuth, camera.azimuth(), .001f, "Shift turns a right drag into an orbit");
             verifyNoInteractions(routing.moves);
 
@@ -272,7 +274,7 @@ class GpuHudRoutingSmokeTest {
             routing.wheel(overPanel);
             assertEquals(zoom, camera.camera.zoom, "Not over a panel");
             // A press on a panel belongs to it: no board click.
-            routing.touch(overPanel, Input.Buttons.LEFT, 0, 0);
+            routing.touch(overPanel, Buttons.LEFT, 0, 0);
             verifyNoInteractions(routing.moves);
             verify(routing.source, never()).hover(any(), anyInt());
         });
@@ -288,43 +290,43 @@ class GpuHudRoutingSmokeTest {
         run(routing -> {
             routing.show(SCENARIOS.get(2));
             BoardCamera camera = routing.view.boardCamera;
-            routing.key(Input.Keys.ENTER, 0);
+            routing.key(Keys.ENTER, 0);
             routing.typed('\n');
             assertTrue(routing.hud.isTextEditing(), "Enter opens the chat with the focus in its field");
-            routing.key(Input.Keys.NUM_1, 0);
+            routing.key(Keys.NUM_1, 0);
             routing.typed('1');
             TextField chat = (TextField) routing.find("chat-input");
             assertEquals("1", chat.getText(), "Only the typed digit reaches the field");
             verify(routing.moves, never()).setMode(any());
             Vector3 focus = camera.focus.cpy();
-            routing.hold(Input.Keys.W, () -> routing.advance(3, .1f));
+            routing.hold(Keys.W, () -> routing.advance(3, .1f));
             assertTrue(focus.epsilonEquals(camera.focus, .001f), "W types instead of panning");
             routing.with(InputEvent.SHIFT_DOWN_MASK, 0, 0, () -> {
-                routing.processor.keyDown(Input.Keys.W);
+                routing.processor.keyDown(Keys.W);
                 routing.advance(1, .1f);
-                routing.processor.keyUp(Input.Keys.W);
+                routing.processor.keyUp(Keys.W);
             });
             assertTrue(focus.epsilonEquals(camera.focus, .001f), "Shift+W also stays with the text field");
             verify(routing.source, never()).key(anyInt(), anyBoolean(), anyInt());
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             assertFalse(routing.hud.isTextEditing(), "Esc ends the typing");
-            routing.key(Input.Keys.NUM_1, 0);
+            routing.key(Keys.NUM_1, 0);
             verify(routing.moves).setMode(GpuMovePlan.Mode.WALK);
 
             // Help is modal (GpuHud.isModal): it holds the camera keys while open, and they work again once it closes.
             routing.hud.state.dialog = GpuHudState.Dialog.HELP;
             routing.view.render();
             float azimuth = camera.azimuth();
-            routing.hold(Input.Keys.W, () -> routing.advance(3, .1f));
-            routing.hold(Input.Keys.E, () -> routing.advance(3, .1f));
+            routing.hold(Keys.W, () -> routing.advance(3, .1f));
+            routing.hold(Keys.E, () -> routing.advance(3, .1f));
             assertTrue(focus.epsilonEquals(camera.focus, .001f), "W pans nothing with Help open");
             assertEquals(azimuth, camera.azimuth(), .001f, "nor does E turn");
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             assertEquals(GpuHudState.Dialog.NONE, routing.hud.state.dialog, "One Esc closes Help from its list");
             assertNull(routing.hud.stage.getKeyboardFocus());
-            routing.hold(Input.Keys.W, () -> routing.advance(3, .1f));
+            routing.hold(Keys.W, () -> routing.advance(3, .1f));
             assertFalse(focus.epsilonEquals(camera.focus, .001f), "W pans once Help is closed");
-            routing.hold(Input.Keys.E, () -> routing.advance(3, .1f));
+            routing.hold(Keys.E, () -> routing.advance(3, .1f));
             assertEquals(27, turned(azimuth, camera.azimuth()), .01f, "E turns 90 degrees a second while held");
 
             // A pending dialog: no key acts, no press clicks, no wheel zooms, nothing is posted but its answer.
@@ -350,8 +352,8 @@ class GpuHudRoutingSmokeTest {
             }
             routing.advance(2, .1f);
             assertTrue(routing.hud.hit(Math.round(board.x), Math.round(board.y)), "The scrim covers the board");
-            routing.touch(board, Input.Buttons.LEFT, 0, 0);
-            routing.touch(board, Input.Buttons.RIGHT, 0, 0);
+            routing.touch(board, Buttons.LEFT, 0, 0);
+            routing.touch(board, Buttons.RIGHT, 0, 0);
             routing.wheel(board);
             assertEquals(zoom, camera.camera.zoom);
             assertTrue(focus.epsilonEquals(camera.focus, .001f) && azimuth == camera.azimuth(), "The camera stays");
@@ -361,14 +363,14 @@ class GpuHudRoutingSmokeTest {
             verify(routing.source, never()).selectUnit(anyInt());
             verify(routing.source, never()).answer(anyLong(), any());
             assertFalse(shown(routing.find("context-menu-popover")));
-            routing.key(Input.Keys.DOWN, 0);
-            routing.key(Input.Keys.ENTER, 0);
+            routing.key(Keys.DOWN, 0);
+            routing.key(Keys.ENTER, 0);
             verify(routing.source).answer(41, new DialogAnswer(0, List.of(1), null, false, List.of()));
             DialogRequest again = new DialogRequest(42, DialogKind.MESSAGE, "Confirm", "Continue?", false,
                   List.of("Yes", "No"), 0, 1, List.of(), List.of(), "", false, "", null, null, List.of());
             routing.dialog.set(again);
             routing.view.render();
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             verify(routing.source).answer(42, DialogAnswer.cancelled(again));
             verify(routing.source, never()).key(anyInt(), anyBoolean(), anyInt());
         });
@@ -401,10 +403,10 @@ class GpuHudRoutingSmokeTest {
             BoardCamera camera = routing.view.boardCamera;
             Vector3 focus = camera.focus.cpy();
             clearInvocations(routing.source, routing.moves);
-            routing.key(Input.Keys.NUM_1, 0);
-            routing.key(Input.Keys.F, 0);
-            routing.key(Input.Keys.DEL, 0);
-            routing.hold(Input.Keys.W, () -> routing.advance(3, .1f));
+            routing.key(Keys.NUM_1, 0);
+            routing.key(Keys.F, 0);
+            routing.key(Keys.BACKSPACE, 0);
+            routing.hold(Keys.W, () -> routing.advance(3, .1f));
             assertTrue(focus.epsilonEquals(camera.focus, .001f));
             verifyNoInteractions(routing.moves);
             verify(routing.source, never()).key(anyInt(), anyBoolean(), anyInt());
@@ -413,7 +415,7 @@ class GpuHudRoutingSmokeTest {
             // The same outside click dismisses the card and reaches the board's normal movement handler.
             Coords picked = routing.pick(Math.round(board.x), Math.round(board.y));
             assertNotNull(picked);
-            routing.touch(board, Input.Buttons.LEFT, 0, 0);
+            routing.touch(board, Buttons.LEFT, 0, 0);
             assertFalse(shown(routing.find("dock-confirm")));
             verify(routing.moves).planTo(eq(picked), eq(0), eq(false), anyFloat());
 
@@ -432,16 +434,16 @@ class GpuHudRoutingSmokeTest {
             verify(routing.moves, never()).holdAll();
 
             routing.press(trigger);
-            routing.key(Input.Keys.ENTER, 0);
+            routing.key(Keys.ENTER, 0);
             assertFalse(shown(routing.find("dock-confirm")), "Enter initially cancels");
             routing.press(trigger);
-            routing.key(Input.Keys.TAB, InputEvent.SHIFT_DOWN_MASK);
+            routing.key(Keys.TAB, InputEvent.SHIFT_DOWN_MASK);
             assertSame(routing.find("dock-confirm-yes"), routing.hud.stage.getKeyboardFocus());
-            routing.key(Input.Keys.ENTER, 0);
+            routing.key(Keys.ENTER, 0);
             verify(routing.moves).holdAll();
             assertFalse(shown(routing.find("dock-confirm")));
             routing.press(trigger);
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             assertFalse(shown(routing.find("dock-confirm")));
             verify(routing.moves, never()).clearRoute();
             verify(routing.moves).holdAll();
@@ -466,9 +468,9 @@ class GpuHudRoutingSmokeTest {
             assertNull(field(routing.view, "scene"), "No board was drawn");
             assertTrue(shown(routing.find("modal-dialog")), "The dialog shows without a board");
             routing.capture("i1a1-modal-without-board");
-            routing.key(Input.Keys.ENTER, 0);
+            routing.key(Keys.ENTER, 0);
             routing.view.render();
-            routing.key(Input.Keys.ENTER, 0);
+            routing.key(Keys.ENTER, 0);
             verify(routing.source, times(1)).answer(eq(61L), any());
             routing.dialog.set(null);
             routing.view.render();
@@ -496,12 +498,12 @@ class GpuHudRoutingSmokeTest {
                 assertFalse(routing.hud.hit(x, y), "No panel at " + x + ", " + y);
                 Coords picked = routing.pick(x, y);
                 assertNotNull(picked, "The board reaches the window's edge at " + y);
-                routing.touch(new Vector3(x, y, 0), Input.Buttons.LEFT, 0, 0);
+                routing.touch(new Vector3(x, y, 0), Buttons.LEFT, 0, 0);
                 verify(routing.moves).planTo(eq(picked), eq(0), eq(false), anyFloat());
             }
 
             float azimuth = camera.azimuth();
-            routing.hold(Input.Keys.Q, () -> routing.advance(3, .1f));
+            routing.hold(Keys.Q, () -> routing.advance(3, .1f));
             assertEquals(-27, turned(azimuth, camera.azimuth()), .01f, "Q turns 90 degrees a second while held");
             azimuth = camera.azimuth();
             routing.advance(2, .1f);
@@ -509,7 +511,7 @@ class GpuHudRoutingSmokeTest {
             routing.view.setTacticalView(true);
             routing.view.render();
             azimuth = camera.azimuth();
-            routing.hold(Input.Keys.Q, () -> routing.advance(3, .1f));
+            routing.hold(Keys.Q, () -> routing.advance(3, .1f));
             assertEquals(-27, turned(azimuth, camera.azimuth()), .01f,
                   "Q turns at the same speed in the Tactical View");
             azimuth = camera.azimuth();
@@ -577,7 +579,7 @@ class GpuHudRoutingSmokeTest {
                             UiTestStage.capture("i1a1-cargo-prompt", Gdx.graphics.getBackBufferWidth(),
                                   Gdx.graphics.getBackBufferHeight()).dispose();
                             InputProcessor processor = Gdx.input.getInputProcessor();
-                            for (int key : new int[] { Input.Keys.DOWN, Input.Keys.ENTER }) {
+                            for (int key : new int[] { Keys.DOWN, Keys.ENTER }) {
                                 processor.keyDown(key);
                                 processor.keyUp(key);
                             }
@@ -704,8 +706,8 @@ class GpuHudRoutingSmokeTest {
     /** A left press and release at a window point (y down) through the view's input. */
     private static void press(GpuBattleView view, int x, int y) {
         InputProcessor processor = Gdx.input.getInputProcessor();
-        processor.touchDown(x, y, 0, Input.Buttons.LEFT);
-        processor.touchUp(x, y, 0, Input.Buttons.LEFT);
+        processor.touchDown(x, y, 0, Buttons.LEFT);
+        processor.touchUp(x, y, 0, Buttons.LEFT);
         view.render();
     }
 
@@ -753,13 +755,13 @@ class GpuHudRoutingSmokeTest {
                 routing.view.render();
                 assertSelected(routing, OTHER_OWN_ID, scenario + ", a later capture");
 
-                routing.click(OWN_HEX, Input.Buttons.LEFT, 0, 0);
+                routing.click(OWN_HEX, Buttons.LEFT, 0, 0);
                 routing.view.render();
                 assertSelected(routing, OWN_ID, scenario + ", board click");
                 verify(routing.source, never()).selectUnit(anyInt());
                 verify(routing.fire, never()).selectUnit(anyInt());
 
-                routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
+                routing.click(FOE_HEX, Buttons.LEFT, 0, 0);
                 assertEquals(FOE_ID, state.inspected, scenario + ": an enemy is inspected");
                 assertEquals(OWN_ID, state.focus());
             }
@@ -820,13 +822,13 @@ class GpuHudRoutingSmokeTest {
                 assertEquals(0, highlight(routing, OWN_ID), scenario + ": no row");
                 clearInvocations(routing.source, routing.moves, routing.fire);
 
-                routing.click(EMPTY_HEX, Input.Buttons.LEFT, 0, 0);
-                routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
+                routing.click(EMPTY_HEX, Buttons.LEFT, 0, 0);
+                routing.click(FOE_HEX, Buttons.LEFT, 0, 0);
                 routing.view.render();
                 assertEquals(FOE_ID, state.inspected, scenario + ": an enemy is inspected");
                 assertFalse(shown(routing.find("dock-main")), scenario + ": and the selection stays cleared");
                 assertEquals(Handler.CAMERA,
-                      routing.press(new Key(Input.Keys.A, KeyEvent.VK_A, InputEvent.SHIFT_DOWN_MASK, Set.of())),
+                      routing.press(new Key(Keys.A, KeyEvent.VK_A, InputEvent.SHIFT_DOWN_MASK, Set.of())),
                       scenario + ": Shift+A pans even with no unit selected");
                 for (KeyCommandBind bind : List.of(KeyCommandBind.DONE, KeyCommandBind.TURN_LEFT,
                       KeyCommandBind.UNDO_LAST_STEP, KeyCommandBind.FIRE, KeyCommandBind.NEXT_TARGET,
@@ -841,7 +843,7 @@ class GpuHudRoutingSmokeTest {
                 verify(routing.fire, never()).selectUnit(anyInt());
                 verify(routing.fire, never()).focusTarget(any(TargetKey.class));
 
-                routing.click(OWN_HEX, Input.Buttons.LEFT, 0, 0);
+                routing.click(OWN_HEX, Buttons.LEFT, 0, 0);
                 routing.view.render();
                 if (scenario.phase().isFiring()) {
                     verify(routing.fire).selectUnit(OWN_ID);
@@ -896,21 +898,21 @@ class GpuHudRoutingSmokeTest {
 
                 // Board clicks: the other friendly unit picked in the list, then the enemy, then the Atlas.
                 routing.press(routing.find("forces-unit-" + OTHER_OWN_ID));
-                routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
+                routing.click(FOE_HEX, Buttons.LEFT, 0, 0);
                 routing.view.render();
                 assertHighlighted(routing, FOE_ID, scenario + ": the enemy clicked on the board");
-                routing.click(OWN_HEX, Input.Buttons.LEFT, 0, 0);
+                routing.click(OWN_HEX, Buttons.LEFT, 0, 0);
                 routing.view.render();
                 assertHighlighted(routing, OWN_ID, scenario + ": the Atlas clicked on the board");
 
                 // The board-clicked enemy again: still no friendly row.
-                routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
+                routing.click(FOE_HEX, Buttons.LEFT, 0, 0);
                 routing.view.render();
                 assertHighlighted(routing, FOE_ID, scenario + ": the enemy clicked again");
                 if (scenario.phase() == GamePhase.INITIATIVE) {
                     routing.capture("ux2-highlight-initiative-enemy");
                 }
-                routing.key(Input.Keys.ESCAPE, 0);
+                routing.key(Keys.ESCAPE, 0);
                 routing.view.render();
                 assertEquals(Entity.NONE, state.inspected, scenario + ": Esc ends the inspection");
                 assertHighlighted(routing, OWN_ID, scenario + ": the focus again");
@@ -1018,7 +1020,7 @@ class GpuHudRoutingSmokeTest {
             assertEquals(GpuHudState.Dialog.MENU, state.dialog, "the Menu utility opens the Menu");
             routing.choose(menu, Messages.getString("GpuBoard.hud.players.title"));
             assertEquals(GpuHudState.Dialog.PLAYERS, state.dialog, "Players opens the Players panel");
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             routing.view.render();
 
             routing.press(routing.find("utility-menu"));
@@ -1029,11 +1031,11 @@ class GpuHudRoutingSmokeTest {
             routing.press(routing.find(ClientGUI.VIEW_TOGGLE_SHOW_OBJECTS));
             routing.view.render();
             assertEquals(GpuHudState.Dialog.MENU, state.dialog, "a switch keeps the Menu open");
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             routing.view.render();
             assertEquals(GpuHudState.Dialog.MENU, state.dialog, "Esc on a page goes back");
             assertNull(routing.find(GpuGameMenu.BACK), "to the first page");
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             routing.view.render();
             assertEquals(GpuHudState.Dialog.NONE, state.dialog, "and Esc there closes the Menu");
             routing.press(routing.find("utility-menu"));
@@ -1041,8 +1043,8 @@ class GpuHudRoutingSmokeTest {
             routing.view.render();
             routing.press(routing.find(ClientGUI.VIEW_TOGGLE_SHOW_OBJECTS));
             routing.view.render();
-            routing.key(Input.Keys.ESCAPE, 0);
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             routing.view.render();
             SwingUtilities.invokeAndWait(() -> { });
             assertEquals(List.of(ClientGUI.VIEW_TOGGLE_SHOW_OBJECTS, ClientGUI.VIEW_TOGGLE_SHOW_OBJECTS), ran,
@@ -1050,14 +1052,14 @@ class GpuHudRoutingSmokeTest {
             // One Esc closes each dialog from the focus inside it.
             routing.press(routing.find("utility-menu"));
             assertTrue(routing.hud.stage.getKeyboardFocus().isDescendantOf(menu), "the Menu's list has the focus");
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             assertEquals(GpuHudState.Dialog.NONE, state.dialog, "one Esc closes the Menu");
             assertNull(routing.hud.stage.getKeyboardFocus());
-            routing.key(Input.Keys.G, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+            routing.key(Keys.G, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
             routing.view.render();
             assertEquals(GpuHudState.Dialog.PLAYERS, state.dialog);
             assertTrue(routing.hud.stage.getKeyboardFocus().isDescendantOf(routing.find("players-panel")));
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             assertEquals(GpuHudState.Dialog.NONE, state.dialog, "one Esc closes the Players panel");
             // The next frame lays out the closed dialog's backdrop, which takes presses until then.
             routing.view.render();
@@ -1072,7 +1074,7 @@ class GpuHudRoutingSmokeTest {
             Actor choices = routing.find("tuning-choices");
             assertTrue(shown(choices), "the pressure's choices");
             assertTrue(routing.hud.stage.getKeyboardFocus().isDescendantOf(choices));
-            routing.key(Input.Keys.ESCAPE, 0);
+            routing.key(Keys.ESCAPE, 0);
             routing.view.render();
             assertEquals(GpuHudState.Dialog.NONE, state.dialog, "one Esc closes the Tuning panel");
             assertFalse(shown(choices), "with its choices");
@@ -1092,7 +1094,7 @@ class GpuHudRoutingSmokeTest {
             GpuHudState state = routing.hud.state;
             routing.show(SCENARIOS.get(6));
             state.armedWeapon = 4;
-            routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
+            routing.click(FOE_HEX, Buttons.LEFT, 0, 0);
             verify(routing.fire).focusTarget(TargetKey.unit(FOE_ID));
             verify(routing.fire).assign(4, TargetKey.unit(FOE_ID));
             assertEquals(-1, state.armedWeapon, "the armed weapon is used once");
@@ -1101,13 +1103,13 @@ class GpuHudRoutingSmokeTest {
                   GpuHudFixtures.unit(OWN_ID, OWN, true, true),
                   GpuHudFixtures.unit(FOE_ID, ENEMY, false, false, 1, true)), GpuHudData.EMPTY));
             state.armedWeapon = 4;
-            routing.click(FOE_HEX, Input.Buttons.LEFT, 0, 0);
+            routing.click(FOE_HEX, Buttons.LEFT, 0, 0);
             verify(routing.fire).focusTarget(TargetKey.unit(FOE_ID));
             verify(routing.fire, never()).assign(anyInt(), any(TargetKey.class));
             assertEquals(4, state.armedWeapon, "a sensor contact leaves the weapon armed");
 
             routing.show(SCENARIOS.get(4));
-            routing.click(FOE_HEX, Input.Buttons.RIGHT, 0, 0);
+            routing.click(FOE_HEX, Buttons.RIGHT, 0, 0);
             Actor popover = routing.find("context-menu-popover");
             assertTrue(shown(popover), "the enemy's menu");
             // Its actions are MegaMek's map menu, which the source captures for the clicked unit (GpuContextMenu).
@@ -1228,7 +1230,7 @@ class GpuHudRoutingSmokeTest {
         byKey.forEach((key, binds) -> {
             int gdx = gdxKey(key.get(0));
             // Num Lock decides whether the keypad's navigation keys exist; GpuKeyboardTest covers both states.
-            if (gdx != Input.Keys.UNKNOWN) {
+            if (gdx != Keys.UNKNOWN) {
                 keys.add(new Key(gdx, key.get(0), key.get(1), binds));
             }
         });
@@ -1236,12 +1238,12 @@ class GpuHudRoutingSmokeTest {
     }
 
     private static int gdxKey(int awt) {
-        for (int key = 1; key <= Input.Keys.MAX_KEYCODE; key++) {
+        for (int key = 1; key <= Keys.MAX_KEYCODE; key++) {
             if (GpuBattleView.awtKey(key) == awt) {
                 return key;
             }
         }
-        return Input.Keys.UNKNOWN;
+        return Keys.UNKNOWN;
     }
 
     /** A modifier key reports its own mask while it is down, as GLFW input does (W0.2b). */
@@ -1408,7 +1410,7 @@ class GpuHudRoutingSmokeTest {
 
         /** A left press and release on an actor's centre through the view's input, then a frame. */
         void press(Actor actor) throws Exception {
-            touch(screen(actor), Input.Buttons.LEFT, 0, 0);
+            touch(screen(actor), Buttons.LEFT, 0, 0);
             view.render();
         }
 
@@ -1616,10 +1618,10 @@ class GpuHudRoutingSmokeTest {
             when(keyboard.getY()).thenReturn(y);
             boolean control = (modifiers & InputEvent.CTRL_DOWN_MASK) != 0;
             boolean shift = (modifiers & InputEvent.SHIFT_DOWN_MASK) != 0;
-            when(keyboard.isKeyPressed(Input.Keys.CONTROL_LEFT)).thenReturn(control);
-            when(keyboard.isKeyPressed(Input.Keys.SHIFT_LEFT)).thenReturn(shift);
-            when(keyboard.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
-            when(keyboard.isKeyPressed(Input.Keys.SYM)).thenReturn((modifiers & InputEvent.META_DOWN_MASK) != 0);
+            when(keyboard.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn(control);
+            when(keyboard.isKeyPressed(Keys.SHIFT_LEFT)).thenReturn(shift);
+            when(keyboard.isKeyPressed(Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
+            when(keyboard.isKeyPressed(Keys.SYM)).thenReturn((modifiers & InputEvent.META_DOWN_MASK) != 0);
             Gdx.input = keyboard;
             try {
                 body.run();

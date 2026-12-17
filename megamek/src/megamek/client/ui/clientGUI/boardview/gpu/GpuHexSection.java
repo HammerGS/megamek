@@ -10,7 +10,6 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
@@ -32,8 +31,10 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiNumber;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.board.BoardDecoration;
@@ -176,7 +177,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
                 if (pointer == -1 && (toActor == null || !toActor.isDescendantOf(GpuHexSection.this))) { hover(List.of()); ghost = null; }
             }
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                return button == Input.Buttons.LEFT && press(x, y);
+                return button == Buttons.LEFT && press(x, y);
             }
             @Override public void touchDragged(InputEvent event, float x, float y, int pointer) { dragTo(y); }
             @Override public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
@@ -225,7 +226,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         return object != null && snapshot.tool() == BoardEditorSession.Tool.PAINT && !megamek.common.board.RailRoute.isRoute(object);
     }
 
-    private static boolean ctrl() { return Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT); }
+    private static boolean ctrl() { return Gdx.input.isKeyPressed(Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT); }
 
     private Level level(String key) {
         return snapshot.levels().stream().filter(level -> level.key().equals(key)).findFirst().orElse(null);

@@ -33,6 +33,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.ScreenUtils;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -89,7 +90,7 @@ class GpuHoverRingSmokeTest {
                 camera.setPerspective(perspective);
                 for (boolean editor : List.of(false, true)) {
                     when(source.isEditor()).thenReturn(editor);
-                    when(Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)).thenReturn(editor);
+                    when(Gdx.input.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn(editor);
                     target.begin();
                     try {
                         Gdx.gl.glDepthMask(true);

@@ -26,8 +26,6 @@ import java.awt.Window;
 import java.awt.event.InputEvent;
 import java.io.File;
 import java.nio.file.Files;
-import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -71,6 +69,8 @@ import megamek.client.ui.panels.WaitingForServerPanel;
 import megamek.client.ui.panels.phaseDisplay.lobby.LobbyBoardPreviews;
 import megamek.client.ui.panels.phaseDisplay.lobby.LobbyServices;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.common.Configuration;
 import megamek.common.Hex;
@@ -185,7 +185,7 @@ class GpuBoardWindowSmokeTest {
         var processor = Gdx.input.getInputProcessor();
         Input original = Gdx.input;
         Input keys = mock(Input.class);
-        when(keys.isKeyPressed(Input.Keys.SHIFT_LEFT)).thenReturn((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
+        when(keys.isKeyPressed(Keys.SHIFT_LEFT)).thenReturn((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
         Gdx.input = keys;
         try {
             processor.touchDown(Math.round(point.x), Math.round(point.y), 0, button);
@@ -290,8 +290,8 @@ class GpuBoardWindowSmokeTest {
             input(() -> editorWheel(first, true, true, -.4f, -.6f));
             assertEquals(1, GpuTestSupport.onSwing(() -> editor.board().getHex(first).getLevel()));
             input(() -> {
-                assertCameraDrag(Input.Buttons.RIGHT, false, false);
-                assertCameraDrag(Input.Buttons.MIDDLE, false, true);
+                assertCameraDrag(Buttons.RIGHT, false, false);
+                assertCameraDrag(Buttons.MIDDLE, false, true);
             });
             long generation = source.takeFrame().boardGeneration();
             GpuTestSupport.onSwing(() -> { editor.save(file); editor.open(file); source.refresh(); return null; });
@@ -316,7 +316,7 @@ class GpuBoardWindowSmokeTest {
         Vector3 focus = camera.focus.cpy();
         Input original = Gdx.input;
         Input keyboard = mock(Input.class);
-        when(keyboard.isKeyPressed(Input.Keys.SHIFT_LEFT)).thenReturn(shift);
+        when(keyboard.isKeyPressed(Keys.SHIFT_LEFT)).thenReturn(shift);
         Gdx.input = keyboard;
         try {
             int x = Gdx.graphics.getWidth() / 3, y = Gdx.graphics.getHeight() / 2;
@@ -347,14 +347,14 @@ class GpuBoardWindowSmokeTest {
               : ((GpuBattleView) GpuHost.sceneListener()).screenPosition(coords);
         when(pointer.getX()).thenReturn(Math.round(screen.x));
         when(pointer.getY()).thenReturn(Math.round(screen.y));
-        when(pointer.isKeyPressed(Input.Keys.CONTROL_LEFT)).thenReturn(control);
+        when(pointer.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn(control);
         Gdx.input = pointer;
         try {
             for (float amount : amounts) {
                 original.getInputProcessor().scrolled(0, amount);
             }
             if (release) {
-                original.getInputProcessor().keyUp(Input.Keys.CONTROL_LEFT);
+                original.getInputProcessor().keyUp(Keys.CONTROL_LEFT);
             }
         } finally {
             Gdx.input = original;
@@ -366,9 +366,9 @@ class GpuBoardWindowSmokeTest {
         Input original = Gdx.input;
         Input keyboard = mock(Input.class);
         when(keyboard.getInputProcessor()).thenReturn(original.getInputProcessor());
-        when(keyboard.isKeyPressed(Input.Keys.SHIFT_LEFT)).thenReturn((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
-        when(keyboard.isKeyPressed(Input.Keys.CONTROL_LEFT)).thenReturn((modifiers & InputEvent.CTRL_DOWN_MASK) != 0);
-        when(keyboard.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.SHIFT_LEFT)).thenReturn((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn((modifiers & InputEvent.CTRL_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
         Gdx.input = keyboard;
         try {
             GpuBattleView battle = (GpuBattleView) GpuHost.sceneListener();
@@ -381,14 +381,14 @@ class GpuBoardWindowSmokeTest {
                 var stagePoint = stage.screenToStageCoordinates(new com.badlogic.gdx.math.Vector2(screen.x, screen.y));
                 assertNull(stage.hit(stagePoint.x, stagePoint.y, true), "Paint gesture must reach the board at " + coords);
                 if (last == null) {
-                    original.getInputProcessor().touchDown(screen.x, screen.y, 0, Input.Buttons.LEFT);
+                    original.getInputProcessor().touchDown(screen.x, screen.y, 0, Buttons.LEFT);
                 } else {
                     original.getInputProcessor().touchDragged(screen.x, screen.y, 0);
                 }
                 last = screen;
             }
             original.getInputProcessor().touchUp(releaseOverToolbar ? 10 : last.x,
-                  releaseOverToolbar ? 10 : last.y, 0, Input.Buttons.LEFT);
+                  releaseOverToolbar ? 10 : last.y, 0, Buttons.LEFT);
         } finally {
             Gdx.input = original;
         }
@@ -1134,8 +1134,8 @@ class GpuBoardWindowSmokeTest {
                 input(() -> GpuBoardTestUi.click("utility-menu"));
                 input(() -> GpuBoardTestUi.click("GpuBoard.hud.menu.game"));
                 captureMenu("menu-game.png");
-                input(() -> Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE));
-                input(() -> Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE));
+                input(() -> Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE));
+                input(() -> Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE));
                 input(() -> GpuBoardTestUi.click("utility-menu"));
                 input(() -> GpuBoardTestUi.click("GpuBoard.hud.menu.display"));
                 captureMenu("menu-display.png");
@@ -1150,8 +1150,8 @@ class GpuBoardWindowSmokeTest {
                     }
                     return null;
                 });
-                input(() -> Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE));
-                input(() -> Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE));
+                input(() -> Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE));
+                input(() -> Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE));
                 // Renderer offers only the 3D board's graphics.
                 assertTrue(GpuTestSupport.onSwing(() -> ui.gpuChoice().isSelected()), "Renderer shows the 3D board's graphics");
                 GpuTestSupport.onSwing(() -> {

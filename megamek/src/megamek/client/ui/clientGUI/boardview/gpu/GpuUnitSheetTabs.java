@@ -17,7 +17,6 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Align;
@@ -37,12 +36,14 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Modifiers;
 import megamek.client.ui.widgets.Table;
@@ -1015,7 +1016,7 @@ final class GpuUnitSheetTabs implements Disposable {
             @Override
             public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
                 String picked = doll.pick(x, y);
-                if (picked != null && button == Input.Buttons.LEFT) {
+                if (picked != null && button == Buttons.LEFT) {
                     jump(picked);
                     return true;
                 }
@@ -2040,7 +2041,7 @@ final class GpuUnitSheetTabs implements Disposable {
     boolean key(int keycode) {
         if (tab == SheetTab.WEAPONS && !weaponOrder.isEmpty()) {
             boolean alt = Modifiers.alt();
-            int delta = keycode == Input.Keys.UP ? -1 : keycode == Input.Keys.DOWN ? 1 : 0;
+            int delta = keycode == Keys.UP ? -1 : keycode == Keys.DOWN ? 1 : 0;
             int at = weaponOrder.stream().map(GpuUnitRecord.RecordWeapon::eqNum).toList().indexOf(selectedWeapon);
             if (alt && delta != 0 && at >= 0 && control(GpuUnitRecord.WEAPON_ORDER) != null) {
                 // The row flies there; the weapon keeps the selection.
@@ -2058,9 +2059,9 @@ final class GpuUnitSheetTabs implements Disposable {
             }
         } else if (tab == SheetTab.ARMOR && !dollOrder.isEmpty()) {
             // The focused doll: Left and Right step through the locations, Enter or Space opens one as a click does.
-            if (keycode == Input.Keys.LEFT || keycode == Input.Keys.RIGHT) {
+            if (keycode == Keys.LEFT || keycode == Keys.RIGHT) {
                 int at = dollOrder.indexOf(state.selectedLocation);
-                int step = keycode == Input.Keys.LEFT ? -1 : 1;
+                int step = keycode == Keys.LEFT ? -1 : 1;
                 state.selectedLocation = dollOrder.get(at < 0 ? 0 : Math.floorMod(at + step, dollOrder.size()));
                 return true;
             } else if (open(keycode) && !state.selectedLocation.isEmpty()) {
@@ -2069,15 +2070,15 @@ final class GpuUnitSheetTabs implements Disposable {
             }
         } else if (tab == SheetTab.SYSTEMS && !slotOrder.isEmpty()) {
             int at = Math.max(0, slotOrder.indexOf(selectedSlot));
-            if (keycode == Input.Keys.UP || keycode == Input.Keys.DOWN) {
-                selectedSlot = slotOrder.get(Math.clamp(at + (keycode == Input.Keys.UP ? -1 : 1), 0,
+            if (keycode == Keys.UP || keycode == Keys.DOWN) {
+                selectedSlot = slotOrder.get(Math.clamp(at + (keycode == Keys.UP ? -1 : 1), 0,
                       slotOrder.size() - 1));
                 return true;
-            } else if (keycode == Input.Keys.LEFT || keycode == Input.Keys.RIGHT) {
+            } else if (keycode == Keys.LEFT || keycode == Keys.RIGHT) {
                 String location = slotOrder.get(at).location();
                 List<String> locations = slotOrder.stream().map(GpuCriticalTable.SlotKey::location).distinct()
                       .toList();
-                int next = Math.floorMod(locations.indexOf(location) + (keycode == Input.Keys.LEFT ? -1 : 1),
+                int next = Math.floorMod(locations.indexOf(location) + (keycode == Keys.LEFT ? -1 : 1),
                       locations.size());
                 selectedSlot = slotOrder.stream().filter(key -> key.location().equals(locations.get(next)))
                       .findFirst().orElse(selectedSlot);
@@ -2111,7 +2112,7 @@ final class GpuUnitSheetTabs implements Disposable {
     }
 
     private static boolean open(int keycode) {
-        return keycode == Input.Keys.ENTER || keycode == Input.Keys.NUMPAD_ENTER || keycode == Input.Keys.SPACE;
+        return keycode == Keys.ENTER || keycode == Keys.NUMPAD_ENTER || keycode == Keys.SPACE;
     }
 
     /** The drawn line of a critical slot, found by its name, as the anchor of its popover; null when not drawn. */

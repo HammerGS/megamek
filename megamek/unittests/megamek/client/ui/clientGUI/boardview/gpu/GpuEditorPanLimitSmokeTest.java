@@ -11,11 +11,11 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.widgets.Buttons;
 import megamek.common.board.Board;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -98,7 +98,7 @@ class GpuEditorPanLimitSmokeTest {
         InputProcessor input = Gdx.input.getInputProcessor();
         Vector3 anchor = camera.focus.cpy();
         Vector3 start = camera.camera.project(anchor.cpy(), 0, 0, camera.camera.viewportWidth, camera.camera.viewportHeight);
-        assertTrue(input.touchDown(x, y, 0, Input.Buttons.RIGHT), "The press lands on the board between the panels");
+        assertTrue(input.touchDown(x, y, 0, Buttons.RIGHT), "The press lands on the board between the panels");
         try {
             for (int step = 0; step < steps; step++) {
                 x += dx;
@@ -106,7 +106,7 @@ class GpuEditorPanLimitSmokeTest {
                 assertTrue(input.touchDragged(x, y, 0));
             }
         } finally {
-            input.touchUp(x, y, 0, Input.Buttons.RIGHT);
+            input.touchUp(x, y, 0, Buttons.RIGHT);
         }
         return camera.camera.project(anchor, 0, 0, camera.camera.viewportWidth, camera.camera.viewportHeight).sub(start);
     }

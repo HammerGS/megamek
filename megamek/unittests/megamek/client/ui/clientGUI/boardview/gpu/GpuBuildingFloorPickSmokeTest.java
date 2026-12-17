@@ -13,11 +13,11 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.widgets.Buttons;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -218,8 +218,8 @@ class GpuBuildingFloorPickSmokeTest {
         hud.state.clearSelection();
         assertEquals(Entity.NONE, hud.state.cardUnit());
         GpuBoardTestUi.withModifiers(0, () -> {
-            Gdx.input.getInputProcessor().touchDown(x, y, 0, Input.Buttons.LEFT);
-            Gdx.input.getInputProcessor().touchUp(x, y, 0, Input.Buttons.LEFT);
+            Gdx.input.getInputProcessor().touchDown(x, y, 0, Buttons.LEFT);
+            Gdx.input.getInputProcessor().touchUp(x, y, 0, Buttons.LEFT);
         });
         assertEquals(unitId, hud.state.cardUnit(), "A real board click selects the unit");
     }

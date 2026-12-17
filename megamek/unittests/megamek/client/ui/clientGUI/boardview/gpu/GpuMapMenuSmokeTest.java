@@ -18,12 +18,13 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -82,7 +83,7 @@ class GpuMapMenuSmokeTest {
                         if (editing) {
                             GpuBoardTestUi.click("editor-settings-button"); settle(view, source);
                             assertTrue(GpuBoardTestUi.shown(stage.getRoot().findActor("editor-settings")));
-                            press(Input.Keys.ESCAPE); settle(view, source);
+                            press(Keys.ESCAPE); settle(view, source);
                         }
                         GpuBoardTestUi.click("utility-menu"); settle(view, source);
                         Actor panel = stage.getRoot().findActor("menu-panel");
@@ -102,12 +103,12 @@ class GpuMapMenuSmokeTest {
                         assertTrue(stage.hit(center.x, center.y, true).isDescendantOf(panel), "Menu must be above editor panels");
                         float zoom = view.boardCamera.camera.zoom;
                         var tool = source.editorState() == null ? null : source.editorState().tool();
-                        press(Input.Keys.C); press(Input.Keys.Z); settle(view, source);
+                        press(Keys.C); press(Keys.Z); settle(view, source);
                         assertEquals(zoom, view.boardCamera.camera.zoom, "Menu blocks camera shortcuts");
                         if (editing) { assertEquals(tool, source.editorState().tool(), "Menu blocks editor tool shortcuts"); }
                         GpuBoardTestUi.capture(new File(output, editing ? "editor-menu.png" : "preview-menu.png"));
 
-                        press(Input.Keys.ESCAPE); settle(view, source);
+                        press(Keys.ESCAPE); settle(view, source);
                         assertFalse(GpuBoardTestUi.shown(panel));
                         assertFalse(menu.isChecked());
                         checkViewMenu(view, source, editing, output);
@@ -128,8 +129,8 @@ class GpuMapMenuSmokeTest {
                         assertEquals(modal, stage.hit(1, 1, true), "Backdrop intercepts board presses");
                         Vector2 outside = stage.stageToScreenCoordinates(new Vector2(1, 1));
                         var input = Gdx.input.getInputProcessor();
-                        input.touchDown((int) outside.x, (int) outside.y, 0, Input.Buttons.LEFT);
-                        input.touchUp((int) outside.x, (int) outside.y, 0, Input.Buttons.LEFT);
+                        input.touchDown((int) outside.x, (int) outside.y, 0, Buttons.LEFT);
+                        input.touchUp((int) outside.x, (int) outside.y, 0, Buttons.LEFT);
                         settle(view, source);
                         assertFalse(GpuBoardTestUi.shown(panel), "Backdrop dismisses the menu");
                         if (editing) {
@@ -139,7 +140,7 @@ class GpuMapMenuSmokeTest {
                             assertFalse(source.editorState().dirty(), "Menu saves through the existing document command");
                         }
                         GpuBoardTestUi.click("utility-menu"); settle(view, source);
-                        press(Input.Keys.END); press(Input.Keys.ENTER); settle(view, source);
+                        press(Keys.END); press(Keys.ENTER); settle(view, source);
                         assertEquals(1, closes.get(), "Keyboard selection dispatches the existing close handler once");
                         assertFalse(GpuBoardTestUi.shown(panel));
                     } catch (Throwable error) { failure.set(error); }
@@ -174,7 +175,7 @@ class GpuMapMenuSmokeTest {
 
         // Restore the compact root menu before the remaining modal/document/close checks.
         GpuBoardTestUi.click("/view"); settle(view, source);
-        press(Input.Keys.ESCAPE); settle(view, source);
+        press(Keys.ESCAPE); settle(view, source);
     }
 
     /**
@@ -201,7 +202,7 @@ class GpuMapMenuSmokeTest {
         }
         assertTrue(texts.contains("C"), "The Paint tool's key");
         GpuBoardTestUi.capture(new File(output, "editor-help.png"));
-        press(Input.Keys.ESCAPE); settle(view, source);
+        press(Keys.ESCAPE); settle(view, source);
         assertFalse(GpuBoardTestUi.shown(help));
 
         GpuBoardTestUi.click("utility-menu"); settle(view, source);
@@ -215,7 +216,7 @@ class GpuMapMenuSmokeTest {
         assertTrue(scroll.getScrollY() > 0 && top.y <= scroll.getHeight() + 1 && top.y - size.getHeight() >= 0
               && (top.y > scroll.getHeight() - 60 || scroll.getScrollY() >= scroll.getMaxY() - 1),
               "at the Size section: its heading at " + top.y + " of " + scroll.getHeight());
-        press(Input.Keys.ESCAPE); settle(view, source);
+        press(Keys.ESCAPE); settle(view, source);
         assertFalse(GpuBoardTestUi.shown(root.findActor("editor-settings")));
     }
 

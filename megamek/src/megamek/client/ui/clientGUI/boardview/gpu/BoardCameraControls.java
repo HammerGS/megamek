@@ -3,8 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.event.InputEvent;
 
-import com.badlogic.gdx.Input;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Buttons;
 
 /** Camera gestures and held movement shared by the game board and embedded previews. */
 final class BoardCameraControls {
@@ -19,13 +19,13 @@ final class BoardCameraControls {
     private BoardCameraControls() { }
 
     static boolean cameraButton(int button) {
-        return button == Input.Buttons.RIGHT || button == Input.Buttons.MIDDLE;
+        return button == Buttons.RIGHT || button == Buttons.MIDDLE;
     }
 
     /** Shift at the press swaps right-pan and middle-orbit for the entire gesture. */
     static boolean orbits(int button, int modifiers) {
         return cameraButton(button)
-              && (button == Input.Buttons.MIDDLE) != ((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
+              && (button == Buttons.MIDDLE) != ((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
     }
 
     /** Consume only the click threshold, even when one motion event crosses it by a long way. */

@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
@@ -29,12 +28,14 @@ import megamek.client.ui.gdx.UiList;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Modifiers;
 import megamek.client.ui.widgets.NinePatchDrawable;
@@ -435,7 +436,7 @@ final class GpuTargetCards implements GpuHud.Component {
             remove.setName("card-remove-" + eqNum);
             onChange(remove, () -> source.fire().remove(eqNum));
             line.add(remove).size(15).padLeft(9);
-            line.addListener(new ClickListener(Input.Buttons.RIGHT) {
+            line.addListener(new ClickListener(Buttons.RIGHT) {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {
                     menu.attack(eqNum, event.getStageX(), event.getStageY());
@@ -583,8 +584,8 @@ final class GpuTargetCards implements GpuHud.Component {
 
                 @Override
                 public boolean keyDown(InputEvent event, int keycode) {
-                    if (Modifiers.alt() && (keycode == Input.Keys.UP || keycode == Input.Keys.DOWN)) {
-                        list.move(index, keycode == Input.Keys.UP ? -1 : 1);
+                    if (Modifiers.alt() && (keycode == Keys.UP || keycode == Keys.DOWN)) {
+                        list.move(index, keycode == Keys.UP ? -1 : 1);
                         return true;
                     }
                     return false;

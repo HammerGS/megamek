@@ -4,12 +4,12 @@ package megamek.client.ui.gdx;
 import java.util.Locale;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
@@ -204,7 +204,7 @@ public final class UiColorPicker extends Table {
             addListener(new InputListener() {
                 @Override
                 public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                    if (button != Input.Buttons.LEFT || pointer != 0) {
+                    if (button != Buttons.LEFT || pointer != 0) {
                         return false;
                     }
                     point(x, y);

@@ -18,13 +18,14 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.TextField;
 import megamek.common.Hex;
@@ -78,7 +79,7 @@ class GpuMapPreviewSmokeTest {
                     GpuBoardTestUi.present(view);
                     view.boardCamera.center(BoardGeometry.center(WOODS, 0));
                     settle(view, source.get());
-                    boardClick(view, WOODS, Input.Buttons.LEFT, 0);
+                    boardClick(view, WOODS, Buttons.LEFT, 0);
                     settle(view, source.get());
                     assertNull(source.get().takeFrame().context(), "Left-click must not pin the hex inspector");
                     assertFalse(source.get().takeFrame().panels().los().open(), "Plain click does not start LOS");
@@ -119,26 +120,26 @@ class GpuMapPreviewSmokeTest {
                     assertTrue(GpuBoardTestUi.stage().getRoot().findActor("los-start-height-popup").isVisible());
                     assertEquals("0", ((Label) stage.getRoot().findActor("los-start-height-slider-value")).getText().toString());
                     GpuBoardTestUi.capture(new File(output, "map-preview-los-slider.png"));
-                    GpuBoardTestUi.stage().keyDown(com.badlogic.gdx.Input.Keys.ESCAPE);
+                    GpuBoardTestUi.stage().keyDown(Keys.ESCAPE);
                     // A drag on the same UIKit caption previews on the client thread without replacing the control.
                     Actor caption = GpuBoardTestUi.stage().getRoot().findActor("los-start-height-caption");
                     var drag = caption.localToStageCoordinates(new com.badlogic.gdx.math.Vector2(10, 8));
                     GpuBoardTestUi.stage().stageToScreenCoordinates(drag);
                     var input = Gdx.input.getInputProcessor();
-                    input.touchDown((int) drag.x, (int) drag.y, 0, com.badlogic.gdx.Input.Buttons.LEFT);
+                    input.touchDown((int) drag.x, (int) drag.y, 0, Buttons.LEFT);
                     input.touchDragged((int) drag.x + 40, (int) drag.y, 0);
                     settle(view, source.get());
                     assertTrue(source.get().takeFrame().panels().los().start().height() > 1);
                     assertEquals(Integer.toString(source.get().takeFrame().panels().los().start().height()),
                           ((Label) stage.getRoot().findActor("los-start-height-slider-value")).getText().toString());
                     GpuBoardTestUi.capture(new File(output, "map-preview-los-slider-drag.png"));
-                    input.touchUp((int) drag.x + 40, (int) drag.y, 0, com.badlogic.gdx.Input.Buttons.LEFT);
+                    input.touchUp((int) drag.x + 40, (int) drag.y, 0, Buttons.LEFT);
                     settle(view, source.get());
                     assertEquals(caption, GpuBoardTestUi.stage().getRoot().findActor("los-start-height-caption"));
                     var field = (TextField)
                           GpuBoardTestUi.stage().getRoot().findActor("los-end-height-field");
                     GpuBoardTestUi.stage().setKeyboardFocus(field); field.setText("7");
-                    GpuBoardTestUi.stage().keyDown(com.badlogic.gdx.Input.Keys.ENTER);
+                    GpuBoardTestUi.stage().keyDown(Keys.ENTER);
                     settle(view, source.get());
                     assertEquals(7, source.get().takeFrame().panels().los().end().height());
                     for (boolean tactical : new boolean[] { false, true }) {
@@ -213,7 +214,7 @@ class GpuMapPreviewSmokeTest {
                     assertFalse(GpuBoardTestUi.shown(modifiers), "Flip refreshes the modifier for the new target");
                     GpuBoardTestUi.click("los-flip"); settle(view, source.get());
                     assertTrue(GpuBoardTestUi.shown(modifiers));
-                    stage.setKeyboardFocus(field); field.setText("3"); stage.keyDown(Input.Keys.ENTER);
+                    stage.setKeyboardFocus(field); field.setText("3"); stage.keyDown(Keys.ENTER);
                     settle(view, source.get());
                     assertFalse(GpuBoardTestUi.shown(modifiers), "Raising the target above woods removes their modifier");
                     assertTrue(panel.getHeight() <= 140, "No empty modifier row remains");
@@ -230,7 +231,7 @@ class GpuMapPreviewSmokeTest {
     }
 
     private static void rightClick(GpuBattleView view, Coords coords) {
-        boardClick(view, coords, Input.Buttons.RIGHT, 0);
+        boardClick(view, coords, Buttons.RIGHT, 0);
     }
 
     private static void assertHoverInspection(GpuBattleView view, GpuMapSource source) throws Exception {
@@ -247,8 +248,8 @@ class GpuMapPreviewSmokeTest {
         hover(view, source, WOODS);
         assertEquals(clearCard, texts(GpuBoardTestUi.stage().getRoot().findActor("map-hex")),
               "The right-clicked hex stays visible while hovering another hex with the menu open");
-        Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE);
-        Gdx.input.getInputProcessor().keyUp(Input.Keys.ESCAPE);
+        Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE);
+        Gdx.input.getInputProcessor().keyUp(Keys.ESCAPE);
         settle(view, source);
         assertFalse(menu.isVisible());
         assertNull(source.takeFrame().context());
@@ -256,7 +257,7 @@ class GpuMapPreviewSmokeTest {
               "Escape restores the current hovered hex without another mouse move");
 
         rightClick(view, clear); settle(view, source);
-        boardClick(view, WOODS, Input.Buttons.LEFT, 0); settle(view, source);
+        boardClick(view, WOODS, Buttons.LEFT, 0); settle(view, source);
         assertFalse(menu.isVisible());
         hover(view, source, clear);
         assertEquals(clearCard, texts(GpuBoardTestUi.stage().getRoot().findActor("map-hex")),

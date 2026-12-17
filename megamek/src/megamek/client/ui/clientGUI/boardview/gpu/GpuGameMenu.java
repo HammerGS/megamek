@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.Messages;
@@ -24,6 +23,7 @@ import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Disableable;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;

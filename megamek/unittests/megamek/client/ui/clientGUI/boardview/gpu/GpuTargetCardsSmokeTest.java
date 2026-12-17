@@ -40,8 +40,10 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.EventListener;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
@@ -254,7 +256,7 @@ class GpuTargetCardsSmokeTest {
             assertEquals(-1, layer.state.armedWeapon);
 
             // A row's right click opens the queued attack's menu (H37); "Fire later" moves it.
-            press(hud, wolf.findActor("card-row-2"), Input.Buttons.RIGHT);
+            press(hud, wolf.findActor("card-row-2"), Buttons.RIGHT);
             assertTrue(layer.popover().isVisible());
             List<String> menu = new ArrayList<>();
             collect(layer.popover(), menu);
@@ -381,7 +383,7 @@ class GpuTargetCardsSmokeTest {
                 image.dispose();
             }
 
-            assertTrue(key(hud, Input.Keys.DOWN, true), "Alt+Down is the grip's");
+            assertTrue(key(hud, Keys.DOWN, true), "Alt+Down is the grip's");
             verify(fire, never()).move(anyInt(), anyInt());
             UiTestStage.settle(hud.stage);
             verify(fire).move(SRM, 1);
@@ -396,10 +398,10 @@ class GpuTargetCardsSmokeTest {
             assertEquals("SRM 6", rows(wolf.findActor("card-row-3")).getFirst(), "the third attack in fire order");
             assertEquals(List.of("A", "TIMBER WOLF"), rows(wolf).subList(0, 2), "letters never follow the order");
             assertEquals("B", rows(layer.card(BATTLEMASTER)).getFirst());
-            assertTrue(key(hud, Input.Keys.UP, true), "never forwarded as a called shot");
+            assertTrue(key(hud, Keys.UP, true), "never forwarded as a called shot");
             UiTestStage.settle(hud.stage);
             verify(fire).move(SRM, -1);
-            assertFalse(key(hud, Input.Keys.UP, false), "Up without Alt goes on to the HUD's keys");
+            assertFalse(key(hud, Keys.UP, false), "Up without Alt goes on to the HUD's keys");
             UiTestStage.settle(hud.stage);
             verify(fire, times(2)).move(anyInt(), anyInt());
             layer.dispose();
@@ -434,7 +436,7 @@ class GpuTargetCardsSmokeTest {
 
                 Actor grip = layer.card(archer).findActor("card-grip-" + right);
                 click(hud, grip);
-                assertTrue(key(hud, Input.Keys.UP, true));
+                assertTrue(key(hud, Keys.UP, true));
                 UiTestStage.settle(hud.stage);
                 show(hud, layer, GpuWeaponsPanelSmokeTest.settled(firing), view);
                 assertEquals(List.of("Medium Laser RA@42", "AC/20 RT@42", "Medium Laser LA@44"),
@@ -829,7 +831,7 @@ class GpuTargetCardsSmokeTest {
     }
 
     private static void click(GpuHudTestStage hud, Actor actor) {
-        press(hud, actor, Input.Buttons.LEFT);
+        press(hud, actor, Buttons.LEFT);
     }
 
     /** A press and release of the button at the actor's centre through the stage, as the board view hands it on. */
@@ -848,7 +850,7 @@ class GpuTargetCardsSmokeTest {
         Vector2 from = actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
         Vector2 to = new Vector2(from.x, from.y + dy);
         Vector2 press = hud.stage.stageToScreenCoordinates(from.cpy());
-        hud.stage.touchDown(Math.round(press.x), Math.round(press.y), 0, Input.Buttons.LEFT);
+        hud.stage.touchDown(Math.round(press.x), Math.round(press.y), 0, Buttons.LEFT);
         for (int step = 1; step <= 7; step++) {
             Vector2 point = hud.stage.stageToScreenCoordinates(from.cpy().lerp(to, step / 7f));
             hud.stage.touchDragged(Math.round(point.x), Math.round(point.y), 0);
@@ -859,7 +861,7 @@ class GpuTargetCardsSmokeTest {
     /** Releases the held pointer at a stage point. */
     private static void release(GpuHudTestStage hud, Vector2 point) {
         Vector2 screen = hud.stage.stageToScreenCoordinates(point.cpy());
-        hud.stage.touchUp(Math.round(screen.x), Math.round(screen.y), 0, Input.Buttons.LEFT);
+        hud.stage.touchUp(Math.round(screen.x), Math.round(screen.y), 0, Buttons.LEFT);
     }
 
     /** A key press through the stage with Alt held or not, as the window reports it. */
@@ -867,7 +869,7 @@ class GpuTargetCardsSmokeTest {
         Input input = Gdx.input;
         Gdx.input = mock(Input.class);
         try {
-            when(Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn(alt);
+            when(Gdx.input.isKeyPressed(Keys.ALT_LEFT)).thenReturn(alt);
             return hud.stage.keyDown(key);
         } finally {
             Gdx.input = input;
@@ -879,12 +881,12 @@ class GpuTargetCardsSmokeTest {
         Vector2 from = hud.stage.stageToScreenCoordinates(actor.localToStageCoordinates(
               new Vector2(18, actor.getHeight() / 2)));
         Vector2 to = screen(hud, target);
-        hud.stage.touchDown((int) from.x, (int) from.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) from.x, (int) from.y, 0, Buttons.LEFT);
         for (int step = 1; step <= 10; step++) {
             hud.stage.touchDragged((int) (from.x + (to.x - from.x) * step / 10),
                   (int) (from.y + (to.y - from.y) * step / 10), 0);
         }
-        hud.stage.touchUp((int) to.x, (int) to.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchUp((int) to.x, (int) to.y, 0, Buttons.LEFT);
     }
 
     private static Vector2 screen(GpuHudTestStage hud, Actor actor) {

@@ -14,7 +14,6 @@ import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -30,6 +29,7 @@ import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
@@ -699,13 +699,13 @@ final class GpuHudKit implements Disposable {
             return new InputListener() {
                 @Override
                 public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                    return button == Input.Buttons.RIGHT
+                    return button == Buttons.RIGHT
                           && !(event.getListenerActor() instanceof Button target && target.isDisabled());
                 }
 
                 @Override
                 public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
-                    if (button == Input.Buttons.RIGHT && event.getListenerActor().hit(x, y, true) != null) {
+                    if (button == Buttons.RIGHT && event.getListenerActor().hit(x, y, true) != null) {
                         UnitStatus unit = units.apply(id);
                         menu.open(unit == null ? null : unit.position(), id, event.getStageX(), event.getStageY());
                     }

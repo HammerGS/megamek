@@ -53,10 +53,12 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.EventListener;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.NinePatchDrawable;
@@ -354,11 +356,11 @@ class GpuUnitPanelTest {
         hover(find("record-weapon-1"));
         Vector2 start = centre(((Table) find("record-weapon-1")).getChildren().getFirst());
         Vector2 end = centre(find("record-weapon-3"));
-        hud.stage.touchDown((int) start.x, (int) start.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) start.x, (int) start.y, 0, Buttons.LEFT);
         hud.stage.touchDragged((int) end.x, (int) end.y, 0);
         assertTrue(escape(), "Esc ends the drag");
         assertTrue(hud.state.recordOpen, "and only the drag");
-        hud.stage.touchUp((int) end.x, (int) end.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchUp((int) end.x, (int) end.y, 0, Buttons.LEFT);
         UiTestStage.settle(hud.stage);
         verify(records, never()).moveWeapon(anyInt(), anyInt(), anyInt());
         assertTrue(escape());
@@ -368,12 +370,12 @@ class GpuUnitPanelTest {
     @Test
     void arrowsMoveTheSelectionOnlyWhileTheSheetsListsHaveTheFocus() throws Exception {
         show(ATLAS, SheetTab.WEAPONS, true, GamePhase.FIRING);
-        assertFalse(hud.keyDown(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0), "without list focus the arrows go on");
+        assertFalse(hud.keyDown(Keys.DOWN, KeyEvent.VK_DOWN, 0), "without list focus the arrows go on");
         click(find("record-weapon-0"));
         update(ATLAS, GamePhase.FIRING);
-        assertTrue(hud.keyDown(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0), "the focused list takes them");
+        assertTrue(hud.keyDown(Keys.DOWN, KeyEvent.VK_DOWN, 0), "the focused list takes them");
         assertTrue(escape(), "the first Esc ends the list focus");
-        assertFalse(hud.keyDown(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0));
+        assertFalse(hud.keyDown(Keys.DOWN, KeyEvent.VK_DOWN, 0));
     }
 
     @Test
@@ -422,13 +424,13 @@ class GpuUnitPanelTest {
         update(CENTURION, GamePhase.FIRING);
         hud.stage.setKeyboardFocus(find("record-sheet-body"));
         List<String> visited = new ArrayList<>();
-        for (int key : new int[] { Input.Keys.RIGHT, Input.Keys.RIGHT, Input.Keys.LEFT, Input.Keys.LEFT }) {
-            assertTrue(hud.keyDown(key, key == Input.Keys.LEFT ? KeyEvent.VK_LEFT : KeyEvent.VK_RIGHT, 0));
+        for (int key : new int[] { Keys.RIGHT, Keys.RIGHT, Keys.LEFT, Keys.LEFT }) {
+            assertTrue(hud.keyDown(key, key == Keys.LEFT ? KeyEvent.VK_LEFT : KeyEvent.VK_RIGHT, 0));
             update(CENTURION, GamePhase.FIRING);
             visited.add(hud.state.selectedLocation);
         }
         assertEquals(List.of("DCLA", "RL", "DCLA", "LA"), visited, "MegaMek's order, the shield after its arm");
-        assertTrue(hud.keyDown(Input.Keys.ENTER, KeyEvent.VK_ENTER, 0));
+        assertTrue(hud.keyDown(Keys.ENTER, KeyEvent.VK_ENTER, 0));
         update(CENTURION, GamePhase.FIRING);
         assertEquals(SheetTab.SYSTEMS, hud.state.sheetTab, "Enter opens the location as a click does");
         assertNotNull(((Table) find(GpuCriticalTable.blockName("LA"))).findActor("record-flash"));
@@ -458,9 +460,9 @@ class GpuUnitPanelTest {
         show(ATLAS, SheetTab.WEAPONS, true, GamePhase.FIRING);
         click(find("record-weapon-0"));
         update(ATLAS, GamePhase.FIRING);
-        when(Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn(true);
-        assertTrue(hud.keyDown(Input.Keys.DOWN, KeyEvent.VK_DOWN, KeyEvent.ALT_DOWN_MASK));
-        when(Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn(false);
+        when(Gdx.input.isKeyPressed(Keys.ALT_LEFT)).thenReturn(true);
+        assertTrue(hud.keyDown(Keys.DOWN, KeyEvent.VK_DOWN, KeyEvent.ALT_DOWN_MASK));
+        when(Gdx.input.isKeyPressed(Keys.ALT_LEFT)).thenReturn(false);
         verify(records, never()).moveWeapon(anyInt(), anyInt(), anyInt());
         UiTestStage.settle(hud.stage);
         verify(records).moveWeapon(ATLAS, weapons.get(0).eqNum(), 1);
@@ -1137,17 +1139,17 @@ class GpuUnitPanelTest {
     /** Clicks an actor at its centre through the HUD's stage. */
     private void click(Actor actor) {
         Vector2 point = centre(actor);
-        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 
     /** Drags from one actor's centre to another's through the HUD's stage. */
     private void drag(Actor from, Actor to) {
         Vector2 start = centre(from);
         Vector2 end = centre(to);
-        hud.stage.touchDown((int) start.x, (int) start.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) start.x, (int) start.y, 0, Buttons.LEFT);
         hud.stage.touchDragged((int) end.x, (int) end.y, 0);
-        hud.stage.touchUp((int) end.x, (int) end.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchUp((int) end.x, (int) end.y, 0, Buttons.LEFT);
     }
 
     private Vector2 centre(Actor actor) {
@@ -1206,8 +1208,8 @@ class GpuUnitPanelTest {
     /** Clicks a doll inside a location. */
     private void clickRegion(GpuPaperdoll doll, String code) {
         Vector2 point = hud.stage.stageToScreenCoordinates(doll.localToStageCoordinates(inside(doll, code)));
-        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 
     private static GpuReportLog.CombatEvent shot(int attacker, int target, boolean hit,
@@ -1218,6 +1220,6 @@ class GpuUnitPanelTest {
     }
 
     private boolean escape() {
-        return hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
+        return hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
     }
 }

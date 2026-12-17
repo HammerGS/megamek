@@ -13,11 +13,12 @@ import java.util.function.BooleanSupplier;
 import java.util.prefs.AbstractPreferences;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextField;
@@ -55,7 +56,7 @@ class UiFileDialogSmokeTest {
                 assertEquals(directory.toString(), field(ui.stage, "file-location").getText());
                 field(ui.stage, "file-location").setText(folder.toString());
                 ui.stage.setKeyboardFocus(field(ui.stage, "file-location"));
-                key(ui.stage, Input.Keys.ENTER);
+                key(ui.stage, Keys.ENTER);
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
                 assertEquals(folder.toString(), preferences.get("boards", ""));
                 assertEquals(2, list(ui.stage).items().size());
@@ -64,7 +65,7 @@ class UiFileDialogSmokeTest {
 
                 field(ui.stage, "file-name").setText("missing.board2");
                 ui.stage.setKeyboardFocus(field(ui.stage, "file-name"));
-                key(ui.stage, Input.Keys.ENTER);
+                key(ui.stage, Keys.ENTER);
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
                 assertTrue(picker.isOpen());
                 assertTrue(((Label) ui.stage.getRoot().findActor("file-status")).getText().toString().contains("missing.board2"));
@@ -74,7 +75,7 @@ class UiFileDialogSmokeTest {
                 assertEquals(1, list(ui.stage).items().size());
                 ui.stage.setKeyboardFocus(list(ui.stage));
                 list(ui.stage).select(0, true);
-                key(ui.stage, Input.Keys.ENTER);
+                key(ui.stage, Keys.ENTER);
                 await(ui.stage, () -> !picker.isOpen());
                 assertEquals(map, result.get());
                 assertEquals(1, callbacks.get());
@@ -83,14 +84,14 @@ class UiFileDialogSmokeTest {
                 picker.show(ui.stage, options(UiFileDialog.Mode.OPEN, "boards"), file -> callbacks.incrementAndGet());
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
                 assertEquals(folder.toString(), field(ui.stage, "file-location").getText());
-                key(ui.stage, Input.Keys.ESCAPE);
+                key(ui.stage, Keys.ESCAPE);
                 assertEquals(2, callbacks.get());
                 assertFalse(picker.isOpen());
                 // Reuse with a different purpose does not inherit the board folder.
                 picker.show(ui.stage, options(UiFileDialog.Mode.OPEN, "panoramas"), file -> callbacks.incrementAndGet());
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
                 assertEquals(directory.toString(), field(ui.stage, "file-location").getText());
-                key(ui.stage, Input.Keys.ESCAPE);
+                key(ui.stage, Keys.ESCAPE);
                 assertEquals(3, callbacks.get());
             }
             try (UiFileDialog reopened = new UiFileDialog(ui.kit, preferences)) {
@@ -110,14 +111,14 @@ class UiFileDialogSmokeTest {
                 picker.show(ui.stage, options(UiFileDialog.Mode.SAVE, "save"), result::set);
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
                 field(ui.stage, "file-name").setText("existing");
-                key(ui.stage, Input.Keys.ENTER);
+                key(ui.stage, Keys.ENTER);
                 await(ui.stage, () -> ui.stage.getRoot().findActor("message-dialog") != null);
                 ui.draw(); ui.capture("file-picker-overwrite").dispose();
                 ui.stage.setKeyboardFocus(null); // Alt-tab / window focus loss.
                 UiModal.active(ui.stage).focus();
-                key(ui.stage, Input.Keys.TAB);
+                key(ui.stage, Keys.TAB);
                 assertTrue(ui.stage.getKeyboardFocus().getName().startsWith("message-answer-"));
-                key(ui.stage, Input.Keys.ESCAPE);
+                key(ui.stage, Keys.ESCAPE);
                 assertTrue(picker.isOpen());
                 assertNull(result.get());
                 assertEquals("unchanged", Files.readString(existing));
@@ -141,10 +142,10 @@ class UiFileDialogSmokeTest {
                         assertSame(UiModal.active(ui.stage), ui.stage.hit(2, 2, true));
                     }
                     ui.stage.setKeyboardFocus(field(ui.stage, "file-name"));
-                    key(ui.stage, Input.Keys.ENTER);
+                    key(ui.stage, Keys.ENTER);
                     await(ui.stage, () -> ui.stage.getRoot().findActor("message-dialog") != null);
                     ui.stage.setKeyboardFocus(ui.stage.getRoot().findActor("message-answer-0"));
-                    key(ui.stage, Input.Keys.ENTER);
+                    key(ui.stage, Keys.ENTER);
                     assertEquals(existing, result.get());
                     assertFalse(picker.isOpen());
                     assertEquals("unchanged", Files.readString(existing), "The picker returns a path; only its caller writes");
@@ -160,11 +161,11 @@ class UiFileDialogSmokeTest {
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
                 field(ui.stage, "file-name").setText("draft");
                 ui.stage.setKeyboardFocus(list(ui.stage));
-                typedKey(ui.stage, Input.Keys.TAB, '\t');
+                typedKey(ui.stage, Keys.TAB, '\t');
                 assertSame(field(ui.stage, "file-name"), ui.stage.getKeyboardFocus());
                 assertEquals("draft", field(ui.stage, "file-name").getText());
                 ui.stage.setKeyboardFocus(button(ui.stage, "file-up"));
-                typedKey(ui.stage, Input.Keys.TAB, '\t');
+                typedKey(ui.stage, Keys.TAB, '\t');
                 assertSame(field(ui.stage, "file-location"), ui.stage.getKeyboardFocus());
                 assertEquals(directory.toString(), field(ui.stage, "file-location").getText());
                 ui.stage.setKeyboardFocus(field(ui.stage, "file-name"));
@@ -188,23 +189,23 @@ class UiFileDialogSmokeTest {
                 assertEquals(existing.getFileName().toString(), field(ui.stage, "file-name").getText());
                 ui.stage.setKeyboardFocus(list(ui.stage));
                 list(ui.stage).select(0, true);
-                typedKey(ui.stage, Input.Keys.TAB, '\t'); // File name.
-                typedKey(ui.stage, Input.Keys.TAB, '\t'); // Cancel.
-                typedKey(ui.stage, Input.Keys.TAB, '\t'); // Open.
+                typedKey(ui.stage, Keys.TAB, '\t'); // File name.
+                typedKey(ui.stage, Keys.TAB, '\t'); // Cancel.
+                typedKey(ui.stage, Keys.TAB, '\t'); // Open.
                 assertSame(button(ui.stage, "file-accept"), ui.stage.getKeyboardFocus());
-                key(ui.stage, Input.Keys.ENTER);
+                key(ui.stage, Keys.ENTER);
                 await(ui.stage, () -> !picker.isOpen() || !button(ui.stage, "file-accept").isDisabled());
                 assertTrue(picker.isOpen(), "Open enters the selected folder, not the previously selected file");
                 assertNull(result.get());
                 assertEquals(folder.toString(), field(ui.stage, "file-location").getText());
-                key(ui.stage, Input.Keys.ESCAPE);
+                key(ui.stage, Keys.ESCAPE);
 
                 picker.show(ui.stage, options(UiFileDialog.Mode.SAVE, "save"), result::set);
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
                 field(ui.stage, "file-name").setText("draft");
                 list(ui.stage).select(0, true);
                 ui.stage.setKeyboardFocus(button(ui.stage, "file-accept"));
-                key(ui.stage, Input.Keys.ENTER);
+                key(ui.stage, Keys.ENTER);
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
                 assertEquals(folder.toString(), field(ui.stage, "file-location").getText());
                 assertEquals("draft", field(ui.stage, "file-name").getText(), "Navigation preserves the suggested save name");
@@ -216,7 +217,7 @@ class UiFileDialogSmokeTest {
                 ui.stage.keyTyped('n');
                 assertNull(list(ui.stage).selectedItem(), "An explicit filename edit replaces the folder selection");
                 ui.stage.setKeyboardFocus(button(ui.stage, "file-accept"));
-                key(ui.stage, Input.Keys.ENTER);
+                key(ui.stage, Keys.ENTER);
                 await(ui.stage, () -> !picker.isOpen());
                 assertEquals(directory.resolve("n.board2"), result.get());
             }
@@ -274,8 +275,8 @@ class UiFileDialogSmokeTest {
     private static void click(Stage stage, Actor actor, float x, float y) {
         Vector2 point = actor.localToStageCoordinates(new Vector2(x, y));
         stage.stageToScreenCoordinates(point);
-        assertTrue(stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT));
-        stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        assertTrue(stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT));
+        stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 
     private static void await(Stage stage, BooleanSupplier condition) throws InterruptedException {

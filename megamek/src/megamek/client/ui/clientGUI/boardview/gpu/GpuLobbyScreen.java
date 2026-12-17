@@ -18,8 +18,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Vector2;
@@ -62,11 +60,13 @@ import megamek.client.ui.settings.ClientSettingsForm;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
@@ -1461,8 +1461,8 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             int[] end = bravery == null ? null
                   : GpuLobbyProbeInput.hover(stage, bravery, bravery.getWidth() - 2, bravery.getHeight() / 2);
             if (end != null) {
-                stage.touchDown(end[0], end[1], 0, Input.Buttons.LEFT);
-                stage.touchUp(end[0], end[1], 0, Input.Buttons.LEFT);
+                stage.touchDown(end[0], end[1], 0, Buttons.LEFT);
+                stage.touchUp(end[0], end[1], 0, Buttons.LEFT);
             }
         });
         if (probe.options().contains("targets")) {
@@ -1502,12 +1502,12 @@ final class GpuLobbyScreen extends ApplicationAdapter {
     private void queueConditionsClicks() {
         Group root = stage.getRoot();
         nativeClicks.add(() -> probeClick(root.findActor("conditions-light")));
-        nativeClicks.add(() -> stage.keyDown(Input.Keys.DOWN));
-        nativeClicks.add(() -> stage.keyDown(Input.Keys.DOWN));
-        nativeClicks.add(() -> stage.keyDown(Input.Keys.ENTER));
+        nativeClicks.add(() -> stage.keyDown(Keys.DOWN));
+        nativeClicks.add(() -> stage.keyDown(Keys.DOWN));
+        nativeClicks.add(() -> stage.keyDown(Keys.ENTER));
         nativeClicks.add(() -> probeClick(root.findActor("conditions-weather")));
-        nativeClicks.add(() -> stage.keyDown(Input.Keys.DOWN));
-        nativeClicks.add(() -> stage.keyDown(Input.Keys.ENTER));
+        nativeClicks.add(() -> stage.keyDown(Keys.DOWN));
+        nativeClicks.add(() -> stage.keyDown(Keys.ENTER));
         nativeClicks.add(() -> {
             LobbyConditionsView view = nativeDialogs.conditionsView();
             if (view != null) {

@@ -13,13 +13,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.client.ui.widgets.Buttons;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -166,8 +166,8 @@ class GpuEditorSectionHeightSmokeTest {
                                 var stage = GpuBoardTestUi.stage();
                                 Vector2 point = stage.stageToScreenCoordinates(section.localToStageCoordinates(pill(section, "ground-car")));
                                 var input = Gdx.input.getInputProcessor();
-                                input.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-                                input.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+                                input.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+                                input.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
                                 next();
                             }
                             case 10 -> {
@@ -225,12 +225,12 @@ class GpuEditorSectionHeightSmokeTest {
         Vector2 start = stage.stageToScreenCoordinates(section.localToStageCoordinates(local.cpy()));
         Vector2 finish = stage.stageToScreenCoordinates(section.localToStageCoordinates(local.cpy().add(0, pixels)));
         var input = Gdx.input.getInputProcessor();
-        input.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
+        input.touchDown(Math.round(start.x), Math.round(start.y), 0, Buttons.LEFT);
         assertTrue(section.dragging(), "Pressing a pill or a surface starts its section gesture");
         input.touchDragged(Math.round(start.x), Math.round((start.y + finish.y) / 2), 0);
         input.touchDragged(Math.round(finish.x), Math.round(finish.y), 0);
         if (cancel) { stage.cancelTouchFocus(); }
-        else { input.touchUp(Math.round(finish.x), Math.round(finish.y), 0, Input.Buttons.LEFT); }
+        else { input.touchUp(Math.round(finish.x), Math.round(finish.y), 0, Buttons.LEFT); }
         assertFalse(section.dragging());
     }
 

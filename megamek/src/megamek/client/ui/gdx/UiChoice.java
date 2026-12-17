@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import megamek.client.ui.widgets.Actor;
@@ -10,6 +9,7 @@ import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Widget;
 
@@ -76,7 +76,7 @@ public class UiChoice extends Button {
         addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (isDisabled() || (keycode != Input.Keys.SPACE && keycode != Input.Keys.ENTER)) {
+                if (isDisabled() || (keycode != Keys.SPACE && keycode != Keys.ENTER)) {
                     return false;
                 }
                 // A radio button in a group stays selected, as a click leaves it

@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.Input;
 import megamek.client.ui.gdx.UiVirtualList.Range;
+import megamek.client.ui.widgets.Keys;
 import org.junit.jupiter.api.Test;
 
 class UiVirtualListTest {
@@ -37,15 +37,15 @@ class UiVirtualListTest {
 
     @Test
     void keysMoveTheSelectionWithinTheList() {
-        assertEquals(0, UiVirtualList.step(-1, 10, Input.Keys.DOWN, 5));
-        assertEquals(9, UiVirtualList.step(-1, 10, Input.Keys.UP, 5));
-        assertEquals(9, UiVirtualList.step(9, 10, Input.Keys.DOWN, 5));
-        assertEquals(0, UiVirtualList.step(0, 10, Input.Keys.UP, 5));
-        assertEquals(7, UiVirtualList.step(2, 10, Input.Keys.PAGE_DOWN, 5));
-        assertEquals(0, UiVirtualList.step(2, 10, Input.Keys.PAGE_UP, 5));
-        assertEquals(9, UiVirtualList.step(2, 10, Input.Keys.END, 5));
-        assertEquals(0, UiVirtualList.step(6, 10, Input.Keys.HOME, 5));
-        assertEquals(-1, UiVirtualList.step(3, 0, Input.Keys.DOWN, 5));
+        assertEquals(0, UiVirtualList.step(-1, 10, Keys.DOWN, 5));
+        assertEquals(9, UiVirtualList.step(-1, 10, Keys.UP, 5));
+        assertEquals(9, UiVirtualList.step(9, 10, Keys.DOWN, 5));
+        assertEquals(0, UiVirtualList.step(0, 10, Keys.UP, 5));
+        assertEquals(7, UiVirtualList.step(2, 10, Keys.PAGE_DOWN, 5));
+        assertEquals(0, UiVirtualList.step(2, 10, Keys.PAGE_UP, 5));
+        assertEquals(9, UiVirtualList.step(2, 10, Keys.END, 5));
+        assertEquals(0, UiVirtualList.step(6, 10, Keys.HOME, 5));
+        assertEquals(-1, UiVirtualList.step(3, 0, Keys.DOWN, 5));
     }
 
     @Test

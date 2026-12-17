@@ -13,13 +13,14 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
@@ -130,7 +131,7 @@ class GpuEditorRouteDrawSmokeTest {
                     pointer = point;
                     Gdx.input.getInputProcessor().mouseMoved(Math.round(point.x), Math.round(point.y));
                     GpuBoardTestUi.withModifiers(0, () -> Gdx.input.getInputProcessor().touchDown(Math.round(point.x),
-                          Math.round(point.y), 0, Input.Buttons.LEFT));
+                          Math.round(point.y), 0, Buttons.LEFT));
                 }
                 /** A drag event, and no mouse-move: LWJGL sends none while a button is down. */
                 private void drag(Vector3 point) {
@@ -140,7 +141,7 @@ class GpuEditorRouteDrawSmokeTest {
                 /** A drag through each hex's centre in turn. */
                 private void drag(List<Coords> cells) { cells.forEach(cell -> drag(over(cell))); }
                 private void release() {
-                    Gdx.input.getInputProcessor().touchUp(Math.round(pointer.x), Math.round(pointer.y), 0, Input.Buttons.LEFT);
+                    Gdx.input.getInputProcessor().touchUp(Math.round(pointer.x), Math.round(pointer.y), 0, Buttons.LEFT);
                     pointer = null;
                 }
                 private void remember() { tiles = source.takeFrame().scene().tiles(); }
@@ -289,8 +290,8 @@ class GpuEditorRouteDrawSmokeTest {
                         }
                         case 15 -> {
                             if (preview.hexes().size() < 4) { return; }
-                            Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE);
-                            Gdx.input.getInputProcessor().keyUp(Input.Keys.ESCAPE);
+                            Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE);
+                            Gdx.input.getInputProcessor().keyUp(Keys.ESCAPE);
                             release();
                             next();
                         }
@@ -305,8 +306,8 @@ class GpuEditorRouteDrawSmokeTest {
                         case 17 -> {
                             if (preview.hexes().size() < 4) { return; }
                             var at = over(new Coords(22, 16));
-                            Gdx.input.getInputProcessor().touchDown(Math.round(at.x), Math.round(at.y), 0, Input.Buttons.RIGHT);
-                            Gdx.input.getInputProcessor().touchUp(Math.round(at.x), Math.round(at.y), 0, Input.Buttons.RIGHT);
+                            Gdx.input.getInputProcessor().touchDown(Math.round(at.x), Math.round(at.y), 0, Buttons.RIGHT);
+                            Gdx.input.getInputProcessor().touchUp(Math.round(at.x), Math.round(at.y), 0, Buttons.RIGHT);
                             release();
                             next();
                         }
@@ -376,8 +377,8 @@ class GpuEditorRouteDrawSmokeTest {
                         case 25 -> {
                             if (!preview.hexes().containsAll(UNDO)) { return; }
                             GpuBoardTestUi.withModifiers(InputEvent.CTRL_DOWN_MASK, () -> {
-                                Gdx.input.getInputProcessor().keyDown(Input.Keys.Z);
-                                Gdx.input.getInputProcessor().keyUp(Input.Keys.Z);
+                                Gdx.input.getInputProcessor().keyDown(Keys.Z);
+                                Gdx.input.getInputProcessor().keyUp(Keys.Z);
                             });
                             next();
                         }

@@ -11,7 +11,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -23,6 +22,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.gdx.UiButton;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.common.Hex;
 import megamek.common.board.Board;
@@ -402,7 +402,7 @@ class GpuEditorPickHandleSmokeTest {
         var input = Gdx.input.getInputProcessor();
         input.mouseMoved(Math.round(press.x), Math.round(press.y));
         assertEquals(SystemCursor.Hand, GpuTestSupport.field(view, "cursor"), "A hand over the handle");
-        GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(press.x), Math.round(press.y), 0, Input.Buttons.LEFT));
+        GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(press.x), Math.round(press.y), 0, Buttons.LEFT));
         float radius = Vector2.dst(pivot.x, pivot.y, tip.x, tip.y);
         double from = Math.atan2(tip.y - pivot.y, tip.x - pivot.x);
         Vector2 point = press;
@@ -412,7 +412,7 @@ class GpuEditorPickHandleSmokeTest {
             input.touchDragged(Math.round(point.x), Math.round(point.y), 0);
             view.render();
         }
-        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
         settle(view, source);
         assertTrue(source.editorState().canUndo(), "The drag is an edit");
     }
@@ -475,8 +475,8 @@ class GpuEditorPickHandleSmokeTest {
 
     private static void clickAt(Vector2 point) {
         var input = Gdx.input.getInputProcessor();
-        GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT));
-        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT));
+        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
     }
 
     private static void settle(GpuBattleView view, GpuMapSource source) throws Exception {

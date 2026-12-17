@@ -15,7 +15,9 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
@@ -143,8 +145,8 @@ class GpuStandaloneEditorSmokeTest {
                             assertFalse(source.editorThemes().isEmpty(), "Settings use the installed terrain themes");
                             assertNotNull(GpuBoardTestUi.stage().getRoot().findActor("editor-choice-Global theme"));
                             GpuBoardTestUi.capture(new File(output, "standalone-editor-settings.png"));
-                            Gdx.input.getInputProcessor().keyDown(com.badlogic.gdx.Input.Keys.ESCAPE);
-                            Gdx.input.getInputProcessor().keyUp(com.badlogic.gdx.Input.Keys.ESCAPE);
+                            Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE);
+                            Gdx.input.getInputProcessor().keyUp(Keys.ESCAPE);
                             source.editorCommand(new BoardEditorSession.Command(BoardEditorSession.Action.SELECT_OBJECT, "tree"), source.takeFrame().boardGeneration());
                             boardCamera.setTactical(false, source.takeFrame().scene()); boardCamera.setIsometric(true);
                             try (TerrainSettings.Scope ignored = TerrainSettings.use(terrain().settings())) {
@@ -376,10 +378,10 @@ class GpuStandaloneEditorSmokeTest {
         // Two levels up: whole levels snap, and Reveal's close fit makes a level tall.
         int up = Math.round(stage.stageToScreenCoordinates(section.localToStageCoordinates(pill.cpy().add(0, section.y(2) - section.y(0)))).y);
         var input = Gdx.input.getInputProcessor();
-        input.touchDown((int) point.x, (int) point.y, 0, com.badlogic.gdx.Input.Buttons.LEFT);
+        input.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
         input.touchDragged((int) point.x, up, 0);
         if (cancel) { stage.cancelTouchFocus(); }
-        else { input.touchUp((int) point.x, up, 0, com.badlogic.gdx.Input.Buttons.LEFT); }
+        else { input.touchUp((int) point.x, up, 0, Buttons.LEFT); }
     }
 
     private static com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration configuration() {

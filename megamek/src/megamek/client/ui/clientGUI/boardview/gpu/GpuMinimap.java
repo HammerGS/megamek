@@ -5,7 +5,6 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.List;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
@@ -19,6 +18,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Label;
@@ -183,11 +183,11 @@ final class GpuMinimap implements GpuHud.Component {
 
                 @Override
                 public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                    if (gesture != NO_GESTURE || button != Input.Buttons.LEFT && button != Input.Buttons.MIDDLE) {
+                    if (gesture != NO_GESTURE || button != Buttons.LEFT && button != Buttons.MIDDLE) {
                         return false;
                     }
                     gesture = button;
-                    if (button == Input.Buttons.LEFT) {
+                    if (button == Buttons.LEFT) {
                         centre(x, y);
                     } else {
                         lastX = x;
@@ -199,7 +199,7 @@ final class GpuMinimap implements GpuHud.Component {
 
                 @Override
                 public void touchDragged(InputEvent event, float x, float y, int pointer) {
-                    if (gesture == Input.Buttons.LEFT) {
+                    if (gesture == Buttons.LEFT) {
                         centre(x, y);
                         return;
                     }

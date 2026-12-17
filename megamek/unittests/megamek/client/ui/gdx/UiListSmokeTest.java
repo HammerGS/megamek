@@ -12,12 +12,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.ScrollPane;
@@ -308,7 +308,7 @@ class UiListSmokeTest {
 
     private static void press(Stage stage, Vector2 point) {
         Vector2 screen = stage.stageToScreenCoordinates(point.cpy());
-        stage.touchDown(Math.round(screen.x), Math.round(screen.y), 0, Input.Buttons.LEFT);
+        stage.touchDown(Math.round(screen.x), Math.round(screen.y), 0, Buttons.LEFT);
     }
 
     /** Moves the held pointer from one stage point to another in {@code steps} steps. */
@@ -321,6 +321,6 @@ class UiListSmokeTest {
 
     private static void release(Stage stage, Vector2 point) {
         Vector2 screen = stage.stageToScreenCoordinates(point.cpy());
-        stage.touchUp(Math.round(screen.x), Math.round(screen.y), 0, Input.Buttons.LEFT);
+        stage.touchUp(Math.round(screen.x), Math.round(screen.y), 0, Buttons.LEFT);
     }
 }

@@ -28,7 +28,6 @@ import java.util.stream.Stream;
 
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -39,6 +38,7 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
@@ -614,8 +614,8 @@ class GpuLogPanelSmokeTest {
         assertNotNull(actor);
         Vector2 point = hud.stage.stageToScreenCoordinates(
               actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 
     /** The visible, non-empty label texts, including buttons. */

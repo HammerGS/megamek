@@ -2,7 +2,6 @@
 package megamek.client.ui.widgets;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input.Keys;
 
 /** The desktop input bridge maps Command to SYM. */
 public final class Modifiers {

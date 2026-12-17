@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyMenuEntry;
@@ -23,7 +22,9 @@ import megamek.client.ui.gdx.UiChipRow;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.Table;
@@ -199,7 +200,7 @@ class LobbyUnitCardActionsSmokeTest {
             assertEquals(List.of(), forces.menuPath());
 
             click(ui, row(menu, "Deploy"));
-            ui.stage.keyDown(Input.Keys.LEFT);
+            ui.stage.keyDown(Keys.LEFT);
             assertEquals(List.of(), forces.menuPath(), "Left goes up a level");
 
             click(ui, row(menu, "Deploy"));
@@ -258,8 +259,8 @@ class LobbyUnitCardActionsSmokeTest {
         int x = Math.round(point.x);
         int y = Math.round(point.y);
         ui.stage.mouseMoved(x, y);
-        ui.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(x, y, 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(x, y, 0, Buttons.LEFT);
+        ui.stage.touchUp(x, y, 0, Buttons.LEFT);
         ui.draw();
     }
 

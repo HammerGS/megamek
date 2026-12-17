@@ -4,11 +4,9 @@ package megamek.client.ui.widgets;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 
-import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.utils.Align;
-
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 
 /** Editable HUD text. The string stays intact even when its font needs a replacement glyph. */

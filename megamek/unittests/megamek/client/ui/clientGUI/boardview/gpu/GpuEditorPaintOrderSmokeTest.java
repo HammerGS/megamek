@@ -10,12 +10,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.TextField;
 import megamek.common.Hex;
@@ -82,9 +82,9 @@ class GpuEditorPaintOrderSmokeTest {
                                 Actor handle = root.findActor("editor-content-green-grip"), target = root.findActor("editor-content-red");
                                 Vector2 from = screen(handle, handle.getHeight() / 2), to = screen(target, target.getHeight() - 2);
                                 var input = Gdx.input.getInputProcessor();
-                                input.touchDown((int) from.x, (int) from.y, 0, Input.Buttons.LEFT);
+                                input.touchDown((int) from.x, (int) from.y, 0, Buttons.LEFT);
                                 input.touchDragged((int) to.x, (int) to.y, 0);
-                                input.touchUp((int) to.x, (int) to.y, 0, Input.Buttons.LEFT);
+                                input.touchUp((int) to.x, (int) to.y, 0, Buttons.LEFT);
                             }
                             case 1 -> {
                                 if (!source.editorState().objects().getFirst().id().equals("green")) { return; }

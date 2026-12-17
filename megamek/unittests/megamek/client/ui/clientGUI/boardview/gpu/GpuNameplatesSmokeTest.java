@@ -21,7 +21,6 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -42,6 +41,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
@@ -681,7 +681,7 @@ class GpuNameplatesSmokeTest {
                       "The plates lie in the HUD's lowest layer");
 
                 // SHOW_NAMEPLATES (Alt) held: every unit's tag from the next frame on, until it is released.
-                assertTrue(hud.keyDown(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK));
+                assertTrue(hud.keyDown(Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK));
                 hud.update(frame, view, null, preferences);
                 Map<Integer, List<String>> all = allTags();
                 all.put(ATLAS, List.of("Atlas", ""));
@@ -700,12 +700,12 @@ class GpuNameplatesSmokeTest {
                 hud.draw();
                 opaque();
                 harness.capture("nameplates-key-held").dispose();
-                assertTrue(hud.keyUp(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT));
+                assertTrue(hud.keyUp(Keys.ALT_LEFT, KeyEvent.VK_ALT));
                 hud.update(frame, view, null, preferences);
                 assertEquals(pips, markers(root, roster), "Released, the pips return");
 
                 // Losing the window's focus ends the key, as no release arrives then.
-                hud.keyDown(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK);
+                hud.keyDown(Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK);
                 hud.update(frame, view, null, preferences);
                 assertEquals(all, markers(root, roster));
                 hud.focusLost();
@@ -716,7 +716,7 @@ class GpuNameplatesSmokeTest {
                 Actor grip = new Actor();
                 hud.stage.addActor(grip);
                 hud.stage.setKeyboardFocus(grip);
-                hud.keyDown(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK);
+                hud.keyDown(Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK);
                 hud.update(frame, view, null, preferences);
                 assertEquals(pips, markers(root, roster), "No plates for Alt with a focused grip");
             } finally {

@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Vector2;
@@ -26,7 +25,9 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
@@ -161,7 +162,7 @@ class LobbyBoardPreviewSmokeTest {
         click(stage, preview.findActor("map-view-fit"));
         Image image = preview.findActor("map-inspection-image");
         Coords from = new Coords(0, 3), to = new Coords(5, 3);
-        clickHex(stage, image, camera, from, Input.Buttons.RIGHT);
+        clickHex(stage, image, camera, from, Buttons.RIGHT);
         awaitImage(stage, preview);
         click(stage, stage.getRoot().findActor("map-line-of-sight"));
         SwingUtilities.invokeAndWait(() -> { });
@@ -169,7 +170,7 @@ class LobbyBoardPreviewSmokeTest {
         assertTrue(inspection.source().takeFrame().panels().los().open());
         assertEquals(from, inspection.source().takeFrame().panels().los().start().coords(),
               "picking is local to the resized embedded viewport");
-        clickHex(stage, image, camera, to, Input.Buttons.LEFT);
+        clickHex(stage, image, camera, to, Buttons.LEFT);
         SwingUtilities.invokeAndWait(() -> { });
         awaitImage(stage, preview);
         var result = inspection.source().takeFrame().panels().los();
@@ -313,9 +314,9 @@ class LobbyBoardPreviewSmokeTest {
         BoardCamera camera = (BoardCamera) field.get(preview);
         Image image = preview.findActor("map-inspection-image");
         float openedBearing = camera.azimuth();
-        assertTrue(stage.keyDown(Input.Keys.E), "camera keys work before clicking inside a newly opened preview");
+        assertTrue(stage.keyDown(Keys.E), "camera keys work before clicking inside a newly opened preview");
         preview.act(.05f);
-        stage.keyUp(Input.Keys.E);
+        stage.keyUp(Keys.E);
         assertNotEquals(openedBearing, camera.azimuth());
         click(stage, preview.findActor("map-view-top"));
         assertEquals(0, camera.tilt(), .001f);
@@ -327,7 +328,7 @@ class LobbyBoardPreviewSmokeTest {
         click(stage, preview.findActor("map-view-fit"));
         assertEquals(fitZoom, camera.camera.zoom, .001f);
 
-        for (int button : new int[] { Input.Buttons.LEFT, Input.Buttons.RIGHT, Input.Buttons.MIDDLE }) {
+        for (int button : new int[] { Buttons.LEFT, Buttons.RIGHT, Buttons.MIDDLE }) {
             for (boolean shift : new boolean[] { false, true }) {
                 click(stage, preview.findActor("map-view-isometric"));
                 click(stage, preview.findActor("map-view-fit"));
@@ -335,8 +336,8 @@ class LobbyBoardPreviewSmokeTest {
                 Vector3 focus = camera.focus.cpy();
                 GpuBoardTestUi.withModifiers(shift ? java.awt.event.InputEvent.SHIFT_DOWN_MASK : 0,
                       () -> drag(stage, image, button));
-                boolean orbit = (button == Input.Buttons.MIDDLE) != shift;
-                if (button == Input.Buttons.LEFT) {
+                boolean orbit = (button == Buttons.MIDDLE) != shift;
+                if (button == Buttons.LEFT) {
                     assertEquals(azimuth, camera.azimuth(), .001f, "left-drag inspects without orbiting");
                     assertTrue(focus.epsilonEquals(camera.focus, .001f), "left-drag inspects without panning");
                 } else if (orbit) {
@@ -349,35 +350,35 @@ class LobbyBoardPreviewSmokeTest {
         }
 
         float bearing = camera.azimuth();
-        assertTrue(stage.keyDown(Input.Keys.E));
+        assertTrue(stage.keyDown(Keys.E));
         preview.act(.05f);
-        stage.keyUp(Input.Keys.E);
+        stage.keyUp(Keys.E);
         float normalTurn = camera.azimuth() - bearing;
         assertEquals(4.5f, normalTurn, .001f);
         GpuBoardTestUi.withModifiers(java.awt.event.InputEvent.SHIFT_DOWN_MASK, () -> {
             float before = camera.azimuth();
-            assertTrue(stage.keyDown(Input.Keys.E));
+            assertTrue(stage.keyDown(Keys.E));
             preview.act(.05f);
-            stage.keyUp(Input.Keys.E);
+            stage.keyUp(Keys.E);
             assertEquals(normalTurn * 4, camera.azimuth() - before, .001f);
         });
         Vector3 beforePan = camera.focus.cpy();
-        assertTrue(stage.keyDown(Input.Keys.W));
+        assertTrue(stage.keyDown(Keys.W));
         preview.act(.05f);
-        stage.keyUp(Input.Keys.W);
+        stage.keyUp(Keys.W);
         assertFalse(beforePan.epsilonEquals(camera.focus, .001f));
 
         TextField search = new TextField("", theme.skin, "input");
         search.setBounds(20, 70, 220, 35);
         stage.addActor(search);
-        assertTrue(stage.keyDown(Input.Keys.Q));
+        assertTrue(stage.keyDown(Keys.Q));
         click(stage, search);
         assertSame(search, stage.getKeyboardFocus());
         bearing = camera.azimuth();
         Vector3 still = camera.focus.cpy();
-        stage.keyDown(Input.Keys.W);
+        stage.keyDown(Keys.W);
         stage.keyTyped('w');
-        stage.keyDown(Input.Keys.E);
+        stage.keyDown(Keys.E);
         stage.keyTyped('e');
         preview.act(.1f);
         assertEquals("we", search.getText());
@@ -394,9 +395,9 @@ class LobbyBoardPreviewSmokeTest {
         assertSame(image, stage.getKeyboardFocus(), "wheel zoom also enables camera keys");
         assertSame(image, stage.getScrollFocus());
         bearing = camera.azimuth();
-        assertTrue(stage.keyDown(Input.Keys.E));
+        assertTrue(stage.keyDown(Keys.E));
         preview.act(.05f);
-        stage.keyUp(Input.Keys.E);
+        stage.keyUp(Keys.E);
         assertNotEquals(bearing, camera.azimuth());
         click(stage, search);
         Vector2 overSearch = screen(stage, search, search.getWidth() / 2, search.getHeight() / 2);
@@ -431,8 +432,8 @@ class LobbyBoardPreviewSmokeTest {
             Vector2 at = screen(stage, image, point.x * image.getWidth() / camera.camera.viewportWidth,
                   point.y * image.getHeight() / camera.camera.viewportHeight);
             stage.mouseMoved(Math.round(at.x), Math.round(at.y));
-            stage.touchDown(Math.round(at.x), Math.round(at.y), 0, Input.Buttons.LEFT);
-            stage.touchUp(Math.round(at.x), Math.round(at.y), 0, Input.Buttons.LEFT);
+            stage.touchDown(Math.round(at.x), Math.round(at.y), 0, Buttons.LEFT);
+            stage.touchUp(Math.round(at.x), Math.round(at.y), 0, Buttons.LEFT);
             SwingUtilities.invokeAndWait(inspection.source()::refresh);
             awaitImage(stage, preview);
             assertEquals(GpuMapSource.hexCard(inspection.game().getBoard().getHex(coords)),
@@ -464,8 +465,8 @@ class LobbyBoardPreviewSmokeTest {
 
     private static void click(Stage stage, Actor actor) {
         Vector2 at = screen(stage, actor, actor.getWidth() / 2, actor.getHeight() / 2);
-        stage.touchDown(Math.round(at.x), Math.round(at.y), 0, Input.Buttons.LEFT);
-        stage.touchUp(Math.round(at.x), Math.round(at.y), 0, Input.Buttons.LEFT);
+        stage.touchDown(Math.round(at.x), Math.round(at.y), 0, Buttons.LEFT);
+        stage.touchUp(Math.round(at.x), Math.round(at.y), 0, Buttons.LEFT);
     }
 
     private static void drag(Stage stage, Image image, int button) {

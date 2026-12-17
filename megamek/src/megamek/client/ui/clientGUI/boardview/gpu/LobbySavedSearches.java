@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.RequisitionAdvancedSearch;
@@ -29,6 +28,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
@@ -123,7 +123,7 @@ final class LobbySavedSearches {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
                 // The lobby's own Esc would first only take the focus from the name field
-                if (keycode == Input.Keys.ESCAPE) {
+                if (keycode == Keys.ESCAPE) {
                     event.stop();
                     back();
                     return true;
@@ -446,12 +446,12 @@ final class LobbySavedSearches {
         field.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (keycode == Input.Keys.ENTER || keycode == Input.Keys.NUMPAD_ENTER) {
+                if (keycode == Keys.ENTER || keycode == Keys.NUMPAD_ENTER) {
                     event.stop();
                     enter.run();
                     return true;
                 }
-                if (keycode == Input.Keys.ESCAPE && escape != null) {
+                if (keycode == Keys.ESCAPE && escape != null) {
                     event.stop();
                     escape.run();
                     return true;

@@ -2,13 +2,10 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.widgets.Actions.eachFrame;
-import static megamek.client.ui.widgets.Actions.run;
-
 
 import java.util.HashMap;
 import java.util.Map;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Align;
@@ -45,6 +42,7 @@ import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
@@ -193,8 +191,8 @@ final class LobbyPlayersPanel {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
                 String line = switch (keycode) {
-                    case Input.Keys.UP -> history.older();
-                    case Input.Keys.DOWN -> history.newer();
+                    case Keys.UP -> history.older();
+                    case Keys.DOWN -> history.newer();
                     default -> null;
                 };
                 if (line == null) {

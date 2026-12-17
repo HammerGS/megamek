@@ -49,6 +49,7 @@ import megamek.client.ui.clientGUI.VulkanTestClientGUI;
 import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
 import megamek.client.ui.util.MegaMekController;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Slider;
 import megamek.common.Player;
 import megamek.common.board.Coords;
@@ -486,7 +487,7 @@ final class VulkanClientCheck {
     }
 
     static void endDrag(VulkanBoardSession session, Vector2 end) {
-        session.input().button(end.x, end.y, Input.Buttons.LEFT, GLFW_RELEASE, 0);
+        session.input().button(end.x, end.y, Buttons.LEFT, GLFW_RELEASE, 0);
     }
 
     static Vector2 hexPoint(VulkanBoardSession session, Coords destination, boolean clear) {
@@ -525,7 +526,7 @@ final class VulkanClientCheck {
 
     private static void pointer(VulkanBoardSession session, int x, int y, int action) {
         var metrics = session.window().metrics();
-        session.input().button((x + .5) / metrics.ratioX(), (y + .5) / metrics.ratioY(), Input.Buttons.LEFT, action, 0);
+        session.input().button((x + .5) / metrics.ratioX(), (y + .5) / metrics.ratioY(), Buttons.LEFT, action, 0);
     }
 
     /** Use the just-presented camera to find an interior hit and queue it in logical coordinates. */

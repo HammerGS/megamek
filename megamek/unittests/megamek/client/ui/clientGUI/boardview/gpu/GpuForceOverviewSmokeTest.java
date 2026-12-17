@@ -23,7 +23,6 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
@@ -36,9 +35,11 @@ import megamek.client.ui.clientGUI.unitDisplay.HeatEffects;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
@@ -142,7 +143,7 @@ class GpuForceOverviewSmokeTest {
             GpuBoardSource.Frame frame = frame(MOCK, GpuPlayers.Snapshot.EMPTY);
             overview.show(hud, frame);
             // Shot 12 groups by status.
-            click(hud.stage, overview.find("force-overview-grouping-status"), Input.Buttons.LEFT);
+            click(hud.stage, overview.find("force-overview-grouping-status"), Buttons.LEFT);
             overview.show(hud, frame);
             assertEquals(List.of("FORCE OVERVIEW", "10 units"),
                   texts(overview.find("force-overview-header")));
@@ -198,25 +199,25 @@ class GpuForceOverviewSmokeTest {
             Overview overview = new Overview(hud);
             overview.show(hud, frame(MOCK, GpuPlayers.Snapshot.EMPTY));
             for (int id : new int[] { ATLAS, TIMBER_WOLF, CONTACT }) {
-                click(hud.stage, overview.card(id), Input.Buttons.LEFT);
+                click(hud.stage, overview.card(id), Buttons.LEFT);
                 verify(overview.source).locateUnit(id);
             }
             assertEquals(List.of(ATLAS, TIMBER_WOLF, CONTACT), overview.selected,
                   "a card hands its unit to the HUD's selection rule, which selects or inspects it");
 
-            click(hud.stage, overview.card(KING_CRAB), Input.Buttons.RIGHT);
+            click(hud.stage, overview.card(KING_CRAB), Buttons.RIGHT);
             verify(overview.menu).open(eq(new Coords(12, 3)), eq(KING_CRAB), anyFloat(), anyFloat());
             verify(overview.source, never()).locateUnit(KING_CRAB);
             assertEquals(3, overview.selected.size(), "the unit menu opens without a selection");
 
             // A status update during a press keeps the card, whose contents change, so the press still clicks.
             Vector2 point = centre(hud.stage, overview.card(WARHAMMER));
-            hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+            hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
             overview.show(hud, frame(status(MOCK.units().stream()
                   .map(unit -> unit.id() == MARAUDER ? heat(unit, 7) : unit).toList(), false),
                   GpuPlayers.Snapshot.EMPTY));
             assertEquals("7", texts(overview.card(MARAUDER)).get(7), "the Marauder's heat");
-            hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+            hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
             assertEquals(List.of(ATLAS, TIMBER_WOLF, CONTACT, WARHAMMER), overview.selected);
         });
     }
@@ -235,13 +236,13 @@ class GpuForceOverviewSmokeTest {
             assertEquals(List.of("CONTACTS", "Opposition lance 1", "6", "7", "8", "10", "Unidentified", "9"),
                   overview.listing().subList(8, 16), "the unidentified last, as ui.js sorts them");
 
-            click(hud.stage, overview.find("force-overview-grouping-weight"), Input.Buttons.LEFT);
+            click(hud.stage, overview.find("force-overview-grouping-weight"), Buttons.LEFT);
             overview.show(hud, frame(MOCK, GpuPlayers.Snapshot.EMPTY));
             assertEquals(List.of("YOUR FORCE", "Assault", "1", "Heavy", "2", "3", "Light", "4", "5", "CONTACTS",
                   "Assault", "7", "8", "Heavy", "6", "Light", "10", "Unidentified", "9"), overview.listing(),
                   "by weight class, heaviest first");
 
-            click(hud.stage, overview.find("force-overview-grouping-status"), Input.Buttons.LEFT);
+            click(hud.stage, overview.find("force-overview-grouping-status"), Buttons.LEFT);
             overview.show(hud, frame(statuses(), GpuPlayers.Snapshot.EMPTY));
             assertEquals(List.of("YOUR FORCE", "Needs orders", "1", "Running hot", "3", "Damaged", "4", "Prone", "5",
                   "Acted", "2", "CONTACTS", "Damaged", "10", "Shut down", "6", "Operational", "8", "Unidentified", "9",
@@ -261,15 +262,15 @@ class GpuForceOverviewSmokeTest {
             Overview overview = new Overview(hud);
             GpuBoardSource.Frame frame = frame(MOCK, GpuPlayers.Snapshot.EMPTY);
             overview.show(hud, frame);
-            click(hud.stage, overview.find("force-overview-show-mine"), Input.Buttons.LEFT);
+            click(hud.stage, overview.find("force-overview-show-mine"), Buttons.LEFT);
             overview.show(hud, frame);
             assertEquals(List.of("YOUR FORCE", "Alpha lance", "1", "2", "3", "Bravo lance", "4", "5"),
                   overview.listing());
-            click(hud.stage, overview.find("force-overview-show-contacts"), Input.Buttons.LEFT);
+            click(hud.stage, overview.find("force-overview-show-contacts"), Buttons.LEFT);
             overview.show(hud, frame);
             assertEquals(List.of("CONTACTS", "Opposition lance 1", "6", "7", "8", "10", "Unidentified", "9"),
                   overview.listing());
-            click(hud.stage, overview.find("force-overview-show-both"), Input.Buttons.LEFT);
+            click(hud.stage, overview.find("force-overview-show-both"), Buttons.LEFT);
 
             // The search matches the name, model, formation and weight class, and a contact by its labels.
             overview.search(hud, frame, "Light");
@@ -306,14 +307,14 @@ class GpuForceOverviewSmokeTest {
             assertEquals(List.of(), overview.listing(), "nor does the search find one");
             overview.search(hud, frame, "kurita");
             assertEquals(List.of("YOUR FORCE", "Allies · Kurita", "11", "12"), overview.listing());
-            click(hud.stage, overview.find("force-overview-show-mine"), Input.Buttons.LEFT);
+            click(hud.stage, overview.find("force-overview-show-mine"), Buttons.LEFT);
             overview.search(hud, frame, "");
             assertEquals(List.of("YOUR FORCE", "Alpha lance", "1", "2", "3", "Bravo lance", "4", "5",
                   "Allies · Kurita", "11", "12"), overview.listing(), "Mine includes the allies");
 
             // Without double blind the enemy formation shows again.
             overview.show(hud, frame(status(units, false), players()));
-            click(hud.stage, overview.find("force-overview-show-contacts"), Input.Buttons.LEFT);
+            click(hud.stage, overview.find("force-overview-show-contacts"), Buttons.LEFT);
             overview.show(hud, frame(status(units, false), players()));
             assertEquals(List.of("CONTACTS", "Opposition lance 1", "6", "7", "8", "10", "Unidentified", "9"),
                   overview.listing());
@@ -346,7 +347,7 @@ class GpuForceOverviewSmokeTest {
             overview.show(hud, frame(status(units.stream().map(unit -> unit.id() == 100 ? heat(unit, 9) : unit)
                   .toList(), false), GpuPlayers.Snapshot.EMPTY));
             long updated = System.nanoTime();
-            click(hud.stage, overview.find("force-overview-grouping-weight"), Input.Buttons.LEFT);
+            click(hud.stage, overview.find("force-overview-grouping-weight"), Buttons.LEFT);
             long regrouped = System.nanoTime();
             overview.show(hud, frame);
             long laidOut = System.nanoTime();
@@ -382,7 +383,7 @@ class GpuForceOverviewSmokeTest {
                 Table overview = root.findActor("force-overview");
                 assertFalse(shown(overview));
 
-                assertTrue(press(hud, KeyCommandBind.UNIT_OVERVIEW, Input.Keys.U));
+                assertTrue(press(hud, KeyCommandBind.UNIT_OVERVIEW, Keys.U));
                 show(hud, frame, overview);
                 assertTrue(shown(overview), "the overview's key opens it");
                 // Left and right gap, top 90, the bottom 12 above the dock and at least 70.
@@ -405,43 +406,43 @@ class GpuForceOverviewSmokeTest {
                 Rectangle dockBounds = GpuHudTestStage.bounds(dock);
                 assertTrue(dockBounds.y + dockBounds.height <= GpuHudTestStage.bounds(overview).y,
                       () -> "below the overview: " + dockBounds);
-                assertTrue(press(hud, KeyCommandBind.FORCE_DISPLAY, Input.Keys.F));
+                assertTrue(press(hud, KeyCommandBind.FORCE_DISPLAY, Keys.F));
                 show(hud, frame, overview);
                 assertFalse(shown(overview), "the force display's key closes it");
                 assertTrue(shown(root.findActor("contacts-panel")), "the panels under it are shown again");
-                assertTrue(press(hud, KeyCommandBind.FORCE_DISPLAY, Input.Keys.F));
+                assertTrue(press(hud, KeyCommandBind.FORCE_DISPLAY, Keys.F));
                 show(hud, frame, overview);
                 assertTrue(shown(overview));
 
                 // While the search field has the keyboard focus it takes the keys; the first Esc ends the focus.
-                click(hud.stage, overview.findActor("force-overview-search"), Input.Buttons.LEFT);
+                click(hud.stage, overview.findActor("force-overview-search"), Buttons.LEFT);
                 assertTrue(hud.isTextEditing());
-                assertTrue(press(hud, KeyCommandBind.UNIT_OVERVIEW, Input.Keys.U));
+                assertTrue(press(hud, KeyCommandBind.UNIT_OVERVIEW, Keys.U));
                 assertTrue(hud.state.overview, "the key went to the search field");
-                assertTrue(press(hud, KeyCommandBind.CANCEL, Input.Keys.ESCAPE));
+                assertTrue(press(hud, KeyCommandBind.CANCEL, Keys.ESCAPE));
                 assertFalse(hud.isTextEditing());
                 assertTrue(hud.state.overview);
-                assertTrue(press(hud, KeyCommandBind.CANCEL, Input.Keys.ESCAPE));
+                assertTrue(press(hud, KeyCommandBind.CANCEL, Keys.ESCAPE));
                 assertFalse(hud.state.overview, "the next Esc closes the overview");
-                assertTrue(press(hud, KeyCommandBind.UNIT_OVERVIEW, Input.Keys.U));
+                assertTrue(press(hud, KeyCommandBind.UNIT_OVERVIEW, Keys.U));
                 show(hud, frame, overview);
 
                 // A card's right click opens the HUD's unit menu above the overview; the first Esc closes the menu.
-                click(hud.stage, overview.findActor("force-overview-card-" + KING_CRAB), Input.Buttons.RIGHT);
+                click(hud.stage, overview.findActor("force-overview-card-" + KING_CRAB), Buttons.RIGHT);
                 Actor popover = root.findActor("context-menu-popover");
                 assertTrue(popover.isVisible());
                 assertEquals("KING CRAB KGC-000", texts(popover).getFirst());
                 assertTrue(layer(root, popover) > layer(root, overview), "the menu's layer lies above the overview's");
-                assertTrue(press(hud, KeyCommandBind.CANCEL, Input.Keys.ESCAPE));
+                assertTrue(press(hud, KeyCommandBind.CANCEL, Keys.ESCAPE));
                 assertFalse(popover.isVisible());
                 assertTrue(hud.state.overview);
 
                 // A card's click goes through the HUD's selection rule: a unit that cannot act now is inspected, the
                 // acting unit stays selected and ends the inspection.
-                click(hud.stage, overview.findActor("force-overview-card-" + WARHAMMER), Input.Buttons.LEFT);
+                click(hud.stage, overview.findActor("force-overview-card-" + WARHAMMER), Buttons.LEFT);
                 verify(source).locateUnit(WARHAMMER);
                 assertEquals(WARHAMMER, hud.state.inspected);
-                click(hud.stage, overview.findActor("force-overview-card-" + ATLAS), Input.Buttons.LEFT);
+                click(hud.stage, overview.findActor("force-overview-card-" + ATLAS), Buttons.LEFT);
                 verify(source).locateUnit(ATLAS);
                 assertEquals(Entity.NONE, hud.state.inspected);
                 verify(source, never()).selectUnit(anyInt());

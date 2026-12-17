@@ -16,7 +16,6 @@ import java.util.Map;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -24,6 +23,7 @@ import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.TextField;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
@@ -82,7 +82,7 @@ class GpuDockInspectionSmokeTest {
                                 Vector2 start = hud.stage.stageToScreenCoordinates(name.localToStageCoordinates(
                                       new Vector2(name.getWidth() / 2, name.getHeight() - 8)));
                                 assertTrue(hud.stage.touchDown(Math.round(start.x), Math.round(start.y), 0,
-                                      Input.Buttons.LEFT));
+                                      Buttons.LEFT));
                                 hud.stage.touchDragged(Math.round(start.x), Math.round(start.y + 20 / density), 0);
                                 show(hud, frame);
                                 assertTrue(name.isDescendantOf(column), "a single weapon must not lift for sorting");
@@ -91,7 +91,7 @@ class GpuDockInspectionSmokeTest {
                                       "dragging must not make room for the minimap");
                                 hud.stage.cancelTouchFocus();
                                 hud.stage.touchUp(Math.round(start.x), Math.round(start.y + 20 / density), 0,
-                                      Input.Buttons.LEFT);
+                                      Buttons.LEFT);
                                 UiTestStage.settle(hud.stage);
                                 show(hud, frame);
                                 click(hud, name);
@@ -120,10 +120,10 @@ class GpuDockInspectionSmokeTest {
                             Vector2 start = hud.stage.stageToScreenCoordinates(
                                   grip.localToStageCoordinates(new Vector2(grip.getWidth() / 2, grip.getHeight() / 2)));
                             float before = panel.getHeight();
-                            assertTrue(hud.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT));
+                            assertTrue(hud.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Buttons.LEFT));
                             hud.stage.touchDragged(Math.round(start.x), Math.round(start.y - 50 / density), 0);
                             hud.stage.touchUp(Math.round(start.x), Math.round(start.y - 50 / density), 0,
-                                  Input.Buttons.LEFT);
+                                  Buttons.LEFT);
                             show(hud, frame);
                             assertEquals(Math.max(144, before - 50), panel.getHeight(), 1,
                                   "dragging the bottom edge up resizes chat down to its minimum height");
@@ -196,7 +196,7 @@ class GpuDockInspectionSmokeTest {
     private static void click(GpuHud hud, Actor actor) {
         Vector2 point = hud.stage.stageToScreenCoordinates(
               actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        assertTrue(hud.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT));
-        hud.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        assertTrue(hud.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT));
+        hud.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
     }
 }

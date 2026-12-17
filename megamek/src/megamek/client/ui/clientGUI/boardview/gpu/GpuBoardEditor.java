@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.assets.AssetManager;
 import com.badlogic.gdx.assets.loaders.TextureLoader;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -40,6 +39,7 @@ import megamek.client.ui.gdx.UiTree;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.FocusListener;
@@ -47,6 +47,7 @@ import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.ScrollPane;
@@ -113,13 +114,13 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private static final float SHELF_HEIGHT = 30;
     /** A tool's bare key (positional, US-named) and icon; the session's Tool stays a plain enum. */
     private record ToolStyle(int key, String icon) {
-        String keyText() { return Input.Keys.toString(key); }
+        String keyText() { return Keys.letter(key); }
     }
     private static final Map<BoardEditorSession.Tool, ToolStyle> TOOLS = new EnumMap<>(Map.of(
-          BoardEditorSession.Tool.SELECT, new ToolStyle(Input.Keys.Z, "tool-select"),
-          BoardEditorSession.Tool.SCULPT, new ToolStyle(Input.Keys.X, "tool-sculpt"),
-          BoardEditorSession.Tool.PAINT, new ToolStyle(Input.Keys.C, "tool-paint"),
-          BoardEditorSession.Tool.ERASE, new ToolStyle(Input.Keys.V, "tool-erase")));
+          BoardEditorSession.Tool.SELECT, new ToolStyle(Keys.Z, "tool-select"),
+          BoardEditorSession.Tool.SCULPT, new ToolStyle(Keys.X, "tool-sculpt"),
+          BoardEditorSession.Tool.PAINT, new ToolStyle(Keys.C, "tool-paint"),
+          BoardEditorSession.Tool.ERASE, new ToolStyle(Keys.V, "tool-erase")));
     /** The issues triangle's plain red: the delete icon's hover red. */
     private static final com.badlogic.gdx.graphics.Color ISSUE_RED = com.badlogic.gdx.graphics.Color.valueOf("FF554C");
     private static final float ISSUE_ICON = 24;
@@ -367,7 +368,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         // A focused field takes every key: Esc clears its text, and a second Esc leaves the field.
         searchField.addListener(new InputListener() {
             @Override public boolean keyDown(InputEvent event, int key) {
-                if (key != Input.Keys.ESCAPE) { return false; }
+                if (key != Keys.ESCAPE) { return false; }
                 if (searchField.getText().isEmpty()) { stage.setKeyboardFocus(null); } else { searchField.setText(""); }
                 return true;
             }
@@ -724,7 +725,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
      */
     void update(long generation) {
         this.generation = generation;
-        if (boardGesture && !com.badlogic.gdx.Gdx.input.isButtonPressed(Input.Buttons.LEFT)) { boardGesture = false; }
+        if (boardGesture && !com.badlogic.gdx.Gdx.input.isButtonPressed(Buttons.LEFT)) { boardGesture = false; }
         var next = source.editorState();
         if (next == null) { return; }
         boolean changed = next != snapshot;
@@ -2986,8 +2987,8 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         });
         field.addListener(new InputListener() {
             @Override public boolean keyDown(InputEvent event, int key) {
-                if (key == Input.Keys.ESCAPE) { field.setText(previous[0]); stage.setKeyboardFocus(null); return true; }
-                if (key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) { stage.setKeyboardFocus(null); return true; }
+                if (key == Keys.ESCAPE) { field.setText(previous[0]); stage.setKeyboardFocus(null); return true; }
+                if (key == Keys.ENTER || key == Keys.NUMPAD_ENTER) { stage.setKeyboardFocus(null); return true; }
                 return false;
             }
         });

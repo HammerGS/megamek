@@ -47,6 +47,7 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Group;
 import megamek.common.Configuration;
@@ -583,7 +584,7 @@ class GpuMoveClickRoutingTest {
 
             selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
             dialogs.clear();
-            hud.boardClick(archerHex, ARCHER, Input.Buttons.RIGHT, 0, 300, 300, Float.NaN);
+            hud.boardClick(archerHex, ARCHER, Buttons.RIGHT, 0, 300, 300, Float.NaN);
             verify(hudSource).inspect(archerHex, archer.getId(), false);
             hudUpdate(new BoardScene.Context(archerHex, ARCHER, mapMenu(archerHex, ARCHER)));
             String label = Messages.getString(attack == MoveCommand.MOVE_CHARGE ? "MovementDisplay.butCharge"
@@ -655,7 +656,7 @@ class GpuMoveClickRoutingTest {
     /** A 3D left click as GpuBattleView.touchUp hands it to the HUD. */
     private void click(Coords coords, int unitId, int modifiers, float pointedZ) throws Exception {
         hudUpdate(null);
-        hud.boardClick(coords, unitId, Input.Buttons.LEFT, modifiers, 100, 100, pointedZ);
+        hud.boardClick(coords, unitId, Buttons.LEFT, modifiers, 100, 100, pointedZ);
         settle();
     }
 
@@ -663,7 +664,7 @@ class GpuMoveClickRoutingTest {
     private void doubleClick(Coords coords, float pointedZ) throws Exception {
         click(coords, Entity.NONE, 0, pointedZ);
         hudUpdate(null);
-        hud.boardClick(coords, Entity.NONE, Input.Buttons.LEFT, 0, 100, 100, pointedZ, true);
+        hud.boardClick(coords, Entity.NONE, Buttons.LEFT, 0, 100, 100, pointedZ, true);
         settle();
     }
 
@@ -715,7 +716,7 @@ class GpuMoveClickRoutingTest {
     /** Right-clicks the unit in its hex in the phase: the menu's rows once MegaMek's map menu of the hex arrives. */
     private List<String> unitMenu(Coords hex, int unitId, GamePhase phase) throws Exception {
         hudUpdate(null, phase);
-        hud.boardClick(hex, unitId, Input.Buttons.RIGHT, 0, 300, 300, Float.NaN);
+        hud.boardClick(hex, unitId, Buttons.RIGHT, 0, 300, 300, Float.NaN);
         verify(hudSource).inspect(hex, unitId, false);
         hudUpdate(new BoardScene.Context(hex, unitId, mapMenu(hex, unitId)), phase);
         List<String> rows = new ArrayList<>();

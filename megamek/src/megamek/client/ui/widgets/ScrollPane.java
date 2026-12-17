@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
 
@@ -336,7 +335,7 @@ public final class ScrollPane extends WidgetGroup {
 
         @Override
         public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-            if (limit == 0 || button != Input.Buttons.LEFT || isDragging()) {
+            if (limit == 0 || button != Buttons.LEFT || isDragging()) {
                 return false;
             }
             if (getStage() != null) {

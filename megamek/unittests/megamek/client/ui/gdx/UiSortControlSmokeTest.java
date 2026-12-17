@@ -13,12 +13,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.TableSort;
 import megamek.client.ui.TableSort.Direction;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Table;
 import org.junit.jupiter.api.Tag;
@@ -192,8 +192,8 @@ class UiSortControlSmokeTest {
     private static void click(UiTestStage ui, Actor actor) {
         Vector2 point = actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
         point = ui.stage.stageToScreenCoordinates(point);
-        ui.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+        ui.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
         ui.draw();
     }
 }

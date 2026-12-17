@@ -4,7 +4,6 @@ package megamek.client.ui.widgets;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.graphics.g2d.Batch;
 
 /** Wrapped text editor. Each line refers to a range of the original text, excluding its newline. */

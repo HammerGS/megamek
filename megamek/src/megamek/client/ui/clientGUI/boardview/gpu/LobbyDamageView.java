@@ -39,7 +39,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.GameMasterUnitTools;
@@ -59,6 +58,7 @@ import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Label;
@@ -347,7 +347,7 @@ final class LobbyDamageView {
 
             @Override
             public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                if (button != Input.Buttons.LEFT) {
+                if (button != Buttons.LEFT) {
                     return false;
                 }
                 pickCode(made.pick(x, y));

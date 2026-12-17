@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import megamek.client.ui.design.DesignTokens;
@@ -11,6 +10,7 @@ import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
@@ -91,7 +91,7 @@ public final class UiSelect extends Table {
                     return false;
                 }
                 return switch (keycode) {
-                    case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER, Input.Keys.SPACE, Input.Keys.DOWN -> {
+                    case Keys.ENTER, Keys.NUMPAD_ENTER, Keys.SPACE, Keys.DOWN -> {
                         open(UiSelect.this);
                         yield true;
                     }

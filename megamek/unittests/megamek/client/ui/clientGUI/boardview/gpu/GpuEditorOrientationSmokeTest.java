@@ -21,6 +21,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.gdx.UiHexSides;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
@@ -73,8 +74,8 @@ class GpuEditorOrientationSmokeTest {
                     }
                     GpuBoardTestUi.stage().stageToScreenCoordinates(point);
                     Gdx.input.getInputProcessor().mouseMoved((int) point.x, (int) point.y);
-                    Gdx.input.getInputProcessor().touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-                    Gdx.input.getInputProcessor().touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+                    Gdx.input.getInputProcessor().touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+                    Gdx.input.getInputProcessor().touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
                     SwingUtilities.invokeAndWait(() -> { });
                 }
                 private void side(UiHexSides sides, int side) throws Exception {

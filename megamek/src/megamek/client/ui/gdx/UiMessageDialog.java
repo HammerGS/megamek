@@ -5,10 +5,10 @@ import java.util.List;
 import java.util.function.IntConsumer;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
@@ -56,15 +56,15 @@ public final class UiMessageDialog {
         layer[0].addCaptureListener(new InputListener() {
             private int activation = -1;
             @Override public boolean keyDown(InputEvent event, int key) {
-                if (key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER || key == Input.Keys.SPACE) {
+                if (key == Keys.ENTER || key == Keys.NUMPAD_ENTER || key == Keys.SPACE) {
                     activation = key; return true;
                 }
-                if (key != Input.Keys.TAB && key != Input.Keys.LEFT && key != Input.Keys.RIGHT) { return false; }
+                if (key != Keys.TAB && key != Keys.LEFT && key != Keys.RIGHT) { return false; }
                 if (!buttons.hasChildren()) { return false; }
                 activation = -1;
                 int at = buttons.getChildren().indexOf(stage.getKeyboardFocus());
-                int direction = key == Input.Keys.LEFT || key == Input.Keys.TAB
-                      && (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) ? -1 : 1;
+                int direction = key == Keys.LEFT || key == Keys.TAB
+                      && (Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT)) ? -1 : 1;
                 stage.setKeyboardFocus(buttons.getChildren().get(Math.floorMod(at + direction, buttons.getChildren().size())));
                 return true;
             }

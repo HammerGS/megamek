@@ -45,9 +45,11 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.CheckBox;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Slider;
@@ -162,8 +164,8 @@ class GpuTuningPanelSmokeTest {
             reveal(actor);
             Vector2 point = hud.stage.stageToScreenCoordinates(
                   actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-            hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-            hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+            hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+            hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
             show();
         }
 
@@ -176,8 +178,8 @@ class GpuTuningPanelSmokeTest {
             reveal(slider);
             Vector2 point = hud.stage.stageToScreenCoordinates(
                   slider.localToStageCoordinates(new Vector2(slider.getWidth() - 1, slider.getHeight() / 2)));
-            hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-            hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+            hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+            hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
             show();
         }
 
@@ -205,8 +207,8 @@ class GpuTuningPanelSmokeTest {
         }
 
         void key(KeyCommandBind bind) {
-            hud.keyDown(Input.Keys.UNKNOWN, bind.keyDefault, bind.modifiersDefault);
-            hud.keyUp(Input.Keys.UNKNOWN, bind.keyDefault);
+            hud.keyDown(Keys.UNKNOWN, bind.keyDefault, bind.modifiersDefault);
+            hud.keyUp(Keys.UNKNOWN, bind.keyDefault);
             show();
         }
 
@@ -247,8 +249,8 @@ class GpuTuningPanelSmokeTest {
                 assertSame(slider, hud.hud.stage.getKeyboardFocus());
                 float initial = slider.getValue();
                 for (int[] key : new int[][] {
-                      { Input.Keys.RIGHT, KeyEvent.VK_RIGHT, 1 }, { Input.Keys.LEFT, KeyEvent.VK_LEFT, -1 },
-                      { Input.Keys.UP, KeyEvent.VK_UP, 1 }, { Input.Keys.DOWN, KeyEvent.VK_DOWN, -1 } }) {
+                      { Keys.RIGHT, KeyEvent.VK_RIGHT, 1 }, { Keys.LEFT, KeyEvent.VK_LEFT, -1 },
+                      { Keys.UP, KeyEvent.VK_UP, 1 }, { Keys.DOWN, KeyEvent.VK_DOWN, -1 } }) {
                     float previous = slider.getValue();
                     assertTrue(hud.hud.keyDown(key[0], key[1], 0), "The slider consumes the camera's arrow key");
                     assertTrue(hud.hud.keyUp(key[0], key[1]));
@@ -265,10 +267,10 @@ class GpuTuningPanelSmokeTest {
                 assertFalse(slider.hasKeyboardFocus());
                 assertFalse(other.hasKeyboardFocus());
                 hud.click(slider);
-                hud.hud.stage.touchDown(20, 300, 0, Input.Buttons.LEFT);
-                hud.hud.stage.touchUp(20, 300, 0, Input.Buttons.LEFT);
+                hud.hud.stage.touchDown(20, 300, 0, Buttons.LEFT);
+                hud.hud.stage.touchUp(20, 300, 0, Buttons.LEFT);
                 assertNull(hud.hud.stage.getKeyboardFocus(), "A board click releases the slider");
-                assertFalse(hud.hud.stage.keyDown(Input.Keys.RIGHT));
+                assertFalse(hud.hud.stage.keyDown(Keys.RIGHT));
                 assertEquals(initial, slider.getValue(), NEAR);
 
                 hud.click(slider);
@@ -297,12 +299,12 @@ class GpuTuningPanelSmokeTest {
                 assertSame(normal.knobOver, slider.getStyle().knob, "Keyboard focus highlights the handle");
                 Input original = Gdx.input;
                 Input keys = mock(Input.class);
-                when(keys.isKeyPressed(Input.Keys.RIGHT)).thenReturn(true);
+                when(keys.isKeyPressed(Keys.RIGHT)).thenReturn(true);
                 try {
                     Gdx.input = keys;
                     float initial = slider.getValue();
                     float step = slider.getStepSize();
-                    assertTrue(hud.hud.keyDown(Input.Keys.RIGHT, KeyEvent.VK_RIGHT, 0));
+                    assertTrue(hud.hud.keyDown(Keys.RIGHT, KeyEvent.VK_RIGHT, 0));
                     assertEquals(initial + step, slider.getValue(), NEAR);
                     hud.hud.stage.act(.15f);
                     assertEquals(initial + step, slider.getValue(), NEAR, "Held keys wait before repeating");
@@ -310,21 +312,21 @@ class GpuTuningPanelSmokeTest {
                     assertEquals(initial + 2 * step, slider.getValue(), NEAR);
                     hud.hud.stage.act(.05f);
                     assertEquals(initial + 3 * step, slider.getValue(), NEAR);
-                    assertTrue(hud.hud.keyUp(Input.Keys.RIGHT, KeyEvent.VK_RIGHT));
+                    assertTrue(hud.hud.keyUp(Keys.RIGHT, KeyEvent.VK_RIGHT));
                     hud.hud.stage.act(1);
                     assertEquals(initial + 3 * step, slider.getValue(), NEAR, "Release stops repetition");
 
                     slider.setValue(slider.getMaxValue());
-                    assertTrue(hud.hud.keyDown(Input.Keys.RIGHT, KeyEvent.VK_RIGHT, 0));
+                    assertTrue(hud.hud.keyDown(Keys.RIGHT, KeyEvent.VK_RIGHT, 0));
                     hud.hud.stage.act(.5f);
-                    hud.hud.keyUp(Input.Keys.RIGHT, KeyEvent.VK_RIGHT);
+                    hud.hud.keyUp(Keys.RIGHT, KeyEvent.VK_RIGHT);
                     assertEquals(slider.getMaxValue(), slider.getValue(), NEAR);
                     slider.setValue(slider.getMinValue());
-                    assertTrue(hud.hud.keyDown(Input.Keys.LEFT, KeyEvent.VK_LEFT, 0));
-                    hud.hud.keyUp(Input.Keys.LEFT, KeyEvent.VK_LEFT);
+                    assertTrue(hud.hud.keyDown(Keys.LEFT, KeyEvent.VK_LEFT, 0));
+                    hud.hud.keyUp(Keys.LEFT, KeyEvent.VK_LEFT);
                     assertEquals(slider.getMinValue(), slider.getValue(), NEAR);
 
-                    hud.hud.keyDown(Input.Keys.RIGHT, KeyEvent.VK_RIGHT, 0);
+                    hud.hud.keyDown(Keys.RIGHT, KeyEvent.VK_RIGHT, 0);
                     float beforeBlur = slider.getValue();
                     hud.<Slider>model("Hex scale").setDisabled(true);
                     hud.show();
@@ -333,19 +335,19 @@ class GpuTuningPanelSmokeTest {
                     assertEquals(beforeBlur, slider.getValue(), NEAR);
                     hud.click(slider);
                     assertNull(hud.hud.stage.getKeyboardFocus(), "Disabled sliders cannot take focus");
-                    hud.hud.keyUp(Input.Keys.RIGHT, KeyEvent.VK_RIGHT);
+                    hud.hud.keyUp(Keys.RIGHT, KeyEvent.VK_RIGHT);
                     assertSame(normal, slider.getStyle());
                     assertEquals(listeners, hud.hud.stage.getRoot().getCaptureListeners().size());
 
                     hud.<Slider>model("Hex scale").setDisabled(false);
                     hud.click(slider);
-                    hud.hud.keyDown(Input.Keys.RIGHT, KeyEvent.VK_RIGHT, 0);
+                    hud.hud.keyDown(Keys.RIGHT, KeyEvent.VK_RIGHT, 0);
                     beforeBlur = slider.getValue();
                     hud.find("tuning-panel").setVisible(false);
                     hud.hud.stage.act(1);
                     assertNull(hud.hud.stage.getKeyboardFocus(), "Hidden panels release slider focus");
                     assertEquals(beforeBlur, slider.getValue(), NEAR);
-                    hud.hud.keyUp(Input.Keys.RIGHT, KeyEvent.VK_RIGHT);
+                    hud.hud.keyUp(Keys.RIGHT, KeyEvent.VK_RIGHT);
                     assertSame(normal, slider.getStyle());
 
                     hud.show();
@@ -633,8 +635,8 @@ class GpuTuningPanelSmokeTest {
                                 GpuBoardTestUi.press(KeyCommandBind.DEC_GUI_SCALE);
                                 GpuBoardTestUi.press(KeyCommandBind.INC_GUI_SCALE);
                                 GpuBoardTestUi.withModifiers(InputEvent.CTRL_DOWN_MASK, () -> {
-                                    Gdx.input.getInputProcessor().keyDown(Input.Keys.NUM_0);
-                                    Gdx.input.getInputProcessor().keyUp(Input.Keys.NUM_0);
+                                    Gdx.input.getInputProcessor().keyDown(Keys.NUM_0);
+                                    Gdx.input.getInputProcessor().keyUp(Keys.NUM_0);
                                 });
                             }
                             case 2 -> {
@@ -1176,7 +1178,7 @@ class GpuTuningPanelSmokeTest {
         assertNotNull(actor);
         Vector2 point = harness.stage.stageToScreenCoordinates(
               actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        harness.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        harness.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        harness.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        harness.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 }

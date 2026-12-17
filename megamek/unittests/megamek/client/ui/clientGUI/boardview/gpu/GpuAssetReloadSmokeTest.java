@@ -28,6 +28,7 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.TextButton;
@@ -305,8 +306,8 @@ class GpuAssetReloadSmokeTest {
                             assertEquals("FAIL (logs)", status.getText().toString());
                             // A failure after GPU disposal still leaves the panel usable and the board unpickable.
                             Gdx.input.getInputProcessor().mouseMoved(100, 200);
-                            Gdx.input.getInputProcessor().touchDown(100, 200, 0, com.badlogic.gdx.Input.Buttons.LEFT);
-                            Gdx.input.getInputProcessor().touchUp(100, 200, 0, com.badlogic.gdx.Input.Buttons.LEFT);
+                            Gdx.input.getInputProcessor().touchDown(100, 200, 0, Buttons.LEFT);
+                            Gdx.input.getInputProcessor().touchUp(100, 200, 0, Buttons.LEFT);
                             Files.write(rockMesh, rockBytes);
                             GpuBoardTestUi.pressTuning(GpuBoardTestUi.tuning(this, "tuning-reload-assets"));
                             step = 4;

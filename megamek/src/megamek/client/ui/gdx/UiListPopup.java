@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
@@ -14,6 +13,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
@@ -210,16 +210,16 @@ public final class UiListPopup extends Table {
             return false;
         }
         switch (keycode) {
-            case Input.Keys.UP -> active(active <= 0 ? 0 : active - 1);
-            case Input.Keys.DOWN -> active(active + 1);
-            case Input.Keys.HOME, Input.Keys.PAGE_UP -> active(0);
-            case Input.Keys.END, Input.Keys.PAGE_DOWN -> active(rows.size() - 1);
-            case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER, Input.Keys.SPACE -> {
+            case Keys.UP -> active(active <= 0 ? 0 : active - 1);
+            case Keys.DOWN -> active(active + 1);
+            case Keys.HOME, Keys.PAGE_UP -> active(0);
+            case Keys.END, Keys.PAGE_DOWN -> active(rows.size() - 1);
+            case Keys.ENTER, Keys.NUMPAD_ENTER, Keys.SPACE -> {
                 if (active >= 0) {
                     choose(active);
                 }
             }
-            case Input.Keys.ESCAPE, Input.Keys.TAB -> close();
+            case Keys.ESCAPE, Keys.TAB -> close();
             default -> {
                 return false;
             }

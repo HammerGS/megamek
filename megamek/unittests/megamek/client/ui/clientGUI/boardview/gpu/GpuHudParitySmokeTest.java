@@ -35,7 +35,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
@@ -49,6 +48,7 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
 import megamek.client.ui.panels.phaseDisplay.ReportDisplay;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.TextField;
 import megamek.common.Player;
@@ -286,7 +286,7 @@ class GpuHudParitySmokeTest {
                 // 13: the King Crab's menu.
                 Vector3 crab = live.view.screenPosition(firing.board.game.getEntity(KING_CRAB).getPosition());
                 live.hud.boardClick(firing.board.game.getEntity(KING_CRAB).getPosition(), KING_CRAB,
-                      Input.Buttons.RIGHT, 0, Math.round(crab.x), Math.round(crab.y), Float.NaN);
+                      Buttons.RIGHT, 0, Math.round(crab.x), Math.round(crab.y), Float.NaN);
                 shot(live, "13", "13-context-menu.jpg", HEADER, MINIMAP, FORCES, WEAPONS, CARD_CHIP, SOLUTION,
                       FIRE_DOCK, free("context-menu-popover", 789, 193, 260, 241));
                 live.hud.boardPress();
@@ -718,8 +718,8 @@ class GpuHudParitySmokeTest {
     static void click(Live live, Actor actor) {
         Vector2 point = live.hud.stage.stageToScreenCoordinates(actor.localToStageCoordinates(
               new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        live.hud.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-        live.hud.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        live.hud.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+        live.hud.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
         live.draw(3, .1f);
     }
 

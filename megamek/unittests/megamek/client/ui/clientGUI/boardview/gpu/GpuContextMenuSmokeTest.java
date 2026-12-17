@@ -25,7 +25,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.Messages;
@@ -37,9 +36,11 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.panels.phaseDisplay.FiringDisplay.FiringCommand;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.board.BoardLocation;
@@ -585,15 +586,15 @@ class GpuContextMenuSmokeTest {
             hud.draw();
             hud.capture("context-menu-more").dispose();
             // Keys: Down starts at the first enabled item, skips the disabled ones and wraps; Enter chooses.
-            assertTrue(hud.stage.keyDown(Input.Keys.DOWN));
-            assertTrue(hud.stage.keyDown(Input.Keys.DOWN));
+            assertTrue(hud.stage.keyDown(Keys.DOWN));
+            assertTrue(hud.stage.keyDown(Keys.DOWN));
             assertEquals(List.of("Hold all remaining units"), highlighted(menu.popover));
-            hud.stage.keyDown(Input.Keys.DOWN);
+            hud.stage.keyDown(Keys.DOWN);
             assertEquals(List.of("Get up"), highlighted(menu.popover));
-            hud.stage.keyDown(Input.Keys.DOWN);
+            hud.stage.keyDown(Keys.DOWN);
             assertEquals(List.of("Walk backwards"), highlighted(menu.popover));
-            hud.stage.keyDown(Input.Keys.END);
-            assertTrue(hud.stage.keyDown(Input.Keys.ENTER));
+            hud.stage.keyDown(Keys.END);
+            assertTrue(hud.stage.keyDown(Keys.ENTER));
             assertEquals(List.of("Get up"), ran);
             assertFalse(menu.popover.isVisible());
             assertNull(hud.stage.getKeyboardFocus(), "a closed menu leaves the keyboard");
@@ -610,8 +611,8 @@ class GpuContextMenuSmokeTest {
             assertEquals(faceArea.y, area.y + area.height, .01f, "the list opens below its face");
             hud.draw();
             hud.capture("context-menu-select").dispose();
-            hud.stage.keyDown(Input.Keys.HOME);
-            hud.stage.keyDown(Input.Keys.ENTER);
+            hud.stage.keyDown(Keys.HOME);
+            hud.stage.keyDown(Keys.ENTER);
             assertEquals(List.of(0), chosen);
 
             // M1: kept 10 inside the window at its corner; Esc and a press outside close it.
@@ -877,7 +878,7 @@ class GpuContextMenuSmokeTest {
     /** A left press and release at stage point (x, y). */
     private static void press(GpuHudTestStage hud, float x, float y) {
         Vector2 screen = hud.stage.stageToScreenCoordinates(new Vector2(x, y));
-        hud.stage.touchDown((int) screen.x, (int) screen.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) screen.x, (int) screen.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) screen.x, (int) screen.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) screen.x, (int) screen.y, 0, Buttons.LEFT);
     }
 }

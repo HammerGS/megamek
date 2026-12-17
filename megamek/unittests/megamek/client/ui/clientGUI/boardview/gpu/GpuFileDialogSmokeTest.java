@@ -20,7 +20,6 @@ import java.util.prefs.Preferences;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.GL20;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.RecentBoardList;
@@ -30,6 +29,7 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.TextField;
 import megamek.common.board.Board;
@@ -66,16 +66,16 @@ class GpuFileDialogSmokeTest {
                     await(hud, source, () -> hud.stage().getRoot().findActor("file-dialog") != null);
                     await(hud, source, () -> !((TextButton) hud.stage().getRoot().findActor("file-accept")).isDisabled());
                     assertTrue(hud.isModal());
-                    assertTrue(hud.keyDown(Input.Keys.C, KeyEvent.VK_C, 0), "Tool keys stay in the picker");
+                    assertTrue(hud.keyDown(Keys.C, KeyEvent.VK_C, 0), "Tool keys stay in the picker");
                     assertSame(UiModal.active(hud.stage()), hud.stage().hit(2, 2, true));
                     GpuBoardTestUi.capture(new java.io.File(UiTestStage.OUTPUT, "file-picker-editor.png"));
-                    hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
-                    hud.keyUp(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+                    hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
+                    hud.keyUp(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
                     await(hud, source, () -> source.editorFilePrompt() == null);
 
                     source.key(KeyEvent.VK_O, true, InputEvent.CTRL_DOWN_MASK);
                     await(hud, source, () -> hud.stage().getRoot().findActor("file-dialog") != null);
-                    hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
+                    hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
                     await(hud, source, () -> source.editorFilePrompt() == null);
 
                     source.editorCommand(new BoardEditorSession.Command(BoardEditorSession.Action.NEW, "random", "12x14"),
@@ -84,7 +84,7 @@ class GpuFileDialogSmokeTest {
                     assertTrue(hud.isModal());
                     hud.stage().getRoot().findActor("random-load").fire(new ChangeEvent());
                     await(hud, source, () -> hud.stage().getRoot().findActor("file-dialog") != null);
-                    hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
+                    hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
                     assertTrue(hud.isModal(), "Cancelling a preset returns to the random map form");
                     hud.stage().getRoot().findActor("random-cancel").fire(new ChangeEvent());
                     await(hud, source, () -> source.editorFilePrompt() == null);
@@ -102,7 +102,7 @@ class GpuFileDialogSmokeTest {
                     assertSame(UiModal.active(hud.stage()), hud.stage().getActors().getLast(),
                           "Tuning must not raise itself over its picker on later frames");
                     GpuBoardTestUi.capture(new java.io.File(UiTestStage.OUTPUT, "file-picker-tuning.png"));
-                    hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
+                    hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
                     assertNull(UiModal.active(hud.stage()));
                     assertFalse(hud.isModal());
                     assertNull(model.atmosphereOptions().environmentImage(), "Cancel leaves lighting unchanged");

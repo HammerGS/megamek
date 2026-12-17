@@ -19,7 +19,6 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -33,6 +32,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
@@ -423,7 +423,7 @@ class GpuUtilityMinimapSmokeTest {
             Vector2 screen = hud.stage.stageToScreenCoordinates(middle.cpy());
             int x = Math.round(screen.x);
             int y = Math.round(screen.y);
-            assertTrue(hud.stage.touchDown(x, y, 0, Input.Buttons.LEFT), "The canvas consumes the press");
+            assertTrue(hud.stage.touchDown(x, y, 0, Buttons.LEFT), "The canvas consumes the press");
             Vector2 pressed = hud.stage.screenToStageCoordinates(new Vector2(x, y));
             Vector3 centre = board.camera.focus.cpy();
             // The board is centred on the canvas, so its middle lies under the canvas's middle.
@@ -439,13 +439,13 @@ class GpuUtilityMinimapSmokeTest {
             assertEquals(0, board.camera.focus.x, .001f, "A drag off the canvas stops at the west edge");
             assertEquals(-BoardCamera.boardHeight(scene), board.camera.focus.y, .001f,
                   "A drag off the canvas stops at the south edge");
-            hud.stage.touchUp(x - 1000, y + 1000, 0, Input.Buttons.LEFT);
+            hud.stage.touchUp(x - 1000, y + 1000, 0, Buttons.LEFT);
             assertEquals(azimuth, board.camera.azimuth(), "The drag pans only");
             assertEquals(tilt, board.camera.tilt(), "The drag pans only");
             assertEquals(z, board.camera.focus.z, "The drag keeps the focus plane");
             assertFalse(UiCursorCapture.active(), "The left drag follows the visible pointer");
             // A middle drag rotates both views, with inclination only in 3D, as the board's does.
-            assertTrue(hud.stage.touchDown(x, y, 0, Input.Buttons.MIDDLE), "The canvas takes the middle press");
+            assertTrue(hud.stage.touchDown(x, y, 0, Buttons.MIDDLE), "The canvas takes the middle press");
             assertTrue(UiCursorCapture.active(), "An orbit holds the cursor");
             assertTrue(hud.stage.touchDragged(x + 40, y + 20, 0), "The canvas consumes the orbit drag");
             assertNotEquals(azimuth, board.camera.azimuth(), "A middle drag rotates in both views");
@@ -455,24 +455,24 @@ class GpuUtilityMinimapSmokeTest {
                 assertTrue(board.camera.tilt() > tilt, "A middle drag also tilts in 3D");
             }
             assertEquals(tactical, board.camera.tactical(), "Orbiting keeps the renderer mode");
-            hud.stage.touchUp(x + 40, y + 20, 0, Input.Buttons.MIDDLE);
+            hud.stage.touchUp(x + 40, y + 20, 0, Buttons.MIDDLE);
             assertFalse(UiCursorCapture.active(), "Releasing the orbit shows the cursor again");
             // One gesture at a time: a second button neither starts an orbit nor outlives the first.
             float orbited = board.camera.azimuth();
-            hud.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-            hud.stage.touchDown(x, y, 0, Input.Buttons.MIDDLE);
+            hud.stage.touchDown(x, y, 0, Buttons.LEFT);
+            hud.stage.touchDown(x, y, 0, Buttons.MIDDLE);
             assertFalse(UiCursorCapture.active(), "A middle press during a left drag does not orbit");
-            hud.stage.touchUp(x, y, 0, Input.Buttons.MIDDLE);
+            hud.stage.touchUp(x, y, 0, Buttons.MIDDLE);
             hud.stage.touchDragged(x + 40, y, 0);
             assertEquals(orbited, board.camera.azimuth(), "The left drag stays a pan");
-            hud.stage.touchUp(x + 40, y, 0, Input.Buttons.LEFT);
-            hud.stage.touchDown(x, y, 0, Input.Buttons.MIDDLE);
-            hud.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-            hud.stage.touchUp(x, y, 0, Input.Buttons.MIDDLE);
+            hud.stage.touchUp(x + 40, y, 0, Buttons.LEFT);
+            hud.stage.touchDown(x, y, 0, Buttons.MIDDLE);
+            hud.stage.touchDown(x, y, 0, Buttons.LEFT);
+            hud.stage.touchUp(x, y, 0, Buttons.MIDDLE);
             assertFalse(UiCursorCapture.active(), "Releasing the middle button ends the orbit");
             hud.stage.touchDragged(x + 40, y, 0);
             assertEquals(orbited, board.camera.azimuth(), "Nothing orbits after the release");
-            hud.stage.touchUp(x + 40, y, 0, Input.Buttons.LEFT);
+            hud.stage.touchUp(x + 40, y, 0, Buttons.LEFT);
             // The wheel over the map zooms the camera by the board's step, about the view's centre (the user's
             // decision of 2026-10-03); off the map the wheel is not the map's.
             // The stage fires enter and exit in act, as each frame does.
@@ -729,8 +729,8 @@ class GpuUtilityMinimapSmokeTest {
         int x = Math.round(screen.x);
         int y = Math.round(screen.y);
         point.set(hud.stage.screenToStageCoordinates(new Vector2(x, y)));
-        hud.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp(x, y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown(x, y, 0, Buttons.LEFT);
+        hud.stage.touchUp(x, y, 0, Buttons.LEFT);
         return board.camera.focus.cpy();
     }
 
@@ -745,8 +745,8 @@ class GpuUtilityMinimapSmokeTest {
         Actor actor = hud.stage.getRoot().findActor(name);
         Vector2 screen = hud.stage.stageToScreenCoordinates(
               actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        hud.stage.touchDown(Math.round(screen.x), Math.round(screen.y), 0, Input.Buttons.LEFT);
-        hud.stage.touchUp(Math.round(screen.x), Math.round(screen.y), 0, Input.Buttons.LEFT);
+        hud.stage.touchDown(Math.round(screen.x), Math.round(screen.y), 0, Buttons.LEFT);
+        hud.stage.touchUp(Math.round(screen.x), Math.round(screen.y), 0, Buttons.LEFT);
     }
 
     /** The text of the Log utility's shown count badge (its label other than the caption), or null. */

@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
@@ -23,6 +22,7 @@ import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
@@ -357,11 +357,11 @@ public final class UiTree extends Table {
         Node node = nodes.get(cursor);
         boolean parent = node != null && !node.children().isEmpty();
         switch (key) {
-            case Input.Keys.DOWN -> point(index < 0 ? 0 : Math.min(index + 1, shown.size() - 1));
-            case Input.Keys.UP -> point(index < 0 ? shown.size() - 1 : Math.max(index - 1, 0));
-            case Input.Keys.HOME -> point(0);
-            case Input.Keys.END -> point(shown.size() - 1);
-            case Input.Keys.LEFT -> {
+            case Keys.DOWN -> point(index < 0 ? 0 : Math.min(index + 1, shown.size() - 1));
+            case Keys.UP -> point(index < 0 ? shown.size() - 1 : Math.max(index - 1, 0));
+            case Keys.HOME -> point(0);
+            case Keys.END -> point(shown.size() - 1);
+            case Keys.LEFT -> {
                 if (index < 0) {
                     return false;
                 }
@@ -371,7 +371,7 @@ public final class UiTree extends Table {
                     point(shown.indexOf(parents.get(cursor)));
                 }
             }
-            case Input.Keys.RIGHT -> {
+            case Keys.RIGHT -> {
                 if (index < 0) {
                     return false;
                 }
@@ -381,7 +381,7 @@ public final class UiTree extends Table {
                     point(index + 1);
                 }
             }
-            case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> {
+            case Keys.ENTER, Keys.NUMPAD_ENTER -> {
                 if (index < 0) {
                     return false;
                 }

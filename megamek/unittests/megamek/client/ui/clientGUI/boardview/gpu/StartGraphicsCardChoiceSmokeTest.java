@@ -9,14 +9,15 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Touchable;
 import org.junit.jupiter.api.AfterEach;
@@ -61,8 +62,8 @@ class StartGraphicsCardChoiceSmokeTest {
             assertTrue(texts(choice.buttons().get(1)).contains("(IN USE)"), "the card in use is marked");
 
             clickScreen(ui, 4, 4);
-            ui.stage.keyDown(Input.Keys.ESCAPE);
-            ui.stage.keyUp(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
+            ui.stage.keyUp(Keys.ESCAPE);
             ui.draw();
             assertTrue(choice.isOpen(), "neither the scrim nor Escape closes the question");
             assertEquals(0, behind[0], "the screen behind takes no click");
@@ -145,8 +146,8 @@ class StartGraphicsCardChoiceSmokeTest {
 
     private static void clickScreen(UiTestStage ui, int x, int y) {
         ui.stage.mouseMoved(x, y);
-        ui.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(x, y, 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(x, y, 0, Buttons.LEFT);
+        ui.stage.touchUp(x, y, 0, Buttons.LEFT);
         ui.draw();
     }
 }

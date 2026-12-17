@@ -22,7 +22,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
@@ -30,6 +29,7 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardSceneryLayouts;
@@ -120,8 +120,8 @@ class GpuBoardPrintSmokeTest {
             view.render();
             assertTrue(GpuBoardTestUi.texts(GpuBoardTestUi.stage().getRoot().findActor("menu-panel"))
                   .contains(Messages.getString("CommonMenuBar.PrintMenu")), "The native Menu offers Print");
-            Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE);
-            Gdx.input.getInputProcessor().keyUp(Input.Keys.ESCAPE);
+            Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE);
+            Gdx.input.getInputProcessor().keyUp(Keys.ESCAPE);
             view.render();
             BoardCamera camera = view.boardCamera;
             camera.advance(BoardCamera.ENTRANCE_SECONDS);

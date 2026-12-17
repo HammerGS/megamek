@@ -4,7 +4,6 @@ package megamek.client.ui.gdx;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Cursor;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
@@ -16,6 +15,7 @@ import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.NinePatchDrawable;
 import megamek.client.ui.widgets.Stage;
@@ -91,8 +91,8 @@ public final class UiStepper extends Table {
                     return false;
                 }
                 return switch (keycode) {
-                    case Input.Keys.LEFT, Input.Keys.DOWN, Input.Keys.MINUS -> step(-1);
-                    case Input.Keys.RIGHT, Input.Keys.UP, Input.Keys.PLUS, Input.Keys.EQUALS -> step(1);
+                    case Keys.LEFT, Keys.DOWN, Keys.MINUS -> step(-1);
+                    case Keys.RIGHT, Keys.UP, Keys.PLUS, Keys.EQUALS -> step(1);
                     default -> false;
                 };
             }
@@ -134,12 +134,12 @@ public final class UiStepper extends Table {
         typed.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (keycode == Input.Keys.ENTER || keycode == Input.Keys.NUMPAD_ENTER) {
+                if (keycode == Keys.ENTER || keycode == Keys.NUMPAD_ENTER) {
                     event.stop();
                     endTyping(true, true);
                     return true;
                 }
-                if (keycode == Input.Keys.ESCAPE) {
+                if (keycode == Keys.ESCAPE) {
                     event.stop();
                     endTyping(false, true);
                     return true;

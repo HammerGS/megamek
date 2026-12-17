@@ -21,9 +21,11 @@ import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.CheckBox;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
@@ -139,7 +141,7 @@ final class GpuBoardTestUi {
     }
 
     static void press(KeyCommandBind bind) {
-        int key = java.util.stream.IntStream.rangeClosed(1, Input.Keys.MAX_KEYCODE)
+        int key = java.util.stream.IntStream.rangeClosed(1, Keys.MAX_KEYCODE)
               .filter(candidate -> GpuBattleView.awtKey(candidate) == bind.key).findFirst().orElseThrow();
         withModifiers(bind.modifiers, () -> {
             Gdx.input.getInputProcessor().keyDown(key);
@@ -154,10 +156,10 @@ final class GpuBoardTestUi {
         com.badlogic.gdx.InputProcessor processor = original.getInputProcessor();
         Input keyboard = mock(Input.class);
         when(keyboard.getInputProcessor()).thenReturn(processor);
-        when(keyboard.isKeyPressed(Input.Keys.CONTROL_LEFT)).thenReturn((modifiers & InputEvent.CTRL_DOWN_MASK) != 0);
-        when(keyboard.isKeyPressed(Input.Keys.SHIFT_LEFT)).thenReturn((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
-        when(keyboard.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
-        when(keyboard.isKeyPressed(Input.Keys.SYM)).thenReturn((modifiers & InputEvent.META_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn((modifiers & InputEvent.CTRL_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.SHIFT_LEFT)).thenReturn((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
+        when(keyboard.isKeyPressed(Keys.SYM)).thenReturn((modifiers & InputEvent.META_DOWN_MASK) != 0);
         Gdx.input = keyboard;
         try {
             action.run();
@@ -275,8 +277,8 @@ final class GpuBoardTestUi {
         }
         Vector2 point = actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
         stage().stageToScreenCoordinates(point);
-        Gdx.input.getInputProcessor().touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        Gdx.input.getInputProcessor().touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        Gdx.input.getInputProcessor().touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        Gdx.input.getInputProcessor().touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 
     /**

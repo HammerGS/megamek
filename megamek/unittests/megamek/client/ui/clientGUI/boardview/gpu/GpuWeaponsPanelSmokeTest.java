@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -33,6 +32,7 @@ import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.EventListener;
 import megamek.client.ui.widgets.Group;
@@ -482,7 +482,7 @@ class GpuWeaponsPanelSmokeTest {
             verify(fire).selectWeapon(-1);
 
             // A right click opens the weapon's menu (H36).
-            press(hud, column.find("weapons-row-" + AC20), Input.Buttons.RIGHT);
+            press(hud, column.find("weapons-row-" + AC20), Buttons.RIGHT);
             assertTrue(column.popover().isVisible());
             List<String> menu = new ArrayList<>();
             collect(column.popover(), menu);
@@ -647,7 +647,7 @@ class GpuWeaponsPanelSmokeTest {
                 // Escape cancels the drag before disarming or deselecting a weapon.
                 Vector2 end = dragWeapon(hud, column, before.getFirst(), before.get(2));
                 assertTrue(column.weapons.cancelDrag());
-                hud.stage.touchUp((int) end.x, (int) end.y, 0, Input.Buttons.LEFT);
+                hud.stage.touchUp((int) end.x, (int) end.y, 0, Buttons.LEFT);
                 UiTestStage.settle(hud.stage);
                 show(hud, column, settled(firing));
                 assertEquals(before, weaponOrder(firing));
@@ -655,7 +655,7 @@ class GpuWeaponsPanelSmokeTest {
                 // Leaving the declaration while holding a row abandons it without posting a stale move.
                 end = dragWeapon(hud, column, before.getFirst(), before.get(2));
                 column.update(hud, initial.status(), GpuFireOrders.Snapshot.EMPTY);
-                hud.stage.touchUp((int) end.x, (int) end.y, 0, Input.Buttons.LEFT);
+                hud.stage.touchUp((int) end.x, (int) end.y, 0, Buttons.LEFT);
                 UiTestStage.settle(hud.stage);
                 show(hud, column, settled(firing));
                 assertEquals(before, weaponOrder(firing));
@@ -664,7 +664,7 @@ class GpuWeaponsPanelSmokeTest {
                 end = dragWeapon(hud, column, before.getFirst(), before.get(2));
                 column.state.overview = true;
                 column.update(hud, initial.status(), initial.panels().fire());
-                hud.stage.touchUp((int) end.x, (int) end.y, 0, Input.Buttons.LEFT);
+                hud.stage.touchUp((int) end.x, (int) end.y, 0, Buttons.LEFT);
                 UiTestStage.settle(hud.stage);
                 column.state.overview = false;
                 show(hud, column, settled(firing));
@@ -674,7 +674,7 @@ class GpuWeaponsPanelSmokeTest {
                 // Fresh target/to-hit data must not rebuild a row out from under the pointer.
                 firing.board.source.fire().focusTarget(TargetKey.unit(firing.left.getId()));
                 show(hud, column, settled(firing));
-                hud.stage.touchUp((int) end.x, (int) end.y, 0, Input.Buttons.LEFT);
+                hud.stage.touchUp((int) end.x, (int) end.y, 0, Buttons.LEFT);
                 UiTestStage.settle(hud.stage);
                 GpuBoardSource.Frame ordered = settled(firing);
                 show(hud, column, ordered);
@@ -718,7 +718,7 @@ class GpuWeaponsPanelSmokeTest {
         Actor target = column.find("weapons-row-" + destination);
         Vector2 end = hud.stage.stageToScreenCoordinates(
               target.localToStageCoordinates(new Vector2(target.getWidth() / 2, target.getHeight() / 2)));
-        hud.stage.touchDown((int) start.x, (int) start.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) start.x, (int) start.y, 0, Buttons.LEFT);
         for (int step = 1; step <= 10; step++) {
             hud.stage.touchDragged((int) (start.x + (end.x - start.x) * step / 10),
                   (int) (start.y + (end.y - start.y) * step / 10), 0);
@@ -986,7 +986,7 @@ class GpuWeaponsPanelSmokeTest {
     }
 
     private static void click(GpuHudTestStage hud, Actor actor) {
-        press(hud, actor, Input.Buttons.LEFT);
+        press(hud, actor, Buttons.LEFT);
     }
 
     /**

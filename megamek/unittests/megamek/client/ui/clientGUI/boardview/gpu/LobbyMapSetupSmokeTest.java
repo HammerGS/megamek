@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.MapSetupForm;
 import megamek.client.lobby.MapSetupForm.Entry;
@@ -32,10 +31,12 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
@@ -123,8 +124,8 @@ class LobbyMapSetupSmokeTest {
             UiSelect updated = fixture.body.findActor("map-theme-0");
             assertEquals(themes.size(), updated.count());
             click(ui, updated);
-            ui.stage.keyDown(Input.Keys.END);
-            ui.stage.keyDown(Input.Keys.ENTER);
+            ui.stage.keyDown(Keys.END);
+            ui.stage.keyDown(Keys.ENTER);
             assertEquals("test-theme", fixture.form.settings().getBoardTheme(0));
             fixture.body.remove();
         });
@@ -394,7 +395,7 @@ class LobbyMapSetupSmokeTest {
                 }
             }
             assertTrue(dialogs.isOpen());
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
             ui.draw();
             assertFalse(dialogs.isOpen(), "Escape closes the random map settings");
             dialogs.dispose();
@@ -473,8 +474,8 @@ class LobbyMapSetupSmokeTest {
             ui.window.addActor(centre);
             ui.stage.addListener(lobbyKeys);
             ui.stage.setKeyboardFocus(search);
-            ui.stage.keyDown(Input.Keys.LEFT);
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.LEFT);
+            ui.stage.keyDown(Keys.ESCAPE);
             assertEquals(List.of(false, true), reached, "the field keeps the arrow and lets Escape through");
             ui.stage.removeListener(lobbyKeys);
             centre.remove();
@@ -1007,8 +1008,8 @@ class LobbyMapSetupSmokeTest {
         int x = Math.round(point.x);
         int y = Math.round(point.y);
         ui.stage.mouseMoved(x, y);
-        ui.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(x, y, 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(x, y, 0, Buttons.LEFT);
+        ui.stage.touchUp(x, y, 0, Buttons.LEFT);
         ui.draw();
     }
 }

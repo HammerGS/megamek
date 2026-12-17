@@ -31,7 +31,6 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
@@ -59,9 +58,11 @@ import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.panels.phaseDisplay.VictoryHexPropertiesPane;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
@@ -171,7 +172,7 @@ class GpuChatToastModalSmokeTest {
                 assertTrue(dot(button), "lines nobody read light the button's dot");
 
                 // TOGGLE_CHAT (Enter) opens the chat with its field focused; the newline GLFW types next is swallowed.
-                assertTrue(hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER));
+                assertTrue(hud.key(Keys.ENTER, KeyEvent.VK_ENTER));
                 hud.hud.keyTyped('\n');
                 hud.type(DRAFT);
                 hud.show(frame(new GpuChat.Snapshot(lines)), null);
@@ -203,10 +204,10 @@ class GpuChatToastModalSmokeTest {
                 }
 
                 // The first Esc ends the typing and the second closes the chat; the draft stays in the field.
-                assertTrue(hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE));
+                assertTrue(hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE));
                 assertNull(hud.focus());
                 assertTrue(hud.hud.state.chatOpen);
-                assertTrue(hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE));
+                assertTrue(hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE));
                 assertFalse(hud.hud.state.chatOpen);
                 hud.show(frame(new GpuChat.Snapshot(lines)), null);
                 assertFalse(shown(panel));
@@ -219,13 +220,13 @@ class GpuChatToastModalSmokeTest {
 
                 // Enter sends the draft once through the board chat's send and keeps the focus; a blank line is never
                 // sent. Send posts the same way.
-                assertTrue(hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER));
+                assertTrue(hud.key(Keys.ENTER, KeyEvent.VK_ENTER));
                 verify(hud.chat).send(DRAFT);
                 assertEquals("", field.getText());
                 assertSame(field, hud.focus());
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 hud.type("   ");
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 verify(hud.chat, times(1)).send(any());
                 field.setText("");
                 hud.type("Roger");
@@ -258,8 +259,8 @@ class GpuChatToastModalSmokeTest {
                 UiTestStage.capture("chat-grouped-messages", harness.width(), harness.height()).dispose();
 
                 // A line that arrives while the chat is closed lights the dot until the chat opens.
-                hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
-                hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+                hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+                hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
                 hud.show(frame(new GpuChat.Snapshot(lines)), null);
                 assertFalse(dot(button), "every line was read");
                 lines.add(new GpuChat.ChatLine(15, system, "Princess has disconnected.", true, 0));
@@ -269,15 +270,15 @@ class GpuChatToastModalSmokeTest {
                 Thread.sleep(150);
                 hud.show(frame(new GpuChat.Snapshot(lines)), null);
                 UiTestStage.capture("chat-unread", harness.width(), harness.height()).dispose();
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 hud.show(frame(new GpuChat.Snapshot(lines)), null);
                 assertFalse(dot(button));
 
                 // TOGGLE_CHAT_CMD (/) opens the chat focused, and its "/" starts the message.
-                hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
-                hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+                hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+                hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
                 field.setText("");
-                assertTrue(hud.key(Input.Keys.SLASH, KeyEvent.VK_SLASH));
+                assertTrue(hud.key(Keys.SLASH, KeyEvent.VK_SLASH));
                 hud.type("/who");
                 assertTrue(hud.hud.state.chatOpen);
                 assertEquals("/who", field.getText());
@@ -403,13 +404,13 @@ class GpuChatToastModalSmokeTest {
                 assertTrue(texts.contains("Do not ask me again"));
                 UiTestStage.assertTexts(modal);
                 UiTestStage.capture("modal-message", harness.width(), harness.height()).dispose();
-                assertTrue(hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER));
+                assertTrue(hud.key(Keys.ENTER, KeyEvent.VK_ENTER));
                 verify(hud.source, never()).answer(anyLong(), any());
-                assertTrue(hud.key(Input.Keys.SPACE, KeyEvent.VK_SPACE), "Space ticks the checkbox");
-                assertTrue(hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE));
+                assertTrue(hud.key(Keys.SPACE, KeyEvent.VK_SPACE), "Space ticks the checkbox");
+                assertTrue(hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE));
                 answered(hud.source, 11, new DialogAnswer(-1, List.of(), null, true, List.of()));
-                hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 click(hud.hud.stage, button(modal, "YES"));
                 answered(hud.source, 11, new DialogAnswer(-1, List.of(), null, true, List.of()));
                 assertTrue(button(modal, "YES").isDisabled(), "an answered dialog takes no more input");
@@ -417,7 +418,7 @@ class GpuChatToastModalSmokeTest {
                 // A yes/no question: Enter presses Yes, its default.
                 DialogRequest question = message(12, "Charge", "Charge the Atlas?", List.of("Yes", "No"), 0, "");
                 hud.show(frame, question);
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 answered(hud.source, 12, new DialogAnswer(0, List.of(), null, false, List.of()));
                 // Options: a click presses its button; the close button is the close box.
                 DialogRequest options = message(13, "Deployment", "This unit cannot survive there.",
@@ -461,11 +462,11 @@ class GpuChatToastModalSmokeTest {
                 assertTrue(rows.get(1).isDisabled());
                 UiTestStage.assertTexts(modal);
                 UiTestStage.capture("modal-choice", harness.width(), harness.height()).dispose();
-                hud.key(Input.Keys.DOWN, KeyEvent.VK_DOWN);
+                hud.key(Keys.DOWN, KeyEvent.VK_DOWN);
                 assertTrue(rows.get(2).isChecked(), "Down skips the row that cannot be chosen");
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 answered(hud.source, 21, new DialogAnswer(0, List.of(2), null, false, List.of()));
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 answered(hud.source, 21, new DialogAnswer(0, List.of(2), null, false, List.of()));
 
                 // A double click confirms its row; Esc answers the cancel button without a row.
@@ -477,7 +478,7 @@ class GpuChatToastModalSmokeTest {
                 click(hud.hud.stage, archer);
                 answered(hud.source, 22, new DialogAnswer(0, List.of(2), null, false, List.of()));
                 hud.show(frame, list(23, DialogKind.CHOICE, units, List.of(0), null));
-                hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+                hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
                 answered(hud.source, 23, new DialogAnswer(1, List.of(), null, false, List.of()));
 
                 // A long list (a JOptionPane list of 20 or more values) opens with its initial row in view.
@@ -496,7 +497,7 @@ class GpuChatToastModalSmokeTest {
                 assertTrue(scroll.getMaxY() > 0, "the list scrolls");
                 assertTrue(chosen.y >= view.y - .5f && chosen.y + chosen.height <= view.y + view.height + .5f,
                       "the initial row " + chosen + " is in view " + view);
-                hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+                hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
                 answered(hud.source, 24, new DialogAnswer(1, List.of(), null, false, List.of()));
 
                 // MULTI with max 2: a third tick is refused until one is cleared; Select All is not offered.
@@ -519,7 +520,7 @@ class GpuChatToastModalSmokeTest {
                 hud.show(frame, multi);
                 UiTestStage.assertTexts(modal);
                 UiTestStage.capture("modal-multi", harness.width(), harness.height()).dispose();
-                assertTrue(hud.key(Input.Keys.SPACE, KeyEvent.VK_SPACE), "Space clears the highlighted row");
+                assertTrue(hud.key(Keys.SPACE, KeyEvent.VK_SPACE), "Space clears the highlighted row");
                 assertFalse(ticked(rows.get(1)));
                 assertFalse(rows.get(2).isDisabled());
                 click(hud.hud.stage, rows.get(2));
@@ -532,7 +533,7 @@ class GpuChatToastModalSmokeTest {
                 click(hud.hud.stage, button(modal, "SELECT ALL"));
                 assertTrue(ticked(rows(modal).get(2)) && !ticked(rows(modal).get(3)), "every row that can be ticked");
                 click(hud.hud.stage, button(modal, "CLEAR ALL"));
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 answered(hud.source, 32, new DialogAnswer(0, List.of(), null, false, List.of()));
 
                 // A MULTI's own button clears the ticks of its rows alone, and is spent once none of them is ticked.
@@ -577,7 +578,7 @@ class GpuChatToastModalSmokeTest {
                 assertEquals(UiTheme.CORAL, range.getColor());
                 hud.show(frame, setting);
                 UiTestStage.capture("modal-input-invalid", harness.width(), harness.height()).dispose();
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 verify(hud.source, never()).answer(anyLong(), any());
                 hud.type("x0");
                 assertEquals("50", field.getText(), "numbers only");
@@ -586,13 +587,13 @@ class GpuChatToastModalSmokeTest {
                 hud.show(frame, setting);
                 UiTestStage.assertTexts(modal);
                 UiTestStage.capture("modal-input", harness.width(), harness.height()).dispose();
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 answered(hud.source, 41, new DialogAnswer(0, List.of(), "50", false, List.of()));
                 DialogRequest name = new DialogRequest(42, DialogKind.INPUT, "Save game", "File name:", false,
                       List.of("OK", "Cancel"), 0, 1, List.of(), List.of(), "", false, "savegame.sav.gz", null, null,
                       List.of());
                 hud.show(frame, name);
-                hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+                hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
                 answered(hud.source, 42, new DialogAnswer(1, List.of(), null, false, List.of()));
 
                 // A FORM answers each field's value: Tab moves between the fields, a choice opens its list.
@@ -605,7 +606,7 @@ class GpuChatToastModalSmokeTest {
                 hud.show(frame, form);
                 hud.show(frame, form);
                 hud.type("30");
-                hud.key(Input.Keys.TAB, KeyEvent.VK_TAB);
+                hud.key(Keys.TAB, KeyEvent.VK_TAB);
                 hud.type("North");
                 List<TextField> fields = all(modal, TextField.class);
                 assertEquals(List.of("30", "North"), fields.stream().map(TextField::getText).toList());
@@ -616,7 +617,7 @@ class GpuChatToastModalSmokeTest {
                 assertTrue(choices.isVisible(), "the choice opens its list");
                 UiTestStage.assertTexts(modal);
                 UiTestStage.capture("modal-form", harness.width(), harness.height()).dispose();
-                hud.key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+                hud.key(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
                 assertFalse(choices.isVisible(), "Esc closes the open list first");
                 verify(hud.source, times(1)).answer(eq(42L), any());
                 verify(hud.source, never()).answer(eq(51L), any());
@@ -670,7 +671,7 @@ class GpuChatToastModalSmokeTest {
                 assertTrue(hud.hud.hit(10, 10), "the scrim takes every press");
                 UiTestStage.assertTexts(modal);
                 UiTestStage.capture("modal-no-board", harness.width(), harness.height()).dispose();
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 answered(hud.source, 61, new DialogAnswer(0, List.of(), null, false, List.of()));
                 hud.show(noBoard, null);
                 assertFalse(shown(modal));
@@ -703,8 +704,8 @@ class GpuChatToastModalSmokeTest {
                 FutureTask<DialogAnswer> inner = ask(fixture.source, target);
                 modal.update(inputs(harness, frame, await(fixture.source, target.message())));
                 harness.draw();
-                harness.stage.keyDown(Input.Keys.DOWN);
-                harness.stage.keyDown(Input.Keys.ENTER);
+                harness.stage.keyDown(Keys.DOWN);
+                harness.stage.keyDown(Keys.ENTER);
                 assertEquals(new DialogAnswer(0, List.of(1), null, false, List.of()), inner.get(WAIT_SECONDS, SECONDS));
 
                 // The first prompt shows again, as new, and its answer is what the bridge returns.
@@ -713,8 +714,8 @@ class GpuChatToastModalSmokeTest {
                 for (char digit : "35".toCharArray()) {
                     harness.stage.keyTyped(digit);
                 }
-                harness.stage.keyDown(Input.Keys.ENTER);
-                harness.stage.keyDown(Input.Keys.ENTER);
+                harness.stage.keyDown(Keys.ENTER);
+                harness.stage.keyDown(Keys.ENTER);
                 assertEquals(new DialogAnswer(0, List.of(), "35", false, List.of()), outer.get(WAIT_SECONDS, SECONDS));
                 assertNull(fixture.source.dialog());
                 modal.update(inputs(harness, frame, null));
@@ -754,7 +755,7 @@ class GpuChatToastModalSmokeTest {
                 } finally {
                     shot.dispose();
                 }
-                hud.key(Input.Keys.ENTER, KeyEvent.VK_ENTER);
+                hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 answered(hud.source, 71, new DialogAnswer(0, List.of(), null, false, List.of()));
                 hud.show(frame, null);
                 assertEquals(0, texture.getTextureObjectHandle(), "the dialog freed its image");
@@ -1066,8 +1067,8 @@ class GpuChatToastModalSmokeTest {
     private static void click(Stage stage, Actor actor) {
         Vector2 point = stage.stageToScreenCoordinates(actor.localToStageCoordinates(
               new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-        stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+        stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
     }
 
     private static UiButton button(Actor actor, String text) {

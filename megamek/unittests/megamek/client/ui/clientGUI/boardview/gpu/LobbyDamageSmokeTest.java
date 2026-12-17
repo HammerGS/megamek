@@ -11,7 +11,6 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.UnitDamageForm;
 import megamek.client.ui.Messages;
@@ -22,6 +21,7 @@ import megamek.client.ui.gdx.UiLevelTiles;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.common.equipment.WeaponMounted;
@@ -362,10 +362,10 @@ class LobbyDamageSmokeTest {
         float y = actor.getHeight() / 2;
         Vector2 start = ui.stage.stageToScreenCoordinates(actor.localToStageCoordinates(new Vector2(from, y)));
         Vector2 end = ui.stage.stageToScreenCoordinates(actor.localToStageCoordinates(new Vector2(to, y)));
-        ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Buttons.LEFT);
         ui.stage.touchDragged(Math.round((start.x + end.x) / 2), Math.round(start.y), 0);
         ui.stage.touchDragged(Math.round(end.x), Math.round(end.y), 0);
-        ui.stage.touchUp(Math.round(end.x), Math.round(end.y), 0, Input.Buttons.LEFT);
+        ui.stage.touchUp(Math.round(end.x), Math.round(end.y), 0, Buttons.LEFT);
         ui.draw();
     }
     private static void click(UiTestStage ui, Actor actor) {
@@ -377,8 +377,8 @@ class LobbyDamageSmokeTest {
         int x = Math.round(point.x);
         int y = Math.round(point.y);
         ui.stage.mouseMoved(x, y);
-        ui.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(x, y, 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(x, y, 0, Buttons.LEFT);
+        ui.stage.touchUp(x, y, 0, Buttons.LEFT);
         ui.draw();
     }
 }

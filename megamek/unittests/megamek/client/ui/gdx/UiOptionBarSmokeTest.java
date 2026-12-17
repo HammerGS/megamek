@@ -8,11 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Keys;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -70,13 +71,13 @@ class UiOptionBarSmokeTest {
             assertFalse(bar.ringed(0), "no ring without focus");
             ui.stage.setKeyboardFocus(bar);
             assertTrue(bar.ringed(0), "the focused bar rings its selection");
-            ui.stage.keyDown(Input.Keys.RIGHT);
-            ui.stage.keyDown(Input.Keys.RIGHT);
+            ui.stage.keyDown(Keys.RIGHT);
+            ui.stage.keyDown(Keys.RIGHT);
             assertEquals(2, bar.getSelectedIndex());
             assertTrue(bar.ringed(2));
-            ui.stage.keyDown(Input.Keys.RIGHT);
+            ui.stage.keyDown(Keys.RIGHT);
             assertEquals(2, bar.getSelectedIndex(), "the last option stays selected");
-            ui.stage.keyDown(Input.Keys.LEFT);
+            ui.stage.keyDown(Keys.LEFT);
             assertEquals(1, bar.getSelectedIndex());
             assertEquals(3, changes.get());
         });
@@ -96,7 +97,7 @@ class UiOptionBarSmokeTest {
             assertTrue(bar.option(1).isDisabled());
             click(ui, bar.option(1));
             ui.stage.setKeyboardFocus(bar);
-            ui.stage.keyDown(Input.Keys.RIGHT);
+            ui.stage.keyDown(Keys.RIGHT);
             assertEquals(0, bar.getSelectedIndex());
             assertEquals(0, changes.get());
             assertFalse(bar.ringed(0), "a disabled bar shows no ring");
@@ -124,8 +125,8 @@ class UiOptionBarSmokeTest {
 
     private static void click(UiTestStage ui, Actor actor) {
         Vector2 point = screen(ui, actor);
-        ui.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+        ui.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
         ui.draw();
     }
 

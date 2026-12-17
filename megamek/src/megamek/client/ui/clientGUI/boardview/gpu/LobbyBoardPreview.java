@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
@@ -32,10 +31,12 @@ import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Stage;
@@ -305,7 +306,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             if (!interactive() || getStage().getKeyboardFocus() != image) { return false; }
             int awt = GpuBattleView.awtKey(keycode);
             int modifiers = GpuBattleView.modifiers();
-            if (keycode == Input.Keys.ESCAPE && (menu.cancel() || los.cancel())) { return true; }
+            if (keycode == Keys.ESCAPE && (menu.cancel() || los.cancel())) { return true; }
             var binds = KeyCommandBind.getAllBindsByKey(awt, modifiers);
             if (binds.contains(KeyCommandBind.LOS_SETTING) || binds.contains(KeyCommandBind.HEX_COORDS)) {
                 source.key(awt, true, modifiers);
@@ -390,11 +391,11 @@ final class LobbyBoardPreview extends Table implements Disposable {
         Pick hit = pick(x, y);
         if (hit == null) { source.setHover(null); return; }
         float z = hit.height();
-        if (button == Input.Buttons.LEFT) {
+        if (button == Buttons.LEFT) {
             source.setHover(hit.coords(), z);
             source.measure(hit.coords(), modifiers, z);
         }
-        else if (button == Input.Buttons.RIGHT) {
+        else if (button == Buttons.RIGHT) {
             source.inspect(hit.coords());
             UiMenuList list = new UiMenuList(kit);
             long generation = frame.boardGeneration();

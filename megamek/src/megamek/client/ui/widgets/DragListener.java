@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.Input.Buttons;
 
 /** Start a drag only after moving beyond the handle's click tolerance. */
 public class DragListener extends InputListener {

@@ -10,11 +10,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.widgets.Buttons;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -60,13 +60,13 @@ class GpuEditorDragSmokeTest {
                     return result;
                 }
                 private void press(Vector3 point) {
-                    GpuBoardTestUi.withModifiers(0, () -> Gdx.input.getInputProcessor().touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT));
+                    GpuBoardTestUi.withModifiers(0, () -> Gdx.input.getInputProcessor().touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT));
                 }
                 private void move(Vector3 point) {
                     Gdx.input.getInputProcessor().touchDragged(Math.round(point.x), Math.round(point.y), 0);
                 }
                 private void release(Vector3 point) {
-                    Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+                    Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
                 }
                 /** The hover outline stays on the hex's walkable level; the drag's projection column shows the object's anchor. */
                 private void assertHoverOnGround() throws Exception {

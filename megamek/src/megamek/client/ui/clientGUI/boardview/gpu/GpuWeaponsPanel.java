@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
@@ -28,6 +27,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Container;
@@ -469,7 +469,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         if (weapon.locationDestroyed()) {
             row.getColor().a = DEAD_ALPHA;
         }
-        row.addListener(new ClickListener(Input.Buttons.RIGHT) {
+        row.addListener(new ClickListener(Buttons.RIGHT) {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 menu.weapon(eqNum, fire.selectedWeapon() == eqNum, () -> toggle(eqNum), event.getStageX(),

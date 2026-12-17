@@ -11,7 +11,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
@@ -19,6 +18,7 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.client.ui.widgets.Buttons;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
@@ -79,7 +79,7 @@ class GpuEditorOrientedBoundsSmokeTest {
                             assertTrue(beforeOrbit.epsilonEquals(held.base(), .001f), "Orbiting the camera must not move the attachment");
                             GpuBoardTestUi.capture(new File(output, "before.png"));
                             Vector2 point = screen(this, held.tip());
-                            GpuBoardTestUi.withModifiers(0, () -> Gdx.input.getInputProcessor().touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT));
+                            GpuBoardTestUi.withModifiers(0, () -> Gdx.input.getInputProcessor().touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT));
                             drag(this, held, 20);
                         } else if (step == 2) {
                             assertEquals(43, source.editorState().objects().getFirst().rotation(), 1, "A tilted handle uses the plane through its tip");
@@ -92,7 +92,7 @@ class GpuEditorOrientedBoundsSmokeTest {
                             beforeRelease = turned.tip();
                             GpuBoardTestUi.capture(new File(output, "held.png"));
                             Vector2 point = screen(this, swept(held, 52));
-                            Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+                            Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
                         } else if (step == 4) {
                             Grip released = attached(this, source, at, id);
                             GpuBoardTestUi.capture(new File(output, "released.png"));
@@ -111,7 +111,7 @@ class GpuEditorOrientedBoundsSmokeTest {
                             held = attached(this, source, stampAt, "emblem");
                             GpuBoardTestUi.capture(new File(output, "decal-before.png"));
                             Vector2 point = screen(this, held.tip());
-                            GpuBoardTestUi.withModifiers(0, () -> Gdx.input.getInputProcessor().touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT));
+                            GpuBoardTestUi.withModifiers(0, () -> Gdx.input.getInputProcessor().touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT));
                             drag(this, held, 90);
                         } else if (step == 8) {
                             assertEquals(127, source.editorState().objects().getFirst().rotation(), 1, "The projected decal turns with its handle");
@@ -119,7 +119,7 @@ class GpuEditorOrientedBoundsSmokeTest {
                             assertGripFollowsSweep(this, held, turned, source.editorState().objects().getFirst().rotation() - 37);
                             beforeRelease = turned.tip();
                             Vector2 point = screen(this, swept(held, 90));
-                            Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+                            Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
                         } else {
                             assertGripPosition(this, beforeRelease, attached(this, source, stampAt, "emblem").tip(), "Decal release keeps the same attachment");
                             GpuBoardTestUi.capture(new File(output, "decal-released.png"));

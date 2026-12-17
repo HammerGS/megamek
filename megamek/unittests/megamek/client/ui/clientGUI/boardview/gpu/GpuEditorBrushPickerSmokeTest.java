@@ -11,13 +11,14 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -70,8 +71,8 @@ class GpuEditorBrushPickerSmokeTest {
                                 Vector2 at = screen(view, source, SAMPLE);
                                 beginPick(at);
                                 // Releasing B before the mouse must retain the picker and never paint or move.
-                                Gdx.input.getInputProcessor().keyUp(Input.Keys.B);
-                                Gdx.input.getInputProcessor().touchUp(Math.round(at.x), Math.round(at.y), 0, Input.Buttons.LEFT);
+                                Gdx.input.getInputProcessor().keyUp(Keys.B);
+                                Gdx.input.getInputProcessor().touchUp(Math.round(at.x), Math.round(at.y), 0, Buttons.LEFT);
                                 settle(view, source);
                                 var state = source.editorState();
                                 assertEquals(expected, state.activeBrush(), tool + "/isometric=" + isometric);
@@ -88,20 +89,20 @@ class GpuEditorBrushPickerSmokeTest {
                         Vector2 from = screen(view, source, SAMPLE), to = screen(view, source, TARGET);
                         beginPick(from);
                         var input = Gdx.input.getInputProcessor();
-                        input.keyUp(Input.Keys.B);
+                        input.keyUp(Keys.B);
                         input.touchDragged(Math.round(to.x), Math.round(to.y), 0);
-                        input.touchUp(Math.round(to.x), Math.round(to.y), 0, Input.Buttons.LEFT); settle(view, source);
+                        input.touchUp(Math.round(to.x), Math.round(to.y), 0, Buttons.LEFT); settle(view, source);
                         assertEquals(beforeDrag.activeBrush(), source.editorState().activeBrush(), "A drag cancels picking");
                         assertEquals(beforeDrag.selected(), source.editorState().selected());
                         assertFalse(source.editorState().dirty(), "Releasing B while dragging must not paint");
                         assertFalse(source.editorState().canUndo());
 
                         beginPick(from);
-                        input.touchUp(Math.round(from.x), Math.round(from.y), 0, Input.Buttons.LEFT);
-                        input.keyUp(Input.Keys.B); settle(view, source);
+                        input.touchUp(Math.round(from.x), Math.round(from.y), 0, Buttons.LEFT);
+                        input.keyUp(Keys.B); settle(view, source);
                         GpuBoardTestUi.withModifiers(0, () -> {
-                            input.touchDown(Math.round(to.x), Math.round(to.y), 0, Input.Buttons.LEFT);
-                            input.touchUp(Math.round(to.x), Math.round(to.y), 0, Input.Buttons.LEFT);
+                            input.touchDown(Math.round(to.x), Math.round(to.y), 0, Buttons.LEFT);
+                            input.touchUp(Math.round(to.x), Math.round(to.y), 0, Buttons.LEFT);
                         });
                         settle(view, source);
                         var stamped = source.editorState();
@@ -124,10 +125,10 @@ class GpuEditorBrushPickerSmokeTest {
 
     private static void beginPick(Vector2 at) {
         GpuBoardTestUi.withModifiers(0, () -> {
-            when(Gdx.input.isKeyPressed(Input.Keys.B)).thenReturn(true);
+            when(Gdx.input.isKeyPressed(Keys.B)).thenReturn(true);
             var input = Gdx.input.getInputProcessor();
-            input.keyDown(Input.Keys.B);
-            input.touchDown(Math.round(at.x), Math.round(at.y), 0, Input.Buttons.LEFT);
+            input.keyDown(Keys.B);
+            input.touchDown(Math.round(at.x), Math.round(at.y), 0, Buttons.LEFT);
         });
     }
 

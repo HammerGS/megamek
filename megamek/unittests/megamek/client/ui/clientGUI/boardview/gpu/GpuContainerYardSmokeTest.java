@@ -23,7 +23,6 @@ import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
@@ -32,6 +31,7 @@ import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.tileset.HexTileset;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Buttons;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Board;
@@ -401,7 +401,7 @@ class GpuContainerYardSmokeTest {
     private static void press(GpuBattleView view, Coords at) {
         Vector3 point = screen(view, at);
         GpuBoardTestUi.withModifiers(0, () -> Gdx.input.getInputProcessor().touchDown(Math.round(point.x), Math.round(point.y), 0,
-              Input.Buttons.LEFT));
+              Buttons.LEFT));
     }
 
     private static void drag(GpuBattleView view, Coords at) {
@@ -411,6 +411,6 @@ class GpuContainerYardSmokeTest {
 
     private static void release(GpuBattleView view, Coords at) {
         Vector3 point = screen(view, at);
-        Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
     }
 }

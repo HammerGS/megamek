@@ -40,6 +40,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.EventListener;
 import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
@@ -124,23 +125,23 @@ class GpuTacticalOverlaysTest {
             String view = tactical ? "the Tactical View" : "the 3D view";
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertFalse(shown(panel()), view + ": closed until asked for");
-            assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0), view + ": H is the HUD's");
-            hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0), view + ": H is the HUD's");
+            hud.keyUp(Keys.H, KeyEvent.VK_H);
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertTrue(shown(panel()), view + ": H opens the popover");
             assertTrue(expanded("overlay-envelope"), view + ": with its rows");
             assertEquals(tactical ? 1 : .45f, find("overlay-statusBadges").getColor().a, .01f,
                   view + ": status badges, a Tactical-only setting");
             assertEquals(1, find("overlay-envelope").getColor().a, .01f, view + ": the envelope, a View row");
-            assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0));
-            hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+            hud.keyUp(Keys.H, KeyEvent.VK_H);
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertFalse(shown(panel()), view + ": H closes it");
             click(find("utility-overlays"));
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertTrue(shown(panel()), view + ": so does its button");
-            assertTrue(hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0), view + ": Esc is the HUD's");
-            hud.keyUp(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+            assertTrue(hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0), view + ": Esc is the HUD's");
+            hud.keyUp(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertFalse(shown(panel()), view + ": Esc closes it first");
         }
@@ -175,8 +176,8 @@ class GpuTacticalOverlaysTest {
                 show(size[0], size[1], true, phase, Overlays.DEFAULTS, minimap, contacts);
                 String column = phase.isFiring() ? "weapons-panel" : contacts ? "contacts-panel" : null;
                 Rectangle before = column == null ? null : bounds(find(column));
-                assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0));
-                hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+                assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+                hud.keyUp(Keys.H, KeyEvent.VK_H);
                 show(size[0], size[1], true, phase, Overlays.DEFAULTS, minimap, contacts);
                 assertTrue(shown(panel()), "open at " + at);
                 Rectangle button = bounds(find("utility-overlays"));
@@ -191,8 +192,8 @@ class GpuTacticalOverlaysTest {
                 if (before != null) {
                     assertEquals(before, bounds(find(column)), column + " keeps its place at " + at);
                 }
-                assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0));
-                hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+                assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+                hud.keyUp(Keys.H, KeyEvent.VK_H);
             }
         }
     }
@@ -209,14 +210,14 @@ class GpuTacticalOverlaysTest {
             Actor initiative = find("initiative-card");
             assertTrue(shown(initiative), "the initiative card at " + at);
             Rectangle card = bounds(initiative);
-            assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0));
-            hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+            hud.keyUp(Keys.H, KeyEvent.VK_H);
             show(size[0], size[1], true, GamePhase.INITIATIVE_REPORT, Overlays.DEFAULTS, true, true);
             assertTrue(shown(panel()) && expanded("overlay-envelope"), "the popover with its rows at " + at);
             assertEquals(card, bounds(find("initiative-card")), "the card keeps its place at " + at);
             assertTrue(layer(panel()) > layer(initiative), "the popover over the card at " + at);
-            assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0));
-            hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+            hud.keyUp(Keys.H, KeyEvent.VK_H);
         }
     }
 

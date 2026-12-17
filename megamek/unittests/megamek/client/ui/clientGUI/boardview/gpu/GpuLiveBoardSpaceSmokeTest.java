@@ -51,6 +51,7 @@ import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.common.ManeuverType;
@@ -319,7 +320,7 @@ class GpuLiveBoardSpaceSmokeTest {
         var input = Gdx.input.getInputProcessor();
         Vector2 press = screen(live, ghost);
         assertFalse(live.hud.hit((int) press.x, (int) press.y), "The ghost is clear of the HUD");
-        input.touchDown((int) press.x, (int) press.y, 0, Input.Buttons.LEFT);
+        input.touchDown((int) press.x, (int) press.y, 0, Buttons.LEFT);
         for (int side = 0; side < 6; side++) {
             Coords next = at.translated(side);
             Vector3 toward = BoardGeometry.center(next, 0).sub(BoardGeometry.center(at, 0));
@@ -333,7 +334,7 @@ class GpuLiveBoardSpaceSmokeTest {
             input.touchDragged((int) aim.x, (int) aim.y, 0);
             verify(live.source.moves()).faceToward(at, next, live.scene().boardId());
         }
-        input.touchUp((int) press.x, (int) press.y, 0, Input.Buttons.LEFT);
+        input.touchUp((int) press.x, (int) press.y, 0, Buttons.LEFT);
     }
 
     /** The window point (y down) of a world point. */
@@ -1531,8 +1532,8 @@ class GpuLiveBoardSpaceSmokeTest {
             int x = Math.round(screen.x);
             int y = Math.round(screen.y);
             point.set(hud.stage.screenToStageCoordinates(new Vector2(x, y)));
-            hud.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-            hud.stage.touchUp(x, y, 0, Input.Buttons.LEFT);
+            hud.stage.touchDown(x, y, 0, Buttons.LEFT);
+            hud.stage.touchUp(x, y, 0, Buttons.LEFT);
             return camera().focus.cpy();
         }
 

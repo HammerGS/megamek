@@ -16,6 +16,7 @@ import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
 
@@ -92,11 +93,11 @@ class GpuBattleViewTest {
         Gdx.graphics = mock(Graphics.class);
         try {
             var keys = new GpuBattleView(null).fullscreenKey;
-            assertFalse(keys.keyDown(Input.Keys.ENTER), "A plain Enter goes on to the HUD and the game");
+            assertFalse(keys.keyDown(Keys.ENTER), "A plain Enter goes on to the HUD and the game");
             assertFalse(keys.keyTyped('\n'));
-            assertFalse(keys.keyUp(Input.Keys.ENTER));
-            when(Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT)).thenReturn(true);
-            for (int enter : new int[] { Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER }) {
+            assertFalse(keys.keyUp(Keys.ENTER));
+            when(Gdx.input.isKeyPressed(Keys.ALT_RIGHT)).thenReturn(true);
+            for (int enter : new int[] { Keys.ENTER, Keys.NUMPAD_ENTER }) {
                 assertTrue(keys.keyDown(enter), "Either Alt with either Enter is the switch");
                 assertTrue(keys.keyTyped('\n'), "The newline typed for the press");
                 assertTrue(keys.keyTyped('\n'), "and for each repeat");
@@ -105,11 +106,11 @@ class GpuBattleViewTest {
                 assertFalse(keys.keyTyped('\n'), "After the release Enter types again");
             }
             // The window may never deliver the release (focus lost): the next plain Enter is the game's again.
-            assertTrue(keys.keyDown(Input.Keys.ENTER));
-            when(Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT)).thenReturn(false);
-            assertFalse(keys.keyDown(Input.Keys.ENTER));
+            assertTrue(keys.keyDown(Keys.ENTER));
+            when(Gdx.input.isKeyPressed(Keys.ALT_RIGHT)).thenReturn(false);
+            assertFalse(keys.keyDown(Keys.ENTER));
             assertFalse(keys.keyTyped('\n'));
-            assertFalse(keys.keyUp(Input.Keys.ENTER));
+            assertFalse(keys.keyUp(Keys.ENTER));
         } finally {
             Gdx.input = original;
             Gdx.graphics = graphics;
@@ -122,7 +123,7 @@ class GpuBattleViewTest {
         int[] masks = { InputEvent.SHIFT_DOWN_MASK, InputEvent.CTRL_DOWN_MASK, InputEvent.ALT_DOWN_MASK,
               InputEvent.META_DOWN_MASK };
         for (boolean mac : new boolean[] { false, true }) {
-            for (int key = 0; key <= Input.Keys.MAX_KEYCODE; key++) {
+            for (int key = 0; key <= Keys.MAX_KEYCODE; key++) {
                 for (int combination = 0; combination < 1 << masks.length; combination++) {
                     int modifiers = 0;
                     for (int bit = 0; bit < masks.length; bit++) {

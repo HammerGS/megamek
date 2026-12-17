@@ -12,11 +12,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import org.junit.jupiter.api.Tag;
@@ -88,7 +89,7 @@ class UiStepperChipSmokeTest {
             type(ui, "150");
             assertEquals(16, stepper.value(), "keys alone do not set the value");
             assertEquals(0, changes.get());
-            key(ui, Input.Keys.ENTER);
+            key(ui, Keys.ENTER);
             assertFalse(stepper.typing());
             assertEquals(150, stepper.value());
             assertEquals(1, changes.get(), "one change for the typed value");
@@ -96,7 +97,7 @@ class UiStepperChipSmokeTest {
 
             click(ui, stepper.shown());
             type(ui, "999");
-            key(ui, Input.Keys.ENTER);
+            key(ui, Keys.ENTER);
             assertEquals(200, stepper.value(), "brought within the bounds");
             assertEquals(2, changes.get());
         });
@@ -115,7 +116,7 @@ class UiStepperChipSmokeTest {
             type(ui, "12");
             assertEquals("12", stepper.field().getText());
             byte[] atEnd = pixels(stepper.field());
-            key(ui, Input.Keys.HOME);
+            key(ui, Keys.HOME);
             assertEquals(0, stepper.field().getCursorPosition());
             assertArrayEquals(atEnd, pixels(stepper.field()), "moving to the first digit does not scroll the last");
             assertEquals(upAt, stepper.up().getX(), EPSILON, "a value that fits the cell moves nothing");
@@ -139,7 +140,7 @@ class UiStepperChipSmokeTest {
             AtomicInteger changes = count(stepper);
             click(ui, stepper.shown());
             type(ui, "4");
-            key(ui, Input.Keys.ESCAPE);
+            key(ui, Keys.ESCAPE);
             assertFalse(stepper.typing());
             assertEquals(-1, stepper.value());
             assertEquals(0, changes.get(), "Escape drops the typed value");
@@ -236,8 +237,8 @@ class UiStepperChipSmokeTest {
     private static void click(UiTestStage ui, Actor actor) {
         Vector2 point = actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
         point = ui.stage.stageToScreenCoordinates(point);
-        ui.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+        ui.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
         ui.draw();
     }
 }

@@ -10,11 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Keys;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -110,31 +111,31 @@ class UiSelectSmokeTest {
             UiSelect select = place(ui, ui.kit.tokenSelect(true, ITEMS));
             AtomicInteger changes = count(select);
             ui.stage.setKeyboardFocus(select);
-            ui.stage.keyDown(Input.Keys.DOWN);
+            ui.stage.keyDown(Keys.DOWN);
             assertTrue(select.isOpen());
             UiListPopup list = select.popup();
-            ui.stage.keyDown(Input.Keys.DOWN);
-            ui.stage.keyDown(Input.Keys.DOWN);
+            ui.stage.keyDown(Keys.DOWN);
+            ui.stage.keyDown(Keys.DOWN);
             assertEquals(2, list.active());
-            ui.stage.keyDown(Input.Keys.END);
+            ui.stage.keyDown(Keys.END);
             assertEquals(3, list.active());
-            ui.stage.keyDown(Input.Keys.DOWN);
+            ui.stage.keyDown(Keys.DOWN);
             assertEquals(3, list.active(), "the last row stays active");
-            ui.stage.keyDown(Input.Keys.HOME);
-            ui.stage.keyDown(Input.Keys.UP);
+            ui.stage.keyDown(Keys.HOME);
+            ui.stage.keyDown(Keys.UP);
             assertEquals(0, list.active(), "the first row stays active");
-            ui.stage.keyDown(Input.Keys.DOWN);
-            ui.stage.keyDown(Input.Keys.ENTER);
+            ui.stage.keyDown(Keys.DOWN);
+            ui.stage.keyDown(Keys.ENTER);
             assertFalse(select.isOpen());
             assertEquals(1, select.getSelectedIndex());
             assertEquals(1, changes.get());
             assertSame(select, ui.stage.getKeyboardFocus(), "the focus comes back to the face");
 
-            ui.stage.keyDown(Input.Keys.SPACE);
+            ui.stage.keyDown(Keys.SPACE);
             assertTrue(select.isOpen());
             assertEquals(1, list.active(), "the list opens on the current item");
-            ui.stage.keyDown(Input.Keys.DOWN);
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.DOWN);
+            ui.stage.keyDown(Keys.ESCAPE);
             assertFalse(select.isOpen());
             assertEquals(1, select.getSelectedIndex(), "Escape closes without a choice");
             assertEquals(1, changes.get());
@@ -148,8 +149,8 @@ class UiSelectSmokeTest {
             UiSelect select = place(ui, ui.kit.tokenSelect(false, ITEMS));
             click(ui, select);
             assertTrue(select.isOpen());
-            ui.stage.touchDown(5, 5, 0, Input.Buttons.LEFT);
-            ui.stage.touchUp(5, 5, 0, Input.Buttons.LEFT);
+            ui.stage.touchDown(5, 5, 0, Buttons.LEFT);
+            ui.stage.touchUp(5, 5, 0, Buttons.LEFT);
             ui.draw();
             assertFalse(select.isOpen(), "a press outside closes the list");
             click(ui, select);
@@ -178,9 +179,9 @@ class UiSelectSmokeTest {
             assertEquals(select.getY() + select.getHeight() + gap, list.getY(), .01f, "the list flips above");
             float row = TOKENS.size().get("control.sm");
             assertTrue(list.getHeight() < UiListPopup.MAX_ROWS * row + row, "the list caps its rows and scrolls");
-            ui.stage.keyDown(Input.Keys.END);
+            ui.stage.keyDown(Keys.END);
             assertEquals(many.length - 1, list.active());
-            ui.stage.keyDown(Input.Keys.ENTER);
+            ui.stage.keyDown(Keys.ENTER);
             assertEquals(many.length - 1, select.getSelectedIndex());
         });
     }
@@ -196,7 +197,7 @@ class UiSelectSmokeTest {
             assertFalse(select.isOpen(), "disabling closes the list");
             click(ui, select);
             ui.stage.setKeyboardFocus(select);
-            ui.stage.keyDown(Input.Keys.ENTER);
+            ui.stage.keyDown(Keys.ENTER);
             assertFalse(select.isOpen());
             assertEquals(0, changes.get());
         });
@@ -224,8 +225,8 @@ class UiSelectSmokeTest {
     private static void click(UiTestStage ui, Actor actor) {
         Vector2 point = actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
         point = ui.stage.stageToScreenCoordinates(point);
-        ui.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+        ui.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
         ui.draw();
     }
 }

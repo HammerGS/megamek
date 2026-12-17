@@ -20,7 +20,6 @@ import javax.swing.SwingUtilities;
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.InputMultiplexer;
 import com.badlogic.gdx.InputProcessor;
@@ -62,6 +61,8 @@ import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Stage;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
@@ -2978,11 +2979,11 @@ class GpuBattleView extends ApplicationAdapter {
         @Override
         public boolean touchDown(int x, int y, int pointer, int button) {
             if (reloadingAssets || assetReloadFailed) { return true; }
-            if (button == Input.Buttons.RIGHT && drawingRoute()) {
+            if (button == Buttons.RIGHT && drawingRoute()) {
                 cancelRoute();
                 return true;
             }
-            if (button == Input.Buttons.RIGHT && boardGesture && ui instanceof GpuHud hud && hud.facing.placing()) {
+            if (button == Buttons.RIGHT && boardGesture && ui instanceof GpuHud hud && hud.facing.placing()) {
                 // A right click while the ghost is aimed drops the placement.
                 reset();
                 return true;
@@ -2997,16 +2998,16 @@ class GpuBattleView extends ApplicationAdapter {
             boardGesture = true;
             gestureButton = button;
             gestureModifiers = modifiers();
-            measurementGesture = button == Input.Buttons.LEFT && (GpuBoardSource.isMeasurement(gestureModifiers)
+            measurementGesture = button == Buttons.LEFT && (GpuBoardSource.isMeasurement(gestureModifiers)
                   || ui instanceof GpuMapHud map && map.measuring());
-            brushPickerGesture = source.isEditor() && button == Input.Buttons.LEFT && !measurementGesture
+            brushPickerGesture = source.isEditor() && button == Buttons.LEFT && !measurementGesture
                   && GpuEditorGestures.sampling(gestureModifiers);
             gestureBoardGeneration = boardGeneration;
             dragged = false;
             panning = BoardCameraControls.cameraButton(button);
             orbiting = BoardCameraControls.orbits(button, gestureModifiers);
             ui.boardPress();
-            if (button == Input.Buttons.LEFT && !source.isEditor() && !measurementGesture && ui instanceof GpuHud hud
+            if (button == Buttons.LEFT && !source.isEditor() && !measurementGesture && ui instanceof GpuHud hud
                   && !hud.picking()) {
                 Pick press = pickSelection(x, y);
                 Coords pressed = press.coords();
@@ -3015,7 +3016,7 @@ class GpuBattleView extends ApplicationAdapter {
                       ? hud.waypointFlag(pressed) : null;
                 waypointTo = null;
             }
-            if (button == Input.Buttons.LEFT && source.isEditor() && !measurementGesture && !brushPickerGesture) {
+            if (button == Buttons.LEFT && source.isEditor() && !measurementGesture && !brushPickerGesture) {
                 // A press on the selection's rotation handle turns the selection.
                 var handle = rotationHandle();
                 double angle = handle == null || !onHandle(handle, x, y) ? Double.NaN : handleAngle(handle, x, y);
@@ -3041,7 +3042,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (!boardGesture) {
                 return false;
             }
-            if (source.isEditor() && gestureButton == Input.Buttons.LEFT && !measurementGesture && !brushPickerGesture) {
+            if (source.isEditor() && gestureButton == Buttons.LEFT && !measurementGesture && !brushPickerGesture) {
                 if (!dragged && Math.abs(x - startX) + Math.abs(y - startY) < BoardCameraControls.DRAG_THRESHOLD * layoutScale) { return true; }
                 dragged = true;
                 dragX = x;
@@ -3103,7 +3104,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (!boardGesture || button != gestureButton) {
                 return false;
             }
-            if (source.isEditor() && !measurementGesture && !brushPickerGesture && button == Input.Buttons.LEFT) {
+            if (source.isEditor() && !measurementGesture && !brushPickerGesture && button == Buttons.LEFT) {
                 if (marquee && dragged) { selectBox(x, y); }
                 // A click: Ctrl removes the clicked item; otherwise it selects it, or with Shift toggles it.
                 else if (marquee && (gestureModifiers & InputEvent.CTRL_DOWN_MASK) != 0) {
@@ -3149,7 +3150,7 @@ class GpuBattleView extends ApplicationAdapter {
             }
             // A short left or right click on the board of the press goes to the HUD: the tool click or the menu. A
             // map preview follows hover unless its menu is open; Alt or a pending ruler consumes a left click for LOS.
-            if (!dragged && button != Input.Buttons.MIDDLE && !ui.hit(x, y)
+            if (!dragged && button != Buttons.MIDDLE && !ui.hit(x, y)
                   && gestureBoardGeneration == boardGeneration) {
                 Pick picked = pickSelection(x, y);
                 // The height the pointer shows, which a measurement takes.
@@ -3157,9 +3158,9 @@ class GpuBattleView extends ApplicationAdapter {
                 if (ui instanceof GpuHud hud) {
                     // The shared phase tool handles a press; releasing Shift first must not turn it into placement.
                     hud.boardClick(picked.coords(), picked.entityId(), button, gestureModifiers, x, y, pointedZ,
-                          hud.clicks.doubleClick(picked.coords(), button == Input.Buttons.LEFT && gestureModifiers == 0,
+                          hud.clicks.doubleClick(picked.coords(), button == Buttons.LEFT && gestureModifiers == 0,
                                 boardGeneration));
-                } else if (button == Input.Buttons.RIGHT) {
+                } else if (button == Buttons.RIGHT) {
                     ((GpuMapHud) ui).boardMenu(picked.coords(), pointedZ, x, y);
                 } else if (measurementGesture) {
                     source.measure(picked.coords(), gestureModifiers, pointedZ);
@@ -3200,7 +3201,7 @@ class GpuBattleView extends ApplicationAdapter {
             // The window can pause or close while it still shows the loading screen, before any map is attached.
             if (source == null) { return false; }
             var state = source.editorState();
-            return boardGesture && gestureButton == Input.Buttons.LEFT && !measurementGesture && !brushPickerGesture
+            return boardGesture && gestureButton == Buttons.LEFT && !measurementGesture && !brushPickerGesture
                   && !marquee && rotationGrab == null
                   && source.isEditor() && state != null && state.drawsRoutes();
         }
@@ -3283,7 +3284,7 @@ class GpuBattleView extends ApplicationAdapter {
         public boolean mouseMoved(int x, int y) {
             // Camera refreshes must not replace an editor drag's projected destination, or the hex of a route drawn by
             // hand (editorPointer: a drag sends no mouse-moves), with a new cursor hit, which past the board is none.
-            if (source.isEditor() && boardGesture && gestureButton == Input.Buttons.LEFT && !measurementGesture
+            if (source.isEditor() && boardGesture && gestureButton == Buttons.LEFT && !measurementGesture
                   && (editorGrab != null || editorHexGrab != null || rotationGrab != null || drawingRoute())) { return true; }
             boolean overHud = ui.hit(x, y);
             Pick picked = overHud ? Pick.NONE : pickSelection(x, y);
@@ -3335,13 +3336,13 @@ class GpuBattleView extends ApplicationAdapter {
             // Esc takes the editor's left-button gesture before the HUD's Esc chain: a route drawn by hand is dropped
             // unbuilt, and a box, click, pick or measurement is dropped before its release acts. A stroke, move or
             // turn changes the board as it goes, so Esc leaves it to its release.
-            if (key == Input.Keys.ESCAPE && boardGesture && gestureButton == Input.Buttons.LEFT && source.isEditor()) {
+            if (key == Keys.ESCAPE && boardGesture && gestureButton == Buttons.LEFT && source.isEditor()) {
                 if (drawingRoute()) { cancelRoute(); }
                 else if (marquee || measurementGesture || brushPickerGesture) { reset(); }
                 return true;
             }
             // Esc while the deployment ghost is aimed drops the placement before its release places it.
-            if (key == Input.Keys.ESCAPE && boardGesture && ui instanceof GpuHud hud && hud.facing.placing()) {
+            if (key == Keys.ESCAPE && boardGesture && ui instanceof GpuHud hud && hud.facing.placing()) {
                 reset();
                 return true;
             }
@@ -3351,7 +3352,7 @@ class GpuBattleView extends ApplicationAdapter {
 
         @Override
         public boolean keyUp(int key) {
-            if (key == Input.Keys.CONTROL_LEFT || key == Input.Keys.CONTROL_RIGHT) {
+            if (key == Keys.CONTROL_LEFT || key == Keys.CONTROL_RIGHT) {
                 gestures.finishElevation(source);
             }
             return keys.up(key, source, ui);
@@ -3386,7 +3387,7 @@ class GpuBattleView extends ApplicationAdapter {
 
     static int awtKey(int key) {
         boolean numLock = true;
-        if (key >= Input.Keys.NUMPAD_0 && key <= Input.Keys.NUMPAD_DOT) {
+        if (key >= Keys.NUMPAD_0 && key <= Keys.NUMPAD_DOT) {
             try {
                 numLock = Toolkit.getDefaultToolkit().getLockingKeyState(KeyEvent.VK_NUM_LOCK);
             } catch (UnsupportedOperationException ignored) {
@@ -3399,82 +3400,82 @@ class GpuBattleView extends ApplicationAdapter {
     static int awtKey(int key, boolean numLock) {
         if (!numLock) {
             int navigation = switch (key) {
-                case Input.Keys.NUMPAD_0 -> KeyEvent.VK_INSERT;
-                case Input.Keys.NUMPAD_1 -> KeyEvent.VK_END;
-                case Input.Keys.NUMPAD_2 -> KeyEvent.VK_KP_DOWN;
-                case Input.Keys.NUMPAD_3 -> KeyEvent.VK_PAGE_DOWN;
-                case Input.Keys.NUMPAD_4 -> KeyEvent.VK_KP_LEFT;
-                case Input.Keys.NUMPAD_5 -> KeyEvent.VK_CLEAR;
-                case Input.Keys.NUMPAD_6 -> KeyEvent.VK_KP_RIGHT;
-                case Input.Keys.NUMPAD_7 -> KeyEvent.VK_HOME;
-                case Input.Keys.NUMPAD_8 -> KeyEvent.VK_KP_UP;
-                case Input.Keys.NUMPAD_9 -> KeyEvent.VK_PAGE_UP;
-                case Input.Keys.NUMPAD_DOT -> KeyEvent.VK_DELETE;
+                case Keys.NUMPAD_0 -> KeyEvent.VK_INSERT;
+                case Keys.NUMPAD_1 -> KeyEvent.VK_END;
+                case Keys.NUMPAD_2 -> KeyEvent.VK_KP_DOWN;
+                case Keys.NUMPAD_3 -> KeyEvent.VK_PAGE_DOWN;
+                case Keys.NUMPAD_4 -> KeyEvent.VK_KP_LEFT;
+                case Keys.NUMPAD_5 -> KeyEvent.VK_CLEAR;
+                case Keys.NUMPAD_6 -> KeyEvent.VK_KP_RIGHT;
+                case Keys.NUMPAD_7 -> KeyEvent.VK_HOME;
+                case Keys.NUMPAD_8 -> KeyEvent.VK_KP_UP;
+                case Keys.NUMPAD_9 -> KeyEvent.VK_PAGE_UP;
+                case Keys.NUMPAD_DOT -> KeyEvent.VK_DELETE;
                 default -> KeyEvent.VK_UNDEFINED;
             };
             if (navigation != KeyEvent.VK_UNDEFINED) {
                 return navigation;
             }
         }
-        if (key >= Input.Keys.A && key <= Input.Keys.Z) {
-            return KeyEvent.VK_A + key - Input.Keys.A;
+        if (key >= Keys.A && key <= Keys.Z) {
+            return KeyEvent.VK_A + key - Keys.A;
         }
-        if (key >= Input.Keys.NUM_0 && key <= Input.Keys.NUM_9) {
-            return KeyEvent.VK_0 + key - Input.Keys.NUM_0;
+        if (key >= Keys.NUM_0 && key <= Keys.NUM_9) {
+            return KeyEvent.VK_0 + key - Keys.NUM_0;
         }
-        if (key >= Input.Keys.F1 && key <= Input.Keys.F12) {
-            return KeyEvent.VK_F1 + key - Input.Keys.F1;
+        if (key >= Keys.F1 && key <= Keys.F12) {
+            return KeyEvent.VK_F1 + key - Keys.F1;
         }
-        if (key >= Input.Keys.F13 && key <= Input.Keys.F24) {
-            return KeyEvent.VK_F13 + key - Input.Keys.F13;
+        if (key >= Keys.F13 && key <= Keys.F24) {
+            return KeyEvent.VK_F13 + key - Keys.F13;
         }
-        if (key >= Input.Keys.NUMPAD_0 && key <= Input.Keys.NUMPAD_9) {
-            return KeyEvent.VK_NUMPAD0 + key - Input.Keys.NUMPAD_0;
+        if (key >= Keys.NUMPAD_0 && key <= Keys.NUMPAD_9) {
+            return KeyEvent.VK_NUMPAD0 + key - Keys.NUMPAD_0;
         }
         return switch (key) {
-            case Input.Keys.UP -> KeyEvent.VK_UP;
-            case Input.Keys.DOWN -> KeyEvent.VK_DOWN;
-            case Input.Keys.LEFT -> KeyEvent.VK_LEFT;
-            case Input.Keys.RIGHT -> KeyEvent.VK_RIGHT;
-            case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> KeyEvent.VK_ENTER;
-            case Input.Keys.TAB -> KeyEvent.VK_TAB;
-            case Input.Keys.ESCAPE -> KeyEvent.VK_ESCAPE;
-            case Input.Keys.SPACE -> KeyEvent.VK_SPACE;
-            case Input.Keys.BACKSPACE -> KeyEvent.VK_BACK_SPACE;
-            case Input.Keys.FORWARD_DEL -> KeyEvent.VK_DELETE;
-            case Input.Keys.INSERT -> KeyEvent.VK_INSERT;
-            case Input.Keys.HOME -> KeyEvent.VK_HOME;
-            case Input.Keys.END -> KeyEvent.VK_END;
-            case Input.Keys.PAGE_UP -> KeyEvent.VK_PAGE_UP;
-            case Input.Keys.PAGE_DOWN -> KeyEvent.VK_PAGE_DOWN;
-            case Input.Keys.MINUS -> KeyEvent.VK_MINUS;
-            case Input.Keys.EQUALS, Input.Keys.NUMPAD_EQUALS -> KeyEvent.VK_EQUALS;
-            case Input.Keys.COMMA -> KeyEvent.VK_COMMA;
-            case Input.Keys.PERIOD -> KeyEvent.VK_PERIOD;
-            case Input.Keys.SLASH -> KeyEvent.VK_SLASH;
-            case Input.Keys.BACKSLASH -> KeyEvent.VK_BACK_SLASH;
-            case Input.Keys.SEMICOLON -> KeyEvent.VK_SEMICOLON;
-            case Input.Keys.APOSTROPHE -> KeyEvent.VK_QUOTE;
-            case Input.Keys.GRAVE -> KeyEvent.VK_BACK_QUOTE;
-            case Input.Keys.LEFT_BRACKET -> KeyEvent.VK_OPEN_BRACKET;
-            case Input.Keys.RIGHT_BRACKET -> KeyEvent.VK_CLOSE_BRACKET;
-            case Input.Keys.PLUS -> KeyEvent.VK_PLUS;
-            case Input.Keys.NUMPAD_ADD -> KeyEvent.VK_ADD;
-            case Input.Keys.NUMPAD_SUBTRACT -> KeyEvent.VK_SUBTRACT;
-            case Input.Keys.NUMPAD_MULTIPLY -> KeyEvent.VK_MULTIPLY;
-            case Input.Keys.NUMPAD_DIVIDE -> KeyEvent.VK_DIVIDE;
-            case Input.Keys.NUMPAD_DOT -> KeyEvent.VK_DECIMAL;
-            case Input.Keys.NUMPAD_COMMA -> KeyEvent.VK_SEPARATOR;
-            case Input.Keys.SHIFT_LEFT, Input.Keys.SHIFT_RIGHT -> KeyEvent.VK_SHIFT;
-            case Input.Keys.CONTROL_LEFT, Input.Keys.CONTROL_RIGHT -> KeyEvent.VK_CONTROL;
-            case Input.Keys.ALT_LEFT, Input.Keys.ALT_RIGHT -> KeyEvent.VK_ALT;
-            case Input.Keys.SYM -> KeyEvent.VK_META;
-            case Input.Keys.CAPS_LOCK -> KeyEvent.VK_CAPS_LOCK;
-            case Input.Keys.NUM_LOCK -> KeyEvent.VK_NUM_LOCK;
-            case Input.Keys.SCROLL_LOCK -> KeyEvent.VK_SCROLL_LOCK;
-            case Input.Keys.PAUSE -> KeyEvent.VK_PAUSE;
-            case Input.Keys.PRINT_SCREEN -> KeyEvent.VK_PRINTSCREEN;
-            case Input.Keys.MENU -> KeyEvent.VK_CONTEXT_MENU;
+            case Keys.UP -> KeyEvent.VK_UP;
+            case Keys.DOWN -> KeyEvent.VK_DOWN;
+            case Keys.LEFT -> KeyEvent.VK_LEFT;
+            case Keys.RIGHT -> KeyEvent.VK_RIGHT;
+            case Keys.ENTER, Keys.NUMPAD_ENTER -> KeyEvent.VK_ENTER;
+            case Keys.TAB -> KeyEvent.VK_TAB;
+            case Keys.ESCAPE -> KeyEvent.VK_ESCAPE;
+            case Keys.SPACE -> KeyEvent.VK_SPACE;
+            case Keys.BACKSPACE -> KeyEvent.VK_BACK_SPACE;
+            case Keys.FORWARD_DEL -> KeyEvent.VK_DELETE;
+            case Keys.INSERT -> KeyEvent.VK_INSERT;
+            case Keys.HOME -> KeyEvent.VK_HOME;
+            case Keys.END -> KeyEvent.VK_END;
+            case Keys.PAGE_UP -> KeyEvent.VK_PAGE_UP;
+            case Keys.PAGE_DOWN -> KeyEvent.VK_PAGE_DOWN;
+            case Keys.MINUS -> KeyEvent.VK_MINUS;
+            case Keys.EQUALS, Keys.NUMPAD_EQUALS -> KeyEvent.VK_EQUALS;
+            case Keys.COMMA -> KeyEvent.VK_COMMA;
+            case Keys.PERIOD -> KeyEvent.VK_PERIOD;
+            case Keys.SLASH -> KeyEvent.VK_SLASH;
+            case Keys.BACKSLASH -> KeyEvent.VK_BACK_SLASH;
+            case Keys.SEMICOLON -> KeyEvent.VK_SEMICOLON;
+            case Keys.APOSTROPHE -> KeyEvent.VK_QUOTE;
+            case Keys.GRAVE -> KeyEvent.VK_BACK_QUOTE;
+            case Keys.LEFT_BRACKET -> KeyEvent.VK_OPEN_BRACKET;
+            case Keys.RIGHT_BRACKET -> KeyEvent.VK_CLOSE_BRACKET;
+            case Keys.PLUS -> KeyEvent.VK_PLUS;
+            case Keys.NUMPAD_ADD -> KeyEvent.VK_ADD;
+            case Keys.NUMPAD_SUBTRACT -> KeyEvent.VK_SUBTRACT;
+            case Keys.NUMPAD_MULTIPLY -> KeyEvent.VK_MULTIPLY;
+            case Keys.NUMPAD_DIVIDE -> KeyEvent.VK_DIVIDE;
+            case Keys.NUMPAD_DOT -> KeyEvent.VK_DECIMAL;
+            case Keys.NUMPAD_COMMA -> KeyEvent.VK_SEPARATOR;
+            case Keys.SHIFT_LEFT, Keys.SHIFT_RIGHT -> KeyEvent.VK_SHIFT;
+            case Keys.CONTROL_LEFT, Keys.CONTROL_RIGHT -> KeyEvent.VK_CONTROL;
+            case Keys.ALT_LEFT, Keys.ALT_RIGHT -> KeyEvent.VK_ALT;
+            case Keys.SYM -> KeyEvent.VK_META;
+            case Keys.CAPS_LOCK -> KeyEvent.VK_CAPS_LOCK;
+            case Keys.NUM_LOCK -> KeyEvent.VK_NUM_LOCK;
+            case Keys.SCROLL_LOCK -> KeyEvent.VK_SCROLL_LOCK;
+            case Keys.PAUSE -> KeyEvent.VK_PAUSE;
+            case Keys.PRINT_SCREEN -> KeyEvent.VK_PRINTSCREEN;
+            case Keys.MENU -> KeyEvent.VK_CONTEXT_MENU;
             default -> KeyEvent.VK_UNDEFINED;
         };
     }
@@ -3485,9 +3486,9 @@ class GpuBattleView extends ApplicationAdapter {
      */
     static boolean isFullscreenSwitch(int key, int modifiers, boolean mac) {
         return switch (key) {
-            case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> (modifiers & InputEvent.ALT_DOWN_MASK) != 0;
-            case Input.Keys.F -> mac && modifiers == (InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK);
-            case Input.Keys.F11 -> !mac && modifiers == 0;
+            case Keys.ENTER, Keys.NUMPAD_ENTER -> (modifiers & InputEvent.ALT_DOWN_MASK) != 0;
+            case Keys.F -> mac && modifiers == (InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK);
+            case Keys.F11 -> !mac && modifiers == 0;
             default -> false;
         };
     }
@@ -3520,7 +3521,7 @@ class GpuBattleView extends ApplicationAdapter {
 
         @Override
         public boolean keyTyped(char character) {
-            return character == '\n' && (held == Input.Keys.ENTER || held == Input.Keys.NUMPAD_ENTER);
+            return character == '\n' && (held == Keys.ENTER || held == Keys.NUMPAD_ENTER);
         }
     }
 
@@ -3569,16 +3570,16 @@ class GpuBattleView extends ApplicationAdapter {
 
     static int modifiers() {
         int result = 0;
-        if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) {
+        if (Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT)) {
             result |= InputEvent.SHIFT_DOWN_MASK;
         }
-        if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) {
+        if (Gdx.input.isKeyPressed(Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT)) {
             result |= InputEvent.CTRL_DOWN_MASK;
         }
-        if (Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT)) {
+        if (Gdx.input.isKeyPressed(Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Keys.ALT_RIGHT)) {
             result |= InputEvent.ALT_DOWN_MASK;
         }
-        if (Gdx.input.isKeyPressed(Input.Keys.SYM)) {
+        if (Gdx.input.isKeyPressed(Keys.SYM)) {
             result |= InputEvent.META_DOWN_MASK;
         }
         return result;

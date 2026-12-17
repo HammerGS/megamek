@@ -7,10 +7,10 @@ import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 import java.io.IOException;
 import java.util.List;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.common.Player;
 import megamek.common.board.Coords;
@@ -251,11 +251,11 @@ final class VulkanMovementCheck {
         var size = session.window().metrics();
         double x = (point.x + .5f) / size.ratioX(), y = (point.y + .5f) / size.ratioY();
         float start = camera.azimuth();
-        input.button(x, y, Input.Buttons.MIDDLE, GLFW_PRESS, 0);
+        input.button(x, y, Buttons.MIDDLE, GLFW_PRESS, 0);
         input.move(x + 32, y);
         if (start == camera.azimuth()) { throw new AssertionError("Minimap orbit did not reach the camera"); }
         input.move(x, y);
-        input.button(x, y, Input.Buttons.MIDDLE, GLFW_RELEASE, 0);
+        input.button(x, y, Buttons.MIDDLE, GLFW_RELEASE, 0);
     }
 
     private static boolean damageLabelVisible(VulkanBoardSession session) {

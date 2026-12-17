@@ -10,10 +10,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.SplitPane;
 import megamek.client.ui.widgets.TextField;
@@ -93,7 +93,7 @@ class GpuEditorWheelSmokeTest {
                             case 4 -> {
                                 assertEquals(4, source.editorState().elevation(), "A second tick needs no selection click");
                                 boardWheel(InputEvent.CTRL_DOWN_MASK, 1);
-                                Gdx.input.getInputProcessor().keyUp(Input.Keys.CONTROL_LEFT);
+                                Gdx.input.getInputProcessor().keyUp(Keys.CONTROL_LEFT);
                             }
                             case 5 -> {
                                 assertEquals(3, source.editorState().elevation());

@@ -17,7 +17,6 @@ import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -28,6 +27,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.TextField;
@@ -430,8 +430,8 @@ class GpuEditorPaletteSmokeTest {
     private static void search(Group root, String text) { ((TextField) root.findActor("editor-search")).setText(text); }
 
     private static void escape() {
-        Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE);
-        Gdx.input.getInputProcessor().keyUp(Input.Keys.ESCAPE);
+        Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE);
+        Gdx.input.getInputProcessor().keyUp(Keys.ESCAPE);
     }
 
     /** Opens an editor window of {@code width} x {@code height} on a pavement board and runs {@code steps} in order. */

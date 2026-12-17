@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyRequisition;
@@ -30,9 +29,11 @@ import megamek.client.ui.gdx.UiReveal;
 import megamek.client.ui.gdx.UiStepChart;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -140,10 +141,10 @@ class LobbyDossierTabsSmokeTest {
             assertEquals(3, actions.loads, "running down the list loads only the unit it stops on");
 
             ui.stage.setKeyboardFocus(requisition.resultsList());
-            ui.stage.keyDown(Input.Keys.LEFT);
+            ui.stage.keyDown(Keys.LEFT);
             ui.draw();
             assertFalse(requisition.dossierOpen(), "Left closes the dossier");
-            ui.stage.keyDown(Input.Keys.RIGHT);
+            ui.stage.keyDown(Keys.RIGHT);
             ui.draw();
             assertTrue(requisition.dossierOpen(), "Right opens it again");
             assertEquals(RequisitionDossier.Tab.DAMAGE, requisition.dossierTab());
@@ -343,8 +344,8 @@ class LobbyDossierTabsSmokeTest {
         int x = Math.round(point.x);
         int y = Math.round(point.y);
         ui.stage.mouseMoved(x, y);
-        ui.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(x, y, 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(x, y, 0, Buttons.LEFT);
+        ui.stage.touchUp(x, y, 0, Buttons.LEFT);
         ui.draw();
     }
 

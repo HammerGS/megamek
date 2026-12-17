@@ -14,7 +14,6 @@ import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
@@ -43,6 +42,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.DragAndDrop;
@@ -51,6 +51,7 @@ import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Modifiers;
 import megamek.client.ui.widgets.ScrollPane;
@@ -260,7 +261,7 @@ final class LobbyForcesPanel {
         panel.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (event.isHandled() || keycode != Input.Keys.FORWARD_DEL || event.getTarget() instanceof TextField
+                if (event.isHandled() || keycode != Keys.FORWARD_DEL || event.getTarget() instanceof TextField
                       || (selectedUnits.isEmpty() && selectedFormations.isEmpty())) {
                     return false;
                 }
@@ -1143,7 +1144,7 @@ final class LobbyForcesPanel {
                 }
             }
         });
-        row.addListener(new ClickListener(Input.Buttons.RIGHT) {
+        row.addListener(new ClickListener(Buttons.RIGHT) {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 boolean selected = formation ? selectedFormations.contains(id) : selectedUnits.contains(id);
@@ -1791,7 +1792,7 @@ final class LobbyForcesPanel {
         items.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (keycode != Input.Keys.LEFT || menuPath.isEmpty()) {
+                if (keycode != Keys.LEFT || menuPath.isEmpty()) {
                     return false;
                 }
                 menuUp();

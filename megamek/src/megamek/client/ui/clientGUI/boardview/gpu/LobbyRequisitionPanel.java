@@ -16,7 +16,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Interpolation;
@@ -76,6 +75,7 @@ import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.ScrollPane;
@@ -320,7 +320,7 @@ final class LobbyRequisitionPanel {
         search.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (keycode == Input.Keys.DOWN) {
+                if (keycode == Keys.DOWN) {
                     enterResults();
                     return true;
                 }
@@ -398,11 +398,11 @@ final class LobbyRequisitionPanel {
         list.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (keycode == Input.Keys.RIGHT && picked != null) {
+                if (keycode == Keys.RIGHT && picked != null) {
                     openDossier(true);
                     return true;
                 }
-                if (keycode == Input.Keys.LEFT && dossierOpen) {
+                if (keycode == Keys.LEFT && dossierOpen) {
                     openDossier(false);
                     return true;
                 }

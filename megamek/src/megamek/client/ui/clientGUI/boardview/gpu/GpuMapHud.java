@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -33,6 +32,7 @@ import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Stage;
@@ -516,20 +516,20 @@ final class GpuMapHud implements GpuBoardHud {
         if (active != null) { active.focus(); stage.keyDown(key); return true; }
         if (source.editorFilePrompt() != null) { return true; }
         if (state.dialog == Dialog.MENU) {
-            if (key == Input.Keys.ESCAPE) { state.dialog = Dialog.NONE; }
+            if (key == Keys.ESCAPE) { state.dialog = Dialog.NONE; }
             else { stage.keyDown(key); }
             return true;
         }
         if (isTextEditing()) { return stage.keyDown(key); }
         if (contextMenu.isVisible()) {
-            if (key == Input.Keys.ESCAPE) { contextMenu.cancel(); return true; }
+            if (key == Keys.ESCAPE) { contextMenu.cancel(); return true; }
             return stage.keyDown(key);
         }
         // A tree that holds the keyboard focus (Layers, after a click on a row) takes its navigation keys.
         if (stage.getKeyboardFocus() instanceof megamek.client.ui.gdx.UiTree && stage.keyDown(key)) { return true; }
-        if (key == Input.Keys.ESCAPE) { escape(); return true; }
+        if (key == Keys.ESCAPE) { escape(); return true; }
         // Bare tool keys win inside the editor only; B waits for a picker click without ending a stroke.
-        if (editor != null && modifiers == 0 && (key == Input.Keys.B || editor.toolKey(key))) { return true; }
+        if (editor != null && modifiers == 0 && (key == Keys.B || editor.toolKey(key))) { return true; }
         return state.dialog != Dialog.NONE && stage.keyDown(key);
     }
 

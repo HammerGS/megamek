@@ -4,7 +4,6 @@ package megamek.client.ui.gdx;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import megamek.client.ui.design.DesignTokens;
@@ -13,6 +12,7 @@ import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 
@@ -48,11 +48,11 @@ public abstract class UiOptionBar extends Table {
                     return false;
                 }
                 return switch (keycode) {
-                    case Input.Keys.LEFT -> {
+                    case Keys.LEFT -> {
                         choose(enabled(selected, -1));
                         yield true;
                     }
-                    case Input.Keys.RIGHT -> {
+                    case Keys.RIGHT -> {
                         choose(enabled(selected, 1));
                         yield true;
                     }

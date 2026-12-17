@@ -28,7 +28,6 @@ import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -44,6 +43,7 @@ import megamek.client.ui.clientGUI.unitDisplay.HeatEffects;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
@@ -300,7 +300,7 @@ class GpuForcesPanelSmokeTest {
             assertTrue(GpuBoardTestUi.texts(panel.find("forces-rail-head")).contains("5"));
 
             // Its rows select, as the list's do.
-            click(hud, panel.find("forces-unit-2"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-unit-2"), Buttons.LEFT);
             assertEquals(List.of(2), panel.selected);
 
             // The pointer resting on the rail unfolds it, so a row stays under the pointer; it folds once it left. The stage
@@ -325,14 +325,14 @@ class GpuForcesPanelSmokeTest {
             sleep(300);
             rail(hud, panel, frame);
             assertFalse(panel.forces.folded());
-            click(hud, panel.find("forces-pin"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-pin"), Buttons.LEFT);
             assertTrue(panel.state.forcesPinned);
             hud.stage.mouseMoved(hud.width() - 10, hud.height() / 2);
             show(hud, panel, frame);
             sleep(450);
             show(hud, panel, frame);
             assertFalse(panel.forces.folded(), "The pinned list stays open");
-            click(hud, panel.find("forces-pin"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-pin"), Buttons.LEFT);
             assertFalse(panel.state.forcesPinned);
         });
     }
@@ -362,19 +362,19 @@ class GpuForcesPanelSmokeTest {
             show(hud, panel, frame);
 
             // A left click hands the unit to the HUD's selection rule; a right click opens its menu (C7, C13).
-            click(hud, panel.find("forces-unit-2"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-unit-2"), Buttons.LEFT);
             assertEquals(List.of(2), panel.selected);
-            click(hud, panel.find("forces-unit-3"), Input.Buttons.RIGHT);
+            click(hud, panel.find("forces-unit-3"), Buttons.RIGHT);
             assertEquals(List.of(2), panel.selected, "A right click selects nothing");
             verify(panel.menu).open(eq(unit(MOCK, 3).position()), eq(3), anyFloat(), anyFloat());
 
             // A status update between press and release changes the rows in place and keeps the press.
             Vector2 press = centre(hud, panel.find("forces-unit-4"));
-            hud.stage.touchDown((int) press.x, (int) press.y, 0, Input.Buttons.LEFT);
+            hud.stage.touchDown((int) press.x, (int) press.y, 0, Buttons.LEFT);
             show(hud, panel, frame(status(GamePhase.MOVEMENT, true, 1, 0, own(unit -> unit.id() == 3
                   ? copy(unit, 3, unit.formation(), false, false, true, "Ran", 5) : unit)), next(true, () -> { })));
             assertTrue(panel.detail(3).startsWith("Ran"), panel.detail(3));
-            hud.stage.touchUp((int) press.x, (int) press.y, 0, Input.Buttons.LEFT);
+            hud.stage.touchUp((int) press.x, (int) press.y, 0, Buttons.LEFT);
             assertEquals(List.of(2, 4), panel.selected);
             show(hud, panel, frame);
             // The list holds the own side: the enemy is the contacts' and the target card's.
@@ -384,17 +384,17 @@ class GpuForcesPanelSmokeTest {
             // command, and only while it and a pending unit exist.
             panel.state.recordOpen = true;
             show(hud, panel, frame);
-            click(hud, panel.find("forces-strip-next"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-strip-next"), Buttons.LEFT);
             assertEquals(1, nextRuns.get());
             show(hud, panel, frame(MOCK, next(false, nextRuns::incrementAndGet)));
             assertTrue(panel.<Button>find("forces-strip-next").isDisabled());
-            click(hud, panel.find("forces-strip-next"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-strip-next"), Buttons.LEFT);
             assertEquals(1, nextRuns.get(), "A disabled next-unit command is not run");
             // Before movement and firing it is the prephase display's next-unit command.
             AtomicInteger prephaseRuns = new AtomicInteger();
             show(hud, panel, frame(status(GamePhase.PREMOVEMENT, true, 1, 0, MOCK.units()),
                   next("prephaseNext", true, prephaseRuns::incrementAndGet)));
-            click(hud, panel.find("forces-strip-next"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-strip-next"), Buttons.LEFT);
             assertEquals(1, prephaseRuns.get());
             panel.state.recordOpen = false;
 
@@ -458,28 +458,28 @@ class GpuForcesPanelSmokeTest {
             hud.capture("forces-allied-bots").dispose();
 
             // A click on a CASPAR lance selects it for the card; a Princess lance only folds.
-            click(hud, panel.find("forces-lance-9-5"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-lance-9-5"), Buttons.LEFT);
             show(hud, panel, frame);
             assertEquals(5, panel.state.selectedLance().forceId());
             assertTrue(GpuForcesPanelSmokeTest.<Boolean>headerField(panel, "forces-lance-9-5", "selected"));
-            click(hud, panel.find("forces-lance-10-7"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-lance-10-7"), Buttons.LEFT);
             show(hud, panel, frame);
             assertEquals(5, panel.state.selectedLance().forceId(), "Princess lances are not selected");
             assertFalse(listed(panel, "forces-unit-").contains(31), "but fold");
-            click(hud, panel.find("forces-lance-10-7"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-lance-10-7"), Buttons.LEFT);
             show(hud, panel, frame);
 
             // The Bot button opens the bot's sheet without folding it; a click elsewhere on the header folds the bot.
-            click(hud, panel.find("forces-bot-open-9"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-bot-open-9"), Buttons.LEFT);
             show(hud, panel, frame);
             assertEquals(GpuHudState.Dialog.BOTS, panel.state.dialog);
             assertEquals(9, panel.state.botSheetId);
             assertEquals(List.of(1, 2, 3, 4, 5, 21, 22, 23, 31), listed(panel, "forces-unit-"));
-            click(hud, panel.find("forces-bot-9"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-bot-9"), Buttons.LEFT);
             show(hud, panel, frame);
             assertEquals(List.of(1, 2, 3, 4, 5, 31), listed(panel, "forces-unit-"));
             assertNull(panel.find("forces-lance-9-5"), "A folded bot hides its lances");
-            click(hud, panel.find("forces-bot-9"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-bot-9"), Buttons.LEFT);
             show(hud, panel, frame);
 
             // The search matches a bot's units by the bot's and the lance's names.
@@ -515,7 +515,7 @@ class GpuForcesPanelSmokeTest {
             show(hud, panel, frame);
 
             // The search field opens with the focus and matches the weight class too (C3).
-            click(hud, panel.find("forces-search"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-search"), Buttons.LEFT);
             TextField field = panel.find("forces-search-field");
             assertNotNull(field.getStage());
             assertSame(field, hud.stage.getKeyboardFocus());
@@ -526,16 +526,16 @@ class GpuForcesPanelSmokeTest {
             field.setText("war");
             show(hud, panel, frame);
             assertEquals(List.of(2), listed(panel, "forces-unit-"));
-            click(hud, panel.find("forces-search"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-search"), Buttons.LEFT);
             show(hud, panel, frame);
             assertNull(field.getStage(), "Closing the search removes the field");
             assertEquals(List.of(1, 2, 3, 4, 5), listed(panel, "forces-unit-"), "and its query");
 
             // A collapsed formation keeps its header and hides its rows.
-            click(hud, panel.find("forces-group-Alpha lance"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-group-Alpha lance"), Buttons.LEFT);
             show(hud, panel, frame);
             assertEquals(List.of(4, 5), listed(panel, "forces-unit-"));
-            click(hud, panel.find("forces-group-Alpha lance"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-group-Alpha lance"), Buttons.LEFT);
             show(hud, panel, frame);
             assertEquals(List.of(1, 2, 3, 4, 5), listed(panel, "forces-unit-"));
 
@@ -579,10 +579,10 @@ class GpuForcesPanelSmokeTest {
             assertEquals(.62f, panel.<Actor>find("forces-unit-4").getColor().a, 1e-4, "A unit that cannot move fades");
 
             // The header's count lists only the units still to move, in their fixed order, and back.
-            click(hud, panel.find("forces-pending-toggle"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-pending-toggle"), Buttons.LEFT);
             show(hud, panel, frame);
             assertEquals(List.of(5), listed(panel, "forces-unit-"));
-            click(hud, panel.find("forces-pending-toggle"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-pending-toggle"), Buttons.LEFT);
             show(hud, panel, frame);
             assertEquals(List.of(1, 2, 3, 4, 5), listed(panel, "forces-unit-"));
         });
@@ -621,7 +621,7 @@ class GpuForcesPanelSmokeTest {
     /** Types {@code query} into the search field, which a click opens first if needed, and shows {@code frame}. */
     private static void search(GpuHudTestStage hud, Panel panel, GpuBoardSource.Frame frame, String query) {
         if (panel.find("forces-search-field") == null) {
-            click(hud, panel.find("forces-search"), Input.Buttons.LEFT);
+            click(hud, panel.find("forces-search"), Buttons.LEFT);
         }
         panel.<TextField>find("forces-search-field").setText(query);
         show(hud, panel, frame);

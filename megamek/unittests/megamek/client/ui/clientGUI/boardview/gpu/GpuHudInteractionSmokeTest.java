@@ -39,7 +39,6 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -55,7 +54,9 @@ import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
 import megamek.client.ui.panels.phaseDisplay.ReportDisplay;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.TextField;
 import megamek.common.HexTarget;
@@ -133,9 +134,9 @@ class GpuHudInteractionSmokeTest {
                     assertFalse(play.shown("command-dock"), "The dock waits for the board");
                     // User item 29(c): outside the local turn an own unit clicked is the shown unit; an enemy is
                     // inspected and the own unit stays shown.
-                    play.clickUnit(MARAUDER, Input.Buttons.LEFT, 0);
+                    play.clickUnit(MARAUDER, Buttons.LEFT, 0);
                     play.assertShown(MARAUDER, "initiative report");
-                    play.clickUnit(TIMBER_WOLF, Input.Buttons.LEFT, 0);
+                    play.clickUnit(TIMBER_WOLF, Buttons.LEFT, 0);
                     assertEquals(List.of(MARAUDER, TIMBER_WOLF), List.of(live.hud.state.focus(),
                           live.hud.state.inspected), "An enemy is inspected beside the shown own unit");
                     live.capture("p2-initiative.png");
@@ -165,13 +166,13 @@ class GpuHudInteractionSmokeTest {
                     play.press(KeyCommandBind.UNIT_OVERVIEW);
                     assertTrue(live.hud.state.overview, "The force overview opens");
                     Vector3 focus = live.camera().focus.cpy();
-                    play.hold(Input.Keys.W, 1.1f);
+                    play.hold(Keys.W, 1.1f);
                     assertFalse(focus.epsilonEquals(live.camera().focus, .01f), "W pans with the overview open");
                     // 22-23: its search field takes the keys while it has the focus.
                     play.click("force-overview-search");
                     play.type("was");
                     focus.set(live.camera().focus);
-                    play.hold(Input.Keys.D, 1.1f);
+                    play.hold(Keys.D, 1.1f);
                     assertTrue(focus.epsilonEquals(live.camera().focus, .01f), "D pans nothing while typing");
                     assertEquals("was", ((TextField) play.actor("force-overview-search")).getText());
                     // 24-25: Esc leaves the field and keeps the overview; the keys pan again.
@@ -179,14 +180,14 @@ class GpuHudInteractionSmokeTest {
                     assertFalse(live.hud.isTextEditing(), "Esc leaves the field");
                     assertTrue(live.hud.state.overview, "and keeps the overview open");
                     focus.set(live.camera().focus);
-                    play.hold(Input.Keys.A, 1.6f);
+                    play.hold(Keys.A, 1.6f);
                     assertFalse(focus.epsilonEquals(live.camera().focus, .01f), "A pans again");
                     // 26: the next Esc closes the overview.
                     play.press(KeyCommandBind.CANCEL);
                     assertFalse(live.hud.state.overview, "Esc closes the overview");
                     // 27: Q turns the camera.
                     float azimuth = live.camera().azimuth();
-                    play.hold(Input.Keys.Q, 1.1f);
+                    play.hold(Keys.Q, 1.1f);
                     assertNotEquals(azimuth, live.camera().azimuth(), .5f, "Q turns the camera");
 
                     // The opponent's movement turn: an own unit clicked is the shown unit (user item 29(c)) ...
@@ -197,7 +198,7 @@ class GpuHudInteractionSmokeTest {
                     });
                     play.act();
                     assertTrue(play.shown("dock-waiting"), "The dock waits for the opponent");
-                    play.clickUnit(PANTHER, Input.Buttons.LEFT, 0);
+                    play.clickUnit(PANTHER, Buttons.LEFT, 0);
                     play.assertShown(PANTHER, "opponent's movement turn");
                     // ... and the next own turn begins with it selected: the new turn index and the display's own
                     // first unit arrive in one capture (W0.3b limit 5).
@@ -277,7 +278,7 @@ class GpuHudInteractionSmokeTest {
                     play.click("dock-ground-mine");
                     live.draw(2, .1f);
                     assertTrue(play.shown("dock-mine-form"));
-                    play.click(start, Input.Buttons.LEFT, 0);
+                    play.click(start, Buttons.LEFT, 0);
                     live.draw(2, .1f);
                     assertNotNull(play.move().traits().ground().laying());
                     assertEquals(List.of(MoveStepType.LAY_MINE), moving.display.getPlannedMovement()
@@ -322,14 +323,14 @@ class GpuHudInteractionSmokeTest {
                     live.zoom(new Coords(13, 13), HEX);
                     // 33: a click plots an automatic walk: Walk outlined, not pressed.
                     Coords walk = new Coords(13, 13);
-                    play.click(walk, Input.Buttons.LEFT, 0);
+                    play.click(walk, Buttons.LEFT, 0);
                     GpuMovePlan.Snapshot move = play.move();
                     assertEquals(walk, move.destination());
                     assertTrue(move.auto() && !move.explicit(), "An automatic plan");
                     assertEquals(GpuMovePlan.Band.WALK, move.route().getLast().band());
                     assertTrue(play.outlined("dock-mode-walk") && !play.pressed("dock-mode-walk"), "Walk is outlined");
                     // 36: a longer route runs, automatically.
-                    play.click(new Coords(13, 11), Input.Buttons.LEFT, 0);
+                    play.click(new Coords(13, 11), Buttons.LEFT, 0);
                     assertEquals(GpuMovePlan.Band.RUN, play.move().route().getLast().band());
                     assertTrue(play.outlined("dock-mode-run") && !play.outlined("dock-mode-walk"), "Run is outlined");
                     // 38: Backspace undoes back to the walk.
@@ -350,12 +351,12 @@ class GpuHudInteractionSmokeTest {
                           && move.envelope().containsValue(GpuMovePlan.Band.RUN), "Walk and run bands");
                     // Ctrl+click pins a waypoint.
                     Coords pin = start.translated(0);
-                    play.click(pin, Input.Buttons.LEFT, InputEvent.CTRL_DOWN_MASK);
+                    play.click(pin, Buttons.LEFT, InputEvent.CTRL_DOWN_MASK);
                     assertEquals(List.of(pin), play.move().pins().stream().map(GpuMovePlan.Step::coords).toList(),
                           "One waypoint");
                     // 50: the route continues from the waypoint with the cumulative cost.
                     Coords destination = pin.translated(1);
-                    play.click(destination, Input.Buttons.LEFT, 0);
+                    play.click(destination, Buttons.LEFT, 0);
                     move = play.move();
                     assertEquals(List.of(pin), move.pins().stream().map(GpuMovePlan.Step::coords).toList());
                     assertEquals(destination, move.destination());
@@ -363,7 +364,7 @@ class GpuHudInteractionSmokeTest {
                     assertTrue(move.cost() >= 2, "The cost counts both legs: " + move.cost());
                     int facing = move.facing();
                     // Shift+click turns the endpoint while retaining its destination and waypoint.
-                    play.click(destination.translated((facing + 1) % 6), Input.Buttons.LEFT, InputEvent.SHIFT_DOWN_MASK);
+                    play.click(destination.translated((facing + 1) % 6), Buttons.LEFT, InputEvent.SHIFT_DOWN_MASK);
                     assertEquals((facing + 1) % 6, play.move().facing());
                     assertEquals(destination, play.move().destination());
                     assertEquals(List.of(pin), play.move().pins().stream().map(GpuMovePlan.Step::coords).toList());
@@ -391,7 +392,7 @@ class GpuHudInteractionSmokeTest {
                     live.draw(2, .1f);
 
                     // 60: a short right click on a hex opens its menu and leaves the plan alone (M9).
-                    play.click(new Coords(15, 12), Input.Buttons.RIGHT, 0);
+                    play.click(new Coords(15, 12), Buttons.RIGHT, 0);
                     assertTrue(play.shown("context-menu-popover"), "The hex menu");
                     assertEquals(destination, play.move().destination());
                     play.press(KeyCommandBind.CANCEL);
@@ -399,16 +400,16 @@ class GpuHudInteractionSmokeTest {
                     // 63: a right drag pans and opens no menu.
                     Vector3 focus = live.camera().focus.cpy();
                     float azimuth = live.camera().azimuth();
-                    play.drag(800, 400, -100, -50, Input.Buttons.RIGHT, 0);
+                    play.drag(800, 400, -100, -50, Buttons.RIGHT, 0);
                     assertFalse(focus.epsilonEquals(live.camera().focus, .01f), "A right drag pans");
                     assertEquals(azimuth, live.camera().azimuth(), .01f);
                     assertFalse(play.shown("context-menu-popover"), "and opens no menu");
                     // 65: a middle drag orbits.
-                    play.drag(800, 400, 80, 20, Input.Buttons.MIDDLE, 0);
+                    play.drag(800, 400, 80, 20, Buttons.MIDDLE, 0);
                     assertNotEquals(azimuth, live.camera().azimuth(), .5f, "A middle drag orbits");
                     // 67: so does a right drag with Shift.
                     azimuth = live.camera().azimuth();
-                    play.drag(800, 400, -40, -20, Input.Buttons.RIGHT, InputEvent.SHIFT_DOWN_MASK);
+                    play.drag(800, 400, -40, -20, Buttons.RIGHT, InputEvent.SHIFT_DOWN_MASK);
                     assertNotEquals(azimuth, live.camera().azimuth(), .5f, "Shift turns a right drag into an orbit");
                     // 70: a left drag on the minimap pans the camera and keeps the draft.
                     List<GpuMovePlan.Step> route = play.move().route();
@@ -417,13 +418,13 @@ class GpuHudInteractionSmokeTest {
                     Vector2 from = play.screen(canvas, 30, canvas.getHeight() - 30);
                     Vector2 to = play.screen(canvas, canvas.getWidth() - 30, canvas.getHeight() - 40);
                     play.drag(Math.round(from.x), Math.round(from.y), Math.round(to.x - from.x),
-                          Math.round(to.y - from.y), Input.Buttons.LEFT, 0);
+                          Math.round(to.y - from.y), Buttons.LEFT, 0);
                     assertFalse(focus.epsilonEquals(live.camera().focus, .01f), "The minimap drag pans");
                     play.act();
                     assertEquals(route, play.move().route(), "and keeps the draft");
                     // A middle drag on the minimap orbits as on the board.
                     azimuth = live.camera().azimuth();
-                    play.drag(Math.round(from.x), Math.round(from.y), 80, 20, Input.Buttons.MIDDLE, 0);
+                    play.drag(Math.round(from.x), Math.round(from.y), 80, 20, Buttons.MIDDLE, 0);
                     assertNotEquals(azimuth, live.camera().azimuth(), .5f, "A middle drag on the minimap orbits");
                     live.zoom(new Coords(13, 13), HEX);
 
@@ -494,7 +495,7 @@ class GpuHudInteractionSmokeTest {
                     assertEquals(armed, live.hud.state.armedWeapon, "The weapon is armed");
                     assertTrue(play.shown("solution-card"), "with its solution card");
                     // 96: then clicking the enemy assigns it: target A, and the weapon is disarmed.
-                    play.clickUnit(TIMBER_WOLF, Input.Buttons.LEFT, 0);
+                    play.clickUnit(TIMBER_WOLF, Buttons.LEFT, 0);
                     assertEquals(List.of(armed + "@" + TIMBER_WOLF), orders(play.fire()));
                     assertEquals(List.of("A" + TIMBER_WOLF), letters(play.fire()));
                     assertEquals(-1, live.hud.state.armedWeapon);
@@ -504,7 +505,7 @@ class GpuHudInteractionSmokeTest {
                     assertEquals(List.of("A" + TIMBER_WOLF, "B" + BATTLEMASTER), letters(play.fire()));
                     assertTrue(play.target(BATTLEMASTER).primary(), "B is primary");
                     // 104: removing A (its pill's menu, C13) makes the remaining target A.
-                    play.click(play.actor("weapons-pill-" + TIMBER_WOLF), Input.Buttons.RIGHT);
+                    play.click(play.actor("weapons-pill-" + TIMBER_WOLF), Buttons.RIGHT);
                     play.choose(Messages.getString("GpuBoard.hud.context.removeTarget"));
                     assertEquals(List.of("A" + BATTLEMASTER), letters(play.fire()));
                     assertEquals("A", play.texts("weapons-pill-" + BATTLEMASTER).getFirst(), "The pill reads A");
@@ -522,7 +523,7 @@ class GpuHudInteractionSmokeTest {
                     Actor grip = play.inside("target-card-" + TIMBER_WOLF, "card-grip-" + first);
                     play.click(grip);
                     assertSame(grip, live.hud.stage.getKeyboardFocus(), "The grip has the focus");
-                    play.key(Input.Keys.DOWN, InputEvent.ALT_DOWN_MASK);
+                    play.key(Keys.DOWN, InputEvent.ALT_DOWN_MASK);
                     // The row flies one place down; once it lands the fire orders move the attack.
                     for (int frames = 0; frames < 6 && orders(play.fire()).equals(before); frames++) {
                         play.act();
@@ -563,13 +564,13 @@ class GpuHudInteractionSmokeTest {
                     assertEquals(ATLAS, play.fire().actorId());
                     assertEquals(drafted, orders(play.fire()), "The draft is back");
                     // 127: a weapon row's right click opens its menu.
-                    play.click(play.actor("weapons-row-" + leftLaser), Input.Buttons.RIGHT);
+                    play.click(play.actor("weapons-row-" + leftLaser), Buttons.RIGHT);
                     assertTrue(play.shown("context-menu-popover"), "The weapon's menu");
                     assertTrue(play.texts("context-menu-popover").contains(
                           Messages.getString("GpuBoard.hud.context.removeThisAttack")), "with its attack's item");
                     // 128: the arrow keys walk the menu.
-                    play.key(Input.Keys.DOWN, 0);
-                    play.key(Input.Keys.DOWN, 0);
+                    play.key(Keys.DOWN, 0);
+                    play.key(Keys.DOWN, 0);
                     assertTrue(play.menuItems().stream().anyMatch(UiButton::isChecked), "An item is highlighted");
                     play.press(KeyCommandBind.CANCEL);
                     assertFalse(play.shown("context-menu-popover"));
@@ -793,14 +794,14 @@ class GpuHudInteractionSmokeTest {
                     play.press(KeyCommandBind.TOGGLE_ISO);
                     assertTrue(camera.tactical() && play.shown("tactical-chip"), "The Tactical View");
                     // 158-159: an own unit's icon clicked is the shown unit (user item 29(c)); an enemy's inspects.
-                    play.clickUnit(WARHAMMER, Input.Buttons.LEFT, 0);
+                    play.clickUnit(WARHAMMER, Buttons.LEFT, 0);
                     play.assertShown(WARHAMMER, "end report, Tactical View");
-                    play.clickUnit(KING_CRAB, Input.Buttons.LEFT, 0);
+                    play.clickUnit(KING_CRAB, Buttons.LEFT, 0);
                     assertEquals(KING_CRAB, live.hud.state.inspected, "An enemy icon inspects it");
                     live.capture("p2-tactical.png");
                     // 160-161: a right drag pans the Tactical View.
                     Vector3 focus = camera.focus.cpy();
-                    play.drag(900, 500, -80, -50, Input.Buttons.RIGHT, 0);
+                    play.drag(900, 500, -80, -50, Buttons.RIGHT, 0);
                     assertFalse(focus.epsilonEquals(camera.focus, .01f), "A right drag pans the Tactical View");
                     // 162-163 (Shift+M is MegaMek's T): back in 3D with the camera as it was.
                     play.press(KeyCommandBind.TOGGLE_ISO);
@@ -858,7 +859,7 @@ class GpuHudInteractionSmokeTest {
                     Play play = new Play(live, targeting.client);
                     Coords hex = new Coords(5, 1);
                     live.zoom(hex, HEX);
-                    play.click(hex, Input.Buttons.LEFT, 0);
+                    play.click(hex, Buttons.LEFT, 0);
                     Targetable target = (Targetable) field(targeting.display, "target");
                     assertInstanceOf(HexTarget.class, target, "The Long Tom targets the clicked hex");
                     assertEquals(hex, target.getPosition());
@@ -872,7 +873,7 @@ class GpuHudInteractionSmokeTest {
                                 KeyCommandBind.TWIST_RIGHT.key, KeyCommandBind.TWIST_RIGHT.modifiers), "The twists on Ctrl+A/D");
                     // Shift+A is the camera's fast pan: it moves the camera and reaches neither the HUD nor MegaMek.
                     Vector3 focus = live.camera().focus.cpy();
-                    GpuBoardTestUi.withModifiers(InputEvent.SHIFT_DOWN_MASK, () -> play.hold(Input.Keys.A, .5f));
+                    GpuBoardTestUi.withModifiers(InputEvent.SHIFT_DOWN_MASK, () -> play.hold(Keys.A, .5f));
                     assertFalse(focus.epsilonEquals(live.camera().focus, .01f), "Shift+A pans");
                     verify(live.source, never()).key(eq(KeyEvent.VK_A), anyBoolean(), eq(InputEvent.SHIFT_DOWN_MASK));
                     play.press(KeyCommandBind.CANCEL);
@@ -1016,8 +1017,8 @@ class GpuHudInteractionSmokeTest {
             InputProcessor input = Gdx.input.getInputProcessor();
             for (char character : text.toCharArray()) {
                 char lower = Character.toLowerCase(character);
-                int key = lower == ' ' ? Input.Keys.SPACE : lower >= 'a' && lower <= 'z' ? Input.Keys.A + lower - 'a'
-                      : Input.Keys.UNKNOWN;
+                int key = lower == ' ' ? Keys.SPACE : lower >= 'a' && lower <= 'z' ? Keys.A + lower - 'a'
+                      : Keys.UNKNOWN;
                 input.keyDown(key);
                 input.keyTyped(character);
                 input.keyUp(key);

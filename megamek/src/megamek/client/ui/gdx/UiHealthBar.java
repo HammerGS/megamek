@@ -33,18 +33,19 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Table;
@@ -256,7 +257,7 @@ public final class UiHealthBar extends Table {
             addListener(new InputListener() {
                 @Override
                 public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                    if (button != Input.Buttons.LEFT || max <= 0) {
+                    if (button != Buttons.LEFT || max <= 0) {
                         return false;
                     }
                     if (getStage() != null) {
@@ -299,10 +300,10 @@ public final class UiHealthBar extends Table {
                 @Override
                 public boolean keyDown(InputEvent event, int keycode) {
                     return switch (keycode) {
-                        case Input.Keys.LEFT, Input.Keys.DOWN -> key(-step());
-                        case Input.Keys.RIGHT, Input.Keys.UP -> key(step());
-                        case Input.Keys.HOME -> key(-max);
-                        case Input.Keys.END -> key(max);
+                        case Keys.LEFT, Keys.DOWN -> key(-step());
+                        case Keys.RIGHT, Keys.UP -> key(step());
+                        case Keys.HOME -> key(-max);
+                        case Keys.END -> key(max);
                         default -> false;
                     };
                 }
@@ -315,8 +316,8 @@ public final class UiHealthBar extends Table {
         }
 
         private int step() {
-            return Gdx.input != null && (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
-                  || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) ? 5 : 1;
+            return Gdx.input != null && (Gdx.input.isKeyPressed(Keys.SHIFT_LEFT)
+                  || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT)) ? 5 : 1;
         }
 
         /** The value under {@code x}: the nearest whole point. */

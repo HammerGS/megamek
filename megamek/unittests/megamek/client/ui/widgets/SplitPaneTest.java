@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.badlogic.gdx.Input;
 import org.junit.jupiter.api.Test;
 
 class SplitPaneTest {
@@ -44,14 +43,14 @@ class SplitPaneTest {
         var stage = StageTest.stage();
         var pane = split(new Widget(), new Widget());
         stage.addActor(pane);
-        assertFalse(stage.touchDown(32, 60, 0, Input.Buttons.LEFT));
-        assertTrue(stage.touchDown(32, 50, 0, Input.Buttons.LEFT));
+        assertFalse(stage.touchDown(32, 60, 0, Buttons.LEFT));
+        assertTrue(stage.touchDown(32, 50, 0, Buttons.LEFT));
         stage.touchDragged(32, -100, 0);
         pane.validate();
         assertEquals(.75f, pane.getSplitAmount());
         assertEquals(68, pane.getChild(0).getHeight());
         stage.cancelTouchFocus();
-        assertTrue(stage.touchDown(32, 26, 0, Input.Buttons.LEFT));
+        assertTrue(stage.touchDown(32, 26, 0, Buttons.LEFT));
         stage.touchDragged(32, 120, 0);
         pane.validate();
         assertEquals(.15f, pane.getSplitAmount());

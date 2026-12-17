@@ -11,11 +11,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -63,8 +64,8 @@ class GpuEditorSculptSmokeTest {
                 private void click(Coords at, int modifiers) {
                     Vector3 point = board(at);
                     GpuBoardTestUi.withModifiers(modifiers, () -> {
-                        Gdx.input.getInputProcessor().touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
-                        Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+                        Gdx.input.getInputProcessor().touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
+                        Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
                     });
                 }
                 @Override public void create() { super.create(); boardCamera.setIsometric(true); }
@@ -106,7 +107,7 @@ class GpuEditorSculptSmokeTest {
                                     wheel(Math.round(summit.x), Math.round(summit.y), InputEvent.CTRL_DOWN_MASK, -1);
                                     notches++; after = frames() + 4; return;
                                 }
-                                Gdx.input.getInputProcessor().keyUp(Input.Keys.CONTROL_LEFT);
+                                Gdx.input.getInputProcessor().keyUp(Keys.CONTROL_LEFT);
                             }
                             case 5 -> click(lowered, InputEvent.CTRL_DOWN_MASK);
                             case 6 -> {

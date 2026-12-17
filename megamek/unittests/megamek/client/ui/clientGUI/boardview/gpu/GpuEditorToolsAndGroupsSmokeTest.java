@@ -13,7 +13,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -27,6 +26,8 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTree;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextField;
@@ -70,23 +71,23 @@ class GpuEditorToolsAndGroupsSmokeTest {
             GpuBoardTestUi.capture(new File(OUTPUT, "editor-tool-keys-toolbar.png"));
 
             float zoom = view.boardCamera.camera.zoom;
-            for (var key : List.of(new int[] { Input.Keys.X, Tool.SCULPT.ordinal() }, new int[] { Input.Keys.C, Tool.PAINT.ordinal() },
-                  new int[] { Input.Keys.V, Tool.ERASE.ordinal() }, new int[] { Input.Keys.Z, Tool.SELECT.ordinal() })) {
+            for (var key : List.of(new int[] { Keys.X, Tool.SCULPT.ordinal() }, new int[] { Keys.C, Tool.PAINT.ordinal() },
+                  new int[] { Keys.V, Tool.ERASE.ordinal() }, new int[] { Keys.Z, Tool.SELECT.ordinal() })) {
                 press(key[0]); settle(view, source);
-                assertEquals(Tool.values()[key[1]], source.editorState().tool(), Input.Keys.toString(key[0]) + " switches the tool");
+                assertEquals(Tool.values()[key[1]], source.editorState().tool(), Keys.letter(key[0]) + " switches the tool");
             }
             assertEquals(zoom, view.boardCamera.camera.zoom, "Z selects in the editor instead of toggling the overview");
 
-            press(Input.Keys.C); settle(view, source);
+            press(Keys.C); settle(view, source);
             TextField search = stage.getRoot().findActor("editor-search");
             stage.setKeyboardFocus(search);
             var input = Gdx.input.getInputProcessor();
-            input.keyDown(Input.Keys.Z); input.keyTyped('z'); input.keyUp(Input.Keys.Z); settle(view, source);
+            input.keyDown(Keys.Z); input.keyTyped('z'); input.keyUp(Keys.Z); settle(view, source);
             assertEquals(Tool.PAINT, source.editorState().tool(), "Typing z in a text field does not switch tools");
             assertEquals("z", search.getText());
             search.setText(""); stage.setKeyboardFocus(null); settle(view, source);
 
-            click(view, new Coords(4, 4), Input.Buttons.RIGHT); settle(view, source);
+            click(view, new Coords(4, 4), Buttons.RIGHT); settle(view, source);
             var menu = stage.getRoot().findActor("map-context-menu");
             assertTrue(GpuBoardTestUi.shown(menu));
             assertTrue(GpuBoardTestUi.texts(menu).containsAll(List.of("Z", "X", "C", "V", "Ctrl + G", "Ctrl + Shift + G")),
@@ -97,7 +98,7 @@ class GpuEditorToolsAndGroupsSmokeTest {
             assertTrue(((Button) stage.getRoot().findActor("editor-context-group")).isDisabled(),
                   "Nothing to group without a selection");
             GpuBoardTestUi.capture(new File(OUTPUT, "editor-tool-keys-menu.png"));
-            input.keyDown(Input.Keys.ESCAPE); settle(view, source);
+            input.keyDown(Keys.ESCAPE); settle(view, source);
         });
     }
 
@@ -120,12 +121,12 @@ class GpuEditorToolsAndGroupsSmokeTest {
             settle(view, source);
             assertEquals(new Coords(4, 4), source.editorState().selected());
             Actor menu = root.findActor("menu-panel");
-            press(Input.Keys.ESCAPE); settle(view, source);
+            press(Keys.ESCAPE); settle(view, source);
             assertNull(source.editorState().selected(), "The first Esc clears the selection");
             assertTrue(source.editorState().selection().isEmpty());
             assertFalse(GpuBoardTestUi.shown(menu));
             for (boolean open : List.of(true, false, true)) {
-                press(Input.Keys.ESCAPE); settle(view, source);
+                press(Keys.ESCAPE); settle(view, source);
                 assertEquals(open, GpuBoardTestUi.shown(menu), "With nothing left, Esc toggles the Menu");
             }
         });
@@ -140,9 +141,9 @@ class GpuEditorToolsAndGroupsSmokeTest {
         run(setup, 1280, 800, (view, source) -> {
             view.boardCamera.zoom(.5f); settle(view, source);
             float zoom = view.boardCamera.camera.zoom;
-            press(Input.Keys.Z); settle(view, source);
+            press(Keys.Z); settle(view, source);
             assertNotEquals(zoom, view.boardCamera.camera.zoom, "Z toggles the preview's overview");
-            press(Input.Keys.Z); settle(view, source);
+            press(Keys.Z); settle(view, source);
             assertEquals(zoom, view.boardCamera.camera.zoom, .0001f, "A second Z restores the camera");
         });
     }
@@ -170,15 +171,15 @@ class GpuEditorToolsAndGroupsSmokeTest {
             Vector2 left = anchor(view, owner, -.25), right = anchor(view, owner, .25);
             int x0 = Math.round(left.x) - 30, y0 = Math.round(Math.min(left.y, right.y)) - 30;
             int x1 = Math.round(right.x) + 30, y1 = Math.round(Math.max(left.y, right.y)) + 30;
-            GpuBoardTestUi.withModifiers(0, () -> input.touchDown(x0, y0, 0, Input.Buttons.LEFT));
+            GpuBoardTestUi.withModifiers(0, () -> input.touchDown(x0, y0, 0, Buttons.LEFT));
             input.touchDragged((x0 + x1) / 2, (y0 + y1) / 2, 0);
             input.touchDragged(x1, y1, 0); settle(view, source);
             assertTrue(source.editorState().selection().isEmpty(), "A plain press on unselected ground neither selects nor moves");
             GpuBoardTestUi.capture(new File(OUTPUT, "editor-group-marquee.png"));
-            input.touchUp(x1, y1, 0, Input.Buttons.LEFT); settle(view, source);
+            input.touchUp(x1, y1, 0, Buttons.LEFT); settle(view, source);
             assertEquals(List.of("left", "right"), objects(source), "The box selects the two objects it covers");
 
-            click(view, owner, Input.Buttons.RIGHT); settle(view, source);
+            click(view, owner, Buttons.RIGHT); settle(view, source);
             assertEquals(List.of("left", "right"), objects(source), "The right-click keeps the selection");
             GpuBoardTestUi.capture(new File(OUTPUT, "editor-group-menu.png"));
             GpuBoardTestUi.click("editor-context-group"); settle(view, source);
@@ -187,7 +188,7 @@ class GpuEditorToolsAndGroupsSmokeTest {
             assertTrue(GpuBoardTestUi.texts(stage.getRoot().findActor("editor-inspector")).contains(megamek.client.ui.gdx.UiTheme.upper("Group transform")));
             GpuBoardTestUi.capture(new File(OUTPUT, "editor-group-selected.png"));
 
-            click(view, new Coords(2, 2), Input.Buttons.LEFT); settle(view, source);
+            click(view, new Coords(2, 2), Buttons.LEFT); settle(view, source);
             assertEquals(List.of(""), objects(source), "Clicking ground selects only its hex");
             Vector2 member = top(view, terrain, owner, "left");
             clickAt(member); settle(view, source);
@@ -209,14 +210,14 @@ class GpuEditorToolsAndGroupsSmokeTest {
             // Shift-click adds a loose object; Ctrl-click removes one.
             Vector2 loose = top(view, terrain, elsewhere, "loose");
             GpuBoardTestUi.withModifiers(InputEvent.SHIFT_DOWN_MASK,
-                  () -> input.touchDown(Math.round(loose.x), Math.round(loose.y), 0, Input.Buttons.LEFT));
-            input.touchUp(Math.round(loose.x), Math.round(loose.y), 0, Input.Buttons.LEFT); settle(view, source);
+                  () -> input.touchDown(Math.round(loose.x), Math.round(loose.y), 0, Buttons.LEFT));
+            input.touchUp(Math.round(loose.x), Math.round(loose.y), 0, Buttons.LEFT); settle(view, source);
             assertEquals(List.of("left", "loose"), objects(source), "Shift-click adds the object");
             GpuBoardTestUi.withModifiers(InputEvent.CTRL_DOWN_MASK,
-                  () -> input.touchDown(Math.round(member.x), Math.round(member.y), 0, Input.Buttons.LEFT));
-            input.touchUp(Math.round(member.x), Math.round(member.y), 0, Input.Buttons.LEFT); settle(view, source);
+                  () -> input.touchDown(Math.round(member.x), Math.round(member.y), 0, Buttons.LEFT));
+            input.touchUp(Math.round(member.x), Math.round(member.y), 0, Buttons.LEFT); settle(view, source);
             assertEquals(List.of("loose"), objects(source), "Ctrl-click removes the object");
-            click(view, new Coords(2, 2), Input.Buttons.LEFT); settle(view, source);
+            click(view, new Coords(2, 2), Buttons.LEFT); settle(view, source);
             clickAt(member); settle(view, source);
             assertEquals(List.of("left", "right"), objects(source));
             assertTrue(GpuBoardTestUi.shown(stage.getRoot().findActor("editor-group-" + group)));
@@ -239,15 +240,15 @@ class GpuEditorToolsAndGroupsSmokeTest {
             Vector2 outside = stage.screenToStageCoordinates(new Vector2(bx0, by0));
             assertNull(stage.hit(outside.x, outside.y, true), "The press must be clear of editor panels");
             for (int modifiers : List.of(InputEvent.SHIFT_DOWN_MASK, InputEvent.CTRL_DOWN_MASK)) {
-                GpuBoardTestUi.withModifiers(modifiers, () -> input.touchDown(bx0, by0, 0, Input.Buttons.LEFT));
-                input.touchUp(bx0, by0, 0, Input.Buttons.LEFT); settle(view, source);
+                GpuBoardTestUi.withModifiers(modifiers, () -> input.touchDown(bx0, by0, 0, Buttons.LEFT));
+                input.touchUp(bx0, by0, 0, Buttons.LEFT); settle(view, source);
                 assertEquals(List.of("loose"), objects(source), "Modified background clicks keep the selection");
             }
             clickAt(new Vector2(bx0, by0)); settle(view, source);
             assertTrue(source.editorState().selection().isEmpty(), "Clicking the background clears an object selection");
             assertNull(source.editorState().selected(), "Deselecting also clears the inspected hex");
             assertFalse(GpuBoardTestUi.shown(stage.getRoot().findActor("editor-inspector")));
-            click(view, new Coords(2, 2), Input.Buttons.LEFT); settle(view, source);
+            click(view, new Coords(2, 2), Buttons.LEFT); settle(view, source);
             assertEquals(List.of(""), objects(source));
             clickAt(new Vector2(bx0, by0)); settle(view, source);
             assertTrue(source.editorState().selection().isEmpty(), "Clicking the background clears a hex selection");
@@ -255,11 +256,11 @@ class GpuEditorToolsAndGroupsSmokeTest {
             clickAt(loose); settle(view, source);
             assertEquals(List.of("loose"), objects(source));
 
-            GpuBoardTestUi.withModifiers(0, () -> input.touchDown(bx0, by0, 0, Input.Buttons.LEFT));
+            GpuBoardTestUi.withModifiers(0, () -> input.touchDown(bx0, by0, 0, Buttons.LEFT));
             input.touchDragged((bx0 + x1) / 2, (by0 + y1) / 2, 0);
             input.touchDragged(x1, y1, 0); settle(view, source);
             GpuBoardTestUi.capture(new File(OUTPUT, "editor-box-from-background.png"));
-            input.touchUp(x1, y1, 0, Input.Buttons.LEFT); settle(view, source);
+            input.touchUp(x1, y1, 0, Buttons.LEFT); settle(view, source);
             assertEquals(List.of("left", "right"), objects(source), "A box from beyond the board selects the group it covers");
         });
     }
@@ -358,7 +359,7 @@ class GpuEditorToolsAndGroupsSmokeTest {
 
                 // After a click on a row, Layers take the arrow keys: Down to the first member, Enter selects it.
                 GpuBoardTestUi.click("editor-group-lot"); settle(view, source);
-                press(Input.Keys.DOWN); press(Input.Keys.ENTER); settle(view, source);
+                press(Keys.DOWN); press(Keys.ENTER); settle(view, source);
                 assertEquals(List.of("car-1"), objects(source), "Down and Enter in Layers select the first member");
             });
         } finally { preferences.setBoardEditorLayersSplit(split); }
@@ -430,11 +431,11 @@ class GpuEditorToolsAndGroupsSmokeTest {
                     assertFalse(ground.y >= y0 && ground.y <= y1, "The support must lift the anchors out of a ground-level box");
                 }
                 var input = Gdx.input.getInputProcessor();
-                GpuBoardTestUi.withModifiers(0, () -> input.touchDown(x0, y0, 0, Input.Buttons.LEFT));
+                GpuBoardTestUi.withModifiers(0, () -> input.touchDown(x0, y0, 0, Buttons.LEFT));
                 input.touchDragged((x0 + x1) / 2, (y0 + y1) / 2, 0);
                 input.touchDragged(x1, y1, 0); settle(view, source);
                 GpuBoardTestUi.capture(new File(OUTPUT, (String) target[2]));
-                input.touchUp(x1, y1, 0, Input.Buttons.LEFT); settle(view, source);
+                input.touchUp(x1, y1, 0, Buttons.LEFT); settle(view, source);
                 assertEquals(target[1], objects(source), "The box selects the objects on the " + owner);
             }
         });
@@ -470,10 +471,10 @@ class GpuEditorToolsAndGroupsSmokeTest {
             int x0 = Math.round(left.x) - 3, y0 = Math.round(Math.min(left.y, right.y)) - 3;
             int x1 = Math.round(right.x) + 3, y1 = Math.round(Math.max(left.y, right.y)) + 3;
             var input = Gdx.input.getInputProcessor();
-            GpuBoardTestUi.withModifiers(0, () -> input.touchDown(x0, y0, 0, Input.Buttons.LEFT));
+            GpuBoardTestUi.withModifiers(0, () -> input.touchDown(x0, y0, 0, Buttons.LEFT));
             input.touchDragged((x0 + x1) / 2, (y0 + y1) / 2, 0);
             input.touchDragged(x1, y1, 0); settle(view, source);
-            input.touchUp(x1, y1, 0, Input.Buttons.LEFT); settle(view, source);
+            input.touchUp(x1, y1, 0, Buttons.LEFT); settle(view, source);
             assertEquals(List.of(new BoardEditorSession.Selection(lot, "")), source.editorState().selection(),
                   "The box takes the hex, not the cars the zoom hides");
             GpuBoardTestUi.click("editor-content-left"); settle(view, source);
@@ -614,8 +615,8 @@ class GpuEditorToolsAndGroupsSmokeTest {
 
     private static void clickAt(Vector2 point) {
         var input = Gdx.input.getInputProcessor();
-        GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT));
-        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT));
+        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
     }
 
     private static void press(int key) {

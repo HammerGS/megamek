@@ -20,6 +20,7 @@ import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.utils.Clipboard;
 import megamek.client.ui.gdx.UiCursorCapture;
+import megamek.client.ui.widgets.Keys;
 import org.megamek.render.WindowMetrics;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -132,8 +133,8 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
 
     /** Match LWJGL3 input. GLFW's character callback supplies printable text, but omits editing characters. */
     void key(VulkanBattleHud battle, int glfwKey, int action, int awtModifiers, boolean cameraOnly) {
-        int code = gdxKey(glfwKey);
-        if (code == Input.Keys.UNKNOWN) { return; }
+        int code = keyCode(glfwKey);
+        if (code == Keys.UNKNOWN) { return; }
         if (action == GLFW_RELEASE) {
             keys.clear(code);
             if (battle != null) { battle.key(code, false, awtModifiers, cameraOnly); }
@@ -149,10 +150,10 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         }
         // Repeats type text without firing a second game command.
         char typed = switch (code) {
-            case Input.Keys.BACKSPACE -> '\b';
-            case Input.Keys.TAB -> '\t';
-            case Input.Keys.FORWARD_DEL -> 127;
-            case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> '\n';
+            case Keys.BACKSPACE -> '\b';
+            case Keys.TAB -> '\t';
+            case Keys.FORWARD_DEL -> 127;
+            case Keys.ENTER, Keys.NUMPAD_ENTER -> '\n';
             default -> 0;
         };
         if (typed != 0) {
@@ -161,63 +162,63 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         }
     }
 
-    /** DefaultLwjgl3Input's key map without its OpenGL window and callback installation. */
-    static int gdxKey(int key) {
-        if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z) { return Input.Keys.A + key - GLFW_KEY_A; }
-        if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9) { return Input.Keys.NUM_0 + key - GLFW_KEY_0; }
-        if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) { return Input.Keys.NUMPAD_0 + key - GLFW_KEY_KP_0; }
-        if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F12) { return Input.Keys.F1 + key - GLFW_KEY_F1; }
-        if (key >= GLFW_KEY_F13 && key <= GLFW_KEY_F24) { return Input.Keys.F13 + key - GLFW_KEY_F13; }
+    /** A GLFW key as the stage and the key binds name it. */
+    static int keyCode(int key) {
+        if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z) { return Keys.A + key - GLFW_KEY_A; }
+        if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9) { return Keys.NUM_0 + key - GLFW_KEY_0; }
+        if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) { return Keys.NUMPAD_0 + key - GLFW_KEY_KP_0; }
+        if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F12) { return Keys.F1 + key - GLFW_KEY_F1; }
+        if (key >= GLFW_KEY_F13 && key <= GLFW_KEY_F24) { return Keys.F13 + key - GLFW_KEY_F13; }
         return switch (key) {
-            case GLFW_KEY_SPACE -> Input.Keys.SPACE;
-            case GLFW_KEY_APOSTROPHE -> Input.Keys.APOSTROPHE;
-            case GLFW_KEY_COMMA -> Input.Keys.COMMA;
-            case GLFW_KEY_MINUS -> Input.Keys.MINUS;
-            case GLFW_KEY_PERIOD -> Input.Keys.PERIOD;
-            case GLFW_KEY_SLASH -> Input.Keys.SLASH;
-            case GLFW_KEY_SEMICOLON -> Input.Keys.SEMICOLON;
-            case GLFW_KEY_EQUAL -> Input.Keys.EQUALS;
-            case GLFW_KEY_LEFT_BRACKET -> Input.Keys.LEFT_BRACKET;
-            case GLFW_KEY_BACKSLASH -> Input.Keys.BACKSLASH;
-            case GLFW_KEY_RIGHT_BRACKET -> Input.Keys.RIGHT_BRACKET;
-            case GLFW_KEY_GRAVE_ACCENT -> Input.Keys.GRAVE;
-            case GLFW_KEY_WORLD_1 -> Input.Keys.WORLD_1;
-            case GLFW_KEY_WORLD_2 -> Input.Keys.WORLD_2;
-            case GLFW_KEY_ESCAPE -> Input.Keys.ESCAPE;
-            case GLFW_KEY_ENTER -> Input.Keys.ENTER;
-            case GLFW_KEY_TAB -> Input.Keys.TAB;
-            case GLFW_KEY_BACKSPACE -> Input.Keys.BACKSPACE;
-            case GLFW_KEY_INSERT -> Input.Keys.INSERT;
-            case GLFW_KEY_DELETE -> Input.Keys.FORWARD_DEL;
-            case GLFW_KEY_RIGHT -> Input.Keys.RIGHT;
-            case GLFW_KEY_LEFT -> Input.Keys.LEFT;
-            case GLFW_KEY_DOWN -> Input.Keys.DOWN;
-            case GLFW_KEY_UP -> Input.Keys.UP;
-            case GLFW_KEY_PAGE_UP -> Input.Keys.PAGE_UP;
-            case GLFW_KEY_PAGE_DOWN -> Input.Keys.PAGE_DOWN;
-            case GLFW_KEY_HOME -> Input.Keys.HOME;
-            case GLFW_KEY_END -> Input.Keys.END;
-            case GLFW_KEY_CAPS_LOCK -> Input.Keys.CAPS_LOCK;
-            case GLFW_KEY_SCROLL_LOCK -> Input.Keys.SCROLL_LOCK;
-            case GLFW_KEY_NUM_LOCK -> Input.Keys.NUM_LOCK;
-            case GLFW_KEY_PRINT_SCREEN -> Input.Keys.PRINT_SCREEN;
-            case GLFW_KEY_PAUSE -> Input.Keys.PAUSE;
-            case GLFW_KEY_KP_DECIMAL -> Input.Keys.NUMPAD_DOT;
-            case GLFW_KEY_KP_DIVIDE -> Input.Keys.NUMPAD_DIVIDE;
-            case GLFW_KEY_KP_MULTIPLY -> Input.Keys.NUMPAD_MULTIPLY;
-            case GLFW_KEY_KP_SUBTRACT -> Input.Keys.NUMPAD_SUBTRACT;
-            case GLFW_KEY_KP_ADD -> Input.Keys.NUMPAD_ADD;
-            case GLFW_KEY_KP_ENTER -> Input.Keys.NUMPAD_ENTER;
-            case GLFW_KEY_KP_EQUAL -> Input.Keys.NUMPAD_EQUALS;
-            case GLFW_KEY_LEFT_SHIFT -> Input.Keys.SHIFT_LEFT;
-            case GLFW_KEY_LEFT_CONTROL -> Input.Keys.CONTROL_LEFT;
-            case GLFW_KEY_LEFT_ALT -> Input.Keys.ALT_LEFT;
-            case GLFW_KEY_RIGHT_SHIFT -> Input.Keys.SHIFT_RIGHT;
-            case GLFW_KEY_RIGHT_CONTROL -> Input.Keys.CONTROL_RIGHT;
-            case GLFW_KEY_RIGHT_ALT -> Input.Keys.ALT_RIGHT;
-            case GLFW_KEY_LEFT_SUPER, GLFW_KEY_RIGHT_SUPER -> Input.Keys.SYM;
-            case GLFW_KEY_MENU -> Input.Keys.MENU;
-            default -> Input.Keys.UNKNOWN;
+            case GLFW_KEY_SPACE -> Keys.SPACE;
+            case GLFW_KEY_APOSTROPHE -> Keys.APOSTROPHE;
+            case GLFW_KEY_COMMA -> Keys.COMMA;
+            case GLFW_KEY_MINUS -> Keys.MINUS;
+            case GLFW_KEY_PERIOD -> Keys.PERIOD;
+            case GLFW_KEY_SLASH -> Keys.SLASH;
+            case GLFW_KEY_SEMICOLON -> Keys.SEMICOLON;
+            case GLFW_KEY_EQUAL -> Keys.EQUALS;
+            case GLFW_KEY_LEFT_BRACKET -> Keys.LEFT_BRACKET;
+            case GLFW_KEY_BACKSLASH -> Keys.BACKSLASH;
+            case GLFW_KEY_RIGHT_BRACKET -> Keys.RIGHT_BRACKET;
+            case GLFW_KEY_GRAVE_ACCENT -> Keys.GRAVE;
+            case GLFW_KEY_WORLD_1 -> Keys.WORLD_1;
+            case GLFW_KEY_WORLD_2 -> Keys.WORLD_2;
+            case GLFW_KEY_ESCAPE -> Keys.ESCAPE;
+            case GLFW_KEY_ENTER -> Keys.ENTER;
+            case GLFW_KEY_TAB -> Keys.TAB;
+            case GLFW_KEY_BACKSPACE -> Keys.BACKSPACE;
+            case GLFW_KEY_INSERT -> Keys.INSERT;
+            case GLFW_KEY_DELETE -> Keys.FORWARD_DEL;
+            case GLFW_KEY_RIGHT -> Keys.RIGHT;
+            case GLFW_KEY_LEFT -> Keys.LEFT;
+            case GLFW_KEY_DOWN -> Keys.DOWN;
+            case GLFW_KEY_UP -> Keys.UP;
+            case GLFW_KEY_PAGE_UP -> Keys.PAGE_UP;
+            case GLFW_KEY_PAGE_DOWN -> Keys.PAGE_DOWN;
+            case GLFW_KEY_HOME -> Keys.HOME;
+            case GLFW_KEY_END -> Keys.END;
+            case GLFW_KEY_CAPS_LOCK -> Keys.CAPS_LOCK;
+            case GLFW_KEY_SCROLL_LOCK -> Keys.SCROLL_LOCK;
+            case GLFW_KEY_NUM_LOCK -> Keys.NUM_LOCK;
+            case GLFW_KEY_PRINT_SCREEN -> Keys.PRINT_SCREEN;
+            case GLFW_KEY_PAUSE -> Keys.PAUSE;
+            case GLFW_KEY_KP_DECIMAL -> Keys.NUMPAD_DOT;
+            case GLFW_KEY_KP_DIVIDE -> Keys.NUMPAD_DIVIDE;
+            case GLFW_KEY_KP_MULTIPLY -> Keys.NUMPAD_MULTIPLY;
+            case GLFW_KEY_KP_SUBTRACT -> Keys.NUMPAD_SUBTRACT;
+            case GLFW_KEY_KP_ADD -> Keys.NUMPAD_ADD;
+            case GLFW_KEY_KP_ENTER -> Keys.NUMPAD_ENTER;
+            case GLFW_KEY_KP_EQUAL -> Keys.NUMPAD_EQUALS;
+            case GLFW_KEY_LEFT_SHIFT -> Keys.SHIFT_LEFT;
+            case GLFW_KEY_LEFT_CONTROL -> Keys.CONTROL_LEFT;
+            case GLFW_KEY_LEFT_ALT -> Keys.ALT_LEFT;
+            case GLFW_KEY_RIGHT_SHIFT -> Keys.SHIFT_RIGHT;
+            case GLFW_KEY_RIGHT_CONTROL -> Keys.CONTROL_RIGHT;
+            case GLFW_KEY_RIGHT_ALT -> Keys.ALT_RIGHT;
+            case GLFW_KEY_LEFT_SUPER, GLFW_KEY_RIGHT_SUPER -> Keys.SYM;
+            case GLFW_KEY_MENU -> Keys.MENU;
+            default -> Keys.UNKNOWN;
         };
     }
 
@@ -289,7 +290,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
                 case "getY": return y;
                 case "isTouched": return !buttons.isEmpty();
                 case "isButtonPressed": return buttons.get((int) args[0]);
-                case "isKeyPressed": return (int) args[0] == Input.Keys.ANY_KEY ? !keys.isEmpty() : keys.get((int) args[0]);
+                case "isKeyPressed": return (int) args[0] == Keys.ANY_KEY ? !keys.isEmpty() : keys.get((int) args[0]);
                 case "getCurrentEventTime": return System.nanoTime();
                 default: throw new UnsupportedOperationException("The HUD needs " + method);
             }

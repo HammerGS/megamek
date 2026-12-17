@@ -11,10 +11,10 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.widgets.Buttons;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
@@ -116,7 +116,7 @@ class GpuCameraHeightSmokeTest {
                 Vector3 anchor = camera.focus.cpy();
                 float screenX = project(camera, anchor).x;
                 int y = Gdx.graphics.getHeight() / 2;
-                assertTrue(input.touchDown(x, y, 0, Input.Buttons.RIGHT));
+                assertTrue(input.touchDown(x, y, 0, Buttons.RIGHT));
                 try {
                     for (int step = 0; step < 200; step++) {
                         y += direction * 100;
@@ -132,7 +132,7 @@ class GpuCameraHeightSmokeTest {
                     input.touchDragged(x, y, 0);
                     assertTrue(camera.focus.dst(edge) > 1, "Reversing the held drag moves immediately");
                 } finally {
-                    input.touchUp(x, y, 0, Input.Buttons.RIGHT);
+                    input.touchUp(x, y, 0, Buttons.RIGHT);
                 }
             }
         }

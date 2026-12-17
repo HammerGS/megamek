@@ -16,7 +16,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
@@ -52,6 +51,7 @@ import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.ScrollPane;
@@ -970,8 +970,8 @@ final class LobbyMapSetupView {
                     if (row.inspect != null && event.getTarget().isDescendantOf(row.inspect)) {
                         return;
                     }
-                    boolean several = Gdx.input != null && (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
-                          || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT));
+                    boolean several = Gdx.input != null && (Gdx.input.isKeyPressed(Keys.CONTROL_LEFT)
+                          || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT));
                     pick(entry, several);
                     if (getTapCount() == 2 && !several) {
                         if (inspection.isVisible()) {
@@ -1536,8 +1536,8 @@ final class LobbyMapSetupView {
                     if (event.getTarget().isDescendantOf(bar)) {
                         return;
                     }
-                    boolean several = Gdx.input != null && (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
-                          || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT));
+                    boolean several = Gdx.input != null && (Gdx.input.isKeyPressed(Keys.CONTROL_LEFT)
+                          || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT));
                     pickSlot(index, several);
                 }
             });

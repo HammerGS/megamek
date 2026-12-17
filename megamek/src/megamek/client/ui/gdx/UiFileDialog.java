@@ -15,12 +15,12 @@ import java.util.function.Consumer;
 import java.util.prefs.Preferences;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
@@ -380,25 +380,25 @@ public final class UiFileDialog implements AutoCloseable {
 
     private boolean keys(int key) {
         Stage stage = layer.getStage();
-        boolean command = Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)
-              || Gdx.input.isKeyPressed(Input.Keys.SYM);
-        boolean alt = Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT);
-        if (key == Input.Keys.ESCAPE) { finish(null); return true; }
-        if (key == Input.Keys.TAB) {
-            int direction = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT) ? -1 : 1;
+        boolean command = Gdx.input.isKeyPressed(Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT)
+              || Gdx.input.isKeyPressed(Keys.SYM);
+        boolean alt = Gdx.input.isKeyPressed(Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Keys.ALT_RIGHT);
+        if (key == Keys.ESCAPE) { finish(null); return true; }
+        if (key == Keys.TAB) {
+            int direction = Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT) ? -1 : 1;
             int index = tabOrder.indexOf(stage.getKeyboardFocus());
             do { index = Math.floorMod(index + direction, tabOrder.size()); }
             while (tabOrder.get(index) instanceof UiButton button && button.isDisabled());
             stage.setKeyboardFocus(tabOrder.get(index));
             return true;
         }
-        if (command && key == Input.Keys.L) { stage.setKeyboardFocus(location); location.selectAll(); return true; }
-        if (command && key == Input.Keys.F) { stage.setKeyboardFocus(search); search.selectAll(); return true; }
-        if (key == Input.Keys.F5 || command && key == Input.Keys.R) { refresh(); return true; }
-        if (alt && key == Input.Keys.UP || key == Input.Keys.BACKSPACE && stage.getKeyboardFocus() == entries) { parent(); return true; }
-        if (alt && key == Input.Keys.LEFT && historyAt > 0) { navigate(history.get(historyAt - 1), historyAt - 1); return true; }
-        if (alt && key == Input.Keys.RIGHT && historyAt + 1 < history.size()) { navigate(history.get(historyAt + 1), historyAt + 1); return true; }
-        if (key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) {
+        if (command && key == Keys.L) { stage.setKeyboardFocus(location); location.selectAll(); return true; }
+        if (command && key == Keys.F) { stage.setKeyboardFocus(search); search.selectAll(); return true; }
+        if (key == Keys.F5 || command && key == Keys.R) { refresh(); return true; }
+        if (alt && key == Keys.UP || key == Keys.BACKSPACE && stage.getKeyboardFocus() == entries) { parent(); return true; }
+        if (alt && key == Keys.LEFT && historyAt > 0) { navigate(history.get(historyAt - 1), historyAt - 1); return true; }
+        if (alt && key == Keys.RIGHT && historyAt + 1 < history.size()) { navigate(history.get(historyAt + 1), historyAt + 1); return true; }
+        if (key == Keys.ENTER || key == Keys.NUMPAD_ENTER) {
             if (stage.getKeyboardFocus() instanceof UiButton button) {
                 if (!button.isDisabled()) { button.fire(new ChangeEvent()); }
             } else if (stage.getKeyboardFocus() == location) { go(); }
@@ -411,7 +411,7 @@ public final class UiFileDialog implements AutoCloseable {
             else { submit(); }
             return true;
         }
-        if (key == Input.Keys.DOWN && stage.getKeyboardFocus() == search) {
+        if (key == Keys.DOWN && stage.getKeyboardFocus() == search) {
             stage.setKeyboardFocus(entries);
             if (!entries.items().isEmpty()) { entries.select(0, true); }
             return true;

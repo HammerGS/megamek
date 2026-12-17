@@ -32,6 +32,8 @@ import megamek.client.event.BoardViewListenerAdapter;
 import megamek.client.ui.clientGUI.boardview.TacticalMark;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.actions.WeaponAttackAction;
@@ -138,8 +140,8 @@ class GpuBoardSmokeTest {
                             assertTrue(isMoving());
                             assertEquals(new Coords(7, 5), fixture.entity.getPosition());
                             // Esc with nothing open skips the playback; the next frame presents its results.
-                            assertTrue(Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE));
-                            Gdx.input.getInputProcessor().keyUp(Input.Keys.ESCAPE);
+                            assertTrue(Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE));
+                            Gdx.input.getInputProcessor().keyUp(Keys.ESCAPE);
                         } else if (frames() == 127) {
                             assertFalse(isMoving());
                             assertEquals(new Coords(7, 5), fixture.entity.getPosition());
@@ -156,8 +158,8 @@ class GpuBoardSmokeTest {
                             assertEquals(new Coords(4, 4), fixture.source.takeFrame().context().coords());
                             assertEquals(0, boardClicks.get(), "Opening a context must not edit orders");
                             capture("target-context.png");
-                            Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE);
-                            Gdx.input.getInputProcessor().keyUp(Input.Keys.ESCAPE);
+                            Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE);
+                            Gdx.input.getInputProcessor().keyUp(Keys.ESCAPE);
                             SwingUtilities.invokeAndWait(() -> {
                                 fixture.view.markDeploymentHexesFor(fixture.entity);
                                 fixture.view.addMarks(List.of(new TacticalMark.Envelope(new Coords(4, 4), 63,
@@ -188,16 +190,16 @@ class GpuBoardSmokeTest {
                             assertEquals(orbitTarget, fixture.source.takeFrame().context().coords());
                             assertEquals(0, boardClicks.get(), "Inspection after orbit must not issue orders");
                             capture("orbit-context.png");
-                            Gdx.input.getInputProcessor().keyDown(Input.Keys.ESCAPE);
-                            Gdx.input.getInputProcessor().keyUp(Input.Keys.ESCAPE);
+                            Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE);
+                            Gdx.input.getInputProcessor().keyUp(Keys.ESCAPE);
                         } else if (frames() == 230) {
                             // The held turn and tilt keys move the camera while a frame plays; Home resets it.
                             Vector3 direction = new Vector3(boardCamera.camera.direction);
-                            Gdx.input.getInputProcessor().keyDown(Input.Keys.Q);
-                            Gdx.input.getInputProcessor().keyDown(Input.Keys.PAGE_UP);
+                            Gdx.input.getInputProcessor().keyDown(Keys.Q);
+                            Gdx.input.getInputProcessor().keyDown(Keys.PAGE_UP);
                             super.render();
-                            Gdx.input.getInputProcessor().keyUp(Input.Keys.Q);
-                            Gdx.input.getInputProcessor().keyUp(Input.Keys.PAGE_UP);
+                            Gdx.input.getInputProcessor().keyUp(Keys.Q);
+                            Gdx.input.getInputProcessor().keyUp(Keys.PAGE_UP);
                             assertFalse(direction.epsilonEquals(boardCamera.camera.direction, 0.001f));
                             GpuBoardTestUi.press(KeyCommandBind.CAMERA_RESET);
                             assertTrue(boardCamera.isIsometric());
@@ -209,29 +211,29 @@ class GpuBoardSmokeTest {
                             assertEquals(focus.z, boardCamera.focus.z, 0.001f);
                             // A drag returning to its starting point must not be mistaken for a context click. A pan
                             // keeps the visible cursor; an orbit holds it still, so the screen's edge never stops it.
-                            Gdx.input.getInputProcessor().touchDown(500, 300, 0, Input.Buttons.RIGHT);
+                            Gdx.input.getInputProcessor().touchDown(500, 300, 0, Buttons.RIGHT);
                             Gdx.input.getInputProcessor().touchDragged(550, 340, 0);
                             assertFalse(UiCursorCapture.active(), "A pan keeps the cursor");
                             Gdx.input.getInputProcessor().touchDragged(500, 300, 0);
-                            Gdx.input.getInputProcessor().touchUp(500, 300, 0, Input.Buttons.RIGHT);
+                            Gdx.input.getInputProcessor().touchUp(500, 300, 0, Buttons.RIGHT);
                             SwingUtilities.invokeAndWait(() -> { });
                             assertNull(fixture.source.takeFrame().context());
-                            Gdx.input.getInputProcessor().touchDown(500, 300, 0, Input.Buttons.MIDDLE);
+                            Gdx.input.getInputProcessor().touchDown(500, 300, 0, Buttons.MIDDLE);
                             assertFalse(UiCursorCapture.active(), "A press that may be a click keeps the cursor");
                             Gdx.input.getInputProcessor().touchDragged(550, 300, 0);
                             assertTrue(UiCursorCapture.active(), "An orbit holds the cursor");
-                            Gdx.input.getInputProcessor().touchUp(550, 300, 0, Input.Buttons.MIDDLE);
+                            Gdx.input.getInputProcessor().touchUp(550, 300, 0, Buttons.MIDDLE);
                             assertFalse(UiCursorCapture.active(), "Releasing the orbit shows the cursor again");
-                            Gdx.input.getInputProcessor().touchDown(500, 300, 0, Input.Buttons.MIDDLE);
+                            Gdx.input.getInputProcessor().touchDown(500, 300, 0, Buttons.MIDDLE);
                             Gdx.input.getInputProcessor().touchDragged(550, 300, 0);
                             pause();
                             assertFalse(UiCursorCapture.active(), "Focus loss shows the cursor again");
-                            Gdx.input.getInputProcessor().touchUp(550, 300, 0, Input.Buttons.MIDDLE);
+                            Gdx.input.getInputProcessor().touchUp(550, 300, 0, Buttons.MIDDLE);
                             focus.set(boardCamera.focus);
-                            Gdx.input.getInputProcessor().touchDown(500, 300, 0, Input.Buttons.RIGHT);
+                            Gdx.input.getInputProcessor().touchDown(500, 300, 0, Buttons.RIGHT);
                             pause();
                             Gdx.input.getInputProcessor().touchDragged(600, 350, 0);
-                            Gdx.input.getInputProcessor().touchUp(600, 350, 0, Input.Buttons.RIGHT);
+                            Gdx.input.getInputProcessor().touchUp(600, 350, 0, Buttons.RIGHT);
                             assertTrue(focus.epsilonEquals(boardCamera.focus, 0.001f), "Focus loss must cancel dragging");
                             assertEquals(0, boardClicks.get());
                             Input original = Gdx.input;
@@ -290,20 +292,20 @@ class GpuBoardSmokeTest {
                     Vector3 point = screenPosition(coords);
                     int x = (int) point.x;
                     int y = (int) point.y;
-                    Gdx.input.getInputProcessor().touchDown(x, y, 0, Input.Buttons.RIGHT);
-                    Gdx.input.getInputProcessor().touchUp(x, y, 0, Input.Buttons.RIGHT);
+                    Gdx.input.getInputProcessor().touchDown(x, y, 0, Buttons.RIGHT);
+                    Gdx.input.getInputProcessor().touchUp(x, y, 0, Buttons.RIGHT);
                     SwingUtilities.invokeAndWait(() -> { });
                 }
 
                 private void cameraDrag(boolean shift, int dx, int dy) {
                     Input original = Gdx.input;
                     Input input = spy(original);
-                    doReturn(shift).when(input).isKeyPressed(Input.Keys.SHIFT_LEFT);
+                    doReturn(shift).when(input).isKeyPressed(Keys.SHIFT_LEFT);
                     Gdx.input = input;
                     try {
-                        input.getInputProcessor().touchDown(500, 300, 0, Input.Buttons.RIGHT);
+                        input.getInputProcessor().touchDown(500, 300, 0, Buttons.RIGHT);
                         input.getInputProcessor().touchDragged(500 + dx, 300 + dy, 0);
-                        input.getInputProcessor().touchUp(500 + dx, 300 + dy, 0, Input.Buttons.RIGHT);
+                        input.getInputProcessor().touchUp(500 + dx, 300 + dy, 0, Buttons.RIGHT);
                     } finally {
                         Gdx.input = original;
                     }

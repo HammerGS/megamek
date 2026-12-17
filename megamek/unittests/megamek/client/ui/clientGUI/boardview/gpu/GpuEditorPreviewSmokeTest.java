@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -21,6 +20,7 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.client.ui.widgets.Buttons;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -140,11 +140,11 @@ class GpuEditorPreviewSmokeTest {
                 private void hover(Vector3 point) { Gdx.input.getInputProcessor().mouseMoved(Math.round(point.x), Math.round(point.y)); }
                 private void press(Vector3 point) {
                     GpuBoardTestUi.withModifiers(0, () -> Gdx.input.getInputProcessor().touchDown(Math.round(point.x),
-                          Math.round(point.y), 0, Input.Buttons.LEFT));
+                          Math.round(point.y), 0, Buttons.LEFT));
                 }
                 private void drag(Vector3 point) { Gdx.input.getInputProcessor().touchDragged(Math.round(point.x), Math.round(point.y), 0); }
                 private void release(Vector3 point) {
-                    Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+                    Gdx.input.getInputProcessor().touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
                 }
                 private List<BoundingBox> boxes(List<ModelInstance> instances) {
                     return instances.stream().map(ghost -> ghost.calculateBoundingBox(new BoundingBox()).mul(ghost.transform)).toList();

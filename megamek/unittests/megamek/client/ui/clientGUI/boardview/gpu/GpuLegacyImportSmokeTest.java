@@ -18,7 +18,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -32,6 +31,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.TextButton;
@@ -417,11 +417,11 @@ class GpuLegacyImportSmokeTest {
             Map<Object, Object> geometries = objectGeometries(terrain);
             Vector2 from = top(view, terrain, table);
             var input = Gdx.input.getInputProcessor();
-            GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(from.x), Math.round(from.y), 0, Input.Buttons.LEFT));
+            GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(from.x), Math.round(from.y), 0, Buttons.LEFT));
             for (int step = 1; step <= 6; step++) {
                 input.touchDragged(Math.round(from.x) + step * 8, Math.round(from.y) + step * 3, 0); settle(view, source);
             }
-            input.touchUp(Math.round(from.x) + 48, Math.round(from.y) + 18, 0, Input.Buttons.LEFT); settle(view, source);
+            input.touchUp(Math.round(from.x) + 48, Math.round(from.y) + 18, 0, Buttons.LEFT); settle(view, source);
             BoardDecoration moved = object(session.get(), table);
             assertTrue(moved.x() > before.x() + .05, "The drilled-down table moved: " + before.x() + " -> " + moved.x());
             assertEquals(before.group(), moved.group(), "It stays in its group");
@@ -457,14 +457,14 @@ class GpuLegacyImportSmokeTest {
             Vector3 planted = standPlace(terrain, tree.get());
             assertTrue(standHas(terrain, planted), "The editor tree stands in the tree stand");
             Vector2 grab = top(view, terrain, tree.get());
-            GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(grab.x), Math.round(grab.y), 0, Input.Buttons.LEFT));
+            GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(grab.x), Math.round(grab.y), 0, Buttons.LEFT));
             for (int step = 1; step <= 4; step++) {
                 input.touchDragged(Math.round(grab.x) - step * 10, Math.round(grab.y) + step * 4, 0); settle(view, source);
             }
             Vector3 dragged = standPlace(terrain, tree.get());
             assertTrue(dragged.dst(planted) > 1, "The tree follows the drag: " + planted + " -> " + dragged);
             assertTrue(standHas(terrain, dragged) && !standHas(terrain, planted), "The stand draws the tree once, where it is");
-            input.touchUp(Math.round(grab.x) - 40, Math.round(grab.y) + 16, 0, Input.Buttons.LEFT); settle(view, source);
+            input.touchUp(Math.round(grab.x) - 40, Math.round(grab.y) + 16, 0, Buttons.LEFT); settle(view, source);
             while (terrain.busy()) { view.render(); }
             settle(view, source);
             Vector3 dropped = standPlace(terrain, tree.get());
@@ -986,8 +986,8 @@ class GpuLegacyImportSmokeTest {
 
     private static void clickAt(Vector2 point) {
         var input = Gdx.input.getInputProcessor();
-        GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT));
-        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+        GpuBoardTestUi.withModifiers(0, () -> input.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT));
+        input.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
     }
 
     private static void settle(GpuBattleView view, BoardSource source) throws Exception {

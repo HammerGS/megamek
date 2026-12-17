@@ -9,10 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
 import org.junit.jupiter.api.Tag;
@@ -66,11 +67,11 @@ class UiConfirmationSmokeTest {
                 click(ui.stage, first);
                 click(ui.stage, second);
                 assertTrue(prompt.isOpen(), "A different trigger opens its own question on the same click");
-                ui.stage.keyDown(Input.Keys.TAB);
-                ui.stage.keyUp(Input.Keys.TAB);
-                ui.stage.keyDown(Input.Keys.SPACE);
+                ui.stage.keyDown(Keys.TAB);
+                ui.stage.keyUp(Keys.TAB);
+                ui.stage.keyDown(Keys.SPACE);
                 assertEquals(List.of("other"), actions, "Keyboard activation waits for release");
-                ui.stage.keyUp(Input.Keys.SPACE);
+                ui.stage.keyUp(Keys.SPACE);
                 assertFalse(prompt.isOpen());
                 assertEquals(List.of("other", "second"), actions, "Only the current trigger's action runs");
 
@@ -90,7 +91,7 @@ class UiConfirmationSmokeTest {
     private static void click(Stage stage, Actor actor) {
         Vector2 at = stage.stageToScreenCoordinates(actor.localToStageCoordinates(
               new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        stage.touchDown((int) at.x, (int) at.y, 0, Input.Buttons.LEFT);
-        stage.touchUp((int) at.x, (int) at.y, 0, Input.Buttons.LEFT);
+        stage.touchDown((int) at.x, (int) at.y, 0, Buttons.LEFT);
+        stage.touchUp((int) at.x, (int) at.y, 0, Buttons.LEFT);
     }
 }

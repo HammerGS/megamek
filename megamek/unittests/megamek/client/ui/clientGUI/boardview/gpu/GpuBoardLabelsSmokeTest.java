@@ -32,7 +32,6 @@ import java.util.UUID;
 import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -46,6 +45,7 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Contact;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Side;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
@@ -172,8 +172,8 @@ class GpuBoardLabelsSmokeTest {
             assertNotNull(actor, name);
             Vector2 point = hud.stage.stageToScreenCoordinates(
                   actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-            hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-            hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+            hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+            hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
         }
 
         void dispose() {

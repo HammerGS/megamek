@@ -22,7 +22,6 @@ import java.util.Vector;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.Client;
 import megamek.client.bot.AIType;
@@ -62,8 +61,10 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Slider;
@@ -130,19 +131,19 @@ class LobbyNativeDialogsSmokeTest {
             assertEquals(0, behind[0], "the lobby behind takes no click");
             assertTrue(dialog.isOpen(), "a click on the scrim does not dismiss a dialog that wants an answer");
 
-            ui.stage.keyDown(Input.Keys.ENTER);
+            ui.stage.keyDown(Keys.ENTER);
             assertEquals(List.of("ok"), said, "Enter presses OK");
 
             for (int i = 0; i < 6; i++) {
-                ui.stage.keyDown(Input.Keys.TAB);
+                ui.stage.keyDown(Keys.TAB);
                 Actor focus = ui.stage.getKeyboardFocus();
                 assertNotNull(focus);
                 assertTrue(focus.isDescendantOf(dialog.card()), "Tab stays in the dialog");
             }
             ui.stage.setKeyboardFocus(cancel);
-            ui.stage.keyDown(Input.Keys.ENTER);
+            ui.stage.keyDown(Keys.ENTER);
             assertEquals("cancel", said.getLast(), "Enter presses the focused button");
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
             assertEquals(List.of("ok", "cancel", "cancel"), said, "Escape cancels");
 
             dialog.close();
@@ -165,12 +166,12 @@ class LobbyNativeDialogsSmokeTest {
             dialog.show(ui.stage, false);
             ui.draw();
             assertEquals(name, ui.stage.getKeyboardFocus(), "the text field takes the first focus");
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
             assertEquals(List.of("cancel"), said, "Escape cancels though the text field takes every key");
 
             ui.stage.setKeyboardFocus(null);
             ui.stage.act(1 / 60f);
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
             assertEquals(List.of("cancel", "cancel"), said, "Escape cancels once a slider dropped the focus");
         });
     }
@@ -532,8 +533,8 @@ class LobbyNativeDialogsSmokeTest {
             assertNull(ui.stage.getRoot().findActor("bot-cancel"), "the inner page offers Back, not Cancel");
             ui.draw();
             assertEquals(height, dialogs.dialog().card().getHeight(), 1, "the dialog keeps its size");
-            ui.stage.keyDown(Input.Keys.ESCAPE);
-            ui.stage.keyUp(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
+            ui.stage.keyUp(Keys.ESCAPE);
             ui.draw();
             assertTrue(dialogs.isOpen(), "Escape on the inner page goes back");
             find(ui, "bot-name");
@@ -603,16 +604,16 @@ class LobbyNativeDialogsSmokeTest {
             UiSelect weather = find(ui, "conditions-weather");
             reveal(ui, weather);
             click(ui, weather);
-            ui.stage.keyDown(Input.Keys.DOWN);
-            ui.stage.keyDown(Input.Keys.ENTER);
+            ui.stage.keyDown(Keys.DOWN);
+            ui.stage.keyDown(Keys.ENTER);
             ui.draw();
             assertEquals(Weather.values()[1], form.weather(), "the weather list's next entry is chosen");
 
             UiSelect atmosphere = find(ui, "conditions-atmosphere");
             reveal(ui, atmosphere);
             click(ui, atmosphere);
-            ui.stage.keyDown(Input.Keys.HOME);
-            ui.stage.keyDown(Input.Keys.ENTER);
+            ui.stage.keyDown(Keys.HOME);
+            ui.stage.keyDown(Keys.ENTER);
             ui.draw();
             assertEquals(Atmosphere.VACUUM, form.atmosphere());
             assertTrue(weather.isDisabled(), "a vacuum has no weather");
@@ -871,8 +872,8 @@ class LobbyNativeDialogsSmokeTest {
             assertEquals("16 32 48", store.getString(GUIPreferences.MY_UNIT_COLOR), "a preset applies at once");
             assertTrue(find(ui, "client-setting-" + GUIPreferences.MY_UNIT_COLOR + "-changed").isVisible());
 
-            ui.stage.keyDown(Input.Keys.ESCAPE);
-            ui.stage.keyUp(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
+            ui.stage.keyUp(Keys.ESCAPE);
             ui.draw();
             assertTrue(dialogs.isOpen(), "Escape closes the picker, not the settings");
             assertFalse(popover.isVisible() && popover.getStage() != null);
@@ -997,14 +998,14 @@ class LobbyNativeDialogsSmokeTest {
                 assertFalse(find(ui, fire + "-restore").isVisible(), "a binding at its default has no way back");
 
                 click(ui, cap);
-                ui.stage.keyDown(Input.Keys.ESCAPE);
+                ui.stage.keyDown(Keys.ESCAPE);
                 ui.draw();
                 assertTrue(dialogs.isOpen(), "Escape while a key is awaited keeps the settings open");
                 assertEquals(KeyCommandBind.FIRE.keyDefault, KeyCommandBind.FIRE.key, "and the binding as it was");
 
                 click(ui, cap);
-                ui.stage.keyDown(Input.Keys.F7);
-                ui.stage.keyUp(Input.Keys.F7);
+                ui.stage.keyDown(Keys.F7);
+                ui.stage.keyUp(Keys.F7);
                 ui.draw();
                 assertEquals(KeyEvent.VK_F7, KeyCommandBind.FIRE.key, "the pressed key binds at once");
                 assertEquals(0, KeyCommandBind.FIRE.modifiers);
@@ -1018,7 +1019,7 @@ class LobbyNativeDialogsSmokeTest {
                 assertEquals(KeyCommandBind.FIRE.keyDefault, KeyCommandBind.FIRE.key, "back to the default key");
 
                 click(ui, cap);
-                ui.stage.keyDown(Input.Keys.F8);
+                ui.stage.keyDown(Keys.F8);
                 ui.draw();
                 click(ui, find(ui, "client-cancel"));
                 assertFalse(dialogs.isOpen());
@@ -1051,7 +1052,7 @@ class LobbyNativeDialogsSmokeTest {
 
             dialogs.yesNo("Record?", List.of("Line."), "Remember", (yes, checked) -> answers.add(yes + "/" + checked));
             ui.draw();
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
             ui.draw();
             assertFalse(dialogs.isOpen(), "Escape closes it");
             assertEquals(2, answers.size(), "Escape answers nothing");
@@ -1148,7 +1149,7 @@ class LobbyNativeDialogsSmokeTest {
 
             dialogs.saveFirst(save -> answers.add("save " + save), () -> answers.add("stayed"));
             ui.draw();
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
             ui.draw();
             assertFalse(dialogs.isOpen());
             assertEquals(List.of("save true", "save false", "stayed", "stayed"), answers, "Escape stays too");
@@ -1412,8 +1413,8 @@ class LobbyNativeDialogsSmokeTest {
     }
     private static void clickAt(UiTestStage ui, int x, int y) {
         ui.stage.mouseMoved(x, y);
-        ui.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(x, y, 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(x, y, 0, Buttons.LEFT);
+        ui.stage.touchUp(x, y, 0, Buttons.LEFT);
         ui.draw();
     }
 

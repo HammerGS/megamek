@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
@@ -25,6 +24,7 @@ import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Skin;
@@ -1262,12 +1262,12 @@ final class GpuHud implements GpuBoardHud {
             return;
         }
         int clickModifiers = GpuBoardClicks.clickModifiers(inputs.frame(), modifiers);
-        if (button == Input.Buttons.RIGHT) {
+        if (button == Buttons.RIGHT) {
             Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
             contextMenu.open(coords, unitId, point.x, point.y, pointedZ);
-        } else if (button == Input.Buttons.LEFT && GpuBoardSource.isMeasurement(clickModifiers)) {
+        } else if (button == Buttons.LEFT && GpuBoardSource.isMeasurement(clickModifiers)) {
             source.measure(coords, clickModifiers, pointedZ);
-        } else if (button == Input.Buttons.LEFT && !clicks.pickHex(inputs.frame(), coords)) {
+        } else if (button == Buttons.LEFT && !clicks.pickHex(inputs.frame(), coords)) {
             int clicked = clickedUnit(coords, unitId);
             GpuBots.Waypoint flag = clicked == Entity.NONE ? waypointFlag(coords) : null;
             if (flag != null) {

@@ -22,6 +22,8 @@ import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -104,13 +106,13 @@ class GpuMeasurementSmokeTest {
                     Input realInput = Gdx.input;
                     InputProcessor processor = realInput.getInputProcessor();
                     Input keys = mock(Input.class);
-                    when(keys.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
-                    when(keys.isKeyPressed(Input.Keys.CONTROL_LEFT)).thenReturn((modifiers & InputEvent.CTRL_DOWN_MASK) != 0);
+                    when(keys.isKeyPressed(Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
+                    when(keys.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn((modifiers & InputEvent.CTRL_DOWN_MASK) != 0);
                     Gdx.input = keys;
                     try {
-                        processor.touchDown(x, y, 0, Input.Buttons.LEFT);
+                        processor.touchDown(x, y, 0, Buttons.LEFT);
                         processor.touchDragged(x + 1, y, 0);
-                        processor.touchUp(x, y, 0, Input.Buttons.LEFT);
+                        processor.touchUp(x, y, 0, Buttons.LEFT);
                     } finally {
                         Gdx.input = realInput;
                     }

@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input.Keys;
 
 /** Mouse selection, keyboard commands and character input for both field shapes. */
 final class FieldInput extends ClickListener {

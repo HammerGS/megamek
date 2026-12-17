@@ -23,7 +23,6 @@ import java.util.prefs.Preferences;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -32,6 +31,7 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiFileDialog;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
@@ -176,7 +176,7 @@ class GpuLightingPickerSmokeTest {
         }
         Vector2 point = stage.stageToScreenCoordinates(
               actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-        stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 }

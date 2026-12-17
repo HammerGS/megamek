@@ -21,6 +21,8 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiCursorCapture;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Slider;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -69,10 +71,10 @@ class GpuFreeFlightSmokeTest {
                             GpuBoardTestUi.capture(new File(output, "free-flight-fov-100.png"));
                             setFov(BoardCamera.DEFAULT_FIELD_OF_VIEW);
                             GpuBoardTestUi.click("tuning-button");
-                            assertDrag(Input.Buttons.RIGHT, false, true);
-                            assertDrag(Input.Buttons.MIDDLE, false, false);
-                            assertDrag(Input.Buttons.RIGHT, true, false);
-                            assertDrag(Input.Buttons.MIDDLE, true, true);
+                            assertDrag(Buttons.RIGHT, false, true);
+                            assertDrag(Buttons.MIDDLE, false, false);
+                            assertDrag(Buttons.RIGHT, true, false);
+                            assertDrag(Buttons.MIDDLE, true, true);
                             boardCamera.look(0, 90 - boardCamera.tilt());
                         } else if (frames() == 34) {
                             GpuBoardTestUi.capture(new File(output, "free-flight-horizon.png"));
@@ -81,22 +83,22 @@ class GpuFreeFlightSmokeTest {
                             GpuBoardTestUi.capture(new File(output, "free-flight-rear-labels.png"));
                             boardCamera.look(-180, -20);
                             eye = boardCamera.camera.position.cpy();
-                            Gdx.input.getInputProcessor().keyDown(Input.Keys.W);
-                            Gdx.input.getInputProcessor().keyDown(Input.Keys.E);
+                            Gdx.input.getInputProcessor().keyDown(Keys.W);
+                            Gdx.input.getInputProcessor().keyDown(Keys.E);
                         } else if (frames() == 38) {
                             assertTrue(eye.dst(boardCamera.camera.position) > .01f);
                             assertTrue(boardCamera.camera.position.z > eye.z, "E ascends while W flies forward");
-                            Gdx.input.getInputProcessor().keyUp(Input.Keys.W);
-                            Gdx.input.getInputProcessor().keyUp(Input.Keys.E);
-                            Gdx.input.getInputProcessor().keyDown(Input.Keys.W);
+                            Gdx.input.getInputProcessor().keyUp(Keys.W);
+                            Gdx.input.getInputProcessor().keyUp(Keys.E);
+                            Gdx.input.getInputProcessor().keyDown(Keys.W);
                             eye = boardCamera.camera.position.cpy();
                             GpuBoardTestUi.click("tuning-button");
                         } else if (frames() == 42) {
                             assertTrue(eye.dst(boardCamera.camera.position) > .01f, "Opening a panel must allow held flight");
-                            Gdx.input.getInputProcessor().keyUp(Input.Keys.W);
+                            Gdx.input.getInputProcessor().keyUp(Keys.W);
                             eye = boardCamera.camera.position.cpy();
                             GpuBoardTestUi.click("tuning-button");
-                            Gdx.input.getInputProcessor().keyDown(Input.Keys.W);
+                            Gdx.input.getInputProcessor().keyDown(Keys.W);
                             pause();
                         } else if (frames() == 46) {
                             assertEquals(eye, boardCamera.camera.position, "Losing focus stops held flight");
@@ -147,12 +149,12 @@ class GpuFreeFlightSmokeTest {
                     Input input = mock(Input.class);
                     var processor = original.getInputProcessor();
                     when(input.getInputProcessor()).thenReturn(processor);
-                    when(input.isKeyPressed(Input.Keys.SHIFT_LEFT)).thenReturn(shift);
+                    when(input.isKeyPressed(Keys.SHIFT_LEFT)).thenReturn(shift);
                     Gdx.input = input;
                     try {
                         processor.touchDown(300, 300, 0, button);
                         // A gesture keeps the Shift state from its press even when the modifier changes mid-drag.
-                        when(input.isKeyPressed(Input.Keys.SHIFT_LEFT)).thenReturn(!shift);
+                        when(input.isKeyPressed(Keys.SHIFT_LEFT)).thenReturn(!shift);
                         processor.touchDragged(360, 340, 0);
                         // Only a look or an orbit holds the cursor, and its release shows it again; a pan never does.
                         assertEquals(!pan, UiCursorCapture.active());

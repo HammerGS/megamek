@@ -28,6 +28,8 @@ import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
 import megamek.client.ui.util.MegaMekController;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -150,14 +152,14 @@ class GpuDeploymentFacingSmokeTest {
                         var point = screenPosition(coords);
                         Input original = Gdx.input;
                         Input shifted = spy(original);
-                        doReturn(true).when(shifted).isKeyPressed(Input.Keys.SHIFT_LEFT);
+                        doReturn(true).when(shifted).isKeyPressed(Keys.SHIFT_LEFT);
                         Gdx.input = shifted;
                         try {
                             var input = original.getInputProcessor();
-                            input.touchDown(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+                            input.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
                             // Both release orders belong to the same Shift-click gesture.
-                            if (scenario % 4 >= 2) { doReturn(false).when(shifted).isKeyPressed(Input.Keys.SHIFT_LEFT); }
-                            input.touchUp(Math.round(point.x), Math.round(point.y), 0, Input.Buttons.LEFT);
+                            if (scenario % 4 >= 2) { doReturn(false).when(shifted).isKeyPressed(Keys.SHIFT_LEFT); }
+                            input.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
                         } finally {
                             Gdx.input = original;
                         }

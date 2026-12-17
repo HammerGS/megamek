@@ -23,7 +23,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -42,10 +41,12 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
@@ -165,10 +166,10 @@ class GpuHelpMenuPlayersSmokeTest {
                 // The keyboard: Down walks the buttons; Enter opens a page in place, its first button focused.
                 String display = "GpuBoard.hud.menu.display";
                 for (int row = 0; row < 12 && !display.equals(focus(hud)); row++) {
-                    hud.stage.keyDown(Input.Keys.DOWN);
+                    hud.stage.keyDown(Keys.DOWN);
                 }
                 assertEquals(display, focus(hud));
-                hud.stage.keyDown(Input.Keys.ENTER);
+                hud.stage.keyDown(Keys.ENTER);
                 show.run();
                 List<String> page = lines(root);
                 assertEquals(List.of(text("Lobby.back"), text(display)).stream().map(String::toUpperCase).toList(),
@@ -304,9 +305,9 @@ class GpuHelpMenuPlayersSmokeTest {
             hud.capture("players-panel").dispose();
 
             assertSame(root, hud.stage.getKeyboardFocus());
-            hud.stage.keyDown(Input.Keys.DOWN);
+            hud.stage.keyDown(Keys.DOWN);
             assertEquals(List.of(orders), highlighted(root), "the players are not commands: the orders row is first");
-            hud.stage.keyDown(Input.Keys.ENTER);
+            hud.stage.keyDown(Keys.ENTER);
             assertEquals(Dialog.BOTS, dialogs.state.dialog, "the orders row opens the bot sheet");
             assertEquals(3, dialogs.state.botSheetId, "on that bot");
             assertTrue(ran.isEmpty(), "no chat or Swing command runs");
@@ -351,7 +352,7 @@ class GpuHelpMenuPlayersSmokeTest {
 
                 // BOT_COMMANDS (Ctrl+Shift+G) without exactly one commandable bot opens the players panel, which lists
                 // each bot's orders row.
-                assertTrue(hud.keyDown(Input.Keys.G, KeyEvent.VK_G,
+                assertTrue(hud.keyDown(Keys.G, KeyEvent.VK_G,
                       InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK));
                 hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
                 hud.draw();
@@ -362,13 +363,13 @@ class GpuHelpMenuPlayersSmokeTest {
                 assertEquals((harness.height() - area.height) / 2, area.y, .51f);
 
                 // KEY_BINDS (Ctrl+K) opens Help instead; Esc closes it at once, as it holds no keyboard focus.
-                assertTrue(hud.keyDown(Input.Keys.K, KeyEvent.VK_K, InputEvent.CTRL_DOWN_MASK));
+                assertTrue(hud.keyDown(Keys.K, KeyEvent.VK_K, InputEvent.CTRL_DOWN_MASK));
                 hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
                 assertTrue(shown(help) && !shown(players), "one dialog at a time");
                 assertTrue(hud.isModal());
-                assertTrue(hud.keyDown(Input.Keys.W, KeyEvent.VK_W, 0), "camera keys stay in the modal");
+                assertTrue(hud.keyDown(Keys.W, KeyEvent.VK_W, 0), "camera keys stay in the modal");
                 boolean overview = hud.state.overview;
-                assertTrue(hud.keyDown(Input.Keys.U, KeyEvent.VK_U, InputEvent.CTRL_DOWN_MASK));
+                assertTrue(hud.keyDown(Keys.U, KeyEvent.VK_U, InputEvent.CTRL_DOWN_MASK));
                 assertEquals(overview, hud.state.overview, "background panel shortcuts stay blocked");
                 assertTrue(hud.keyTyped('w'));
                 assertTrue(hud.stage.getKeyboardFocus().isDescendantOf(help.getParent().getParent()));
@@ -401,8 +402,8 @@ class GpuHelpMenuPlayersSmokeTest {
                 choose(item(help, "Movement"));
                 assertEquals(Dialog.HELP, hud.state.dialog);
                 Vector2 outside = hud.stage.stageToScreenCoordinates(new Vector2(2, 2));
-                assertTrue(hud.stage.touchDown((int) outside.x, (int) outside.y, 0, Input.Buttons.LEFT));
-                hud.stage.touchUp((int) outside.x, (int) outside.y, 0, Input.Buttons.LEFT);
+                assertTrue(hud.stage.touchDown((int) outside.x, (int) outside.y, 0, Buttons.LEFT));
+                hud.stage.touchUp((int) outside.x, (int) outside.y, 0, Buttons.LEFT);
                 assertEquals(Dialog.NONE, hud.state.dialog);
                 hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
                 assertFalse(backdrop.isVisible());
@@ -410,7 +411,7 @@ class GpuHelpMenuPlayersSmokeTest {
                 assertTrue(hud.stage.getKeyboardFocus() == null);
                 hud.state.dialog = Dialog.HELP;
                 hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
-                assertTrue(hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0));
+                assertTrue(hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0));
                 assertEquals(Dialog.NONE, hud.state.dialog);
 
                 // The Menu utility opens the Menu, which takes the keyboard for its list: one Esc closes the Menu
@@ -419,7 +420,7 @@ class GpuHelpMenuPlayersSmokeTest {
                 hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
                 assertTrue(shown(menu));
                 assertTrue(hud.stage.getKeyboardFocus().isDescendantOf(menu));
-                assertTrue(hud.keyDown(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0), "the open Menu takes the arrows");
+                assertTrue(hud.keyDown(Keys.DOWN, KeyEvent.VK_DOWN, 0), "the open Menu takes the arrows");
                 ScreenUtils.clear(.1f, .13f, .13f, 1, true);
                 hud.draw();
                 assertTrue(hud.isModal());
@@ -427,13 +428,13 @@ class GpuHelpMenuPlayersSmokeTest {
                 // The capture checks the harness stage's texts; the HUD draws on its own stage.
                 UiTestStage.assertTexts(hud.stage.getRoot());
                 harness.capture("hud-menu-open").dispose();
-                assertTrue(hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0));
+                assertTrue(hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0));
                 assertEquals(Dialog.NONE, hud.state.dialog);
                 assertTrue(hud.stage.getKeyboardFocus() == null, "the closed Menu keeps no focus");
                 hud.state.dialog = Dialog.MENU;
                 hud.update(frame, GpuHud.HudView.EMPTY, null, preferences);
-                assertTrue(hud.stage.touchDown((int) outside.x, (int) outside.y, 0, Input.Buttons.LEFT));
-                hud.stage.touchUp((int) outside.x, (int) outside.y, 0, Input.Buttons.LEFT);
+                assertTrue(hud.stage.touchDown((int) outside.x, (int) outside.y, 0, Buttons.LEFT));
+                hud.stage.touchUp((int) outside.x, (int) outside.y, 0, Buttons.LEFT);
                 assertEquals(Dialog.NONE, hud.state.dialog, "Menu shares the same outside-click dismissal");
             } finally {
                 hud.dispose();

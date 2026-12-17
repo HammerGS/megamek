@@ -7,9 +7,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -63,8 +63,8 @@ class UiChoiceGridSmokeTest {
             assertVisible(ui, scroll, cards);
             Actor last = cards.getLast();
             var point = ui.stage.stageToScreenCoordinates(last.localToStageCoordinates(new Vector2(last.getWidth() / 2, last.getHeight() / 2)));
-            ui.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-            ui.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+            ui.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+            ui.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
             assertEquals(19, chosen.get(), "The last reflowed card still invokes its original action");
             grid.clearChildren(); ui.kit.fitChoices(dialog, scroll, grid, 410, 520); dialog.pack(); ui.draw();
             assertEquals(0, grid.getPrefHeight());

@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -38,6 +37,7 @@ import megamek.client.ui.clientGUI.unitDisplay.HeatEffects;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
@@ -132,7 +132,7 @@ class GpuContactsPanelSmokeTest {
             panel.update(hud, MOCK, shot02());
             panel.place(hud, LEFT, TOP, WIDTH, BOTTOM);
             hud.draw();
-            click(hud, panel, "contacts-preview-" + TIMBER_WOLF, Input.Buttons.LEFT);
+            click(hud, panel, "contacts-preview-" + TIMBER_WOLF, Buttons.LEFT);
             panel.update(hud, MOCK, shot02());
             panel.place(hud, LEFT, TOP, WIDTH, BOTTOM);
             assertEquals(TIMBER_WOLF, panel.state.inspected, "The row's click inspects the enemy, which opens it");
@@ -261,7 +261,7 @@ class GpuContactsPanelSmokeTest {
                     panel.place(hud, left, 90 + map + 12, metrics.right(), size[1] - 70);
                     if (shown.active() && panel.state.inspected != 300) {
                         // An open row: the detail's lines must stay inside the narrow column too.
-                        click(hud, panel, "contacts-preview-300", Input.Buttons.LEFT);
+                        click(hud, panel, "contacts-preview-300", Buttons.LEFT);
                         panel.update(hud, large, shown);
                         panel.place(hud, left, 90 + map + 12, metrics.right(), size[1] - 70);
                     }
@@ -285,20 +285,20 @@ class GpuContactsPanelSmokeTest {
             // The open row is the inspected enemy: a row's click inspects
             // its enemy, which opens its detail and gives it the coral edges; another row's click moves both; the open
             // row's click ends the inspection, which closes it; only one row is open.
-            click(hud, panel, "contacts-preview-" + KING_CRAB, Input.Buttons.LEFT);
+            click(hud, panel, "contacts-preview-" + KING_CRAB, Buttons.LEFT);
             show(hud, panel, MOCK, preview);
             assertEquals(KING_CRAB, panel.state.inspected);
             assertNotNull(panel.find("contacts-detail-" + KING_CRAB));
             assertSame(hud.kit.ui.skin.getDrawable("row-foe"),
                   panel.<GpuHudKit.UnitRow>find("contacts-preview-" + KING_CRAB).getBackground());
-            click(hud, panel, "contacts-preview-" + TIMBER_WOLF, Input.Buttons.LEFT);
+            click(hud, panel, "contacts-preview-" + TIMBER_WOLF, Buttons.LEFT);
             show(hud, panel, MOCK, preview);
             assertEquals(TIMBER_WOLF, panel.state.inspected);
             assertNull(panel.find("contacts-detail-" + KING_CRAB));
             assertNotNull(panel.find("contacts-detail-" + TIMBER_WOLF));
             assertNotSame(hud.kit.ui.skin.getDrawable("row-foe"),
                   panel.<GpuHudKit.UnitRow>find("contacts-preview-" + KING_CRAB).getBackground(), "one highlight");
-            click(hud, panel, "contacts-preview-" + TIMBER_WOLF, Input.Buttons.LEFT);
+            click(hud, panel, "contacts-preview-" + TIMBER_WOLF, Buttons.LEFT);
             show(hud, panel, MOCK, preview);
             assertEquals(Entity.NONE, panel.state.inspected);
             assertNull(panel.find("contacts-detail-" + TIMBER_WOLF));
@@ -308,24 +308,24 @@ class GpuContactsPanelSmokeTest {
             assertNotNull(panel.find("contacts-detail-" + KING_CRAB));
             panel.state.inspected = Entity.NONE;
             // A sensor contact's row has no detail and no menu; a right click on a unit's row opens its menu (C13).
-            click(hud, panel, "contacts-preview-" + CONTACT, Input.Buttons.LEFT);
-            click(hud, panel, "contacts-preview-" + CONTACT, Input.Buttons.RIGHT);
+            click(hud, panel, "contacts-preview-" + CONTACT, Buttons.LEFT);
+            click(hud, panel, "contacts-preview-" + CONTACT, Buttons.RIGHT);
             assertEquals(Entity.NONE, panel.state.inspected);
             verify(panel.menu, never()).open(any(), eq(CONTACT), anyFloat(), anyFloat());
-            click(hud, panel, "contacts-preview-" + KING_CRAB, Input.Buttons.RIGHT);
+            click(hud, panel, "contacts-preview-" + KING_CRAB, Buttons.RIGHT);
             verify(panel.menu).open(eq(unit(MOCK, KING_CRAB).position()), eq(KING_CRAB), anyFloat(), anyFloat());
             assertEquals(Entity.NONE, panel.state.inspected, "A right click opens nothing else");
 
             // The guide toggles start pressed and flip the board's guides (F3).
             assertTrue(panel.contacts.outgoingGuides() && panel.contacts.incomingGuides());
-            click(hud, panel, "contacts-outgoing", Input.Buttons.LEFT);
+            click(hud, panel, "contacts-outgoing", Buttons.LEFT);
             assertFalse(panel.contacts.outgoingGuides());
             assertFalse(panel.<Button>find("contacts-outgoing").isChecked());
-            click(hud, panel, "contacts-incoming", Input.Buttons.LEFT);
+            click(hud, panel, "contacts-incoming", Buttons.LEFT);
             assertFalse(panel.contacts.incomingGuides());
             hud.draw();
             hud.capture("contacts-toggles-off").dispose();
-            click(hud, panel, "contacts-outgoing", Input.Buttons.LEFT);
+            click(hud, panel, "contacts-outgoing", Buttons.LEFT);
             assertTrue(panel.contacts.outgoingGuides());
             assertTrue(panel.<Button>find("contacts-outgoing").isChecked());
 
@@ -353,13 +353,13 @@ class GpuContactsPanelSmokeTest {
                   blocked("Medium Laser", "LA")), Side.NONE)));
             show(hud, panel, MOCK, turret);
             assertEquals("1/2 weapons \u00B7 turret NE", panel.texts("contacts-preview-" + KING_CRAB).get(2));
-            click(hud, panel, "contacts-preview-" + KING_CRAB, Input.Buttons.LEFT);
+            click(hud, panel, "contacts-preview-" + KING_CRAB, Buttons.LEFT);
             show(hud, panel, MOCK, turret);
             assertEquals(List.of("TURRET NE \u00B7 4 HEXES", "ROLL / HIT", "AC/10", "T", "7+", "58%", "LRM 20", "T",
                   "13+", "0%", "No return fire at this hex"), panel.texts("contacts-detail-" + KING_CRAB));
             hud.capture("contacts-turret-twist").dispose();
             // A twist gives its angle in the detail.
-            click(hud, panel, "contacts-preview-" + TIMBER_WOLF, Input.Buttons.LEFT);
+            click(hud, panel, "contacts-preview-" + TIMBER_WOLF, Buttons.LEFT);
             show(hud, panel, MOCK, turret);
             List<String> detail = panel.texts("contacts-detail-" + TIMBER_WOLF);
             assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.contacts.detailHead",
@@ -387,12 +387,12 @@ class GpuContactsPanelSmokeTest {
             assertTrue(panel.texts("contacts-unit-" + TIMBER_WOLF).contains("+2"),
                   () -> panel.texts("contacts-unit-" + TIMBER_WOLF).toString());
             panel.state.contactsPinned = true;
-            click(hud, panel, "contacts-unit-" + BATTLEMASTER, Input.Buttons.LEFT);
+            click(hud, panel, "contacts-unit-" + BATTLEMASTER, Buttons.LEFT);
             assertEquals(BATTLEMASTER, panel.state.inspected);
             show(hud, panel, MOCK, GpuFirePreview.Snapshot.NONE);
             assertTrue(panel.<GpuContactsPanel.ContactRow>find("contacts-unit-" + BATTLEMASTER).highlight,
                   "The inspected enemy has coral edges");
-            click(hud, panel, "contacts-unit-" + CONTACT, Input.Buttons.RIGHT);
+            click(hud, panel, "contacts-unit-" + CONTACT, Buttons.RIGHT);
             verify(panel.menu).open(eq(unit(MOCK, CONTACT).position()), eq(CONTACT), anyFloat(), anyFloat());
             // Heat with effects (the status carries the heat table's text, "" without effects) turns the flame hot
             // (C5).

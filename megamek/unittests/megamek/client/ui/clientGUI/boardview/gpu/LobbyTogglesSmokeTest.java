@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyUnit;
@@ -29,8 +28,10 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.EventListener;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
@@ -361,12 +362,12 @@ class LobbyTogglesSmokeTest {
             click(ui, ui.stage.getRoot().findActor("Lobby.menu.help"));
             ui.draw();
             assertEquals(null, ui.stage.getRoot().findActor("Lobby.menu.leave"), "Help shows in the menu's place");
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
             ui.draw();
             assertTrue(dialogs.isOpen(), "Escape on a page goes back");
             assertTrue(ui.stage.getRoot().findActor("Lobby.menu.leave") != null, "back on the first page");
             assertEquals("Lobby.menu.help", ui.stage.getKeyboardFocus().getName(), "Help has the focus again");
-            ui.stage.keyDown(Input.Keys.ESCAPE);
+            ui.stage.keyDown(Keys.ESCAPE);
             ui.draw();
             assertFalse(dialogs.isOpen(), "Escape resumes");
             assertArrayEquals(each, actions.runs);
@@ -606,7 +607,7 @@ class LobbyTogglesSmokeTest {
             ui.draw();
 
             ui.stage.setKeyboardFocus(panel);
-            ui.stage.keyDown(Input.Keys.FORWARD_DEL);
+            ui.stage.keyDown(Keys.FORWARD_DEL);
             assertTrue(deleted.isEmpty(), "Delete without a selection does nothing");
 
             TextField chat = ui.kit.input("abc", false);
@@ -615,27 +616,27 @@ class LobbyTogglesSmokeTest {
             ui.stage.setKeyboardFocus(chat);
             click(ui, panel.findActor("lobby-unit-1"));
             assertSame(panel, ui.stage.getKeyboardFocus(), "selecting a card takes focus out of chat");
-            ui.stage.keyDown(Input.Keys.BACKSPACE);
+            ui.stage.keyDown(Keys.BACKSPACE);
             assertTrue(deleted.isEmpty(), "Backspace is not the Delete shortcut");
-            ui.stage.keyDown(Input.Keys.FORWARD_DEL);
+            ui.stage.keyDown(Keys.FORWARD_DEL);
             assertEquals(List.of(List.of(1)), deleted);
 
             forces.redraw();
             ui.draw();
-            ui.stage.keyDown(Input.Keys.FORWARD_DEL);
+            ui.stage.keyDown(Keys.FORWARD_DEL);
             assertEquals(List.of(List.of(1), List.of(1)), deleted, "refreshing cards retains keyboard selection");
 
             ui.stage.setKeyboardFocus(chat);
-            ui.stage.keyDown(Input.Keys.FORWARD_DEL);
+            ui.stage.keyDown(Keys.FORWARD_DEL);
             assertEquals(2, deleted.size(), "editing chat never deletes a selected unit");
             click(ui, panel.findActor("lobby-unit-2"));
-            ui.stage.keyDown(Input.Keys.FORWARD_DEL);
+            ui.stage.keyDown(Keys.FORWARD_DEL);
             assertEquals(List.of(2), deleted.getLast(), "the current selection is used");
 
             UiDialog dialog = new UiDialog(ui.kit, "Test", () -> { });
             dialog.cancelButton("Cancel");
             dialog.show(ui.stage, false);
-            ui.stage.keyDown(Input.Keys.FORWARD_DEL);
+            ui.stage.keyDown(Keys.FORWARD_DEL);
             assertEquals(3, deleted.size(), "a dialog keeps Delete away from the forces behind it");
             dialog.close();
 
@@ -644,7 +645,7 @@ class LobbyTogglesSmokeTest {
             centre.setBounds(100, 100, 900, 800);
             ui.stage.setKeyboardFocus(panel);
             centre.show("map", "Map setup", new Table());
-            ui.stage.keyDown(Input.Keys.FORWARD_DEL);
+            ui.stage.keyDown(Keys.FORWARD_DEL);
             assertEquals(3, deleted.size(), "another centre view cannot delete the hidden selection");
             centre.remove();
             chat.remove();
@@ -714,7 +715,7 @@ class LobbyTogglesSmokeTest {
 
             Vector2 start = screen(ui, third, third.getHeight() / 2);
             Vector2 over = screen(ui, first, first.getHeight() - 2);
-            ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
+            ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Buttons.LEFT);
             dragTo(ui, over);
             run(ui, 0.5f);
             Actor slot = panel.findActor("lobby-drop-slot");
@@ -741,7 +742,7 @@ class LobbyTogglesSmokeTest {
             assertEquals(thirdTop, top(third), 1, "new rows show at rest");
             Actor alpha = panel.findActor("lobby-formation-10");
             Vector2 onAlpha = screen(ui, alpha, alpha.getHeight() / 2);
-            ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Input.Buttons.LEFT);
+            ui.stage.touchDown(Math.round(start.x), Math.round(start.y), 0, Buttons.LEFT);
             dragTo(ui, onAlpha);
             run(ui, 0.5f);
             assertEquals(firstTop, top(first), 1, "over a formation's middle the slot stays home and no row moves");
@@ -775,7 +776,7 @@ class LobbyTogglesSmokeTest {
             Thread.currentThread().interrupt();
         }
         ui.stage.touchDragged(Math.round(end.x), Math.round(end.y), 0);
-        ui.stage.touchUp(Math.round(end.x), Math.round(end.y), 0, Input.Buttons.LEFT);
+        ui.stage.touchUp(Math.round(end.x), Math.round(end.y), 0, Buttons.LEFT);
         ui.draw();
     }
 
@@ -797,8 +798,8 @@ class LobbyTogglesSmokeTest {
         int x = Math.round(point.x);
         int y = Math.round(point.y);
         ui.stage.mouseMoved(x, y);
-        ui.stage.touchDown(x, y, 0, Input.Buttons.RIGHT);
-        ui.stage.touchUp(x, y, 0, Input.Buttons.RIGHT);
+        ui.stage.touchDown(x, y, 0, Buttons.RIGHT);
+        ui.stage.touchUp(x, y, 0, Buttons.RIGHT);
         ui.draw();
     }
 
@@ -815,8 +816,8 @@ class LobbyTogglesSmokeTest {
         int x = Math.round(point.x);
         int y = Math.round(point.y);
         ui.stage.mouseMoved(x, y);
-        ui.stage.touchDown(x, y, 0, Input.Buttons.LEFT);
-        ui.stage.touchUp(x, y, 0, Input.Buttons.LEFT);
+        ui.stage.touchDown(x, y, 0, Buttons.LEFT);
+        ui.stage.touchUp(x, y, 0, Buttons.LEFT);
         ui.draw();
     }
 
