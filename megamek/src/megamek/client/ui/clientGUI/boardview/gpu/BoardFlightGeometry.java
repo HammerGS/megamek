@@ -5,8 +5,8 @@ import static megamek.client.ui.clientGUI.boardview.gpu.BoardActionGeometry.*;
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.disc;
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.point;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.MINT;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuColor.alpha;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuMoveRoute.onGround;
-import static megamek.client.ui.gdx.UiDefaults.alpha;
 
 import java.util.ArrayList;
 import java.util.HashSet;

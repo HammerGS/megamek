@@ -18,13 +18,13 @@ import java.util.stream.Stream;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;

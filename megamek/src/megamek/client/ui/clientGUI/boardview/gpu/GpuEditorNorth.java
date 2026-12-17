@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
@@ -9,6 +8,7 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Touchable;

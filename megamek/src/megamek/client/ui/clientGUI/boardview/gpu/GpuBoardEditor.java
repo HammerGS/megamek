@@ -42,6 +42,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
@@ -122,7 +123,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
           BoardEditorSession.Tool.PAINT, new ToolStyle(Keys.C, "tool-paint"),
           BoardEditorSession.Tool.ERASE, new ToolStyle(Keys.V, "tool-erase")));
     /** The issues triangle's plain red: the delete icon's hover red. */
-    private static final com.badlogic.gdx.graphics.Color ISSUE_RED = com.badlogic.gdx.graphics.Color.valueOf("FF554C");
+    private static final Color ISSUE_RED = Color.valueOf("FF554C");
     private static final float ISSUE_ICON = 24;
     /** How long something must load before the spinner shows, and stay done before it goes: quick work never flashes it. */
     private static final float PREPARING_SHOW = .3f, PREPARING_HIDE = .25f;
@@ -2830,8 +2831,8 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
 
     private Actor swatch(RigidGlb.ColourSlot.Preset preset, boolean chosen, Consumer<String> choose) {
         Table frame = new Table();
-        frame.setBackground(ui.skin.newDrawable("white", chosen ? UiTheme.MINT : com.badlogic.gdx.graphics.Color.CLEAR));
-        frame.add(new Image(ui.skin.newDrawable("white", com.badlogic.gdx.graphics.Color.valueOf(preset.colour()))))
+        frame.setBackground(ui.skin.newDrawable("white", chosen ? UiTheme.MINT : Color.CLEAR));
+        frame.add(new Image(ui.skin.newDrawable("white", Color.valueOf(preset.colour()))))
               .size(SWATCH).pad(SWATCH_PAD);
         frame.setTouchable(Touchable.enabled);
         frame.addListener(new ClickListener() {

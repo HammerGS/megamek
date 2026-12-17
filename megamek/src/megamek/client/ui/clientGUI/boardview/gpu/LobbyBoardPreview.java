@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -32,6 +31,7 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;

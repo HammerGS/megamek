@@ -9,7 +9,6 @@ import java.util.List;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
@@ -19,6 +18,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.UiFont;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

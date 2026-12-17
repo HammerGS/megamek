@@ -11,7 +11,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiFileDialog;
@@ -25,6 +24,7 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;

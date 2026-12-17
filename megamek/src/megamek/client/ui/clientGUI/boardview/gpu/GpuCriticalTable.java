@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuRecordSheet.Density;
 import megamek.client.ui.gdx.UiKit;
@@ -19,6 +18,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;

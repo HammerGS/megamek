@@ -6,7 +6,6 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.TimeUtils;
@@ -15,6 +14,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;

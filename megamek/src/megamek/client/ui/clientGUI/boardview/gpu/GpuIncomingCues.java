@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.gdx.UiKit;
@@ -16,6 +15,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;

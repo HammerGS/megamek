@@ -3,12 +3,12 @@ package megamek.client.ui.gdx;
 
 import java.util.Random;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Widget;
 import megamek.logging.MMLogger;
 

@@ -13,12 +13,12 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;

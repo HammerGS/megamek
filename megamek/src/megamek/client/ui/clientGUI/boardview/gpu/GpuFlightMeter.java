@@ -3,10 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.function.IntSupplier;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Widget;
 
 /**

@@ -60,6 +60,7 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.HorizontalGroup;
@@ -991,7 +992,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
                 if (player.id() == id) {
                     Drawable camo = player.camo().isEmpty() ? null : camoDrawables.get(player.camo());
                     return camo != null ? camo : kit.skin.newDrawable("white",
-                          new com.badlogic.gdx.graphics.Color(player.colour() << 8 | 0xFF));
+                          new Color(player.colour() << 8 | 0xFF));
                 }
             }
         }

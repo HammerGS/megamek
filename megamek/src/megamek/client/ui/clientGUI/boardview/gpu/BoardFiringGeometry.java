@@ -96,7 +96,8 @@ final class BoardFiringGeometry {
             }
             GpuBattleStatus.UnitStatus attacker = GpuHudState.unit(status, line.attackerId());
             int rgb = attacker == null ? line.rgb()
-                  : Color.rgb888(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL : UiTheme.MINT);
+                  : Color.rgb888(GpuColor.gdx(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL
+                        : UiTheme.MINT));
             shown.add(rgb == line.rgb() ? line : new BoardScene.FiringLine(line.source(), line.target(), rgb,
                   line.indirect(), line.attackerId(), line.targetKey()));
         }

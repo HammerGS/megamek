@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Stage;
 import megamek.common.board.Coords;
 import org.megamek.render.ui.Button;

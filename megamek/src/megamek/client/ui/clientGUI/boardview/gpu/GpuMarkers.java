@@ -570,7 +570,7 @@ final class GpuMarkers implements Disposable {
                 batch.setColor(1, 1, 1, opacity);
                 plate(batch, camera, minefieldTag(minefield.label()),
                       BoardGeometry.center(minefield.coords(), minefield.elevation()).add(down), layoutScale, true, occupied);
-                batch.setColor(Color.WHITE);
+                batch.setColor(1, 1, 1, 1);
             }
         }
 

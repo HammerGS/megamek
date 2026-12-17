@@ -32,7 +32,6 @@
  */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
@@ -40,6 +39,7 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.InputEvent;

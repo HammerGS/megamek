@@ -23,7 +23,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
@@ -56,6 +55,7 @@ import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Label;

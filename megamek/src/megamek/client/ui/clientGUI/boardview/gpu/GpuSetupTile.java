@@ -5,12 +5,12 @@ import static megamek.client.ui.gdx.UiKit.onChange;
 
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;

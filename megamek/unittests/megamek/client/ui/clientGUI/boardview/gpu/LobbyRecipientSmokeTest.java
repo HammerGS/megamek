@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.LobbyBattlefield;
 import megamek.client.lobby.LobbyForces;
@@ -35,6 +34,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
@@ -51,6 +51,9 @@ import org.junit.jupiter.api.Test;
  */
 @Tag("on-demand")
 class LobbyRecipientSmokeTest {
+    private static final Color BLUE = new Color(0, 0, 1, 1);
+    private static final Color GREEN = new Color(0, 1, 0, 1);
+    private static final Color RED = new Color(1, 0, 0, 1);
     private static final int ME = 1;
     private static final int MY_BOT = 2;
     private static final int ENEMY = 3;
@@ -124,9 +127,9 @@ class LobbyRecipientSmokeTest {
             unit.setTechBase("Inner Sphere");
             unit.setLevel("A");
             Map<String, Drawable> sprites = new HashMap<>();
-            Drawable blue = ui.kit.skin.newDrawable("white", Color.BLUE);
-            Drawable red = ui.kit.skin.newDrawable("white", Color.RED);
-            Drawable green = ui.kit.skin.newDrawable("white", Color.GREEN);
+            Drawable blue = ui.kit.skin.newDrawable("white", BLUE);
+            Drawable red = ui.kit.skin.newDrawable("white", RED);
+            Drawable green = ui.kit.skin.newDrawable("white", GREEN);
             String blueKey = LobbyRequisition.spriteKey(unit.getName(), "blue");
             String redKey = LobbyRequisition.spriteKey(unit.getName(), "red");
             String greenKey = LobbyRequisition.spriteKey(unit.getName(), "green");

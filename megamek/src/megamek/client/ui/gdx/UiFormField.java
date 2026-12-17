@@ -1,12 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.gdx.UiTextField.Status;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 

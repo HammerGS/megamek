@@ -9,12 +9,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.widgets.Button.ButtonStyle;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import org.junit.jupiter.api.Test;
 
 class ButtonTest {
+    private static final Color BLUE = new Color(0, 0, 1, 1);
+    private static final Color GREEN = new Color(0, 1, 0, 1);
+    private static final Color GOLD = new Color(0xffd700ff);
+    private static final Color GRAY = new Color(0x7f7f7fff);
     @Test
     void radioSelectionIsExclusiveAndCanBeVetoed() {
         Button first = new Button(new ButtonStyle());
@@ -69,18 +72,18 @@ class ButtonTest {
     void checkedTextUsesTheSelectedColorUntilASelectedHoverStyleIsDefined() {
         var style = new TextButton.TextButtonStyle(null, null, null, LabelTest.font());
         style.fontColor = Color.WHITE;
-        style.overFontColor = Color.BLUE;
-        style.checkedFontColor = Color.GREEN;
+        style.overFontColor = BLUE;
+        style.checkedFontColor = GREEN;
         var control = new TextButton("OK", style) {
             @Override public boolean isOver() { return true; }
         };
-        assertSame(Color.BLUE, control.getFontColor());
+        assertSame(BLUE, control.getFontColor());
         control.setChecked(true);
-        assertSame(Color.GREEN, control.getFontColor());
-        style.checkedOverFontColor = Color.GOLD;
-        assertSame(Color.GOLD, control.getFontColor());
-        style.disabledFontColor = Color.GRAY;
+        assertSame(GREEN, control.getFontColor());
+        style.checkedOverFontColor = GOLD;
+        assertSame(GOLD, control.getFontColor());
+        style.disabledFontColor = GRAY;
         control.setDisabled(true);
-        assertSame(Color.GRAY, control.getFontColor());
+        assertSame(GRAY, control.getFontColor());
     }
 }

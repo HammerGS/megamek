@@ -11,13 +11,13 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Matrix4;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class GlyphQuadsTest {
+    private static final Color CYAN = new Color(0, 1, 1, 1);
     @Test
     void drawingAtAnOffsetOnlyTranslatesTheMeasuredLine() {
         var face = TextLayoutTest.font(.25f * 10 / 11.5f);
@@ -72,15 +72,15 @@ class GlyphQuadsTest {
         };
         var batch = mock(Batch.class);
         var line = new GlyphQuads(face);
-        line.add(face.layout("A"), 10, 20, Color.CYAN);
+        line.add(face.layout("A"), 10, 20, CYAN);
         assertEquals(1, line.pageCount());
-        line.add(face.layout(" B"), 13, 20, Color.CYAN);
+        line.add(face.layout(" B"), 13, 20, CYAN);
         assertEquals(2, line.pageCount());
         assertEquals(20, line.floatCount(0));
         assertEquals(20, line.floatCount(1));
         assertEquals(10, line.vertices(0)[0]);
         assertEquals(16.25f, line.vertices(0)[1]);
-        assertEquals(Color.CYAN.toFloatBits(), line.vertices(0)[2]);
+        assertEquals(CYAN.toFloatBits(), line.vertices(0)[2]);
         assertEquals(14.75f, line.vertices(1)[0], "space advance and left bearing share the local scale");
         assertEquals(16.75f, line.vertices(1)[10]);
         assertEquals(20.25f, line.vertices(1)[11]);

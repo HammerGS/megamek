@@ -952,7 +952,7 @@ class GpuHexTextSmokeTest {
     private static List<ReferenceChunk> reference(BoardScene scene, UiFont font, boolean outlined) {
         java.util.Comparator<Coords> cells = java.util.Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY);
         Map<Coords, ReferenceChunk> chunks = new java.util.TreeMap<>(cells), outlines = new java.util.TreeMap<>(cells);
-        var color = new com.badlogic.gdx.graphics.Color();
+        var color = new megamek.client.ui.widgets.Color();
         for (BoardScene.Tile tile : scene.tiles()) {
             for (BoardHexText text : tile.text()) {
                 Coords cell = new Coords(tile.coords().getX() / TerrainLod.CHUNK_SIZE,
@@ -972,8 +972,8 @@ class GpuHexTextSmokeTest {
                 float baseline = y + BoardGeometry.HEIGHT / 2 - text.baseline() * BoardGeometry.HEX_SCALE;
                 float left = x - layout.width() / 2, top = text.fromTop() ? baseline : baseline + layout.height();
                 // Every label's outline: the bordered text in the outline's colour, from its first glyph's border.
-                var ring = new com.badlogic.gdx.graphics.Color();
-                com.badlogic.gdx.graphics.Color.argb8888ToColor(ring, BoardHexText.outline(argb));
+                var ring = new megamek.client.ui.widgets.Color();
+                megamek.client.ui.widgets.Color.argb8888ToColor(ring, BoardHexText.outline(argb));
                 outline.glyphs().add(layout,
                       left - GpuBoardSkin.OUTLINE * scale, top, ring);
                 chunk.glyphs().add(layout, left, top, color);

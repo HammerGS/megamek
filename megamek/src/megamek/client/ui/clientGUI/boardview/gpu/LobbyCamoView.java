@@ -11,7 +11,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
@@ -27,6 +26,7 @@ import megamek.client.ui.gdx.UiSliderInput;
 import megamek.client.ui.gdx.UiTree;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;

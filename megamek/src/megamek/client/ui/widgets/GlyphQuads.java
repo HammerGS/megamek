@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Matrix4;
 import megamek.client.ui.widgets.UiFont.Glyph;
 import megamek.client.ui.widgets.UiFont.Ink;

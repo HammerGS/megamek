@@ -2,7 +2,6 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
@@ -10,6 +9,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.widgets.Color;
 import megamek.logging.MMLogger;
 
 /**
@@ -121,7 +121,7 @@ public class UiBackdropBlur implements Disposable {
         batch.draw(source.getColorBufferTexture(), 0, 0, w, h, 0, 0, sw, sh, false, true);
         batch.setColor(dim.r, dim.g, dim.b, dim.a * strength);
         batch.draw(white, 0, 0, w, h);
-        batch.setColor(Color.WHITE);
+        batch.setColor(1, 1, 1, 1);
         batch.end();
     }
 
@@ -140,7 +140,7 @@ public class UiBackdropBlur implements Disposable {
         batch.begin();
         batch.setColor(dim.r, dim.g, dim.b, Math.min(1, dim.a * strength * 1.3f));
         batch.draw(white, 0, 0, w, h);
-        batch.setColor(Color.WHITE);
+        batch.setColor(1, 1, 1, 1);
         batch.end();
     }
 
@@ -185,7 +185,7 @@ public class UiBackdropBlur implements Disposable {
 
     private static Texture solid() {
         Pixmap pixel = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
-        pixel.setColor(Color.WHITE);
+        pixel.setColor(1, 1, 1, 1);
         pixel.fill();
         Texture texture = new Texture(pixel);
         pixel.dispose();

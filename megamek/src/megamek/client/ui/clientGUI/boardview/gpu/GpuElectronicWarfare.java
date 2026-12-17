@@ -8,7 +8,6 @@ import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
@@ -23,6 +22,7 @@ import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Color;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import megamek.common.units.Entity;

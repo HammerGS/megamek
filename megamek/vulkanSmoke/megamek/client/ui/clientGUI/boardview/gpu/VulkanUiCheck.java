@@ -154,9 +154,9 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         }
         view.ui().loading(progress, null, 1);
         var next = draw();
-        int ready = tinted(next, GpuLoadingGrid.READY, 4);
+        int ready = tinted(next, GpuColor.gdx(GpuLoadingGrid.READY), 4);
         // The 1/12 meter fill adds only 140 pixels. Require a filled hexagon as well.
-        if (ready - tinted(first, GpuLoadingGrid.READY, 4) < Math.min(w, 520)) {
+        if (ready - tinted(first, GpuColor.gdx(GpuLoadingGrid.READY), 4) < Math.min(w, 520)) {
             throw new AssertionError("Finished map section did not turn mint");
         }
         int changed = 0;
@@ -178,7 +178,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var replacement = new VulkanLoadProgress(1, 1);
         view.ui().loading(replacement, null, 1);
         // The ready legend stays mint even when there are no finished cells.
-        if (tinted(draw(), GpuLoadingGrid.READY, 4) >= ready) {
+        if (tinted(draw(), GpuColor.gdx(GpuLoadingGrid.READY), 4) >= ready) {
             throw new AssertionError("Stale ready section on reload");
         }
         view.ui().clear();
@@ -536,14 +536,16 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             field(clear, state, shot.attacker());
 
             marks(declared, state);
-            int arrows = tinted(draw(), UiTheme.MINT, 3);
+            int arrows = tinted(draw(), GpuColor.gdx(UiTheme.MINT), 3);
             if (arrows < 32) { throw new AssertionError("Firing arrow pixels " + arrows); }
             timeline.playback.review(shot);
             marks(declared, state);
             if (!clean.equals(draw())) { throw new AssertionError("Declared arrow remained during combat"); }
             timeline.playback.review(null);
             marks(declared, state);
-            if (arrows != tinted(draw(), UiTheme.MINT, 3)) { throw new AssertionError("Arrow did not return"); }
+            if (arrows != tinted(draw(), GpuColor.gdx(UiTheme.MINT), 3)) {
+                throw new AssertionError("Arrow did not return");
+            }
             marks(clear, state);
             if (!clean.equals(draw()) || uploads != units.uploadedRuns() || shadows != units.shadowPasses()) {
                 throw new AssertionError("Firing overlays changed the board, unit uploads or shadows");

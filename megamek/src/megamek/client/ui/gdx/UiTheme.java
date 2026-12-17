@@ -13,7 +13,6 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Texture;
@@ -28,6 +27,7 @@ import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.design.HudFonts.Face;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.NinePatchDrawable;

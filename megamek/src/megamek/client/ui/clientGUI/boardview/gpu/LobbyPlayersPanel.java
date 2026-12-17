@@ -6,7 +6,6 @@ import static megamek.client.ui.widgets.Actions.eachFrame;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
@@ -35,6 +34,7 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;

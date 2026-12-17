@@ -4,12 +4,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Color;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanShapes;
@@ -17,6 +17,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 
 /** Depth-tested selection marks in the world, with handles, object boxes and badges above the scene. */
 final class VulkanEditorOverlay {
+    private static final Color GOLD = new Color(0xffd700ff);
     private static final Color MINT = new Color(.45f, 1, .8f, 1);
     private final VulkanHudBatch batch;
     private final TextureRegion white;
@@ -99,7 +100,7 @@ final class VulkanEditorOverlay {
         }
         int direction = hud.cliffEdgeAt(x, y);
         if (direction >= 0 && state.selected() != null && scene.tile(state.selected()) != null) {
-            batch.setColor(Color.GOLD);
+            batch.setColor(GOLD);
             edge(state.selected(), BoardTacticalGeometry.floatingZ(scene, state.selected()), Math.floorMod(1 - direction, 6), 0, 4);
         }
         if (objects != null) {

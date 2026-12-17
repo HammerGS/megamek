@@ -31,7 +31,6 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Rectangle;
@@ -59,6 +58,7 @@ import megamek.client.ui.panels.phaseDisplay.VictoryHexPropertiesPane;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
@@ -86,6 +86,8 @@ import org.mockito.ArgumentCaptor;
  */
 @Tag("on-demand")
 class GpuChatToastModalSmokeTest {
+    private static final Color ORANGE = new Color(0xffa500ff);
+    private static final Color TEAL = new Color(0, .5f, .5f, 1);
     private static final String DRAFT = "Moving Alpha to the ridge";
     private static final String MOCK = "16-chat.jpg";
     /** Shot 16's chat panel (right 20, bottom 66, 340 x 320) and Chat button (left of Home), top-left corners. */
@@ -748,9 +750,9 @@ class GpuChatToastModalSmokeTest {
                 UiTestStage.assertTexts(modal);
                 Pixmap shot = UiTestStage.capture("modal-story", harness.width(), harness.height());
                 try {
-                    assertColor(Color.ORANGE, new Color(shot.getPixel(Math.round(shown.x + 60),
+                    assertColor(ORANGE, new Color(shot.getPixel(Math.round(shown.x + 60),
                           Math.round(shown.y + 120))), "the image's upper half");
-                    assertColor(Color.TEAL, new Color(shot.getPixel(Math.round(shown.x + 60),
+                    assertColor(TEAL, new Color(shot.getPixel(Math.round(shown.x + 60),
                           Math.round(shown.y + 40))), "the image's lower half");
                 } finally {
                     shot.dispose();

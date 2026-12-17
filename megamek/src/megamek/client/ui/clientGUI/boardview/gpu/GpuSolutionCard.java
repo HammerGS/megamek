@@ -8,7 +8,6 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.List;
 import java.util.Locale;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Modifier;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Solution;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Target;
@@ -18,6 +17,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;

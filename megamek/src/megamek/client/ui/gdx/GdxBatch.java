@@ -2,7 +2,6 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -12,10 +11,13 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
 
 /** The OpenGL renderer's batch: libGDX sprites drawn to the bound framebuffer. */
 public final class GdxBatch implements Batch, Disposable {
     private final SpriteBatch sprites;
+    private final Color tint = new Color();
+    private final com.badlogic.gdx.graphics.Color passed = new com.badlogic.gdx.graphics.Color();
 
     public GdxBatch() {
         this(new SpriteBatch());
@@ -36,11 +38,41 @@ public final class GdxBatch implements Batch, Disposable {
     @Override public void end() { sprites.end(); }
     @Override public int width() { return Gdx.graphics.getBackBufferWidth(); }
     @Override public int height() { return Gdx.graphics.getBackBufferHeight(); }
-    @Override public Color getColor() { return sprites.getColor(); }
-    @Override public void setColor(Color tint) { sprites.setColor(tint); }
-    @Override public void setColor(float r, float g, float b, float a) { sprites.setColor(r, g, b, a); }
+
+    /** One colour object for the batch's life, as the sprites keep theirs: a holder sees later tints in it. */
+    @Override
+    public Color getColor() {
+        var color = sprites.getColor();
+        tint.r = color.r;
+        tint.g = color.g;
+        tint.b = color.b;
+        tint.a = color.a;
+        return tint;
+    }
+
+    @Override
+    public void setColor(Color tint) {
+        passed.r = tint.r;
+        passed.g = tint.g;
+        passed.b = tint.b;
+        passed.a = tint.a;
+        sprites.setColor(passed);
+        getColor();
+    }
+
+    @Override
+    public void setColor(float r, float g, float b, float a) {
+        sprites.setColor(r, g, b, a);
+        getColor();
+    }
+
     @Override public float getPackedColor() { return sprites.getPackedColor(); }
-    @Override public void setPackedColor(float packed) { sprites.setPackedColor(packed); }
+
+    @Override
+    public void setPackedColor(float packed) {
+        sprites.setPackedColor(packed);
+        getColor();
+    }
     @Override public Matrix4 getProjectionMatrix() { return sprites.getProjectionMatrix(); }
     @Override public void setProjectionMatrix(Matrix4 projection) { sprites.setProjectionMatrix(projection); }
     @Override public Matrix4 getTransformMatrix() { return sprites.getTransformMatrix(); }

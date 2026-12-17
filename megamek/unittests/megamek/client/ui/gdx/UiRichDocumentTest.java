@@ -8,14 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.gdx.UiRichDocument.Align;
 import megamek.client.ui.gdx.UiRichDocument.Block;
 import megamek.client.ui.gdx.UiRichDocument.Kind;
 import megamek.client.ui.gdx.UiRichDocument.Run;
+import megamek.client.ui.widgets.Color;
 import org.junit.jupiter.api.Test;
 
 class UiRichDocumentTest {
+    private static final Color BLUE = new Color(0, 0, 1, 1);
+    private static final Color RED = new Color(1, 0, 0, 1);
     @Test
     void plainTextIsOneParagraph() {
         List<Block> blocks = UiRichDocument.parse("  Hello\n   commander  ").blocks();
@@ -61,8 +63,8 @@ class UiRichDocumentTest {
     void colorsFromSpansAndFonts() {
         List<Run> runs = UiRichDocument.parse("<span color='#ff0000'>red</span><font color=\"0000FF\">blue</font>"
               + "<span style='color: #0f0'>green</span>").blocks().getFirst().runs();
-        assertEquals(Color.RED, runs.get(0).color());
-        assertEquals(Color.BLUE, runs.get(1).color());
+        assertEquals(RED, runs.get(0).color());
+        assertEquals(BLUE, runs.get(1).color());
         assertEquals(new Color(0, 1, 0, 1), runs.get(2).color());
     }
 

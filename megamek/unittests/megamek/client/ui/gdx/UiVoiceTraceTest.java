@@ -5,16 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import megamek.client.ui.widgets.Color;
 import org.junit.jupiter.api.Test;
 
 /** A speaker's voice trace and the comm feed it drives, without drawing them. */
 class UiVoiceTraceTest {
+    private static final Color CYAN = new Color(0, 1, 1, 1);
+    private static final Color ORANGE = new Color(0xffa500ff);
     private static final float FRAME = 1 / 60f;
 
     private static UiSignalFeed feed(UiSignalFeed.Signal signal, boolean motion) {
-        return new UiSignalFeed(new TextureRegion(), new TextureRegion(), 100, 140, Color.CYAN, Color.ORANGE, signal,
+        return new UiSignalFeed(new TextureRegion(), new TextureRegion(), 100, 140, CYAN, ORANGE, signal,
               motion);
     }
 
@@ -26,7 +28,7 @@ class UiVoiceTraceTest {
 
     @Test
     void theVoiceRisesWhileSpeakingAndSinksAfter() {
-        UiVoiceTrace trace = new UiVoiceTrace(new TextureRegion(), 100, 16, Color.CYAN, true);
+        UiVoiceTrace trace = new UiVoiceTrace(new TextureRegion(), 100, 16, CYAN, true);
         float loudest = 0;
 
         trace.speaking(true);
@@ -43,7 +45,7 @@ class UiVoiceTraceTest {
 
     @Test
     void withoutMotionTheTraceStaysFlat() {
-        UiVoiceTrace trace = new UiVoiceTrace(new TextureRegion(), 100, 16, Color.CYAN, false);
+        UiVoiceTrace trace = new UiVoiceTrace(new TextureRegion(), 100, 16, CYAN, false);
 
         trace.speaking(true);
         run(trace, 1);

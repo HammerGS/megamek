@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
+import megamek.client.ui.widgets.Color;
 
 /**
  * The HTML subset that game text is written in, read into blocks of styled runs for {@link UiRichText}: paragraphs and

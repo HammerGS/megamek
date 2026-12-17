@@ -60,6 +60,7 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
@@ -893,7 +894,7 @@ final class GpuStartScreen extends ApplicationAdapter {
             Label notes = kit.typeLabel(Version.getBuildNotes(), "small", "text.primary");
             Label.LabelStyle style = new Label.LabelStyle(notes.getStyle());
             java.awt.Color color = SplashArt.buildNotesColor();
-            style.fontColor = new com.badlogic.gdx.graphics.Color(color.getRed() / 255f, color.getGreen() / 255f,
+            style.fontColor = new Color(color.getRed() / 255f, color.getGreen() / 255f,
                   color.getBlue() / 255f, 1);
             notes.setStyle(style);
             notes.setWrap(true);
@@ -1710,8 +1711,8 @@ final class GpuStartScreen extends ApplicationAdapter {
         }
     }
 
-    private static com.badlogic.gdx.graphics.Color rgba(java.awt.Color color, float alpha) {
-        return new com.badlogic.gdx.graphics.Color(color.getRed() / 255f, color.getGreen() / 255f,
+    private static Color rgba(java.awt.Color color, float alpha) {
+        return new Color(color.getRed() / 255f, color.getGreen() / 255f,
               color.getBlue() / 255f, alpha);
     }
 

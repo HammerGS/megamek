@@ -12,7 +12,6 @@ import java.util.zip.ZipFile;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -28,6 +27,7 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.tileset.MekTileset;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.UiFont;
 import megamek.common.Configuration;
 import megamek.common.loaders.MekFileParser;

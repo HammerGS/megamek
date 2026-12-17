@@ -894,7 +894,11 @@ stage keeps the clip nesting and gives the batch one rectangle at a time. A batc
 releases it. An OpenGL pass with its own shader or blending reaches the sprites through `GdxBatch.sprites()`.
 `NinePatchDrawable` lays out its own nine quads.
 
-The widgets' remaining libGDX dependencies include colours, textures and regions, the matrices a batch takes,
+HUD colours are MegaMek's `Color`, which packs into a vertex exactly as a libGDX colour does (`ColorTest`). The
+board's meshes, materials and marks keep libGDX colours. `GpuColor.gdx` and `GpuColor.hud` convert where the two
+meet, such as a HUD palette colour used for a board mark.
+
+The widgets' remaining libGDX dependencies include textures and regions, the matrices a batch takes,
 the `InputProcessor` a stage is installed as, and math types. Board gestures still read the pointer and
 a few keys from `Gdx.input`, which the Vulkan window serves through a proxy. The board also uses libGDX math,
 model and mesh types. Image loading, the OpenGL fallback and desktop runtime packaging still depend on libGDX.

@@ -11,7 +11,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -39,6 +38,7 @@ import com.badlogic.gdx.utils.ShortArray;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.GlyphQuads;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -591,7 +591,7 @@ final class GpuUnitBases implements Disposable {
         for (Group group : geometry.groups()) {
             builder.node().id = group.id();
             for (Part part : group.parts()) {
-                Material material = new Material(part.material(), ColorAttribute.createDiffuse(Color.WHITE),
+                Material material = new Material(part.material(), ColorAttribute.createDiffuse(1, 1, 1, 1),
                       TextureAttribute.createDiffuse(part.texture()),
                       new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA),
                       new DepthTestAttribute(GL20.GL_ALWAYS, part.depth()), IntAttribute.createCullFace(GL20.GL_NONE));
@@ -601,7 +601,8 @@ final class GpuUnitBases implements Disposable {
                 int first = -1;
                 for (int at = 0; at < vertices.length; at += VERTEX) {
                     Color.abgr8888ToColor(colour, vertices[at + 2]);
-                    int index = mesh.vertex(vertex.setPos(vertices[at], vertices[at + 1], 0).setCol(colour)
+                    int index = mesh.vertex(vertex.setPos(vertices[at], vertices[at + 1], 0)
+                          .setCol(colour.r, colour.g, colour.b, colour.a)
                           .setUV(vertices[at + 3], vertices[at + 4]));
                     if (first < 0) { first = index; }
                 }

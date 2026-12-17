@@ -9,13 +9,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Color;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyRequisition;
 import megamek.client.lobby.RequisitionSkills;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.common.Player;
 import megamek.common.event.GameListener;

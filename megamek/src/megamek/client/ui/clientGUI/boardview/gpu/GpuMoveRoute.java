@@ -4,7 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardActionGeometry.ring;
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.disc;
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.rgb;
-import static megamek.client.ui.gdx.UiTheme.alpha;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuColor.alpha;
 
 import java.util.ArrayList;
 import java.util.List;

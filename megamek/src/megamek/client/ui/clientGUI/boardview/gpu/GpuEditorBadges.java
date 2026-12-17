@@ -13,12 +13,12 @@ import java.util.Map;
 import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.util.UIUtil;
 import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
 import megamek.common.board.Coords;
 
 /** Editor-only stacks of terrain badges. Both cameras share the captured state, anchor and cached artwork. */

@@ -25,7 +25,6 @@ import com.badlogic.gdx.InputMultiplexer;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Window;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -62,6 +61,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Stage;
 import megamek.common.Configuration;
@@ -89,7 +89,7 @@ class GpuBattleView extends ApplicationAdapter {
     /** Slow the lead-in to a ranged death; infantry dies with its last trooper. */
     static final boolean DRAMATIC_DEATH = true;
     /** Floating units are tied to their hex with this faint solid stem; solid, so it needs no blending state. */
-    static final Color TETHER_COLOR = Color.valueOf("A9B8B8");
+    static final com.badlogic.gdx.graphics.Color TETHER_COLOR = com.badlogic.gdx.graphics.Color.valueOf("A9B8B8");
     /** The zoom factor of one ZOOM_IN or ZOOM_OUT bind; the Menu's View zoom items use it as well. */
     static final float ZOOM_STEP = 1.2f;
     /** Degrees a middle drag orbits the camera per layout unit, on the board and on the minimap (C.4). */
@@ -1195,7 +1195,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (!wireframeView) { terrain.renderTransparent(boardCamera.camera); }
         // The Tactical View's icons write no depth, so they follow the water; the effects draw over them.
         if (boardCamera.tactical()) { renderUnits(wireframeView); }
-        Color smokeLight = atmosphere.sceneParticleLight();
+        var smokeLight = atmosphere.sceneParticleLight();
         float windSeconds = terrain.windSeconds();
         terrainEffects.update(scene, groundSurfaces, atmosphereSettings.effects(), animationSeconds(), windSeconds);
         attackEffects.setWind(atmosphereSettings.effects(), windSeconds);
@@ -2003,12 +2003,12 @@ class GpuBattleView extends ApplicationAdapter {
                 instance.userData = new GpuUnitShader.Shown();
             }
             var shown = (GpuUnitShader.Shown) instance.userData;
-            Color.rgb888ToColor(shown, unit.outlineRgb());
+            com.badlogic.gdx.graphics.Color.rgb888ToColor(shown, unit.outlineRgb());
             shown.a = underfoot == null ? 0 : GpuUnitVisibility.ownHex(underfoot);
             shown.opacity = destroyed ? ghost : 1;
             if (authored && appearance == null && !unit.image().equals(unitTints.get(key))) {
                 // The sprite average and imported paint factor share linear RGB; normalize that pigment once.
-                Color tint = GpuCutout.averageColor(unit.image());
+                var tint = GpuCutout.averageColor(unit.image());
                 float brightest = Math.max(tint.r, Math.max(tint.g, tint.b));
                 if (brightest > 0.01f) {
                     tint.mul(1 / brightest);

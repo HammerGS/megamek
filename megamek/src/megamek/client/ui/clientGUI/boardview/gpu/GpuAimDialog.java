@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.AimChoice;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.AimTarget;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.WeaponRow;
@@ -21,6 +20,7 @@ import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
