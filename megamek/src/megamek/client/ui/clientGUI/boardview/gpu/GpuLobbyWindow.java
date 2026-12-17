@@ -2101,9 +2101,20 @@ public final class GpuLobbyWindow {
         return List.copyOf(units.subList(0, Math.min(2, units.size())));
     }
 
-    /** The camo's picture, {@code size} pixels square, or null; any thread. */
+    /**
+     * The camo's picture, {@code size} pixels square, or null; any thread. A colour camo is its whole square in the
+     * colour units wear; its own tile image is that colour dimmed by the attack arrows' transparency, on a wider tile.
+     */
     static @Nullable BufferedImage camoPicture(Camouflage camo, int size) {
         try {
+            if (camo.isColourCamouflage()) {
+                BufferedImage plain = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+                Graphics2D fill = plain.createGraphics();
+                fill.setColor(PlayerColour.parseFromString(camo.getFilename()).getColour(false));
+                fill.fillRect(0, 0, size, size);
+                fill.dispose();
+                return plain;
+            }
             Image image = camo.getImage(size);
             if (image == null || image.getWidth(null) <= 0 || image.getHeight(null) <= 0) {
                 return null;
