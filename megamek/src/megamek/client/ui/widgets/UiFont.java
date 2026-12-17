@@ -112,6 +112,23 @@ public abstract class UiFont {
         return glyphs.keySet().stream().mapToInt(Integer::intValue).sorted().toArray();
     }
 
+    /**
+     * Makes this face's glyph for a character, with the masks between whole pixels that {@code shown} holds for it.
+     * A face that replaces another at a new display scale then draws its first frame from masks that are ready.
+     */
+    public final void prepare(int codePoint, UiFont shown) {
+        Glyph glyph = glyph(codePoint);
+        Glyph held = shown.glyphs.get(codePoint);
+        if (held == null || held.shifted == null) {
+            return;
+        }
+        for (int phase = 1; phase < PHASES; phase++) {
+            if (held.shifted[phase - 1] != null) {
+                ink(glyph, phase);
+            }
+        }
+    }
+
     protected final void adopt(UiFont replacement) {
         glyphs.clear();
         glyphs.putAll(replacement.glyphs);

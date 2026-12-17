@@ -2350,7 +2350,7 @@ public final class UiTheme implements Disposable {
                 return;
             }
             if (glyph < chars.length) {
-                built.get(font).glyph(chars[glyph++]);
+                built.get(font).prepare(chars[glyph++], each);
                 return;
             }
             font++;
