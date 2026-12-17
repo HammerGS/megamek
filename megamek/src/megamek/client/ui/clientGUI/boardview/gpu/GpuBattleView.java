@@ -60,6 +60,7 @@ import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Keys;
@@ -211,6 +212,7 @@ class GpuBattleView extends ApplicationAdapter {
     private GpuTextures<BoardScene.Pixels> unitTextures;
     private ModelBatch unitBatch;
     private GdxBatch annotationBatch;
+    private final Affine annotationView = new Affine();
     /**
      * libGDX's sprite program, shared by the view's sprite batches (each would compile its own copy). They do not own
      * it: the view disposes it after them.
@@ -2532,8 +2534,8 @@ class GpuBattleView extends ApplicationAdapter {
      * MegaMek's unit annotations are not drawn here (I3 X3).
      */
     private void renderAnnotations() {
-        annotationBatch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0,
-              boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
+        annotationBatch.setProjection(annotationView.setToOrtho(boardCamera.camera.viewportWidth,
+              boardCamera.camera.viewportHeight));
         annotationBatch.begin();
         if (markers.hasLabels()) {
             var occupied = markers.labelObstacles(boardCamera.camera);

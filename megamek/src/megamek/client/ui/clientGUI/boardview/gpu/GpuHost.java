@@ -39,6 +39,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.LauncherReadySignal;
 import megamek.client.ui.util.ScreenFit;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Host;
@@ -1119,6 +1120,7 @@ public final class GpuHost {
               GL20.GL_BLEND, GpuLinearOverlay.FRAMEBUFFER_SRGB };
         private final boolean[] enabled = new boolean[CAPABILITIES.length];
         private final GdxBatch batch = new GdxBatch(1, null);
+        private final Affine view = new Affine();
         private int unlinked = GpuShaderProvider.unlinkedDraws();
         private float busyFor, idleFor, angle;
         /** It failed once: the scenes go on without it. */
@@ -1170,7 +1172,7 @@ public final class GpuHost {
                 gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
                 float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
                 float size = SIZE * DisplayScale.read(1, displayScale.contentScale()), margin = MARGIN * size / SIZE;
-                batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
+                batch.setProjection(view.setToOrtho(width, height));
                 batch.begin();
                 batch.setColor(UiTheme.MUTED.r, UiTheme.MUTED.g, UiTheme.MUTED.b, OPACITY);
                 icon.draw(batch, width - margin - size, margin, size / 2, size / 2, size, size, 1, 1, angle);

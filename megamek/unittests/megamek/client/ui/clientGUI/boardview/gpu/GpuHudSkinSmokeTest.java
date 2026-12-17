@@ -33,6 +33,7 @@ import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
@@ -287,7 +288,7 @@ class GpuHudSkinSmokeTest {
         Pixmap pixels;
         try {
             Gdx.gl.glViewport(0, 0, width, height);
-            batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
+            batch.setProjection(new Affine().setToOrtho(width, height));
             ScreenUtils.clear(0, 0, 0, 1);
             batch.begin();
             for (int row = 0; row < rows.size(); row++) {

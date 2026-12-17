@@ -30,6 +30,7 @@ import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.TacticalMark;
 import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Color;
 import megamek.common.Hex;
 import megamek.common.Player;
@@ -560,7 +561,7 @@ class GpuMarkersSmokeTest {
                     }
                 }
                 draw(gallery, terrain, markers, null, atmosphere, visibility, batch, camera, 0.75f, captures);
-                text.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, camera.camera.viewportWidth,
+                text.setProjection(new Affine().setToOrtho(camera.camera.viewportWidth,
                       camera.camera.viewportHeight));
                 text.begin();
                 markers.renderLabels(text, camera.camera, 1, markers.labelObstacles(camera.camera), hex -> 1f);

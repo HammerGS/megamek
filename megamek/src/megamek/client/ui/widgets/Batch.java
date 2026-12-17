@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.math.Matrix4;
 
 /**
  * Where a stage draws: tinted, textured quads in painter's order, between {@link #begin} and {@link #end}. Each
@@ -32,13 +31,18 @@ public interface Batch {
 
     void setPackedColor(float packed);
 
-    Matrix4 getProjectionMatrix();
+    /**
+     * Positions to the surface, which spans -1 to 1 each way from its centre. The returned transform is the
+     * batch's own: change it with the setter.
+     */
+    Affine getProjection();
 
-    void setProjectionMatrix(Matrix4 projection);
+    void setProjection(Affine projection);
 
-    Matrix4 getTransformMatrix();
+    /** Applied to positions before the projection. The returned transform is the batch's own. */
+    Affine getTransform();
 
-    void setTransformMatrix(Matrix4 transform);
+    void setTransform(Affine transform);
 
     /**
      * Limits drawing to a rectangle of the window, in the pixels a stage is resized with, counted from the bottom

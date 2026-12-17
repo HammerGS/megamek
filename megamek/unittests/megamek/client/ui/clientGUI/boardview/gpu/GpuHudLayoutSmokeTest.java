@@ -24,6 +24,7 @@ import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
@@ -213,7 +214,7 @@ class GpuHudLayoutSmokeTest {
             Texture shot = new GdxTexture(new com.badlogic.gdx.graphics.Texture(new FileHandle(file)));
             try {
                 GpuHost.windowViewport(hud.stage);
-                hud.stage.getBatch().getProjectionMatrix().setToOrtho2D(0, 0, hud.stage.getWidth(), hud.stage.getHeight());
+                hud.stage.getBatch().setProjection(new Affine().setToOrtho(hud.stage.getWidth(), hud.stage.getHeight()));
                 hud.stage.getBatch().begin();
                 hud.stage.getBatch().draw(shot, 0, 0, width, height);
                 hud.stage.getBatch().end();

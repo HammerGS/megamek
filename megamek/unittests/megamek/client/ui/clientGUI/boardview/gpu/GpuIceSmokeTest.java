@@ -23,12 +23,12 @@ import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
 import com.badlogic.gdx.graphics.g3d.utils.RenderableSorter;
 import com.badlogic.gdx.graphics.profiling.GLProfiler;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.NumberUtils;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.widgets.Affine;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardSceneryLayouts;
@@ -147,8 +147,7 @@ class GpuIceSmokeTest {
                     camera.camera.zoom = .10f;
                     camera.center(BoardGeometry.center(ROAD, 0));
                     frame.render(terrain, camera, hidden);
-                    annotations.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0,
-                          camera.camera.viewportWidth, camera.camera.viewportHeight));
+                    annotations.setProjection(new Affine().setToOrtho(camera.camera.viewportWidth, camera.camera.viewportHeight));
                     annotations.begin();
                     badges.render(annotations, camera.camera, 1, hidden, Map.of(ROAD, stack), terrain::roofBounds, ROAD);
                     annotations.end();

@@ -9,9 +9,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 import com.badlogic.gdx.InputAdapter;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.widgets.FocusListener.FocusEvent;
 import megamek.client.ui.widgets.InputEvent.Type;
 
@@ -38,7 +36,7 @@ public class Stage extends InputAdapter {
     private final Tooltips tooltips = new Tooltips(this);
     private final Batch batch;
     private final Host host;
-    private final Matrix4 projection = new Matrix4();
+    private final Affine projection = new Affine();
     private int screenWidth;
     private int screenHeight;
     private float unitsPerPixel = 1;
@@ -67,7 +65,7 @@ public class Stage extends InputAdapter {
         float w = getWidth();
         float h = getHeight();
         // A centred orthographic view moved to the lower left corner: the corner stays on a whole pixel.
-        projection.setToOrtho(-w / 2, w / 2, -h / 2, h / 2, 0, 100).translate(-(w / 2), -(h / 2), 0);
+        projection.idt().scale(2 / w, 2 / h).translate(-(w / 2), -(h / 2));
     }
 
     public Batch getBatch() { return batch; }
@@ -109,7 +107,7 @@ public class Stage extends InputAdapter {
         if (!root.isVisible()) {
             return;
         }
-        batch.setProjectionMatrix(projection);
+        batch.setProjection(projection);
         batch.begin();
         try {
             root.draw(batch, 1);
@@ -352,19 +350,26 @@ public class Stage extends InputAdapter {
         if (width <= 0 || height <= 0) {
             return false;
         }
-        var matrix = batch.getTransformMatrix();
-        var a = screen(new Vector3(x, y, 0).mul(matrix));
-        var b = screen(new Vector3(x + width, y + height, 0).mul(matrix));
-        var bounds = new Rectangle(Math.round(Math.min(a.x, b.x)), Math.round(Math.min(a.y, b.y)),
-              Math.round(Math.abs(b.x - a.x)), Math.round(Math.abs(b.y - a.y)));
+        // Two opposite corners in window pixels counted from the bottom left, as a scissor rectangle uses them.
+        Affine placed = batch.getTransform();
+        float nearX = placed.x(x, y);
+        float nearY = placed.y(x, y);
+        float farX = placed.x(x + width, y + height);
+        float farY = placed.y(x + width, y + height);
+        float left = screenWidth * (projection.x(nearX, nearY) + 1) / 2;
+        float bottom = screenHeight * (projection.y(nearX, nearY) + 1) / 2;
+        float right = screenWidth * (projection.x(farX, farY) + 1) / 2;
+        float top = screenHeight * (projection.y(farX, farY) + 1) / 2;
+        var bounds = new Rectangle(Math.round(Math.min(left, right)), Math.round(Math.min(bottom, top)),
+              Math.round(Math.abs(right - left)), Math.round(Math.abs(top - bottom)));
         if (!clips.isEmpty()) {
             var parent = clips.peek();
-            float right = Math.min(bounds.x + bounds.width, parent.x + parent.width);
-            float top = Math.min(bounds.y + bounds.height, parent.y + parent.height);
+            float end = Math.min(bounds.x + bounds.width, parent.x + parent.width);
+            float ceiling = Math.min(bounds.y + bounds.height, parent.y + parent.height);
             bounds.x = Math.max(bounds.x, parent.x);
             bounds.y = Math.max(bounds.y, parent.y);
-            bounds.width = right - bounds.x;
-            bounds.height = top - bounds.y;
+            bounds.width = end - bounds.x;
+            bounds.height = ceiling - bounds.y;
         }
         if (bounds.width < 1 || bounds.height < 1) {
             return false;
@@ -381,14 +386,6 @@ public class Stage extends InputAdapter {
         } else {
             applyClip(clips.peek());
         }
-    }
-
-    /** Stage units to window pixels counted from the bottom left, as a scissor rectangle uses them. */
-    private Vector3 screen(Vector3 point) {
-        point.prj(projection);
-        point.x = screenWidth * (point.x + 1) / 2;
-        point.y = screenHeight * (point.y + 1) / 2;
-        return point;
     }
 
     private void applyClip(Rectangle clip) {

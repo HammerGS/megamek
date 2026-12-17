@@ -11,7 +11,6 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -110,8 +109,8 @@ class GlyphQuadsTest {
         Batch batch = mock(Batch.class);
         when(batch.width()).thenReturn(600);
         when(batch.height()).thenReturn(300);
-        when(batch.getProjectionMatrix()).thenReturn(new Matrix4().setToOrtho2D(0, 0, 400, 200));
-        when(batch.getTransformMatrix()).thenReturn(new Matrix4());
+        when(batch.getProjection()).thenReturn(new Affine().setToOrtho(400, 200));
+        when(batch.getTransform()).thenReturn(new Affine());
         var quads = new GlyphQuads(face);
         quads.add(face.layout("HHHH"), 10, 40, Color.WHITE);
         quads.draw(batch);

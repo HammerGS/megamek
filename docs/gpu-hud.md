@@ -892,7 +892,9 @@ A stage draws through MegaMek's `Batch`: tint, transform, quads and the clip rec
 implements it for the Vulkan window and `GdxBatch` for the OpenGL fallback, over a libGDX `SpriteBatch`. The
 stage keeps the clip nesting and gives the batch one rectangle at a time. A batch belongs to its maker, which
 releases it. An OpenGL pass with its own shader or blending reaches the sprites through `GdxBatch.sprites()`.
-`NinePatchDrawable` lays out its own nine quads.
+`NinePatchDrawable` lays out its own nine quads. A batch's projection and transform are flat `Affine`s: a stage
+shows its units as its old camera did, and a group moves, turns and scales its children with one (`AffineTest`).
+Image fitting (`Scaling`), easing curves (`Interpolation`) and `Rectangle` are MegaMek's as well.
 
 HUD colours are MegaMek's `Color`, which packs into a vertex exactly as a libGDX colour does (`ColorTest`). The
 board's meshes, materials and marks keep libGDX colours. `GpuColor.gdx` converts where the two meet, such as a
@@ -911,8 +913,8 @@ once a frame. `GdxTexture` is the OpenGL fallback's page, a libGDX texture. Open
 an offscreen target wraps or unwraps it with `GdxTexture`. On Vulkan every OpenGL call fails loudly. The editor
 reads its picture files itself (`GpuEditorPictures`), off the GPU thread.
 
-The widgets' remaining libGDX dependencies include the matrices a batch takes,
-the `InputProcessor` a stage is installed as, and math types. Board gestures still read the pointer and
+The widgets' remaining libGDX dependencies are the points their coordinate conversions take (`Vector2`) and
+the `InputProcessor` a stage is installed as. Board gestures still read the pointer and
 a few keys from `Gdx.input`, which the Vulkan window serves through a proxy. The board also uses libGDX math,
 model and mesh types. Image loading, the OpenGL fallback and desktop runtime packaging still depend on libGDX.
 

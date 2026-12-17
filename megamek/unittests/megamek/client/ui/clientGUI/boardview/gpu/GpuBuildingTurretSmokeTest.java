@@ -24,12 +24,12 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Color;
 import megamek.common.Configuration;
 import megamek.common.ResolvedAttack;
@@ -666,7 +666,7 @@ class GpuBuildingTurretSmokeTest {
             var captions = new GdxBatch();
             try {
                 var font = theme.skin.getFont("hud-name");
-                captions.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, w, h));
+                captions.setProjection(new Affine().setToOrtho(w, h));
                 captions.begin();
                 for (int i = 0; i < views.size(); i++) {
                     var view = views.get(i);

@@ -5,9 +5,9 @@ import java.util.Objects;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.math.Affine2;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Stage;
@@ -24,10 +24,10 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
     private final float[] vertices = new float[256 * QUAD];
     private final Color color = new Color(Color.WHITE);
     private float packed = Color.WHITE_FLOAT_BITS;
-    private final Matrix4 projection = new Matrix4();
-    private final Matrix4 transform = new Matrix4();
-    private final Matrix4 combined = new Matrix4();
-    private final Affine2 pixels = new Affine2();
+    private final Affine projection = new Affine();
+    private final Affine transform = new Affine();
+    /** Positions to the target's pixels from its lower left corner. */
+    private final Affine pixels = new Affine();
     private final Affine2 pose = new Affine2();
     private boolean drawing, clipped;
     private int width, height, clipX, clipY, clipWidth, clipHeight;
@@ -44,7 +44,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         flush();
         this.width = width;
         this.height = height;
-        projection.setToOrtho2D(0, 0, width, height);
+        projection.setToOrtho(width, height);
         if (drawing) { updatePixels(); }
     }
 
@@ -72,7 +72,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
 
     /** Board annotations are projected to the camera's viewport, independent of the HUD scale. */
     void beginPixels(Camera camera) {
-        projection.setToOrtho2D(0, 0, camera.viewportWidth, camera.viewportHeight);
+        projection.setToOrtho(camera.viewportWidth, camera.viewportHeight);
         transform.idt();
         setColor(Color.WHITE);
         begin();
@@ -92,27 +92,32 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         drawing = false;
     }
 
-    @Override public Matrix4 getProjectionMatrix() { return projection; }
-    @Override public Matrix4 getTransformMatrix() { return transform; }
+    @Override public Affine getProjection() { return projection; }
+    @Override public Affine getTransform() { return transform; }
 
     @Override
-    public void setProjectionMatrix(Matrix4 matrix) {
-        projection.set(matrix);
+    public void setProjection(Affine value) {
+        projection.set(value);
         if (drawing) { updatePixels(); }
     }
 
     @Override
-    public void setTransformMatrix(Matrix4 matrix) {
-        transform.set(matrix);
+    public void setTransform(Affine value) {
+        transform.set(value);
         if (drawing) { updatePixels(); }
     }
 
     /** Match UiTheme's pixel snapping. Previously emitted vertices already have their stage transforms baked in. */
     private void updatePixels() {
-        pixels.set(combined.set(projection).mul(transform));
-        pixels.m02 += 1;
-        pixels.m12 += 1;
-        pixels.preScale(width * .5f, height * .5f);
+        pixels.set(projection).mul(transform);
+        float halfWidth = width * .5f;
+        float halfHeight = height * .5f;
+        pixels.m00 *= halfWidth;
+        pixels.m01 *= halfWidth;
+        pixels.m02 = (pixels.m02 + 1) * halfWidth;
+        pixels.m10 *= halfHeight;
+        pixels.m11 *= halfHeight;
+        pixels.m12 = (pixels.m12 + 1) * halfHeight;
     }
 
     @Override public Color getColor() { return color; }

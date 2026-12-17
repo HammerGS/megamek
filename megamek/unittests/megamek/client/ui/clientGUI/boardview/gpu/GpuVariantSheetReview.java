@@ -22,11 +22,11 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.tileset.MekTileset;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.UiFont;
 import megamek.common.Configuration;
@@ -113,7 +113,7 @@ final class GpuVariantSheetReview {
         UiFont small = theme.font("review-small", "Noto Sans/NotoSans-Regular.ttf", 15);
         var batch = new GdxBatch();
         try {
-            batch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, width, height));
+            batch.setProjection(new Affine().setToOrtho(width, height));
             batch.begin();
             centred(batch, title, chassis.toUpperCase(), width / 2f, height - 34f, .95f);
             centred(batch, small, variants.size() + " variants  |  " + least + "-" + most

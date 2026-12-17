@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 
 /** Ordered children. The last child is drawn last and tested first for input. */
@@ -16,8 +15,8 @@ public class Group extends Actor {
     private List<Actor> snapshot;
     private Rectangle cullingArea;
     private boolean transform = true;
-    private Matrix4 previous;
-    private Matrix4 local;
+    private Affine previous;
+    private Affine local;
 
     public List<Actor> getChildren() { return view; }
     public boolean hasChildren() { return !children.isEmpty(); }
@@ -180,20 +179,17 @@ public class Group extends Actor {
 
     protected final void pushTransform(Batch batch) {
         if (previous == null) {
-            previous = new Matrix4();
-            local = new Matrix4();
+            previous = new Affine();
+            local = new Affine();
         }
-        previous.set(batch.getTransformMatrix());
-        local.set(previous).translate(getX() + getOriginX(), getY() + getOriginY(), 0);
-        if (getRotation() != 0) {
-            local.rotate(0, 0, 1, getRotation());
-        }
-        local.scale(getScaleX(), getScaleY(), 1).translate(-getOriginX(), -getOriginY(), 0);
-        batch.setTransformMatrix(local);
+        previous.set(batch.getTransform());
+        local.set(previous).translate(getX() + getOriginX(), getY() + getOriginY()).rotate(getRotation())
+              .scale(getScaleX(), getScaleY()).translate(-getOriginX(), -getOriginY());
+        batch.setTransform(local);
     }
 
     protected final void popTransform(Batch batch) {
-        batch.setTransformMatrix(previous);
+        batch.setTransform(previous);
     }
 
     protected void drawChildren(Batch batch, float parentAlpha) {

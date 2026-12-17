@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Texture;
@@ -18,6 +19,9 @@ public final class GdxBatch implements Batch, Disposable {
     private final SpriteBatch sprites;
     private final Color tint = new Color();
     private final com.badlogic.gdx.graphics.Color passed = new com.badlogic.gdx.graphics.Color();
+    private final Affine projection = new Affine();
+    private final Affine transform = new Affine();
+    private final Matrix4 matrix = new Matrix4();
     private final com.badlogic.gdx.graphics.g2d.TextureRegion turned = new com.badlogic.gdx.graphics.g2d.TextureRegion();
 
     public GdxBatch() {
@@ -30,6 +34,8 @@ public final class GdxBatch implements Batch, Disposable {
 
     private GdxBatch(SpriteBatch sprites) {
         this.sprites = sprites;
+        // As the sprites start out: one unit to a window pixel.
+        projection.setToOrtho(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
     }
 
     /** For what only OpenGL draws: a pass with its own shader or blending. */
@@ -62,10 +68,31 @@ public final class GdxBatch implements Batch, Disposable {
     @Override public void setColor(float r, float g, float b, float a) { sprites.setColor(r, g, b, a); }
     @Override public float getPackedColor() { return sprites.getPackedColor(); }
     @Override public void setPackedColor(float packed) { sprites.setPackedColor(packed); }
-    @Override public Matrix4 getProjectionMatrix() { return sprites.getProjectionMatrix(); }
-    @Override public void setProjectionMatrix(Matrix4 projection) { sprites.setProjectionMatrix(projection); }
-    @Override public Matrix4 getTransformMatrix() { return sprites.getTransformMatrix(); }
-    @Override public void setTransformMatrix(Matrix4 transform) { sprites.setTransformMatrix(transform); }
+    @Override public Affine getProjection() { return projection; }
+    @Override public Affine getTransform() { return transform; }
+
+    /** The sprites land on the near plane, as an orthographic camera from depth 0 would put them. */
+    @Override
+    public void setProjection(Affine value) {
+        matrix(projection.set(value)).val[Matrix4.M23] = -1;
+        sprites.setProjectionMatrix(matrix);
+    }
+
+    @Override
+    public void setTransform(Affine value) {
+        sprites.setTransformMatrix(matrix(transform.set(value)));
+    }
+
+    private Matrix4 matrix(Affine flat) {
+        matrix.idt();
+        matrix.val[Matrix4.M00] = flat.m00;
+        matrix.val[Matrix4.M01] = flat.m01;
+        matrix.val[Matrix4.M03] = flat.m02;
+        matrix.val[Matrix4.M10] = flat.m10;
+        matrix.val[Matrix4.M11] = flat.m11;
+        matrix.val[Matrix4.M13] = flat.m12;
+        return matrix;
+    }
 
     @Override
     public void clip(int x, int y, int width, int height) {

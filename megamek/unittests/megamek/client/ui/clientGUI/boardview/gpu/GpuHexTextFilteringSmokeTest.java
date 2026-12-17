@@ -14,11 +14,11 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.UiFont;
 import org.junit.jupiter.api.Tag;
@@ -146,13 +146,13 @@ class GpuHexTextFilteringSmokeTest {
         target.begin();
         try {
             ScreenUtils.clear(.5f, .5f, .5f, 1);
-            batch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, WIDTH, HEIGHT));
+            batch.setProjection(new Affine().setToOrtho(WIDTH, HEIGHT));
             for (int row = 0; row < 3; row++) {
                 for (int column = 0; column < 3; column++) {
                     float scale = (18 + row * 6) / (float) GpuBoardSkin.FONT_RESOLUTION;
                     float tilt = .6f - column * .2f;
-                    batch.setTransformMatrix(new Matrix4().translate(30 + column * 230, 45 + row * 85, 0)
-                          .rotate(0, 0, 1, 20).scale(scale, scale * tilt, 1));
+                    batch.setTransform(new Affine().translate(30 + column * 230, 45 + row * 85).rotate(20)
+                          .scale(scale, scale * tilt));
                     batch.begin();
                     if (outline != null) {
                         outline.draw(batch, outline.layout(text, 1), -GpuBoardSkin.OUTLINE, 0, Color.BLACK);

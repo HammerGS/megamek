@@ -6,8 +6,8 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Affine2;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Stage;
@@ -32,13 +32,13 @@ final class VulkanTooltips implements AutoCloseable {
     final class Body extends Widget implements org.megamek.render.ui.Widget.Canvas {
         private final UiTip tip;
         private final Stage stage;
-        private final Affine2 pixels;
+        private final Affine pixels;
         private TextBlock block;
         private int measured;
         private String shown;
         private float scale, left, top, zoom, alpha;
 
-        Body(UiTip tip, Stage stage, Affine2 pixels) {
+        Body(UiTip tip, Stage stage, Affine pixels) {
             this.tip = tip;
             this.stage = stage;
             this.pixels = pixels;

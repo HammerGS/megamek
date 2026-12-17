@@ -29,7 +29,6 @@ import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import megamek.MMConstants;
 import megamek.Version;
@@ -54,6 +53,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.settings.ClientSettingsForm;
 import megamek.client.ui.util.UIUtil;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ChangeListener;
@@ -138,7 +138,7 @@ final class GpuStartScreen extends ApplicationAdapter {
     private final java.awt.Color strong = awtColor("border.strong");
     private final Random random = new Random(7);
     private final List<float[]> particles = new ArrayList<>();
-    private final Matrix4 pixels = new Matrix4();
+    private final Affine pixels = new Affine();
     final List<Actor> column = new ArrayList<>();
     final List<Actor> focusable = new ArrayList<>();
     final StartServerInputs inputs = new StartServerInputs(this);
@@ -1205,7 +1205,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         bh = Gdx.graphics.getBackBufferHeight();
         w = bw / scale;
         h = bh / scale;
-        pixels.setToOrtho2D(0, 0, bw, bh);
+        pixels.setToOrtho(bw, bh);
         if (effects != null) {
             effects.resize(bw, bh);
         }
@@ -1510,7 +1510,7 @@ final class GpuStartScreen extends ApplicationAdapter {
     }
 
     private void drawScene(double t) {
-        batch.setProjectionMatrix(pixels);
+        batch.setProjection(pixels);
         if (effects != null && t < StartTimeline.REVEAL_END) {
             effects.drawStarMap(t, starChart);
         }

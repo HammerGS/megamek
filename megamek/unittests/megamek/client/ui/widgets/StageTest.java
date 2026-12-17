@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import java.util.Set;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 class StageTest {
@@ -250,9 +252,26 @@ class StageTest {
     }
 
     @Test
+    void theStageShowsItsUnitsAsACameraCentredOnItDid() {
+        Batch batch = mock(Batch.class);
+        var stage = new Stage(batch, new Window());
+        stage.resize(2561, 1439, 1 / 1.5f);
+        stage.draw();
+        var shown = ArgumentCaptor.forClass(Affine.class);
+        verify(batch).setProjection(shown.capture());
+        float w = stage.getWidth();
+        float h = stage.getHeight();
+        var camera = new Matrix4().setToOrtho(-w / 2, w / 2, -h / 2, h / 2, 0, 100).translate(-(w / 2), -(h / 2), 0);
+        assertEquals(camera.val[Matrix4.M00], shown.getValue().m00);
+        assertEquals(camera.val[Matrix4.M03], shown.getValue().m02);
+        assertEquals(camera.val[Matrix4.M11], shown.getValue().m11);
+        assertEquals(camera.val[Matrix4.M13], shown.getValue().m12);
+    }
+
+    @Test
     void aNestedClipReachesTheBatchAsItsOverlapAndLeavingItRestoresTheOuterOne() {
         Batch batch = mock(Batch.class);
-        when(batch.getTransformMatrix()).thenReturn(new Matrix4());
+        when(batch.getTransform()).thenReturn(new Affine());
         var stage = new Stage(batch, new Window());
         // Two window pixels to a stage unit.
         stage.resize(400, 300, .5f);

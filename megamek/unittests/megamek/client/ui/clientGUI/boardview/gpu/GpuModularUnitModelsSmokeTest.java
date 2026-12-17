@@ -29,7 +29,6 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.client.ui.gdx.GdxBatch;
@@ -37,6 +36,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.MekTileset;
 import megamek.client.ui.tileset.UnitModelEquipment;
+import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.UiFont;
 import megamek.common.Configuration;
@@ -385,7 +385,7 @@ class GpuModularUnitModelsSmokeTest {
         var batch = new GdxBatch();
         try {
             var layout = font.layout(text);
-            batch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight()));
+            batch.setProjection(new Affine().setToOrtho(Gdx.graphics.getWidth(), Gdx.graphics.getHeight()));
             batch.begin();
             font.draw(batch, layout, Gdx.graphics.getWidth() - layout.width() - 18,
                   Gdx.graphics.getHeight() - 16, new Color(1, 1, 1, .85f));

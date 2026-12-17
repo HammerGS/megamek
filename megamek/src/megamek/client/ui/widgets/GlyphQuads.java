@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
 import megamek.client.ui.widgets.UiFont.Glyph;
 import megamek.client.ui.widgets.UiFont.Ink;
 
@@ -63,7 +62,7 @@ public final class GlyphQuads {
 
     private final UiFont font;
     private final List<Page> pages = new ArrayList<>();
-    private final Matrix4 combined = new Matrix4();
+    private final Affine combined = new Affine();
     // Each inked glyph as measured. The screen decides which of its masks to draw.
     private Glyph[] glyphs = new Glyph[16];
     private float[] pens = new float[16 * PEN];
@@ -150,10 +149,9 @@ public final class GlyphQuads {
     public void draw(Batch batch) {
         boolean placed = font.rasterScale() > 0 && units == font.scale();
         if (placed) {
-            combined.set(batch.getProjectionMatrix()).mul(batch.getTransformMatrix());
+            combined.set(batch.getProjection()).mul(batch.getTransform());
             // Screen-aligned placement would distort a rotated or mirrored label.
-            placed = combined.val[Matrix4.M00] > 0 && combined.val[Matrix4.M11] > 0
-                  && combined.val[Matrix4.M01] == 0 && combined.val[Matrix4.M10] == 0;
+            placed = combined.m00 > 0 && combined.m11 > 0 && combined.m01 == 0 && combined.m10 == 0;
         }
         if (placed) {
             place(batch.width() / 2f, batch.height() / 2f);
@@ -177,10 +175,10 @@ public final class GlyphQuads {
      * Rounding every letter to a pixel of its own would open and close the gaps between equal pairs.
      */
     private void place(float halfWidth, float halfHeight) {
-        float ax = combined.val[Matrix4.M00] * halfWidth;
-        float ay = combined.val[Matrix4.M11] * halfHeight;
-        float bx = (combined.val[Matrix4.M03] + 1) * halfWidth;
-        float by = (combined.val[Matrix4.M13] + 1) * halfHeight;
+        float ax = combined.m00 * halfWidth;
+        float ay = combined.m11 * halfHeight;
+        float bx = (combined.m02 + 1) * halfWidth;
+        float by = (combined.m12 + 1) * halfHeight;
         for (var page : pages) {
             page.placedSize = 0;
         }

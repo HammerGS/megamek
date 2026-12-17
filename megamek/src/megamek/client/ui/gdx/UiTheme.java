@@ -13,7 +13,6 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.design.ColorMath;
 import megamek.client.ui.design.DesignTokens;
@@ -2545,7 +2544,7 @@ public final class UiTheme implements Disposable {
 
     /** Physical pixels per stage unit, from the orthographic projection the stage draws with. */
     public static float pixelScale(Batch batch) {
-        return batch.getProjectionMatrix().val[Matrix4.M00] * batch.width() / 2;
+        return batch.getProjection().m00 * batch.width() / 2;
     }
 
     /** {@code value} in stage units, rounded to whole pixels at {@code scale} pixels per unit. */
