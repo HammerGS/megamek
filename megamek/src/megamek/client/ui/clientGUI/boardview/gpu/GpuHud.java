@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.design.DesignTokens;
@@ -520,7 +518,7 @@ final class GpuHud implements GpuBoardHud {
      * stops; the phase header, the dock, the toolbar and the minimap stay.
      */
     private void fadeForCamera() {
-        long now = TimeUtils.nanoTime();
+        long now = System.nanoTime();
         float delta = fadeClock == 0 ? 0 : Math.min(.1f, (now - fadeClock) / 1e9f);
         fadeClock = now;
         gestureSeconds = cameraMoving ? gestureSeconds + delta : 0;
@@ -1640,7 +1638,7 @@ final class GpuHud implements GpuBoardHud {
 
     /** Centred in the window when that fits between {@code left} and {@code right}, else as close as it can. */
     private float centred(float width, float left, float right) {
-        return MathUtils.clamp((metrics.width() - width) / 2, left, right - width);
+        return Math.max(left, Math.min((metrics.width() - width) / 2, right - width));
     }
 
     /** Places a slot by its distance from the window's top, as the prototype's CSS does. */

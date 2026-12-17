@@ -11,7 +11,6 @@ import java.util.function.Consumer;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
@@ -264,7 +263,7 @@ final class VulkanInput implements AutoCloseable {
                 carry(size, x, y);
                 battle.hud.clicks.cancelClick();
                 if (destination.coords() != null) {
-                    pending.addLast(new Click(x, y, code, pressModifiers, TimeUtils.millis(),
+                    pending.addLast(new Click(x, y, code, pressModifiers, System.currentTimeMillis(),
                           false, false, waypoint, destination.coords()));
                 }
                 return;
@@ -282,7 +281,7 @@ final class VulkanInput implements AutoCloseable {
             return;
         }
         if (dragged || code != GLFW_MOUSE_BUTTON_LEFT && (battle == null || code != GLFW_MOUSE_BUTTON_RIGHT)) { return; }
-        pending.addLast(new Click(x, y, code, pressModifiers, TimeUtils.millis(), measuring, sampling, waypoint, null));
+        pending.addLast(new Click(x, y, code, pressModifiers, System.currentTimeMillis(), measuring, sampling, waypoint, null));
     }
 
     private boolean inGame() { return battle != null && battle.hud != null; }

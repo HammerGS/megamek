@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiReveal;
 import megamek.client.ui.widgets.Batch;
@@ -52,7 +51,7 @@ final class StartMapFrame extends WidgetGroup {
 
     /** The frame's height at {@code width}. */
     static float frameHeight(float width) {
-        return MathUtils.clamp(width * HEIGHT_SHARE, MIN_HEIGHT, MAX_HEIGHT);
+        return Math.clamp(width * HEIGHT_SHARE, MIN_HEIGHT, MAX_HEIGHT);
     }
 
     /**

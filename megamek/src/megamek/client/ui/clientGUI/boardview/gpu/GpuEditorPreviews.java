@@ -5,12 +5,14 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.widgets.Texture;
 
 /** Offscreen renderer for cards without shipped artwork. Only finished RGBA pixels cross onto the UI thread. */
-interface GpuEditorPreviews extends Disposable {
+interface GpuEditorPreviews {
+    /** GPU thread: frees the renderer's targets and cancels previews still wanted. */
+    void dispose();
+
     Future<byte[]> terrain(Supplier<BoardScene> scene, boolean theme);
     Future<byte[]> model(String asset, int sides, int tracks, boolean top);
 

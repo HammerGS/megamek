@@ -19,7 +19,6 @@ import static megamek.client.ui.gdx.UiTheme.tint;
 import java.io.File;
 import java.nio.ByteBuffer;
 
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Palette;
 import megamek.client.ui.design.HudFonts;
@@ -45,7 +44,7 @@ import megamek.common.Configuration;
  * labels' font and the styles of the tuning model's controls, registered into the theme's Skin; the theme owns every
  * texture and font.
  */
-final class GpuBoardSkin implements Disposable {
+final class GpuBoardSkin {
     // Range bands of the solution card (#solution .rng).
     static final Color BAND_SHORT = MINT;
     static final Color BAND_MEDIUM = AMBER;
@@ -290,8 +289,7 @@ final class GpuBoardSkin implements Disposable {
         if (!shared) { dispose(); }
     }
 
-    @Override
-    public void dispose() {
+        public void dispose() {
         theme.dispose();
     }
 }

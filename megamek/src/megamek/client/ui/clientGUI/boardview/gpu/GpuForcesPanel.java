@@ -16,7 +16,6 @@ import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.CombatPosture;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.Side;
@@ -303,7 +302,7 @@ final class GpuForcesPanel implements GpuHud.Component {
             public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
                 if (pointer == -1 && !hovered && (fromActor == null || !fromActor.isDescendantOf(root))) {
                     hovered = true;
-                    enteredAt = TimeUtils.millis();
+                    enteredAt = System.currentTimeMillis();
                 }
             }
 
@@ -311,7 +310,7 @@ final class GpuForcesPanel implements GpuHud.Component {
             public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
                 if (pointer == -1 && (toActor == null || !toActor.isDescendantOf(root))) {
                     hovered = false;
-                    leftAt = TimeUtils.millis();
+                    leftAt = System.currentTimeMillis();
                 }
             }
         });
@@ -344,7 +343,7 @@ final class GpuForcesPanel implements GpuHud.Component {
     @Override
     public void update(GpuHud.Inputs inputs) {
         this.inputs = inputs;
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         if (state.forcesPinned || searching) {
             unfolded = true;
         } else if (hovered) {

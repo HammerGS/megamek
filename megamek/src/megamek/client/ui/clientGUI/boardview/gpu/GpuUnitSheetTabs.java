@@ -17,7 +17,6 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuCriticalTable.Strike;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
@@ -56,7 +55,7 @@ import megamek.common.ResolvedAttack;
  * One fact is shown once; a struck row prints its name and location only. Controls post the record service's commands
  * for the unit of the record shown.
  */
-final class GpuUnitSheetTabs implements Disposable {
+final class GpuUnitSheetTabs {
     private static final float SECTION_GAP = 18;
     private static final float COLUMN_GAP = 26;
     private static final float KV_HEIGHT = 26;
@@ -2159,8 +2158,7 @@ final class GpuUnitSheetTabs implements Disposable {
         return vital == null ? "—" : Integer.toString(vital.value());
     }
 
-    @Override
-    public void dispose() {
+        public void dispose() {
         portraits.dispose();
     }
 }

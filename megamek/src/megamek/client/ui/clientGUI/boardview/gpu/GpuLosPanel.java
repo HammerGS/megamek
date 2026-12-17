@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
@@ -62,8 +61,8 @@ final class GpuLosPanel implements GpuHud.Component {
         root = new Group() {
             @Override public void draw(Batch batch, float parentAlpha) {
                 if (anchor != null) {
-                    float x = MathUtils.clamp(anchor.x, panel.getX(), panel.getRight());
-                    float y = MathUtils.clamp(anchor.y, panel.getY(), panel.getTop());
+                    float x = Math.max(panel.getX(), Math.min(anchor.x, panel.getRight()));
+                    float y = Math.max(panel.getY(), Math.min(anchor.y, panel.getTop()));
                     Vector2 line = new Vector2(anchor).sub(x, y);
                     float color = batch.getPackedColor();
                     batch.setColor(1, 1, 1, .75f * parentAlpha);

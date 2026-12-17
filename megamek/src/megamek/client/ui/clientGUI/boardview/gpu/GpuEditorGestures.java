@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.widgets.Keys;
@@ -65,5 +64,5 @@ final class GpuEditorGestures {
               (depth(top + margin - y, margin) - depth(y - bottom + margin, margin)) * distance);
     }
 
-    private static float depth(float into, float margin) { return MathUtils.clamp(into / margin, 0, 1); }
+    private static float depth(float into, float margin) { return Math.clamp(into / margin, 0, 1); }
 }

@@ -15,14 +15,13 @@ import java.util.Set;
 
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.gdx.AtlasLayout;
 import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.widgets.Texture;
 
 /** Shared atlas ownership. Pixel changes update existing slots without invalidating mesh UVs. */
-final class GpuTextures<K> implements Disposable {
+final class GpuTextures<K> {
     private static final int ATLAS_BLEED = 2;
 
     /** A rectangle of a page. It stays the same object while its artwork is replaced in place. */
@@ -93,7 +92,7 @@ final class GpuTextures<K> implements Disposable {
     }
 
     /** The page textures own the same CPU rows for incremental edits and context restoration. */
-    private static final class Pages implements Disposable {
+    private static final class Pages {
         final int width;
         final int height;
         final AtlasLayout layout;
@@ -105,8 +104,7 @@ final class GpuTextures<K> implements Disposable {
             layout = new AtlasLayout(width, height, ATLAS_BLEED);
         }
 
-        @Override
-        public void dispose() {
+                public void dispose() {
             for (Page page : pages) {
                 if (page.texture != null) { page.texture.dispose(); }
             }
@@ -423,8 +421,7 @@ final class GpuTextures<K> implements Disposable {
     /** Whether the atlas holds every one of these keys. */
     boolean holds(Set<K> keys) { return atlas != null && entries.keySet().containsAll(keys); }
 
-    @Override
-    public void dispose() {
+        public void dispose() {
         publishedColor = null;
         releaseRetiredPages();
         replacePages();

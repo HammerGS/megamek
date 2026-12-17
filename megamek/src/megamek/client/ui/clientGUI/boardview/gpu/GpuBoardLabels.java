@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiPixels;
@@ -652,7 +651,7 @@ final class GpuBoardLabels implements GpuHud.Component {
         float half = size / 2f;
         for (int y = 0; y < size; y++) {
             for (int x = 0; x < size; x++) {
-                float coverage = MathUtils.clamp(half - (float) Math.hypot(x + .5f - half, y + .5f - half), 0, 1);
+                float coverage = Math.clamp(half - (float) Math.hypot(x + .5f - half, y + .5f - half), 0, 1);
                 pixels.putInt(0xFFFFFF00 | Math.round(coverage * 255));
             }
         }
@@ -729,8 +728,8 @@ final class GpuBoardLabels implements GpuHud.Component {
                 if (card == null) {
                     continue;
                 }
-                Vector2 start = new Vector2(MathUtils.clamp(head.x, card.x, card.x + card.width),
-                      MathUtils.clamp(head.y, card.y, card.y + card.height));
+                Vector2 start = new Vector2(Math.max(card.x, Math.min(head.x, card.x + card.width)),
+                      Math.max(card.y, Math.min(head.y, card.y + card.height)));
                 if (start.equals(head)) {
                     continue;
                 }

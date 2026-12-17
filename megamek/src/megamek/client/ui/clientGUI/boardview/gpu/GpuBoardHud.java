@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiMessageDialog;
 import megamek.client.ui.widgets.Stage;
@@ -15,7 +14,10 @@ import megamek.client.ui.widgets.Stage;
  * ({@link GpuMapHud}) over the board editor and the map preview. Window coordinates are the board view's input
  * coordinates, y down; everything runs on the GL thread.
  */
-interface GpuBoardHud extends Disposable {
+interface GpuBoardHud {
+    /** GPU thread: frees the HUD's stage and what it drew with. */
+    void dispose();
+
     /** Shared outer margin and panel clearance for the editor, preview and game HUD, in stage units. */
     float GAP = 10;
 

@@ -3,7 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.gdx.UiKit.text;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -74,8 +73,8 @@ final class GpuChatPanel implements GpuHud.Component {
             @Override
             public void touchDragged(InputEvent event, float x, float y, int pointer) {
                 // The grip is the bottom edge: dragging it down (stage y falls) makes the panel taller.
-                height = MathUtils.clamp(startHeight - (event.getStageY() - startY),
-                      Math.min(144, maximumHeight), maximumHeight);
+                height = Math.max(Math.min(144, maximumHeight),
+                      Math.min(startHeight - (event.getStageY() - startY), maximumHeight));
             }
         });
         root.add(ui.header(text("GpuBoard.hud.chat.title"), text("GpuBoard.hud.chat.allPlayers"),

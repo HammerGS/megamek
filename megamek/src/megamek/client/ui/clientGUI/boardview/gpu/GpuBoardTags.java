@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
@@ -167,7 +166,7 @@ final class GpuBoardTags implements GpuHud.Component {
         if (y + card.getHeight() > root.getStage().getHeight() - EDGE) {
             y = table.getY() - CARD_GAP - card.getHeight();
         }
-        x = MathUtils.clamp(x, EDGE, Math.max(EDGE, root.getStage().getWidth() - card.getWidth() - EDGE));
+        x = Math.max(EDGE, Math.min(x, Math.max(EDGE, root.getStage().getWidth() - card.getWidth() - EDGE)));
         card.setPosition(Math.round(x), Math.round(Math.max(EDGE, y)));
     }
 

@@ -19,7 +19,6 @@ import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 
-import com.badlogic.gdx.math.MathUtils;
 import jakarta.annotation.Nullable;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.BehaviorSettingsFactory;
@@ -465,7 +464,7 @@ final class ClientSettingsView {
         }
 
         private void heatAt(float time) {
-            float share = 0.55f + 0.25f * MathUtils.sin(time * 1.6f);
+            float share = 0.55f + 0.25f * (float) Math.sin(time * 1.6f);
             heat.set(Math.round(share * 30) + " / 30", share, warning);
         }
 
@@ -847,7 +846,7 @@ final class ClientSettingsView {
         }
 
         private static void set(UiKit.Meter meter, int index, Color color) {
-            int value = MathUtils.clamp(index, 0, 10);
+            int value = Math.clamp(index, 0, 10);
             meter.set(value + " / 10", value / 10f, color);
         }
     }

@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -266,7 +265,7 @@ final class GpuPhaseHeader implements GpuHud.Component {
 
     /** A block's width for {@code count} turns in a row {@code width} wide: their share, within the least and most. */
     static float blockWidth(int count, float width) {
-        return MathUtils.clamp((width - BLOCK_GAP * (count - 1)) / count, BLOCK_MIN, BLOCK_MAX);
+        return Math.clamp((width - BLOCK_GAP * (count - 1)) / count, BLOCK_MIN, BLOCK_MAX);
     }
 
     /**
@@ -279,8 +278,8 @@ final class GpuPhaseHeader implements GpuHud.Component {
         if (total <= width) {
             return 0;
         }
-        float centre = MathUtils.clamp(current, 0, count - 1) * (block + BLOCK_GAP) + block / 2;
-        return MathUtils.clamp(centre - width / 2, 0, total - width);
+        float centre = Math.max(0, Math.min(current, count - 1)) * (block + BLOCK_GAP) + block / 2;
+        return Math.max(0, Math.min(centre - width / 2, total - width));
     }
 
     /**
@@ -402,7 +401,7 @@ final class GpuPhaseHeader implements GpuHud.Component {
                 float width = Math.min(step, right - slice);
                 float middle = slice + width / 2;
                 float fade = Math.min(moreLeft ? middle / FADE : 1, moreRight ? (getWidth() - middle) / FADE : 1);
-                ui.fill(batch, color, alpha * MathUtils.clamp(fade, 0, 1), getX() + slice, getY() + bottom, width,
+                ui.fill(batch, color, alpha * Math.clamp(fade, 0, 1), getX() + slice, getY() + bottom, width,
                       height);
             }
         }

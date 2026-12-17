@@ -13,7 +13,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.DamageTier;
@@ -250,7 +249,7 @@ final class GpuUnitCard implements GpuHud.Component {
         if (unitRecord.unitId() != unit.id()) {
             unitRecord = GpuUnitRecord.Snapshot.EMPTY;
         }
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         deltas = deltas.next(previousRecord, unitRecord, now);
         previousRecord = unitRecord;
         GpuFireOrders.Snapshot fire = inputs.frame().panels().fire();

@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Contact;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.UnitRow;
@@ -269,7 +268,7 @@ final class GpuContactsPanel implements GpuHud.Component {
             public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
                 if (pointer == -1 && !hovered && (fromActor == null || !fromActor.isDescendantOf(root))) {
                     hovered = true;
-                    enteredAt = TimeUtils.millis();
+                    enteredAt = System.currentTimeMillis();
                 }
             }
 
@@ -277,7 +276,7 @@ final class GpuContactsPanel implements GpuHud.Component {
             public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
                 if (pointer == -1 && (toActor == null || !toActor.isDescendantOf(root))) {
                     hovered = false;
-                    leftAt = TimeUtils.millis();
+                    leftAt = System.currentTimeMillis();
                 }
             }
         });
@@ -295,7 +294,7 @@ final class GpuContactsPanel implements GpuHud.Component {
 
     @Override
     public void update(GpuHud.Inputs inputs) {
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         if (state.contactsPinned) {
             unfolded = true;
         } else if (hovered) {

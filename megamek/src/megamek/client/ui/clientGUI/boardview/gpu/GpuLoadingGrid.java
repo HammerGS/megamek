@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.gdx.UiDefaults;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Batch;
@@ -44,7 +43,7 @@ final class GpuLoadingGrid extends Widget {
     @Override
     public void act(float delta) {
         super.act(delta);
-        pulse = (pulse + delta * 3) % MathUtils.PI2;
+        pulse = (pulse + delta * 3) % (2 * (float) Math.PI);
     }
 
     @Override

@@ -7,7 +7,6 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -143,7 +142,7 @@ final class GpuHintLine implements GpuHud.Component {
                 items.addAll(0, List.of(text("GpuBoard.hud.deploy.overlay.DAMAGE"), legend));
             }
         }
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         if (!items.equals(shown)) {
             shown = items;
             changedAt = now;

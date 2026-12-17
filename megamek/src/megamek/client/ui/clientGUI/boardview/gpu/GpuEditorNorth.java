@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -44,7 +43,7 @@ final class GpuEditorNorth extends Group {
         base.scl(scale); tip.scl(scale);
         direction.set(tip).sub(base);
         if (direction.isZero(.001f)) { setVisible(false); return; }
-        length = MathUtils.clamp(direction.len() * .35f, 14, 22);
+        length = Math.clamp(direction.len() * .35f, 14, 22);
         direction.nor();
         setPosition(tip.x - 40, tip.y - 40);
         float textOffset = length / 2 + 6

@@ -3,7 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -191,7 +190,7 @@ final class GpuBoardChip {
         boolean tagged = tag != null && tag.isVisible();
         float total = chip.getHeight() + (tagged ? GAP + tag.collapsedHeight() : 0);
         float ceiling = parent == null ? Float.MAX_VALUE : parent.getHeight() - MARGIN;
-        float y = MathUtils.clamp(base, MARGIN, Math.max(MARGIN, ceiling - total));
+        float y = Math.max(MARGIN, Math.min(base, Math.max(MARGIN, ceiling - total)));
         centre(parent, chip, x, y);
         y += chip.getHeight() + GAP;
         if (tagged) {
@@ -263,14 +262,14 @@ final class GpuBoardChip {
         private static void place(Actor parent, Actor actor, float x, float y) {
             float right = parent == null ? Float.MAX_VALUE : parent.getWidth() - MARGIN - actor.getWidth();
             float top = parent == null ? Float.MAX_VALUE : parent.getHeight() - MARGIN - actor.getHeight();
-            actor.setPosition(Math.round(MathUtils.clamp(x, MARGIN, Math.max(MARGIN, right))),
-                  Math.round(MathUtils.clamp(y, MARGIN, Math.max(MARGIN, top))));
+            actor.setPosition(Math.round(Math.max(MARGIN, Math.min(x, Math.max(MARGIN, right)))),
+                  Math.round(Math.max(MARGIN, Math.min(y, Math.max(MARGIN, top)))));
         }
     }
 
     private static void centre(Actor parent, Actor actor, float x, float y) {
         float right = parent == null ? Float.MAX_VALUE : parent.getWidth() - MARGIN - actor.getWidth();
-        actor.setPosition(Math.round(MathUtils.clamp(x - actor.getWidth() / 2, MARGIN, Math.max(MARGIN, right))),
+        actor.setPosition(Math.round(Math.max(MARGIN, Math.min(x - actor.getWidth() / 2, Math.max(MARGIN, right)))),
               Math.round(y));
     }
 }

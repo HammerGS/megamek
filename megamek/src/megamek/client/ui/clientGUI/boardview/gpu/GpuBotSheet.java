@@ -23,7 +23,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
 import megamek.client.bot.princess.BehaviorChange.Trait;
@@ -871,7 +870,7 @@ final class GpuBotSheet implements GpuHud.Component {
         pickingFor = id();
         pickFor = what;
         pickSeen = false;
-        pickAsked = TimeUtils.millis();
+        pickAsked = System.currentTimeMillis();
     }
 
     /** Ends the sheet's pick once it ends on the board, or when it never started (no board to pick on). */
@@ -881,7 +880,7 @@ final class GpuBotSheet implements GpuHud.Component {
         }
         if (pick != null) {
             pickSeen = true;
-        } else if (pickSeen || TimeUtils.timeSinceMillis(pickAsked) >= PICK_START_MILLIS) {
+        } else if (pickSeen || System.currentTimeMillis() - pickAsked >= PICK_START_MILLIS) {
             pickingFor = -1;
             pickSeen = false;
         }

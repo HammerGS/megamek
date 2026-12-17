@@ -8,7 +8,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -27,7 +26,7 @@ import megamek.logging.MMLogger;
  * <p>Built and used on the GL thread. {@link #inspect} makes the board on a worker, readies it on the EDT as the lobby
  * does, and shows it back on the GL thread.</p>
  */
-public final class GpuBoardInspection implements Disposable {
+public final class GpuBoardInspection {
     private static final MMLogger LOGGER = MMLogger.create(GpuBoardInspection.class);
     private final LobbyBoardPreview preview;
     private final Application app;
@@ -104,8 +103,7 @@ public final class GpuBoardInspection implements Disposable {
         preview.dispose();
     }
 
-    @Override
-    public void dispose() {
+        public void dispose() {
         disposed = true;
         close();
         worker.shutdownNow();

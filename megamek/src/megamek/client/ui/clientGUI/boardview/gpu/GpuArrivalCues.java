@@ -6,8 +6,6 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
@@ -92,7 +90,7 @@ final class GpuArrivalCues implements GpuHud.Component {
         float width = inputs.metrics().width();
         float height = inputs.metrics().height();
         boolean hidden = inputs.dialog() != null || state.overview || width <= 4 * EDGE || height <= 4 * EDGE;
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         int shown = 0;
         for (Cue cue : hidden ? List.<Cue>of() : cues) {
             Vector2 at = cue.at();
@@ -154,14 +152,14 @@ final class GpuArrivalCues implements GpuHud.Component {
             Vector2 direction = toward.nor();
             long age = now - arrival.start();
             // The arrow nudges toward the hex, to say "over there", without moving the plate.
-            float nudge = 3 * MathUtils.sin(age / 1000f * 7);
+            float nudge = 3 * (float) Math.sin(age / 1000f * 7);
             arrow.setPosition(edge.x - ARROW / 2 + direction.x * (nudge - ARROW / 2),
                   edge.y - ARROW / 2 + direction.y * (nudge - ARROW / 2));
             arrow.setRotation(direction.angleDeg() - 90);
             float extent = Math.abs(direction.x) * plate.getWidth() / 2 + Math.abs(direction.y) * plate.getHeight() / 2;
             Vector2 center = new Vector2(edge).mulAdd(direction, -(ARROW + GAP + extent));
-            plate.setPosition(MathUtils.clamp(center.x - plate.getWidth() / 2, GAP, width - GAP - plate.getWidth()),
-                  MathUtils.clamp(center.y - plate.getHeight() / 2, GAP, height - GAP - plate.getHeight()));
+            plate.setPosition(Math.max(GAP, Math.min(center.x - plate.getWidth() / 2, width - GAP - plate.getWidth())),
+                  Math.max(GAP, Math.min(center.y - plate.getHeight() / 2, height - GAP - plate.getHeight())));
             reveal(age);
         }
 
@@ -170,11 +168,11 @@ final class GpuArrivalCues implements GpuHud.Component {
             Arrival arrival = cue.arrival();
             name(arrival);
             long age = now - arrival.start();
-            float bob = 5 * MathUtils.sin(age / 1000f * 6);
+            float bob = 5 * (float) Math.sin(age / 1000f * 6);
             float tipY = Math.min(cue.at().y + ABOVE + bob, height - GAP - plate.getHeight() - GAP - ARROW);
             arrow.setRotation(180);
             arrow.setPosition(cue.at().x - ARROW / 2, tipY);
-            plate.setPosition(MathUtils.clamp(cue.at().x - plate.getWidth() / 2, GAP, width - GAP - plate.getWidth()),
+            plate.setPosition(Math.max(GAP, Math.min(cue.at().x - plate.getWidth() / 2, width - GAP - plate.getWidth())),
                   tipY + ARROW + GAP);
             reveal(age);
         }
@@ -190,7 +188,7 @@ final class GpuArrivalCues implements GpuHud.Component {
 
         private void reveal(long age) {
             float life = 1 - age / (float) GpuBattleView.ARRIVAL_NOTICE_MILLIS;
-            float alpha = MathUtils.clamp(Math.min(age / FADE_IN_MILLIS, life * 4), 0, 1);
+            float alpha = Math.clamp(Math.min(age / FADE_IN_MILLIS, life * 4), 0, 1);
             arrow.getColor().a = alpha;
             plate.getColor().a = alpha;
             arrow.setVisible(true);

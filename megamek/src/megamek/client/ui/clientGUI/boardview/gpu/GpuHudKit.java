@@ -14,7 +14,6 @@ import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.utils.Disposable;
 import megamek.MegaMek;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
@@ -50,7 +49,7 @@ import megamek.common.units.Entity;
  * unit lists' grouping and search, letter squares and heat bars, beside {@link #ui}, the toolkit's generic widgets. The
  * kit owns one atlas of the unit sprite masks its owner references and nothing else.
  */
-final class GpuHudKit implements Disposable {
+final class GpuHudKit {
     /** A friendly unit's sprite mask (.row .spr); an enemy's is CORAL. */
     static final Color FRIEND_SPRITE = Color.valueOf("E4EBE7");
     /**
@@ -366,8 +365,7 @@ final class GpuHudKit implements Disposable {
         return masks.sprite(pixels);
     }
 
-    @Override
-    public void dispose() {
+        public void dispose() {
         masks.dispose();
         whiteCopies.clear();
     }

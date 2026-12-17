@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
@@ -209,8 +208,8 @@ final class GpuIncomingCues implements GpuHud.Component {
             if (y < EDGE_INSET || y > height - EDGE_INSET - plate.getHeight()) {
                 y = at.y - plate.getHeight() / 2 + (at.y >= height / 2 ? -lift : lift);
             }
-            plate.setPosition(MathUtils.clamp(at.x - plate.getWidth() / 2, EDGE_INSET, width - EDGE_INSET - plate.getWidth()),
-                  MathUtils.clamp(y, EDGE_INSET, height - EDGE_INSET - plate.getHeight()));
+            plate.setPosition(Math.max(EDGE_INSET, Math.min(at.x - plate.getWidth() / 2, width - EDGE_INSET - plate.getWidth())),
+                  Math.max(EDGE_INSET, Math.min(y, height - EDGE_INSET - plate.getHeight())));
             plate.getColor().a = onScreen ? 1 : 0.8f;
             // Pinned marks stay over the side panels; a mark on its edge lies on the board, under its controls.
             Group layer = onScreen ? board : root;

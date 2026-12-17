@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
@@ -186,13 +185,13 @@ final class GpuRecordSheet implements GpuHud.Component {
         }
         if (ready) {
             forget(record);
-            deltas = deltas.next(previousRecord, record, TimeUtils.millis());
+            deltas = deltas.next(previousRecord, record, System.currentTimeMillis());
             previousRecord = record;
         }
         float width = inputs.metrics().grid() - SIDES;
         Density density = Density.of(width);
         root.setBackground(unit.side() == GpuBattleStatus.Side.ENEMY ? foePanel : friendPanel);
-        GpuUnitSheetTabs.Inputs tabInputs = tabs.inputs(inputs, unit, deltas.shown(TimeUtils.millis()));
+        GpuUnitSheetTabs.Inputs tabInputs = tabs.inputs(inputs, unit, deltas.shown(System.currentTimeMillis()));
         showTabRow(unit, ready ? record : GpuUnitRecord.Snapshot.EMPTY, density, width, inputs);
         showAlerts(unit, ready ? record : GpuUnitRecord.Snapshot.EMPTY, inputs);
         Shown next = new Shown(unit, ready ? record : null, state.sheetTab, width, state.selectedLocation,

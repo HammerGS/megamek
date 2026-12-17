@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -651,7 +650,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         float least = SPLIT_MIN / available;
         split.setMinSplitAmount(least); split.setMaxSplitAmount(1 - least);
         float natural = (contents.getPrefHeight() + 6) / available;
-        split.setSplitAmount(MathUtils.clamp(userSplit >= 0 ? userSplit : Math.min(natural, SPLIT_NATURAL), least, 1 - least));
+        split.setSplitAmount(Math.max(least, Math.min(userSplit >= 0 ? userSplit : Math.min(natural, SPLIT_NATURAL), 1 - least)));
     }
 
     private void layoutThemes() {

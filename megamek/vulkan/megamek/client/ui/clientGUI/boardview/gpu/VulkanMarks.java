@@ -10,7 +10,6 @@ import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Skin;
 import megamek.common.board.Coords;
@@ -199,7 +198,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
         lastTime = seconds;
         if (!notices.isEmpty()) {
             begin(arrivals);
-            BoardRipples.arrivals(scene, notices, scene.boardId(), TimeUtils.millis(), this);
+            BoardRipples.arrivals(scene, notices, scene.boardId(), System.currentTimeMillis(), this);
         } else if (arrivals.triangleCount() != 0) { arrivals.clear(); }
         if (!incoming.empty()) {
             incoming.advance(elapsed);

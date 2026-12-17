@@ -5,7 +5,6 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.List;
 
-import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiCursorCapture;
@@ -120,7 +119,7 @@ final class GpuMinimap implements GpuHud.Component {
     /** A straight line of the given width between two points. */
     private void line(Batch batch, Vector2 from, Vector2 to, float width) {
         float length = from.dst(to);
-        float angle = MathUtils.atan2(to.y - from.y, to.x - from.x) * MathUtils.radiansToDegrees;
+        float angle = (float) Math.toDegrees(Math.atan2(to.y - from.y, to.x - from.x));
         batch.draw(pixel, from.x, from.y - width / 2, 0, width / 2, length, width, 1, 1, angle);
     }
 
@@ -262,8 +261,8 @@ final class GpuMinimap implements GpuHud.Component {
                 float scale = scale(scene);
                 float worldX = (x - (getWidth() - BoardCamera.boardWidth(scene) * scale) / 2) / scale;
                 float worldY = (y - (getHeight() + BoardCamera.boardHeight(scene) * scale) / 2) / scale;
-                camera.center(new Vector3(MathUtils.clamp(worldX, 0, BoardCamera.boardWidth(scene)),
-                      MathUtils.clamp(worldY, -BoardCamera.boardHeight(scene), 0), camera.focus.z));
+                camera.center(new Vector3(Math.max(0, Math.min(worldX, BoardCamera.boardWidth(scene))),
+                      Math.max(-BoardCamera.boardHeight(scene), Math.min(worldY, 0)), camera.focus.z));
             }
         }
 
@@ -370,8 +369,8 @@ final class GpuMinimap implements GpuHud.Component {
          * the minimap does not show.
          */
         private void bake(BoardScene scene, int width, int height) {
-            width = MathUtils.clamp(width, 1, MAX_TEXELS);
-            height = MathUtils.clamp(height, 1, MAX_TEXELS);
+            width = Math.clamp(width, 1, MAX_TEXELS);
+            height = Math.clamp(height, 1, MAX_TEXELS);
             if (board != null && scene.tiles() == bakedTiles && width == baked.width() && height == baked.height()) {
                 return;
             }
