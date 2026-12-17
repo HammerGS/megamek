@@ -10,29 +10,30 @@ import megamek.client.ui.widgets.UiFont.Glyph;
 import megamek.client.ui.widgets.UiFont.Ink;
 
 /**
- * Glyphs grouped by atlas page. World labels put these same textured quads in their static meshes.
- * The HUD submits a copy placed on screen pixels, leaving the measured geometry untouched.
+ * Glyphs grouped by atlas page. World labels put the quads as measured in their static meshes. The HUD submits
+ * quads placed on screen pixels instead. Each kind is built only when it is asked for.
  */
 public final class GlyphQuads {
-    private static final int QUAD = 20;
-    private static final int PEN = 3;
+    private static final int QUAD = Batch.QUAD;
+    /** A glyph as measured: its line's origin, its pen from there, its baseline, packed colour and layout scale. */
+    private static final int PEN = 5;
 
     private static final class Page {
-        float[] vertices = new float[16 * QUAD];
+        float[] vertices = new float[0];
         int size;
         float[] placed = new float[0];
         int placedSize;
 
         void append(Ink ink, float origin, float pen, float baseline, float scale, float color) {
             if (size + QUAD > vertices.length) {
-                vertices = Arrays.copyOf(vertices, vertices.length * 2);
+                vertices = Arrays.copyOf(vertices, Math.max(16 * QUAD, vertices.length * 2));
             }
             size = quad(vertices, size, ink, origin, pen, baseline, scale, color);
         }
 
         void place(Ink ink, float pen, float baseline, float scale, float color) {
             if (placedSize + QUAD > placed.length) {
-                placed = Arrays.copyOf(placed, Math.max(vertices.length, placed.length * 2));
+                placed = Arrays.copyOf(placed, Math.max(16 * QUAD, placed.length * 2));
             }
             placedSize = quad(placed, placedSize, ink, pen, 0, baseline, scale, color);
         }
@@ -63,25 +64,42 @@ public final class GlyphQuads {
     private final UiFont font;
     private final List<Page> pages = new ArrayList<>();
     private final Matrix4 combined = new Matrix4();
-    // Each inked glyph's pen, baseline and colour as measured. The screen decides which of its masks to draw.
+    // Each inked glyph as measured. The screen decides which of its masks to draw.
     private Glyph[] glyphs = new Glyph[16];
     private float[] pens = new float[16 * PEN];
     private int count;
     private float units;
+    private boolean measured = true;
 
     public GlyphQuads(UiFont font) {
         this.font = font;
     }
 
     public int pageCount() { return pages.size(); }
-    public int floatCount(int page) { return pages.get(page).size; }
-    public float[] vertices(int page) { return pages.get(page).vertices; }
+    public int floatCount(int page) { return measured().get(page).size; }
+    public float[] vertices(int page) { return measured().get(page).vertices; }
 
     public void clear() {
         for (var page : pages) {
             page.size = 0;
         }
         count = 0;
+        measured = true;
+    }
+
+    /** The quads where the layout measured them. */
+    private List<Page> measured() {
+        if (!measured) {
+            measured = true;
+            for (var page : pages) {
+                page.size = 0;
+            }
+            for (int i = 0, at = 0; i < count; i++, at += PEN) {
+                Ink ink = glyphs[i].ink();
+                pages.get(ink.page()).append(ink, pens[at], pens[at + 1], pens[at + 2], pens[at + 4], pens[at + 3]);
+            }
+        }
+        return pages;
     }
 
     private Page page(int index) {
@@ -109,16 +127,20 @@ public final class GlyphQuads {
                 }
                 Ink ink = glyph.ink();
                 if (ink != null) {
-                    page(ink.page()).append(ink, x, pen, baseline, scale, packed);
+                    page(ink.page());
                     if (count == glyphs.length) {
                         glyphs = Arrays.copyOf(glyphs, count * 2);
                         pens = Arrays.copyOf(pens, count * 2 * PEN);
                     }
                     glyphs[count] = glyph;
-                    pens[count * PEN] = x + pen;
-                    pens[count * PEN + 1] = baseline;
-                    pens[count * PEN + 2] = packed;
+                    int at = count * PEN;
+                    pens[at] = x;
+                    pens[at + 1] = pen;
+                    pens[at + 2] = baseline;
+                    pens[at + 3] = packed;
+                    pens[at + 4] = scale;
                     count++;
+                    measured = false;
                 }
                 pen += line.step(i) * scale;
             }
@@ -135,6 +157,9 @@ public final class GlyphQuads {
         }
         if (placed) {
             place(batch.width() / 2f, batch.height() / 2f);
+        }
+        if (!placed) {
+            measured();
         }
         // A mask made while placing has to reach its page before the page is drawn.
         var textures = font.textures();
@@ -159,12 +184,12 @@ public final class GlyphQuads {
         for (var page : pages) {
             page.placedSize = 0;
         }
-        for (int i = 0; i < count; i++) {
-            int steps = Math.round((pens[i * PEN] * ax + bx) * UiFont.PHASES);
+        for (int i = 0, at = 0; i < count; i++, at += PEN) {
+            int steps = Math.round(((pens[at] + pens[at + 1]) * ax + bx) * UiFont.PHASES);
             int pixel = Math.floorDiv(steps, UiFont.PHASES);
             Ink ink = font.ink(glyphs[i], steps - pixel * UiFont.PHASES);
-            float baseline = (Math.round(pens[i * PEN + 1] * ay + by) - by) / ay;
-            page(ink.page()).place(ink, (pixel - bx) / ax, baseline, units, pens[i * PEN + 2]);
+            float baseline = (Math.round(pens[at + 2] * ay + by) - by) / ay;
+            page(ink.page()).place(ink, (pixel - bx) / ax, baseline, units, pens[at + 3]);
         }
     }
 }

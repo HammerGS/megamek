@@ -8,6 +8,9 @@ import com.badlogic.gdx.math.Matrix4;
  * renderer supplies its own. Positions are in the units of the transform, with y up.
  */
 public interface Batch {
+    /** The floats of a quad: four vertices, each x, y, packed colour, u, v. */
+    int QUAD = 20;
+
     void begin();
 
     void end();
