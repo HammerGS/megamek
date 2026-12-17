@@ -57,6 +57,7 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
     private Range bound = Range.NONE;
     private int selected = -1;
     private int hovered = -1;
+    private int lastClick = -1;
     private BiConsumer<T, Integer> onSelect = (item, index) -> { };
     private BiConsumer<T, Integer> onActivate = (item, index) -> { };
 
@@ -67,10 +68,13 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
      * @param binder    shows an item in a row made by {@code rowMaker}, setting all it shows, as rows are reused
      */
     public UiVirtualList(UiKit kit, float rowHeight, Supplier<Actor> rowMaker, BiConsumer<Actor, T> binder) {
+        this(kit.skin.get(UiTheme.TOKEN_ROW, TextButton.TextButtonStyle.class), rowHeight, rowMaker, binder);
+    }
+
+    UiVirtualList(TextButton.TextButtonStyle row, float rowHeight, Supplier<Actor> rowMaker, BiConsumer<Actor, T> binder) {
         this.rowMaker = rowMaker;
         this.binder = binder;
         this.rowHeight = rowHeight;
-        TextButton.TextButtonStyle row = kit.skin.get(UiTheme.TOKEN_ROW, TextButton.TextButtonStyle.class);
         hover = row.over;
         selectedWash = row.checked;
         setTransform(false);
@@ -88,11 +92,18 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
             public void clicked(InputEvent event, float x, float y) {
                 int index = indexAt(y);
                 if (index < 0) {
+                    lastClick = -1;
                     return;
                 }
+                if (lastClick != index) {
+                    setTapCount(1);
+                }
+                lastClick = index;
+                T item = items.get(index);
                 select(index, true);
-                if (getTapCount() >= 2) {
-                    onActivate.accept(items.get(index), index);
+                if (getTapCount() == 2 && lastClick == index) {
+                    setTapCount(0);
+                    onActivate.accept(item, index);
                 }
             }
 
@@ -167,6 +178,7 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
         items = List.copyOf(next);
         selected = (was == null) ? -1 : items.indexOf(was);
         hovered = -1;
+        lastClick = -1;
         bound = Range.NONE;
         invalidateHierarchy();
     }
@@ -245,7 +257,11 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
         return (cullingArea != null) ? cullingArea.height : getHeight();
     }
 
-    private int indexAt(float y) {
+    float rowHeight() {
+        return rowHeight;
+    }
+
+    int indexAt(float y) {
         int index = (int) Math.floor((getHeight() - y) / rowHeight);
         return (index >= 0) && (index < items.size()) ? index : -1;
     }
@@ -307,7 +323,7 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
         sync();
         float alpha = getColor().a * parentAlpha;
         batch.setColor(1, 1, 1, alpha);
-        if (bound.contains(hovered) && (hovered != selected)) {
+        if (hover != null && bound.contains(hovered) && (hovered != selected)) {
             hover.draw(batch, getX(), getY() + getHeight() - (hovered + 1) * rowHeight, getWidth(), rowHeight);
         }
         if (bound.contains(selected)) {

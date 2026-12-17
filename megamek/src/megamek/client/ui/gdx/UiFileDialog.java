@@ -21,14 +21,13 @@ import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.InputListener;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.ui.Container;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.utils.Array;
 
 /**
  * Reusable desktop file picker drawn entirely in the caller's Scene2D stage. Construct/show/close on the render
@@ -79,7 +78,8 @@ public final class UiFileDialog implements AutoCloseable {
     private final TextField location;
     private final TextField name;
     private final TextField search;
-    private final com.badlogic.gdx.scenes.scene2d.ui.List<FileDialogPaths.Entry> entries;
+    private final UiVirtualList<FileDialogPaths.Entry> entries;
+    private final UiTypeAhead typeAhead = new UiTypeAhead();
     private final ScrollPane scroll;
     private final Label status;
     private final UiTip statusTip;
@@ -97,9 +97,7 @@ public final class UiFileDialog implements AutoCloseable {
     private Actor previousScroll;
     private Future<Runnable> pending;
     private UiModal overwrite;
-    private boolean updating;
     private boolean disposed;
-    private Path lastClick;
 
     public UiFileDialog(UiKit ui) {
         this(ui, Preferences.userNodeForPackage(UiFileDialog.class));
@@ -142,34 +140,33 @@ public final class UiFileDialog implements AutoCloseable {
         body.add(navigation).padBottom(10).row();
         body.add(search).height(32).padBottom(10).row();
 
-        var style = new com.badlogic.gdx.scenes.scene2d.ui.List.ListStyle(ui.skin.getFont("hud-body"),
-              UiTheme.TEXT, UiTheme.TEXT, ui.skin.getDrawable("button-auto"));
-        entries = new com.badlogic.gdx.scenes.scene2d.ui.List<>(style) {
-            @Override public String toString(FileDialogPaths.Entry entry) { return entry.name() + (entry.directory() ? "/" : ""); }
-        };
-        entries.setName("file-entries");
-        entries.getSelection().setRequired(false);
-        entries.getSelection().setMultiple(false);
-        entries.setTypeToSelect(true);
-        // A typed/pasted filename replaces the list selection; programmatic list-to-name updates do not fire this.
-        UiKit.onChange(name, () -> entries.getSelection().clear());
-        scroll = ui.scrollList(entries);
-        scroll.setName("file-scroll");
-        UiKit.onChange(entries, () -> {
-            if (updating) { return; }
-            var selected = entries.getSelected();
-            if (selected != null && !selected.directory()) { name.setText(selected.name()); }
-            revealSelection();
+        var font = ui.skin.getFont("hud-body");
+        var selection = ui.skin.getDrawable("button-auto");
+        var row = new TextButton.TextButtonStyle(null, null, selection, font);
+        float height = font.getCapHeight() - 2 * font.getDescent() + selection.getTopHeight() + selection.getBottomHeight();
+        entries = new UiVirtualList<>(row, height, () -> {
+            Label label = new Label("", new Label.LabelStyle(font, UiTheme.TEXT));
+            label.setEllipsis(true);
+            return new Container<>(label).minWidth(0).fill().pad(selection.getTopHeight(), selection.getLeftWidth(),
+                  selection.getBottomHeight(), selection.getRightWidth());
+        }, (actor, entry) -> {
+            Label label = (Label) ((Container<?>) actor).getActor();
+            label.setText(entry.name() + (entry.directory() ? "/" : ""));
         });
-        entries.addListener(new ClickListener(Input.Buttons.LEFT) {
-            @Override public void clicked(InputEvent event, float x, float y) {
-                var selected = entries.getItemAt(y);
-                if (selected == null) { lastClick = null; setTapCount(0); return; }
-                if (!selected.path().equals(lastClick)) { setTapCount(1); }
-                else if (getTapCount() == 2) { setTapCount(0); activate(); }
-                lastClick = selected.path();
+        entries.setName("file-entries");
+        UiKit.onChange(name, () -> entries.select(-1, false));
+        entries.onSelect((entry, index) -> {
+            if (!entry.directory()) { name.setText(entry.name()); }
+        });
+        entries.onActivate((entry, index) -> activate());
+        entries.addListener(new InputListener() {
+            @Override public boolean keyTyped(InputEvent event, char character) {
+                return typeAhead.type(character, System.currentTimeMillis(), entries.items().size(),
+                      i -> entries.items().get(i).name(), i -> entries.select(i, true));
             }
         });
+        scroll = ui.scrollList(entries);
+        scroll.setName("file-scroll");
         places.top().left();
         places.defaults().growX().minWidth(0).padBottom(4);
         Table browser = new Table();
@@ -218,7 +215,7 @@ public final class UiFileDialog implements AutoCloseable {
         directory = null;
         history.clear(); historyAt = -1; listing = List.of();
         location.setText(""); name.setText(options.fileName()); search.setText("");
-        entries.clearItems(); places.clearChildren(); lastClick = null;
+        entries.setItems(List.of()); places.clearChildren();
         filterLabel.setText(options.filter().description());
         accept.setText(UiTheme.upper(UiKit.text(switch (options.mode()) {
             case OPEN -> "FileDialog.open";
@@ -316,35 +313,20 @@ public final class UiFileDialog implements AutoCloseable {
 
     private void filter() {
         if (entries == null) { return; }
-        Path selected = entries.getSelected() == null ? null : entries.getSelected().path();
         String query = FileDialogPaths.search(search.getText());
-        Array<FileDialogPaths.Entry> visible = new Array<>();
-        listing.stream().filter(entry -> options.mode() != Mode.FOLDER || entry.directory())
-              .filter(entry -> FileDialogPaths.search(entry.name()).contains(query)).forEach(visible::add);
-        updating = true;
+        var visible = listing.stream().filter(entry -> options.mode() != Mode.FOLDER || entry.directory())
+              .filter(entry -> FileDialogPaths.search(entry.name()).contains(query)).toList();
+        typeAhead.reset();
         entries.setItems(visible);
-        entries.getSelection().clear();
-        for (var entry : visible) { if (entry.path().equals(selected)) { entries.setSelected(entry); } }
-        updating = false;
         scroll.setScrollY(0);
-        lastClick = null;
         if (pending == null) {
             status.setColor(UiTheme.MUTED);
-            status.setText(UiKit.text(visible.isEmpty() ? "FileDialog.empty" : "FileDialog.count", visible.size));
-        }
-    }
-
-    private void revealSelection() {
-        int index = entries.getSelectedIndex();
-        if (index >= 0) {
-            scroll.layout();
-            float height = entries.getItemHeight();
-            scroll.scrollTo(0, entries.getHeight() - (index + 1) * height, 1, height);
+            status.setText(UiKit.text(visible.isEmpty() ? "FileDialog.empty" : "FileDialog.count", visible.size()));
         }
     }
 
     private void activate() {
-        var selected = entries.getSelected();
+        var selected = entries.selectedItem();
         if (selected == null) { return; }
         if (selected.directory()) { navigate(selected.path(), -1); }
         else { name.setText(selected.name()); submit(); }
@@ -352,7 +334,7 @@ public final class UiFileDialog implements AutoCloseable {
 
     private void submit() {
         if (directory == null || pending != null) { return; }
-        var selected = entries.getSelected();
+        var selected = entries.selectedItem();
         if (options.mode() == Mode.FOLDER) {
             finish(selected != null && selected.directory() ? selected.path() : directory);
             return;
@@ -423,7 +405,7 @@ public final class UiFileDialog implements AutoCloseable {
             } else if (stage.getKeyboardFocus() == location) { go(); }
             else if (stage.getKeyboardFocus() == search) {
                 stage.setKeyboardFocus(entries);
-                if (entries.getSelected() == null && entries.getItems().size > 0) { entries.setSelectedIndex(0); }
+                if (entries.selectedItem() == null && !entries.items().isEmpty()) { entries.select(0, true); }
                 activate();
             }
             else if (stage.getKeyboardFocus() == entries) { activate(); }
@@ -432,15 +414,7 @@ public final class UiFileDialog implements AutoCloseable {
         }
         if (key == Input.Keys.DOWN && stage.getKeyboardFocus() == search) {
             stage.setKeyboardFocus(entries);
-            if (entries.getItems().size > 0) { entries.setSelectedIndex(0); }
-            return true;
-        }
-        if ((key == Input.Keys.PAGE_UP || key == Input.Keys.PAGE_DOWN) && stage.getKeyboardFocus() == entries) {
-            if (entries.getItems().notEmpty()) {
-                int step = Math.max(1, (int) (scroll.getHeight() / entries.getItemHeight()) - 1);
-                int index = entries.getSelectedIndex() + (key == Input.Keys.PAGE_UP ? -step : step);
-                entries.setSelectedIndex(Math.max(0, Math.min(entries.getItems().size - 1, index)));
-            }
+            if (!entries.items().isEmpty()) { entries.select(0, true); }
             return true;
         }
         return false;
@@ -463,7 +437,7 @@ public final class UiFileDialog implements AutoCloseable {
         if (pending == null || !pending.isDone()) { return; }
         Future<Runnable> completed = pending;
         pending = null;
-        status.setText(UiKit.text(entries.getItems().isEmpty() ? "FileDialog.empty" : "FileDialog.count", entries.getItems().size));
+        status.setText(UiKit.text(entries.items().isEmpty() ? "FileDialog.empty" : "FileDialog.count", entries.items().size()));
         statusTip.setText("");
         try { completed.get().run(); }
         catch (Exception failure) { error(failure); }

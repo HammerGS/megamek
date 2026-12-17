@@ -58,7 +58,7 @@ class UiFileDialogSmokeTest {
                 key(ui.stage, Input.Keys.ENTER);
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
                 assertEquals(folder.toString(), preferences.get("boards", ""));
-                assertEquals(2, list(ui.stage).getItems().size);
+                assertEquals(2, list(ui.stage).items().size());
                 ui.draw();
                 ui.capture("file-picker-open").dispose();
 
@@ -71,9 +71,9 @@ class UiFileDialogSmokeTest {
                 assertEquals(0, callbacks.get());
 
                 field(ui.stage, "file-search").setText("東京");
-                assertEquals(1, list(ui.stage).getItems().size);
+                assertEquals(1, list(ui.stage).items().size());
                 ui.stage.setKeyboardFocus(list(ui.stage));
-                list(ui.stage).setSelectedIndex(0);
+                list(ui.stage).select(0, true);
                 key(ui.stage, Input.Keys.ENTER);
                 await(ui.stage, () -> !picker.isOpen());
                 assertEquals(map, result.get());
@@ -184,10 +184,10 @@ class UiFileDialogSmokeTest {
             try (UiFileDialog picker = new UiFileDialog(ui.kit, new MemoryPreferences())) {
                 picker.show(ui.stage, options(UiFileDialog.Mode.OPEN, "open"), result::set);
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
-                list(ui.stage).setSelectedIndex(1);
+                list(ui.stage).select(1, true);
                 assertEquals(existing.getFileName().toString(), field(ui.stage, "file-name").getText());
                 ui.stage.setKeyboardFocus(list(ui.stage));
-                list(ui.stage).setSelectedIndex(0);
+                list(ui.stage).select(0, true);
                 typedKey(ui.stage, Input.Keys.TAB, '\t'); // File name.
                 typedKey(ui.stage, Input.Keys.TAB, '\t'); // Cancel.
                 typedKey(ui.stage, Input.Keys.TAB, '\t'); // Open.
@@ -202,7 +202,7 @@ class UiFileDialogSmokeTest {
                 picker.show(ui.stage, options(UiFileDialog.Mode.SAVE, "save"), result::set);
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
                 field(ui.stage, "file-name").setText("draft");
-                list(ui.stage).setSelectedIndex(0);
+                list(ui.stage).select(0, true);
                 ui.stage.setKeyboardFocus(button(ui.stage, "file-accept"));
                 key(ui.stage, Input.Keys.ENTER);
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
@@ -210,11 +210,11 @@ class UiFileDialogSmokeTest {
                 assertEquals("draft", field(ui.stage, "file-name").getText(), "Navigation preserves the suggested save name");
                 button(ui.stage, "file-up").fire(new ChangeEvent());
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
-                list(ui.stage).setSelectedIndex(0);
+                list(ui.stage).select(0, true);
                 ui.stage.setKeyboardFocus(field(ui.stage, "file-name"));
                 field(ui.stage, "file-name").selectAll();
                 ui.stage.keyTyped('n');
-                assertNull(list(ui.stage).getSelected(), "An explicit filename edit replaces the folder selection");
+                assertNull(list(ui.stage).selectedItem(), "An explicit filename edit replaces the folder selection");
                 ui.stage.setKeyboardFocus(button(ui.stage, "file-accept"));
                 key(ui.stage, Input.Keys.ENTER);
                 await(ui.stage, () -> !picker.isOpen());
@@ -236,8 +236,8 @@ class UiFileDialogSmokeTest {
                 }
                 ui.draw();
                 var rows = list(ui.stage);
-                assertNull(rows.getItemAt(1));
-                click(ui.stage, rows, 30, rows.getHeight() - rows.getItemHeight() / 2);
+                assertEquals(-1, rows.indexAt(1));
+                click(ui.stage, rows, 30, rows.getHeight() - rows.rowHeight() / 2);
                 click(ui.stage, rows, 30, 1); // Blank space must also start a new click sequence.
                 doubleClickFirstEntry(ui.stage);
                 await(ui.stage, () -> !button(ui.stage, "file-accept").isDisabled());
@@ -257,7 +257,7 @@ class UiFileDialogSmokeTest {
 
     private static TextField field(Stage stage, String name) { return stage.getRoot().findActor(name); }
     private static UiButton button(Stage stage, String name) { return stage.getRoot().findActor(name); }
-    private static com.badlogic.gdx.scenes.scene2d.ui.List<?> list(Stage stage) { return stage.getRoot().findActor("file-entries"); }
+    private static UiVirtualList<?> list(Stage stage) { return stage.getRoot().findActor("file-entries"); }
     private static void key(Stage stage, int key) { stage.keyDown(key); stage.keyUp(key); }
 
     private static void typedKey(Stage stage, int key, char character) {
@@ -267,7 +267,7 @@ class UiFileDialogSmokeTest {
     private static void doubleClickFirstEntry(Stage stage) {
         var list = list(stage);
         for (int count = 0; count < 2; count++) {
-            click(stage, list, 30, list.getHeight() - list.getItemHeight() / 2);
+            click(stage, list, 30, list.getHeight() - list.rowHeight() / 2);
         }
     }
 

@@ -97,7 +97,7 @@ class UiPickListSmokeTest {
             assertTrue(list.typeAhead('m', 200));
             assertTrue(list.typeAhead('p', 300));
             assertEquals(2, list.active(), "the prefix grows while keys come quickly");
-            assertTrue(list.typeAhead('r', 300 + UiListPopup.TYPE_AHEAD_MS + 1));
+            assertTrue(list.typeAhead('r', 300 + UiTypeAhead.PAUSE_MS + 1));
             assertEquals(3, list.active(), "a pause starts a new prefix");
             assertFalse(list.typeAhead(' ', 5000), "a space alone is not a prefix");
             assertFalse(list.typeAhead('\n', 5000));
