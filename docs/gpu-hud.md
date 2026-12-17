@@ -881,9 +881,10 @@ A scale change rebuilds screen masks while preserving layout metrics. Retained l
 World labels use the same layout with their own mipmapped pages.
 
 Key and mouse button codes and the alignment flags are MegaMek's (`Keys`, `Buttons`, `Align`). The OpenGL
-fallback's LWJGL3 input delivers the same key and button values, which `KeysTest` checks, and the Vulkan window maps GLFW keys onto them. A stage reaches its window
-through `Host`: held keys, the clipboard and the pointer shape (`Cursor`). `VulkanHudServices` implements it for
-the Vulkan window and `GdxHost` for the OpenGL fallback. `GpuHost.host()` hands a new stage the window in front.
+fallback's LWJGL3 input delivers the same key and button values, which `KeysTest` checks, and the Vulkan window
+maps GLFW keys onto them. A stage reaches its window through `Host`: held keys, the clipboard and the pointer
+shape (`Cursor`). `VulkanHudServices` implements it for the Vulkan window and `GdxHost` for the OpenGL fallback.
+`GpuHost.host()` hands a new stage the window in front.
 A stage owns its size, scale and projection (`Stage.resize(width, height, unitsPerPixel)`) and always covers its
 window. OpenGL code that drew offscreen restores the window's viewport with `GpuHost.windowViewport(stage)`.
 
