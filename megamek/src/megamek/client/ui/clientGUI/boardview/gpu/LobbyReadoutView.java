@@ -161,7 +161,6 @@ final class LobbyReadoutView {
         TextureRegionDrawable drawable = null;
         if (dossier.sprite() != null) {
             Texture texture = GpuStartScreen.texture(dossier.sprite(), true);
-            texture.setFilter(Texture.Filter.MIPMAP);
             textures.add(texture);
             drawable = new TextureRegionDrawable(texture);
         }
@@ -220,7 +219,6 @@ final class LobbyReadoutView {
         }
         return cards.computeIfAbsent(dossier, each -> {
             Texture texture = GpuStartScreen.texture(each.card(), true);
-            texture.setFilter(Texture.Filter.MIPMAP);
             return texture;
         });
     }

@@ -642,8 +642,7 @@ final class GpuBoardLabels implements GpuHud.Component {
 
     private static Texture ramp() {
         ByteBuffer pixels = ByteBuffer.allocateDirect(8).putInt(0xFFFFFF00).putInt(0xFFFFFFFF);
-        Texture texture = UiPixels.rgba(2, 1, pixels.flip(), false);
-        texture.setFilter(Texture.Filter.LINEAR);
+        Texture texture = UiPixels.rgba(2, 1, pixels.flip(), Texture.Filter.LINEAR);
         return texture;
     }
 
@@ -657,8 +656,7 @@ final class GpuBoardLabels implements GpuHud.Component {
                 pixels.putInt(0xFFFFFF00 | Math.round(coverage * 255));
             }
         }
-        Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
-        texture.setFilter(Texture.Filter.LINEAR);
+        Texture texture = UiPixels.rgba(size, size, pixels.flip(), Texture.Filter.LINEAR);
         return texture;
     }
 

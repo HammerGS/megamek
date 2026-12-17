@@ -105,7 +105,6 @@ final class LobbyPlayerSettingsView {
         header.left();
         if (camo != null) {
             camoTexture = GpuStartScreen.texture(camo, true);
-            camoTexture.setFilter(Texture.Filter.MIPMAP);
             header.add(new Image(new TextureRegionDrawable(camoTexture), Scaling.fit)).size(size("icon.lg") * 1.5f)
                   .padRight(space("md"));
         }

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.widgets.Texture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,15 +26,14 @@ class GpuTexturesTest {
         final List<int[]> changed = new ArrayList<>();
 
         @Override
-        public UiPixels.Page page(int width, int height, UiPixels.Format format, ByteBuffer pixels, int levels,
-              int anisotropy, boolean kept) {
+        public UiPixels.Page page(int width, int height, UiPixels.Format format, ByteBuffer pixels, Texture.Filter filter,
+              int levels, int anisotropy, boolean kept) {
             assertTrue(kept, "an atlas page keeps its pixels for later edits");
             made.add(pixels);
             return new UiPixels.Page() {
                 @Override public int getWidth() { return width; }
                 @Override public int getHeight() { return height; }
-                @Override public Filter getFilter() { return Filter.LINEAR; }
-                @Override public void setFilter(Filter filter) { }
+                @Override public Filter getFilter() { return filter; }
                 @Override public void changed(int top, int rows) { changed.add(new int[] { top, rows }); }
                 @Override public void dispose() { }
             };

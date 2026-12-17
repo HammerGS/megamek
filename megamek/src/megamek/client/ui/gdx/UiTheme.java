@@ -301,7 +301,7 @@ public final class UiTheme implements Disposable {
     /** Builds the theme from the shipped faces in {@code fonts} (MegaMek's fonts directory), on the GL thread. */
     public UiTheme(File fonts) {
         faces = new HudFonts(fonts);
-        skin.add("white", UiPixels.rgba(1, 1, ByteBuffer.allocateDirect(4).putInt(0, 0xFFFFFFFF), false));
+        skin.add("white", UiPixels.rgba(1, 1, ByteBuffer.allocateDirect(4).putInt(0, 0xFFFFFFFF), Texture.Filter.NEAREST));
         for (HudFont hud : HUD_FONTS) {
             UiFont face = font(hud.name(), hud.face().path, hud.size(), hud.tracking(), 0, hudGlyphs);
             skin.add(hud.name(), new Label.LabelStyle(face, hud.color()));
@@ -1955,8 +1955,7 @@ public final class UiTheme implements Disposable {
                 pixels.putInt(Color.rgba8888(pixel));
             }
         }
-        Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
-        texture.setFilter(Texture.Filter.LINEAR);
+        Texture texture = UiPixels.rgba(size, size, pixels.flip(), Texture.Filter.LINEAR);
         add(name + "-texture", texture, Texture.class);
         NinePatchDrawable drawable = new NinePatchDrawable(texture, split, .5f);
         drawable.setTopHeight(vertical);
@@ -2001,8 +2000,7 @@ public final class UiTheme implements Disposable {
                 pixels.putInt(Color.rgba8888(0, 0, 0, alpha * (1 - across * across * (3 - 2 * across))));
             }
         }
-        Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
-        texture.setFilter(Texture.Filter.LINEAR);
+        Texture texture = UiPixels.rgba(size, size, pixels.flip(), Texture.Filter.LINEAR);
         add(name + "-texture", texture, Texture.class);
         add(name, pad(new NinePatchDrawable(texture, split, .5f), blur, blur), Drawable.class);
     }
@@ -2090,8 +2088,7 @@ public final class UiTheme implements Disposable {
                 }
             }
         }
-        Texture texture = UiPixels.rgba(width, height, sheet, true);
-        texture.setFilter(Texture.Filter.MIPMAP);
+        Texture texture = UiPixels.rgba(width, height, sheet, Texture.Filter.MIPMAP);
         skin.add("icon-texture", texture);
         for (int i = 0; i < names.size(); i++) {
             TextureRegion region = new TextureRegion(texture, i % columns * ICON_CELL + margin,
@@ -2112,7 +2109,6 @@ public final class UiTheme implements Disposable {
             throw new IllegalStateException("The skin already has the icon-" + name);
         }
         Texture texture = add("icon-" + name + "-texture", iconCell(HudFonts.Mask.fromImage(file)), Texture.class);
-        texture.setFilter(Texture.Filter.MIPMAP);
         int margin = (ICON_CELL - ICON_SIZE) / 2;
         add("icon-" + name, new TextureRegionDrawable(new TextureRegion(texture, margin, margin, ICON_SIZE,
               ICON_SIZE)), Drawable.class);
@@ -2147,7 +2143,7 @@ public final class UiTheme implements Disposable {
                 cell.putInt(Color.rgba8888(1, 1, 1, alpha / (255 * step * step)));
             }
         }
-        return UiPixels.rgba(ICON_CELL, ICON_CELL, cell.flip(), true);
+        return UiPixels.rgba(ICON_CELL, ICON_CELL, cell.flip(), Texture.Filter.MIPMAP);
     }
 
     /**
@@ -2339,7 +2335,7 @@ public final class UiTheme implements Disposable {
             return false;
         }
 
-        /** One step of the build: a font's new data, then one of the glyphs it has drawn. */
+        /** One step of the build: a font's new data, then one of the glyphs it has drawn, with its masks. */
         private void build() {
             ThemeFont each = fonts.get(font);
             HudRaster raster = rasters.get(each);
@@ -2528,9 +2524,7 @@ public final class UiTheme implements Disposable {
                 var page = pages.get(i);
                 if (!page.dirty) { continue; }
                 if (i == textures.size()) {
-                    var texture = UiPixels.coverage(SIZE, SIZE, page.coverage, world);
-                    textures.add(texture);
-                    texture.setFilter(world ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR);
+                    textures.add(UiPixels.coverage(SIZE, SIZE, page.coverage, world));
                 } else {
                     textures.get(i).changed(page.top, page.bottom - page.top);
                 }

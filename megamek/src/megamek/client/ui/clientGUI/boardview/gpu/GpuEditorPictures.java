@@ -67,9 +67,8 @@ final class GpuEditorPictures {
             next.remove();
             try {
                 MaterialPixels image = entry.getValue().get();
-                Texture picture = UiPixels.rgba(image.width(), image.height(), GpuTextures.rgba(image), false);
-                picture.setFilter(Texture.Filter.LINEAR);
-                pictures.put(entry.getKey(), picture);
+                pictures.put(entry.getKey(), UiPixels.rgba(image.width(), image.height(), GpuTextures.rgba(image),
+                      Texture.Filter.LINEAR));
             } catch (ExecutionException failure) {
                 failed.accept(entry.getKey(), failure);
             } catch (InterruptedException failure) {

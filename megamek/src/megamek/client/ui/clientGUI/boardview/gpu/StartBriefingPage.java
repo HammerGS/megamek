@@ -363,7 +363,6 @@ final class StartBriefingPage {
                 return;
             }
             Texture texture = GpuStartScreen.texture(image, true);
-            texture.setFilter(Texture.Filter.MIPMAP);
             frame.setMap(texture);
         });
     }

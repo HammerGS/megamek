@@ -265,7 +265,7 @@ final class GpuBoardSkin implements Disposable {
                 stripes.putInt((x + y) % 6 < 3 ? 0xFFFFFFF2 : 0xFFFFFF4D);
             }
         }
-        Texture hatch = UiPixels.rgba(6, 6, stripes.flip(), false);
+        Texture hatch = UiPixels.rgba(6, 6, stripes.flip(), Texture.Filter.NEAREST);
         theme.add("hatch-texture", hatch, Texture.class);
         theme.add("hatch", new TiledDrawable(new TextureRegion(hatch)).tint(AMBER), Drawable.class);
     }

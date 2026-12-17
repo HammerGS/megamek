@@ -167,7 +167,6 @@ final class LobbyPortraitView {
             return;
         }
         previewTexture = GpuStartScreen.texture(image, true);
-        previewTexture.setFilter(Texture.Filter.MIPMAP);
         preview.setDrawable(new TextureRegionDrawable(previewTexture));
     }
 

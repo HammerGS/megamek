@@ -304,7 +304,6 @@ final class LobbyCamoView {
         previews.clearChildren();
         for (BufferedImage image : images) {
             Texture texture = GpuStartScreen.texture(image, true);
-            texture.setFilter(Texture.Filter.MIPMAP);
             previewTextures.add(texture);
             Image picture = new Image(new TextureRegionDrawable(texture), Scaling.fit);
             previews.add(picture).size(PREVIEW).padRight(space("sm"));

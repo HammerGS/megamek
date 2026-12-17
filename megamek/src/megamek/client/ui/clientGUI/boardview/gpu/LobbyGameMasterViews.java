@@ -531,7 +531,7 @@ final class LobbyGameMasterViews {
             if (image == null) {
                 previewCell.add(noPreview).left();
             } else {
-                shown[0] = GpuStartScreen.texture(image, true);
+                shown[0] = GpuStartScreen.texture(image, false);
                 preview.setDrawable(new TextureRegionDrawable(shown[0]));
                 previewCell.add(preview).size(image.getWidth(), image.getHeight()).left();
             }

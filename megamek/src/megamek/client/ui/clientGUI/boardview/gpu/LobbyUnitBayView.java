@@ -229,7 +229,6 @@ final class LobbyUnitBayView {
         Table stack = new Table();
         for (int i = 0; i < Math.min(STACKED, sprites.size()); i++) {
             Texture texture = GpuStartScreen.texture(sprites.get(i), true);
-            texture.setFilter(Texture.Filter.MIPMAP);
             textures.add(texture);
             Image image = new Image(new TextureRegionDrawable(texture), Scaling.fit);
             float shown = (i == 0) ? spriteSize : spriteSize * .75f;
@@ -1195,7 +1194,6 @@ final class LobbyUnitBayView {
             return;
         }
         Texture texture = GpuStartScreen.texture(picture, true);
-        texture.setFilter(Texture.Filter.MIPMAP);
         textures.add(texture);
         image.setDrawable(new TextureRegionDrawable(texture));
     }

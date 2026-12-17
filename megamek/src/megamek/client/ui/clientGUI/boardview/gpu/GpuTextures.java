@@ -341,7 +341,6 @@ final class GpuTextures<K> implements Disposable {
             Page page = atlas.pages.get(i);
             // Two smaller copies keep the sampling footprint inside the artwork margin and duplicated atlas border.
             page.texture = UiPixels.page(atlas.width, atlas.height, page.rgba, mipmaps ? 2 : 0, sceneColors);
-            page.texture.setFilter(mipmaps ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR);
         }
         added.forEach((pixels, at) -> {
             Page page = atlas.pages.get(at.page());
@@ -365,10 +364,8 @@ final class GpuTextures<K> implements Disposable {
     /** Dialog and trace images use trilinear filtering. The persistent trace keeps its pixels for context reloads. */
     static Texture picture(MaterialPixels image, boolean managed) {
         ByteBuffer pixels = rgba(image);
-        Texture texture = managed ? UiPixels.page(image.width(), image.height(), pixels, UiPixels.ALL_LEVELS, false)
-              : UiPixels.rgba(image.width(), image.height(), pixels, true);
-        texture.setFilter(Texture.Filter.MIPMAP);
-        return texture;
+        return managed ? UiPixels.page(image.width(), image.height(), pixels, UiPixels.ALL_LEVELS, false)
+              : UiPixels.rgba(image.width(), image.height(), pixels, Texture.Filter.MIPMAP);
     }
 
     /** A decoded UI image as tightly packed RGBA. */

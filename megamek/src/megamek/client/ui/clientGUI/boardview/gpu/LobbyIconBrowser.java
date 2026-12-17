@@ -297,7 +297,6 @@ final class LobbyIconBrowser<T extends AbstractIcon> {
             return;
         }
         Texture texture = GpuStartScreen.texture(image, true);
-        texture.setFilter(Texture.Filter.MIPMAP);
         Texture old = thumbnails.put(key, texture);
         if (old != null) {
             old.dispose();

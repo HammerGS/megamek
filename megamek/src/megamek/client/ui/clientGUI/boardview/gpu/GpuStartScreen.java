@@ -278,7 +278,6 @@ final class GpuStartScreen extends ApplicationAdapter {
         BufferedImage logoImage = content.logo();
         if (logoImage != null) {
             logoTexture = texture(logoImage, true);
-            logoTexture.setFilter(Texture.Filter.MIPMAP);
             logo = new Image(logoTexture);
             stage.addActor(logo);
         }
@@ -1432,9 +1431,7 @@ final class GpuStartScreen extends ApplicationAdapter {
             image.getRGB(0, y, width, 1, row, 0, width);
             for (int argb : row) { pixels.putInt(Integer.rotateLeft(argb, 8)); }
         }
-        Texture texture = UiPixels.rgba(width, height, pixels.flip(), mipMaps);
-        texture.setFilter(Texture.Filter.LINEAR);
-        return texture;
+        return UiPixels.rgba(width, height, pixels.flip(), mipMaps ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR);
     }
 
     private static Path2D hexPath(double cx, double cy, double r) {

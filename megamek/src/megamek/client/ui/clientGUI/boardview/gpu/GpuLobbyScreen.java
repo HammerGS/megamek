@@ -853,7 +853,6 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             return;
         }
         Texture texture = GpuStartScreen.texture(image, true);
-        texture.setFilter(Texture.Filter.MIPMAP);
         String key = LobbyRequisition.spriteKey(unit, camouflage);
         TextureRegionDrawable old = requisitionSprites.put(key, new TextureRegionDrawable(texture));
         if (old != null) {
@@ -921,7 +920,6 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             return;
         }
         mapTexture = GpuStartScreen.texture(image, true);
-        mapTexture.setFilter(Texture.Filter.MIPMAP);
         float aspect = Math.clamp((float) image.getHeight() / image.getWidth(), .4f, 1f);
         battlefield.map(new TextureRegionDrawable(mapTexture), aspect, false);
     }
@@ -945,7 +943,6 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         images.forEach((key, image) -> {
             // Mipmapped and linear, as the cards draw the sprites smaller than the tiles
             Texture texture = GpuStartScreen.texture(image, true);
-            texture.setFilter(Texture.Filter.MIPMAP);
             Texture old = spriteTextures.put(key, texture);
             if (old != null) {
                 old.dispose();
@@ -972,7 +969,6 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         }
         images.forEach((key, image) -> {
             Texture texture = GpuStartScreen.texture(image, true);
-            texture.setFilter(Texture.Filter.MIPMAP);
             Texture old = camoTextures.put(key, texture);
             if (old != null) {
                 old.dispose();

@@ -1197,7 +1197,6 @@ final class LobbyMapSetupView {
         }
         if (image != null) {
             Texture texture = GpuStartScreen.texture(image, true);
-            texture.setFilter(Texture.Filter.MIPMAP);
             textures.put(key, texture);
             drawables.put(key, new TextureRegionDrawable(texture));
         }

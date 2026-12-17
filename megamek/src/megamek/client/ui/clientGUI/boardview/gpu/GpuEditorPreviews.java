@@ -20,8 +20,7 @@ interface GpuEditorPreviews extends Disposable {
 
     default Texture texture(String id, byte[] rgba, int width, int height) {
         ByteBuffer pixels = ByteBuffer.allocateDirect(rgba.length).put(rgba).flip();
-        var texture = UiPixels.rgba(width, height, pixels, false);
-        texture.setFilter(Texture.Filter.LINEAR);
+        var texture = UiPixels.rgba(width, height, pixels, Texture.Filter.LINEAR);
         if (id != null) { cache(id, rgba, width, height); }
         return texture;
     }

@@ -404,8 +404,7 @@ final class GpuMinimap implements GpuHud.Component {
             if (board != null) {
                 board.dispose();
             }
-            board = UiPixels.rgba(width, height, image, false);
-            board.setFilter(Texture.Filter.LINEAR);
+            board = UiPixels.rgba(width, height, image, Texture.Filter.LINEAR);
         }
 
         void dispose() {

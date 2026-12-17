@@ -35,12 +35,13 @@ public final class UiPixels {
     /** A renderer's own pages. */
     public interface Maker {
         /**
-         * @param levels     the smaller copies a sample may use, 0 for none
+         * @param levels     the smaller copies a {@link Texture.Filter#MIPMAP} sample may use, 0 with other filters
          * @param anisotropy the most texels a slanted sample may span, 1 for a plain one
          * @param kept       whether {@code pixels} stay with the caller as the page's content until it is disposed.
          *                   Pixels that are not kept may be released as soon as this returns.
          */
-        Page page(int width, int height, Format format, ByteBuffer pixels, int levels, int anisotropy, boolean kept);
+        Page page(int width, int height, Format format, ByteBuffer pixels, Texture.Filter filter, int levels,
+              int anisotropy, boolean kept);
     }
 
     private static Maker maker = GdxTexture::page;
@@ -52,14 +53,19 @@ public final class UiPixels {
         maker = own == null ? GdxTexture::page : own;
     }
 
-    /** A single upload. Its filter starts as the nearest texel. */
-    public static Texture rgba(int width, int height, ByteBuffer pixels, boolean mipmaps) {
-        return maker.page(width, height, Format.RGBA, pixels, mipmaps ? ALL_LEVELS : 0, 1, false);
+    /** A single upload. A {@link Texture.Filter#MIPMAP} page gets every smaller copy. */
+    public static Texture rgba(int width, int height, ByteBuffer pixels, Texture.Filter filter) {
+        return maker.page(width, height, Format.RGBA, pixels, filter, filter == Texture.Filter.MIPMAP ? ALL_LEVELS : 0,
+              1, false);
     }
 
-    /** A page of kept pixels. Only scene artwork has sRGB-encoded colour channels. */
+    /**
+     * A page of kept pixels, sampled smoothly, through {@code levels} smaller copies when it has any. Only scene
+     * artwork has sRGB-encoded colour channels.
+     */
     public static Page page(int width, int height, ByteBuffer pixels, int levels, boolean sceneColors) {
-        return maker.page(width, height, sceneColors ? Format.SCENE : Format.RGBA, pixels, levels, 1, true);
+        return maker.page(width, height, sceneColors ? Format.SCENE : Format.RGBA, pixels,
+              levels > 0 ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR, levels, 1, true);
     }
 
     /**
@@ -67,6 +73,7 @@ public final class UiPixels {
      * smaller copies: deeper ones would average unrelated glyphs together across even their wider margins.
      */
     static Page coverage(int width, int height, ByteBuffer pixels, boolean boardText) {
-        return maker.page(width, height, Format.COVERAGE, pixels, boardText ? 3 : 0, boardText ? 8 : 1, true);
+        return maker.page(width, height, Format.COVERAGE, pixels,
+              boardText ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR, boardText ? 3 : 0, boardText ? 8 : 1, true);
     }
 }

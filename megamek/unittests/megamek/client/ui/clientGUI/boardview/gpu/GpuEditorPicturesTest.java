@@ -29,13 +29,13 @@ class GpuEditorPicturesTest {
 
     @BeforeEach
     void install() {
-        UiPixels.maker((width, height, format, pixels, levels, anisotropy, kept) -> {
+        UiPixels.maker((width, height, format, pixels, filter, levels, anisotropy, kept) -> {
+            assertEquals(Texture.Filter.LINEAR, filter);
             made.add(new int[] { width, height, pixels.getInt(pixels.position()), levels });
             return new UiPixels.Page() {
                 @Override public int getWidth() { return width; }
                 @Override public int getHeight() { return height; }
-                @Override public Filter getFilter() { return Filter.LINEAR; }
-                @Override public void setFilter(Filter filter) { }
+                @Override public Filter getFilter() { return filter; }
                 @Override public void changed(int top, int rows) { }
                 @Override public void dispose() { disposed++; }
             };

@@ -94,7 +94,6 @@ final class GpuUnitSprites {
             return;
         }
         Texture texture = GpuStartScreen.texture(image, true);
-        texture.setFilter(Texture.Filter.MIPMAP);
         TextureRegionDrawable old = sprites.put(key, new TextureRegionDrawable(texture));
         if (old != null) {
             old.getRegion().getTexture().dispose();
