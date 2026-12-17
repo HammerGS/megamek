@@ -38,6 +38,10 @@ class StageTest {
         @Override public int pixelHeight() { return 0; }
         @Override public float contentScale() { return 1; }
         @Override public float delta() { return 0; }
+        @Override public int framesPerSecond() { return 0; }
+        @Override public void frameCap(int framesPerSecond) { }
+        @Override public void resize(int width, int height) { }
+        @Override public void exit() { }
         @Override public int pointerX() { return 0; }
         @Override public int pointerY() { return 0; }
         @Override public boolean buttonPressed(int button) { return false; }

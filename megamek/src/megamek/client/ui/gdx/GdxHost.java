@@ -89,6 +89,30 @@ public final class GdxHost implements Host, UiCursorCapture.Desktop {
     }
 
     @Override
+    public int framesPerSecond() {
+        return Gdx.graphics == null ? 0 : Gdx.graphics.getFramesPerSecond();
+    }
+
+    @Override
+    public void frameCap(int framesPerSecond) {
+        Gdx.graphics.setForegroundFPS(framesPerSecond);
+    }
+
+    /** A maximized or minimized window is restored first, so that it takes the size. */
+    @Override
+    public void resize(int width, int height) {
+        if (Gdx.graphics instanceof Lwjgl3Graphics graphics && graphics.getWindow() != null) {
+            graphics.getWindow().restoreWindow();
+        }
+        Gdx.graphics.setWindowedMode(width, height);
+    }
+
+    @Override
+    public void exit() {
+        Gdx.app.exit();
+    }
+
+    @Override
     public int pointerX() {
         return Gdx.input == null ? 0 : Gdx.input.getX();
     }

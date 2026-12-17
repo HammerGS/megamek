@@ -27,7 +27,6 @@ import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Pixmap;
 import megamek.MMConstants;
 import megamek.Version;
@@ -1040,7 +1039,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         start = System.nanoTime();
         tipShownAt = 0;
         settledRate = false;
-        Gdx.graphics.setForegroundFPS(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
+        stage.host().frameCap(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
     }
 
     private void move(int step) {
@@ -1490,7 +1489,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (!settledRate && t >= StartTimeline.INTRO_END) {
             // The settled screen has only slow motes: 30 frames a second is plenty
             settledRate = true;
-            Gdx.graphics.setForegroundFPS(30);
+            stage.host().frameCap(30);
             askGraphicsCard();
             window.settled();
         }

@@ -252,22 +252,12 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
                     System.getLogger((String) args[0]).log(System.Logger.Level.INFO, (String) args[1],
                           args.length > 2 ? (Throwable) args[2] : null);
                     return null;
-                case "exit":
-                    if (GpuHost.desktop != null) { exiting = true; }
-                    else { glfwSetWindowShouldClose(window.handle(), true); }
-                    return null;
-                case "setForegroundFPS": foregroundFps = (int) args[0]; return null;
-                case "setWindowedMode":
-                    if (window == null) { return false; }
-                    window.resize((int) args[0], (int) args[1]);
-                    return true;
                 case "getWidth", "getBackBufferWidth": return metrics.pixelWidth();
                 case "getHeight", "getBackBufferHeight": return metrics.pixelHeight();
                 case "getBackBufferScale": return 1f;
                 case "getDensity": return metrics.contentScale();
                 case "getFrameId": return frame;
                 case "getDeltaTime", "getRawDeltaTime": return delta;
-                case "getFramesPerSecond": return frameRate.fps();
                 case "requestRendering": return null; // The board already presents continuously.
                 case "isContinuousRendering": return true;
                 case "getGL20": return Gdx.gl20;
@@ -356,6 +346,24 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
 
     @Override
     public float delta() { return delta; }
+
+    @Override
+    public int framesPerSecond() { return frameRate.fps(); }
+
+    /** The desktop's loop paces itself by it; a board presents with its own vertical sync choice. */
+    @Override
+    public void frameCap(int framesPerSecond) { foregroundFps = framesPerSecond; }
+
+    @Override
+    public void resize(int width, int height) {
+        if (window != null) { window.resize(width, height); }
+    }
+
+    @Override
+    public void exit() {
+        if (GpuHost.desktop != null) { exiting = true; }
+        else { glfwSetWindowShouldClose(window.handle(), true); }
+    }
 
     @Override
     public int pointerX() { return x; }

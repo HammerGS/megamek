@@ -34,6 +34,18 @@ public interface Host {
     /** Seconds the last frame took. */
     float delta();
 
+    /** Frames the window drew in the last second. */
+    int framesPerSecond();
+
+    /** The most frames the window draws in a second from now on; 0 leaves the pace to vertical sync. */
+    void frameCap(int framesPerSecond);
+
+    /** Asks for a client area of this size, in the pixels of {@link #width()}. */
+    void resize(int width, int height);
+
+    /** Closes the window once the frame in progress ends. */
+    void exit();
+
     /** The pointer in the pixels of the window's pointer events, y down. */
     int pointerX();
 

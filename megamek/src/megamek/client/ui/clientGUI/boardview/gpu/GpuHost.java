@@ -875,7 +875,7 @@ public final class GpuHost {
                     // Leave this request pending. A cancellation during disposal must never start its runner.
                     trackBounds(true);
                     handoff = true;
-                    Gdx.app.exit();
+                    host().exit();
                     return false;
                 }
                 if (next != null && !drawable) { return false; }
@@ -887,7 +887,7 @@ public final class GpuHost {
                 if (next != null) {
                     start(next);
                 } else if (!keepOpen) {
-                    Gdx.app.exit();
+                    host().exit();
                     return false;
                 }
             }
@@ -922,7 +922,7 @@ public final class GpuHost {
                 resetGl();
             }
             host().input(null);
-            Gdx.graphics.setForegroundFPS(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
+            host().frameCap(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
             if (desktop != null) {
                 GLFW.glfwSetWindowTitle(windowHandle, scene.title());
             } else if (Gdx.graphics instanceof Lwjgl3Graphics graphics) {

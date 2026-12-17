@@ -17,8 +17,6 @@ import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BotSetupForm;
 import megamek.client.lobby.C3NetworkBoard;
@@ -255,7 +253,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         build();
         map(window.lastMap(), true);
         setInputBlocked(window.modalOpen());
-        Gdx.graphics.setForegroundFPS(FRAMES_PER_SECOND);
+        stage.host().frameCap(FRAMES_PER_SECOND);
         show(window.snapshot());
         start = System.nanoTime();
         // Sizing the window draws a frame at once on some platforms
@@ -319,10 +317,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             return;
         }
         GpuHost.keepSavedBounds();
-        if (Gdx.graphics instanceof Lwjgl3Graphics graphics && graphics.getWindow() != null) {
-            graphics.getWindow().restoreWindow();
-        }
-        Gdx.graphics.setWindowedMode(probe.width(), probe.height());
+        stage.host().resize(probe.width(), probe.height());
     }
 
     // ---- Layout ----
