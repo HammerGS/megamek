@@ -1727,11 +1727,11 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (dialogs != null) {
             dialogs.dispose();
         }
-        for (Object disposable : new Object[] { stage, backdrop, logoTexture, effects, battle }) {
-            if (disposable instanceof com.badlogic.gdx.utils.Disposable resource) {
-                resource.dispose();
-            }
-        }
+        if (stage != null) { stage.dispose(); }
+        if (backdrop != null) { backdrop.dispose(); }
+        if (logoTexture != null) { logoTexture.dispose(); }
+        if (effects != null) { effects.dispose(); }
+        if (battle != null) { battle.dispose(); }
         if (line1 != null) {
             line1.dispose();
             line2.dispose();

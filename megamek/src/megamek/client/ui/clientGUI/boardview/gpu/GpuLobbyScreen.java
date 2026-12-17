@@ -1944,10 +1944,8 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             mapTexture.dispose();
             mapTexture = null;
         }
-        for (Object disposable : new Object[] { stage }) {
-            if (disposable instanceof com.badlogic.gdx.utils.Disposable resource) {
-                resource.dispose();
-            }
+        if (stage != null) {
+            stage.dispose();
         }
         if (hud != null) {
             hud.dispose();
