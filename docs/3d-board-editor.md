@@ -407,7 +407,7 @@ Native captures are saved under `megamek/build/gpu-board-review/`. Run the desir
 .\gradlew.bat :megamek:gpuBoardSmoke --tests '*UiNumberSmokeTest'
 ```
 
-Palette preview uploads yield while the main board is rebuilding. Hex section restores Scene2D clipping from its scissor stack without synchronously querying the graphics driver. These remove competing work; large decal projection and GL uploads still take time and need to be evaluated on the target board and hardware.
+Palette preview uploads yield while the main board is rebuilding. The hex section restores clipping from the HUD stage without synchronously querying the graphics driver. Measure large decal projection and GL uploads on the target board and hardware.
 
 The final combined pass passed 40 model/file tests, nine native editor cases and `checkstyleMain`. A separate timing run at 1280×800, capped at 60 FPS with hidden-window VSync disabled, measured 100.4–119.5 ms from command to installed scale-seven paint, with 4.2–5.8 ms maximum render work per edit. Leaving VSync enabled in the hidden window produced 0.79–1.94 second waits; those numbers include driver presentation throttling and are not comparable to interactive edit cost. Application VSync settings are unchanged. These are local fixture results, not performance guarantees for arbitrary maps. The final catalog audit found no broken asset/image/layout references across 573 assets and 118 layouts.
 

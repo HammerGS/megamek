@@ -7,7 +7,7 @@ On Vulkan, board and editor labels, measurements, map cards, the loading screen,
 text use `VulkanUi` and `GlyphAtlas`. Loading can start before the interactive HUD. During a game a pending
 dialog can still appear above the loading screen.
 
-The lobby and battle HUD still share Scene2D controls across renderers. `VulkanHudBatch` sends their quads to
+The lobby, editor and battle HUD share MegaMek widgets across renderers. `VulkanHudBatch` sends their quads to
 `VulkanSprites`. The stage places and animates tooltip frames. `VulkanTooltips` draws the text above the sprites.
 The Vulkan desktop queues input from macOS AppKit for the GPU thread so pointer callbacks and frame rendering
 can safely use the same widget tree.
@@ -17,7 +17,8 @@ can safely use the same widget tree.
 | Battle HUD (package-private) | `megamek/src/megamek/client/ui/clientGUI/boardview/gpu`: `GpuHud`, `GpuHudState`, the components and services below |
 | Engine widgets | `render-engine/src/main/java/org/megamek/render/ui` |
 | Shared typography and colors | `megamek/src/megamek/client/ui/design` includes `HudFonts` and `HudPalette` |
-| Scene2D controls | `megamek/src/megamek/client/ui/gdx` includes `UiTheme`, `UiKit`, `UiTip`, `UiButton`, `UiPopover`, `UiMenuList`, `UiList`, `UiTree`, `UiFlow`, `DisplayScale` |
+| Widget framework | `megamek/src/megamek/client/ui/widgets` owns layout, drawing, hit testing, keyboard and pointer input, focus, actions and scrolling |
+| Styled controls | `megamek/src/megamek/client/ui/gdx` includes `UiTheme`, `UiKit`, `UiTip`, `UiButton`, `UiPopover`, `UiMenuList`, `UiList`, `UiTree`, `UiFlow`, `DisplayScale` |
 | Paperdoll data | mm-data `data/images/paperdolls` (JSON), sources in mm-data `tools/paperdolls` |
 | Tests | `megamek/unittests/megamek/client/ui/clientGUI/boardview/gpu` and `megamek/unittests/megamek/client/ui/gdx` |
 
@@ -34,7 +35,7 @@ Sections: [1 Architecture](#1-architecture) · [2 Input](#2-input-routing) · [3
 | | Swing event thread (EDT) | Render (GL) thread |
 | --- | --- | --- |
 | Classes | `ClientGUI`, the phase displays, `BoardClientState`, `GpuBoardSource` and its HUD services | `GpuBattleView`, `GpuHud`, `GpuHudState`, the HUD components |
-| Owns | the game, rules, selection, command availability, the captures | the Scene2D stage, the layout, which panels are open, the playback history |
+| Owns | the game, rules, selection, command availability, the captures | the HUD stage, the layout, which panels are open, the playback history |
 | Hands over | immutable snapshots in a `GpuBoardSource.Frame` | commands, posted back to the EDT |
 
 - Snapshots are immutable records. Images travel as `BoardScene.Pixels`, never as live game objects.
@@ -869,19 +870,27 @@ Neither engine module imports libGDX. The desktop no longer depends on `gdx-free
 Keep the static Roboto weights from `mm-data` with the client. Java2D supplies outlines and `GlyphAtlas`
 builds coverage masks. Both text paths use the same font fallback order.
 
-Removing the remaining desktop dependency requires moving the lobby, battle and editor controls, including
-scrolling, focus, keyboard navigation, text entry, clipboard, menus and dialogs. Their last callers still need
-the Scene2D stage, bitmap font pages and Vulkan adapters for services, textures and sprite batches.
-The board also uses libGDX math, model and mesh types. Image loading, the OpenGL fallback and desktop
-runtime packaging still depend on libGDX.
+The desktop uses MegaMek's widget framework throughout the lobby, board editor and battle HUD. The same
+widget tree handles a frame in either renderer. The stage owns keyboard and wheel focus, pointer capture,
+queued tooltips and nested clip rectangles. A window drains input on its rendering thread.
+
+The remaining libGDX dependencies include `Batch`, texture regions, bitmap font pages, glyph layout, the
+viewport, key codes and the desktop service adapters. The board also uses libGDX math, model and mesh types.
+Image loading, the OpenGL fallback and desktop runtime packaging still depend on libGDX.
 
 `:megamek:vulkanBoard -PcheckUi=true` checks loading, cards, editor text, print cancellation and the Game Master
 tooltip. At two scales it compares tooltip output for the macOS Control symbol and a missing character with the
 expected replacements. It also checks the board's picking buffers. A Windows run does not exercise macOS AppKit.
 
-### Scene2D controls
+### HUD controls
 
-`megamek.client.ui.gdx` holds the controls shared with OpenGL. Use `ui.tip(actor).setText(help)` for tooltips.
+Use `megamek.client.ui.widgets` for stages, actors, layouts, events and controls. A table measures the
+minimum and preferred sizes of its cells before distributing space. Lists and strips clip both drawing and
+picking to a single viewport. `UiVirtualList` binds only the visible rows, including in the file picker.
+The text editor keeps the original string separate from its rendered glyphs. Keyboard movement and deletion
+follow grapheme boundaries. Dialogs that manage their own Tab order disable the fields' automatic traversal.
+
+`megamek.client.ui.gdx` supplies the theme and composite controls. Use `ui.tip(actor).setText(help)` for tooltips.
 `UiTip.text()` returns the control's own help and `UiTip.shown()` includes any truncated caption on hover.
 Only a hovered control creates its text widget. OpenGL uses a wrapping label.
 
@@ -901,8 +910,8 @@ Only a hovered control creates its text widget. OpenGL uses a wrapping label.
 
 Rules (checkstyle enforces the first):
 - `config/checkstyle/import-control.xml` lists the permitted toolkit imports, including design tokens, font selections
-  and window metrics. Keep AWT out of the Scene2D package. Only the test harness `UiTestStage` may open a desktop
-  window. The guard does not see fully qualified names.
+  and window metrics. Keep AWT out of the toolkit. Only the test harness `UiTestStage` may open a desktop
+  window. A separate Checkstyle rule rejects Scene2D imports and fully qualified class references.
 - Toolkit classes are `public final` (except `UiButton`), use no battle vocabulary, hold no static GL object, and take
   every user text from the caller. Tokens are read-only: derive colours with `UiTheme.alpha` or `tint`.
 - Battle-only widgets stay in `GpuHudKit`: unit sprites (masks tinted #E4EBE7 for friends, coral for enemies), unit
@@ -912,18 +921,18 @@ Rules (checkstyle enforces the first):
 - No private copies of toolkit code: before finishing a change, run this on the changed files and justify every hit.
 
 ```text
-grep -nE "extends BaseDrawable|new ScrollPane\(|M00\]|fontScale|private static (String text|Color (alpha|rgba|css|tint))|new ChangeListener|new TextTooltip\(" <files>
+grep -nE "extends Drawable|new ScrollPane\(|M00\]|fontScale|private static (String text|Color (alpha|rgba|css|tint))|new ChangeListener|new UiTip\(" <files>
 ```
 
 The `hud-*` and `type-*` styles use the shipped Roboto cuts via `HudFonts`. The engine rasterizes their Java2D
-outlines and the Material Symbols icons with `GlyphAtlas`. Scene2D labels are laid out at 4x and drawn at a
+outlines and the Material Symbols icons with `GlyphAtlas`. HUD labels are laid out at 4x and drawn at a
 quarter from glyphs rasterised at their size on the screen (one-channel pages without mips). A new display scale
 rasterises them again once it has held for 0.3 s, a few glyphs a frame, the old glyphs drawing meanwhile.
 Characters Roboto lacks come from Noto Sans Symbols 2, then Bitter Bold (the arrows U+2190-U+2193, at 0.8 of
 the size), merged into the same font. Icons are Material Symbols Rounded glyphs baked once into one mipmapped sheet.
 
 **How to build a new view with the toolkit:**
-1. Depend on `megamek.client.ui.gdx` only. Pass in every text (`UiKit.text(key, args)`), the fonts directory and the
+1. Use `megamek.client.ui.widgets` and `megamek.client.ui.gdx`. Pass in every text (`UiKit.text(key, args)`), the fonts directory and the
    scale.
 2. In `create()`, on the window's GL thread: `UiTheme theme = new UiTheme(Configuration.fontsDir());` (fonts, glyph
    pages, icon sheet, every `hud-*` style; one theme per window) and `UiKit ui = new UiKit(theme.skin);` (it owns
@@ -951,7 +960,7 @@ the size), merged into the same font. Icons are Material Symbols Rounded glyphs 
 
 ## 9. Swing in GPU mode
 
-The board editor's Open, Save, Save As and Save As Image use `UiFileDialog` in the window's Scene2D stage. The Open
+The board editor's Open, Save, Save As and Save As Image use `UiFileDialog` in the window's HUD stage. The Open
 flow's unsaved-change, save-validation, overwrite and error prompts also remain in that stage. `GpuEditorFiles`
 owns that interaction on the EDT and publishes an immutable prompt; replies are accepted only for that prompt
 and board. `BoardEditorSession` still loads/saves boards and updates Recent Boards. Other Swing workflows below
@@ -961,7 +970,7 @@ Save opens the in-scene picker for an unnamed or imported board; subsequent Save
 Save As always opens the picker with the current filename and the remembered board folder. Selecting another file
 confirms replacement in-scene, and a successful Save As becomes the destination for later saves.
 
-`UiFileDialog` is shared by the Tuning lighting-environment picker and can be used by any desktop Scene2D scene:
+Use `UiFileDialog` from a desktop HUD as the Tuning lighting-environment picker does.
 
 ```java
 // Construct on the render thread, alongside the scene's UiKit and Stage.
@@ -1098,9 +1107,9 @@ A developer and tester tool, to be removed before release.
   mean colour and contrast on a 4 x 4 grid of each swatch), brightness (the material's own pixels), map bytes on disk
   or newest file; a tooltip gives the albedo size, map bytes and change time. Its Reload assets button requests the
   board's asset reload, as the footer's does, and draws the palette again from disk.
-- **Model:** `GpuBoardTuning` keeps every value as a Scene2D control that is never drawn; `GpuBattleView` reads the
-  values from it. `GpuTuningPanel` mirrors the model's rows in the hud-v3 look, and an edit goes to the model's own
-  control. Its tooltips are the model's texts; the row texts are English literals.
+- `GpuBoardTuning` stores the settings in rows read by `GpuBattleView`. `TuningChoice` stores the choices
+  and current selection for each dropdown. `GpuTuningPanel` supplies the visible button and popup and sends
+  changes to the model. It also displays the model's tooltips. The row texts are English literals.
 
 | Page | Sections |
 | --- | --- |

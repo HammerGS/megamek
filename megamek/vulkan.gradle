@@ -115,7 +115,7 @@ def vulkanPackage = { String mode, String name, String main, libraries ->
     }
 }
 
-// The standalone viewer has no Scene2D HUD. Keep the backend's transitive GLFW and STB natives for every host.
+// The standalone viewer has no interactive HUD. Keep the backend's transitive GLFW and STB natives for every host.
 def previewLibraries = configurations.vulkanPreviewRuntime.incoming.artifactView {
     componentFilter { id ->
         !(id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
@@ -250,7 +250,7 @@ tasks.register('vulkanPreview', JavaExec) {
         workingDir layout.buildDirectory.dir('vulkan').get().asFile
         doFirst { workingDir.mkdirs() }
         systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
-        // Only the OpenGL references use the shader compiler. Board checks still need the Scene2D HUD.
+        // Only the OpenGL references use the shader compiler. Board checks also run the interactive HUD.
         boolean compare = !board && !present && Boolean.parseBoolean(providers.gradleProperty('compareOpenGl').orNull)
         classpath = compare ? sourceSets.vulkanSmoke.runtimeClasspath :
                 sourceSets.vulkanSmoke.output + sourceSets.vulkan.output + sourceSets.main.output +

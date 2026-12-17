@@ -385,9 +385,8 @@ use for the MegaMek themes; `FocusVisibility.shows(component)` tells custom pain
 [`TokenTabbedPaneUI`](../../megamek/src/megamek/client/ui/design/swing/TokenTabbedPaneUI.java) draw the rings FlatLaf
 does not. The gallery's "Keyboard focus" section shows each control frozen in focus.
 
-**libGDX.** Buttons draw the ring now (see [Buttons](#buttons)); scene2d gives buttons keyboard focus only from the
-keyboard, so it is keyboard-only already. The other token controls get the ring as they are built. Keyboard
-navigation between libGDX controls comes later.
+**HUD.** Buttons draw the ring when they have keyboard focus (see [Buttons](#buttons)). The stage tracks
+keyboard focus separately from pointer hover. Dialogs cycle through enabled controls in reading order.
 
 ## Buttons
 
@@ -511,7 +510,7 @@ still step.
 
 **libGDX.** [`UiTheme`](../../megamek/src/megamek/client/ui/gdx/UiTheme.java) registers the `TokenFieldStyle`s
 `input<variant>` and `input<variant>-compact` (`UiTheme.INPUT_VARIANTS`: plain, search or reveal, each with error,
-warning or read-only). [`UiTextField`](../../megamek/src/megamek/client/ui/gdx/UiTextField.java) adds the hover scene2d lacks,
+warning or read-only). [`UiTextField`](../../megamek/src/megamek/client/ui/gdx/UiTextField.java) adds the hover edge,
 the status icon, `status(Status)` and `readOnly(true)`; `UiTextField.Area` is the text area. `UiKit` builds them:
 `input(text, compact)`, `password(compact)`, `tokenPassword(compact)`, `tokenSearch(placeholder, compact)`,
 `area(text, rows)` and `formField(label, input)` ([`UiFormField`](../../megamek/src/megamek/client/ui/gdx/UiFormField.java)), whose input
@@ -519,9 +518,8 @@ fills the width the form gives it, down to none, instead of `TextField`'s fixed 
 the field inside a search or password input. `tokenPassword` is Swing's password field with FlatLaf's reveal
 button: a compact icon button at the trailing edge, the `show` eye while the text is bullets and the crossed-out `hide`
 eye while it shows as typed, in both presentations; it is a keyboard stop after the field and is hidden when the field
-is read-only. It is the
-in-game subset: there is no number spinner yet (`UiNumber`'s scrub stays the HUD's number control), and read-only text
-can not be selected, because scene2d has no read-only field. hud-v3's own fields take the look without new controls:
+is read-only. Read-only fields disable editing and selection. The HUD uses `UiNumber` for numeric scrubbing.
+These fields share the same styles.
 `UiKit.search(placeholder, true)` builds the search field on `input-search` with a leading glyph and a compact icon
 clear button; a plain `TextField` takes the `input` style and `UiKit.hoverEdge(field, root)` for the hover edge; and
 `UiNumber.tokenLook()` gives the scrub a text.secondary caption, an `input-compact` field and the token slider. The
@@ -1005,9 +1003,8 @@ Two areas side by side or stacked, with a divider the user drags to share the sp
 [`TokenSplitPaneUI`](../../megamek/src/megamek/client/ui/design/swing/TokenSplitPaneUI.java), so existing views get it
 without changes.
 
-**libGDX.** `UiKit.tokenSplit(split)` gives hud-v3's split pane the `token-split` divider, a 1px `border.subtle` line
-in an `md` grab band without hud-v3's grip, and the 2px `accent.primary` line while the pointer is on it or drags it.
-scene2d has no one-touch arrows.
+**HUD.** `SplitPane` uses the two drawables in `UiTheme.TOKEN_SPLIT`. A 1px `border.subtle` line sits in
+an `md` grab band. The divider becomes a 2px `accent.primary` line on hover and while dragging.
 
 ## Dialogs
 

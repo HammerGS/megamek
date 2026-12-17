@@ -8,7 +8,7 @@
 `GpuBoardWindow` manages the native libGDX/LWJGL3 window, its startup and shutdown.
 [GpuBattleView](../megamek/src/megamek/client/ui/clientGUI/boardview/gpu/GpuBattleView.java)
 is the frame loop: it accepts source updates, prepares the scene, advances animation,
-and draws the board, units, effects and Scene2D controls. There is one native application
+and draws the board, units, effects and HUD controls. There is one native application
 context, so gameplay, previews and editing share that window ownership mechanism.
 
 The battle HUD drawn over the board is documented in [gpu-hud.md](gpu-hud.md). The board editor
