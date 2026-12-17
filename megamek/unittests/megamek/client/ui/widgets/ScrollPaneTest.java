@@ -54,6 +54,22 @@ class ScrollPaneTest {
     }
 
     @Test
+    void pressingContentRevealsTheOverlayUntilItFades() {
+        var pane = pane();
+        pane.setScrollbarsOnTop(true);
+        pane.setFadeScrollBars(true);
+        assertSame(rows, stage.hit(95, 95, true));
+        assertFalse(stage.touchDown(10, 50, 0, 0), "the row still receives its press");
+        stage.touchDragged(10, 4, 0);
+        pane.act(.55f);
+        assertSame(pane, stage.hit(95, 95, true));
+        assertFalse(pane.isDragging());
+        stage.touchUp(10, 4, 0, 0);
+        pane.act(2);
+        assertSame(rows, stage.hit(95, 95, true));
+    }
+
+    @Test
     void overlaidThumbCapturesPressAndDragOutsideTheClip() {
         var pane = pane();
         pane.setScrollbarsOnTop(true);

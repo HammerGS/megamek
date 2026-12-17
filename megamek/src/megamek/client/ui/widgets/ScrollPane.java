@@ -342,10 +342,11 @@ public final class ScrollPane extends WidgetGroup {
             if (getStage() != null) {
                 getStage().setScrollFocus(ScrollPane.this);
             }
-            if (!barVisible() || !bar.contains(x, y)) {
+            // A list can start auto-scrolling on a press and drag without a mouseMoved event.
+            showBar();
+            if (!bar.contains(x, y)) {
                 return false;
             }
-            showBar();
             event.stop();
             if (thumb.contains(x, y)) {
                 dragging = pointer;
