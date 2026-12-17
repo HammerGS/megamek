@@ -944,14 +944,16 @@ A board view reports its units' rectangles, heads and positions to the HUD (`Gpu
 HUD views use Java's own math and clocks. What they still take from libGDX belongs to the board: the camera, 3D
 vectors, rays and bounds where a view projects or picks board points; board colours and the texture regions
 handed to board batches; and pixel buffers for image loading. `VulkanHudBatch` turns rotated sprites with
-libGDX's `Affine2` so both renderers use one sine table.
+libGDX's `Affine2` so both renderers use one sine table. The lobby's developer probe (`GpuLobbyProbe`) still asks
+libGDX for the window's focus and its window count, so on Vulkan it reports no focus and an unknown count.
 
 `VulkanHudServices` still installs stand-ins for libGDX's application, graphics and input, because board code
 and libGDX's own classes read them (a camera's window size, the frame time, files). They no longer post tasks,
 cap or count frames, size the window or close it: a call to one of those fails loudly, as any OpenGL call does
-there. `GpuHost` keeps libGDX for the OpenGL fallback's window alone (`OpenGlWindow`, the link marker, the state
-reset, the frame read-back). The board's own math, model and mesh types, the OpenGL fallback and desktop runtime
-packaging still depend on libGDX, so its Gradle and native dependencies stay.
+there. `GpuHost` keeps libGDX for the OpenGL fallback's window (`OpenGlWindow`, the link marker, the state reset,
+the frame read-back) and for `forget`, which drops a closed application's entries from libGDX's managed
+resources and which the Vulkan services call for their stand-in. The board's own math, model and mesh types, the
+OpenGL fallback and desktop runtime packaging still depend on libGDX, so its Gradle and native dependencies stay.
 
 `:megamek:vulkanBoard -PcheckUi=true` checks loading, cards, editor text, print cancellation and the Game Master
 tooltip. At two scales it compares tooltip output for the macOS Control symbol and a missing character with the
