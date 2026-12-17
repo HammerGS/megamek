@@ -259,6 +259,9 @@ public class Stage extends InputAdapter implements Disposable {
     public boolean setScrollFocus(Actor next) { return focus(false, next); }
 
     private boolean focus(boolean keyboard, Actor next) {
+        if (next != null && next.getStage() != this) {
+            return false;
+        }
         Actor old = keyboard ? keyboardFocus : scrollFocus;
         if (old == next) {
             return true;
@@ -266,17 +269,28 @@ public class Stage extends InputAdapter implements Disposable {
         if (old != null) {
             // A blur callback may remove the field or choose another focus owner.
             assignFocus(keyboard, null);
-            if (old.fire(new FocusEvent(keyboard, false)) && old.getStage() == this) {
-                assignFocus(keyboard, old);
-                return false;
-            }
+            boolean cancelled = old.fire(new FocusEvent(keyboard, false));
             Actor selected = keyboard ? keyboardFocus : scrollFocus;
             if (selected != null) {
                 return selected == next;
             }
+            if (cancelled && old.getStage() == this) {
+                assignFocus(keyboard, old);
+                return false;
+            }
+            if (next != null && next.getStage() != this) {
+                return false;
+            }
         }
         assignFocus(keyboard, next);
-        if (next != null && next.fire(new FocusEvent(keyboard, true))) {
+        if (next == null) {
+            return true;
+        }
+        boolean cancelled = next.fire(new FocusEvent(keyboard, true));
+        if ((keyboard ? keyboardFocus : scrollFocus) != next) {
+            return false;
+        }
+        if (cancelled) {
             if (old != null && old.getStage() == this) {
                 assignFocus(keyboard, old);
                 old.fire(new FocusEvent(keyboard, true));
@@ -301,11 +315,18 @@ public class Stage extends InputAdapter implements Disposable {
         if (!captures.isEmpty()) {
             cancel(c -> actor.isAscendantOf(c.owner) || actor.isAscendantOf(c.target));
         }
-        if (actor.isAscendantOf(keyboardFocus) && !setKeyboardFocus(null)) {
-            keyboardFocus = null;
+        if (actor.isAscendantOf(keyboardFocus)) {
+            setKeyboardFocus(null);
+            // A blur handler can restore focus to a control outside the closing panel.
+            if (actor.isAscendantOf(keyboardFocus)) {
+                keyboardFocus = null;
+            }
         }
-        if (actor.isAscendantOf(scrollFocus) && !setScrollFocus(null)) {
-            scrollFocus = null;
+        if (actor.isAscendantOf(scrollFocus)) {
+            setScrollFocus(null);
+            if (actor.isAscendantOf(scrollFocus)) {
+                scrollFocus = null;
+            }
         }
     }
 

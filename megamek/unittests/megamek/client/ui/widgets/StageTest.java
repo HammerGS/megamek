@@ -143,6 +143,57 @@ class StageTest {
     }
 
     @Test
+    void closingAPanelKeepsFocusRestoredByItsBlurHandlers() {
+        var stage = stage();
+        var trigger = new Actor();
+        var panel = new Group();
+        var field = new Actor();
+        stage.addActor(trigger);
+        stage.addActor(panel);
+        panel.addActor(field);
+        field.addListener(new FocusListener() {
+            @Override
+            public void keyboardFocusChanged(FocusEvent event, Actor actor, boolean focused) {
+                if (!focused) {
+                    stage.setKeyboardFocus(trigger);
+                }
+            }
+
+            @Override
+            public void scrollFocusChanged(FocusEvent event, Actor actor, boolean focused) {
+                if (!focused) {
+                    stage.setScrollFocus(trigger);
+                }
+            }
+        });
+        stage.setKeyboardFocus(field);
+        stage.setScrollFocus(field);
+        panel.remove();
+        assertSame(trigger, stage.getKeyboardFocus());
+        assertSame(trigger, stage.getScrollFocus());
+    }
+
+    @Test
+    void aBlurHandlerMayRemoveTheNextFieldBeforeItReceivesFocus() {
+        var stage = stage();
+        var first = new Actor();
+        var next = new Actor();
+        stage.addActor(first);
+        stage.addActor(next);
+        first.addListener(new FocusListener() {
+            @Override
+            public void keyboardFocusChanged(FocusEvent event, Actor actor, boolean focused) {
+                if (!focused) {
+                    next.remove();
+                }
+            }
+        });
+        stage.setKeyboardFocus(first);
+        assertFalse(stage.setKeyboardFocus(next));
+        assertNull(stage.getKeyboardFocus());
+    }
+
+    @Test
     void stationaryMouseRechecksTheTargetEveryFrame() {
         Stage stage = stage();
         Actor item = new Actor();
