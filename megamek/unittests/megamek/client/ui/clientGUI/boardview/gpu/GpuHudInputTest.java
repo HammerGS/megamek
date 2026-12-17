@@ -44,8 +44,6 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.GdxNativesLoader;
@@ -70,6 +68,7 @@ import megamek.client.ui.widgets.Modifiers;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
@@ -1377,21 +1376,16 @@ class GpuHudInputTest {
               List.of("OK", "Cancel"), 0, 1, List.of(), List.of(), "", false, "", null, null, List.of());
     }
 
-    /** A real TextField whose font has glyphs for the digits and the space only, enough without a GL context. */
+    /** A real field with fixed digit advances, usable without a graphics context. */
     private static TextField textField() {
-        BitmapFont.BitmapFontData data = new BitmapFont.BitmapFontData();
-        for (char character : " 0123456789".toCharArray()) {
-            BitmapFont.Glyph glyph = new BitmapFont.Glyph();
-            glyph.id = character;
-            glyph.width = 6;
-            glyph.height = 10;
-            glyph.xadvance = 7;
-            data.setGlyph(character, glyph);
-        }
-        Texture page = mock(Texture.class);
-        when(page.getWidth()).thenReturn(64);
-        when(page.getHeight()).thenReturn(64);
-        BitmapFont font = new BitmapFont(data, new TextureRegion(page), false);
+        var font = new UiFont(10, 10, 0, 7, 1) {
+            @Override public List<Texture> textures() { return List.of(); }
+
+            @Override
+            protected Glyph load(int point) {
+                return new Glyph(point, 7, 0, 6, null);
+            }
+        };
         return new TextField("", new TextField.TextFieldStyle(font, Color.WHITE, null, null, null));
     }
 }

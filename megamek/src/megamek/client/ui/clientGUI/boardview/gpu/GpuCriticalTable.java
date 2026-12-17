@@ -415,7 +415,7 @@ final class GpuCriticalTable {
             Color line = strike == Strike.RED ? RED_LINE : GREY_LINE;
             float previous = batch.getPackedColor();
             batch.setColor(line.r, line.g, line.b, line.a * getColor().a * parentAlpha);
-            float width = Math.min(getGlyphLayout().width, getWidth());
+            float width = Math.min(getTextLayout().width(), getWidth());
             float y = UiTheme.snap(getY() + getHeight() / 2 - 1, UiTheme.pixelScale(batch));
             batch.draw(white, getX(), y, width, 1);
             batch.setPackedColor(previous);

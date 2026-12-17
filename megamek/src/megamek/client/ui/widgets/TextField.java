@@ -7,8 +7,6 @@ import java.util.function.BiPredicate;
 import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.utils.Align;
 
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
@@ -18,8 +16,8 @@ public class TextField extends Widget implements Disableable {
     public static final BiPredicate<TextField, Character> DIGITS = (field, c) -> Character.isDigit(c);
 
     public static class TextFieldStyle {
-        public BitmapFont font;
-        public BitmapFont messageFont;
+        public UiFont font;
+        public UiFont messageFont;
         public Color fontColor;
         public Color focusedFontColor;
         public Color disabledFontColor;
@@ -33,7 +31,7 @@ public class TextField extends Widget implements Disableable {
         public TextFieldStyle() {
         }
 
-        public TextFieldStyle(BitmapFont font, Color color, Drawable cursor, Drawable selection, Drawable background) {
+        public TextFieldStyle(UiFont font, Color color, Drawable cursor, Drawable selection, Drawable background) {
             this.font = font;
             fontColor = color;
             this.cursor = cursor;
@@ -54,7 +52,7 @@ public class TextField extends Widget implements Disableable {
 
     private final FieldInput input = new FieldInput(this);
     private final Color tint = new Color();
-    private final Color original = new Color();
+    final Color textColor = new Color();
     private final boolean multiline;
     private boolean disabled;
     private boolean password;
@@ -289,18 +287,12 @@ public class TextField extends Widget implements Disableable {
         return bg == null ? getWidth() : Math.max(0, getWidth() - bg.getLeftWidth() - bg.getRightWidth());
     }
 
-    /** The layout supplies kerning, the first glyph's bearing and the last glyph's ink width. */
+    /** The first bearing aligns the text to the inner edge. The final caret follows the last ink. */
     private void measureText() {
         display = password ? "•".repeat(getText().length()) : getText();
         String line = multiline ? display.replace('\n', ' ') : display;
-        var advances = new GlyphLayout.GlyphRun();
-        style.font.getData().getGlyphs(advances, line, 0, line.length(), null);
-        var steps = advances.xAdvances;
-        bearing = steps.size == 0 ? 0 : steps.first();
-        positions = new float[display.length() + 1];
-        for (int i = 1; i < positions.length; i++) {
-            positions[i] = positions[i - 1] + (i < steps.size ? steps.get(i) : 0);
-        }
+        bearing = line.isEmpty() ? 0 : -style.font.glyph(line.codePointAt(0)).left() * style.font.scale();
+        positions = style.font.positions(line);
         measure = false;
     }
 
@@ -378,21 +370,17 @@ public class TextField extends Widget implements Disableable {
             bg.draw(batch, getX(), getY(), getWidth(), getHeight());
         }
         boolean hint = display.isEmpty() && !hasKeyboardFocus() && message != null;
-        BitmapFont font = hint && style.messageFont != null ? style.messageFont : style.font;
+        UiFont font = hint && style.messageFont != null ? style.messageFont : style.font;
         Color color = hint && style.messageFontColor != null ? style.messageFontColor : ink();
-        original.set(font.getColor());
-        font.setColor(color.r, color.g, color.b, color.a * tint.a);
+        textColor.set(color.r, color.g, color.b, color.a * tint.a);
         float x = getX() + (bg == null ? 0 : bg.getLeftWidth());
         float y = textY(bg);
-        try {
-            if (hint) {
-                font.draw(batch, message, x, y, 0, message.length(), innerWidth(), alignment, false, "...");
-            } else {
-                showCaret = hasKeyboardFocus() && !disabled && blink < .32f && style.cursor != null;
-                drawText(batch, x, y);
-            }
-        } finally {
-            font.setColor(original);
+        if (hint) {
+            var label = font.layout(message, 0, message.length(), font.scale(), innerWidth(), alignment, false, true);
+            font.draw(batch, label, x, y, textColor);
+        } else {
+            showCaret = hasKeyboardFocus() && !disabled && blink < .32f && style.cursor != null;
+            drawText(batch, x, y);
         }
     }
 
@@ -406,7 +394,8 @@ public class TextField extends Widget implements Disableable {
             }
         }
         if (first < last) {
-            style.font.draw(batch, display, x + origin + positions[first], y, first, last, 0, Align.left, false);
+            var line = style.font.layout(display, first, last, style.font.scale(), 0, Align.left, false, false);
+            style.font.draw(batch, line, x + origin + positions[first], y, textColor);
         }
         drawCaret(batch, x + origin + bearing + positions[edit.cursor()], bottom, textHeight());
     }
@@ -414,7 +403,7 @@ public class TextField extends Widget implements Disableable {
     void drawCaret(Batch batch, float x, float bottom, float height) {
         if (showCaret) {
             batch.setColor(tint);
-            style.cursor.draw(batch, x + style.font.getData().cursorX, bottom, style.cursor.getMinWidth(), height);
+            style.cursor.draw(batch, x, bottom, style.cursor.getMinWidth(), height);
         }
     }
 }

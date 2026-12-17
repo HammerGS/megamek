@@ -13,7 +13,6 @@ import java.awt.Font;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,11 +26,7 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.BitmapFontCache;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
@@ -45,11 +40,11 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.graphics.profiling.GLProfiler;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
+import megamek.client.ui.widgets.GlyphQuads;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -173,7 +168,7 @@ class GpuHexTextSmokeTest {
 
     /** Known HDR backgrounds exercise the real composite, grid, static glyphs and borrowed-scene bindings. */
     private static void checkContrast(GpuTerrain terrain, GpuAtmosphere atmosphere, SpriteBatch batch,
-          BitmapFont font, BitmapFont outline) {
+          UiFont font, UiFont outline) {
         GpuHexText labels = new GpuHexText();
         GpuHexGrid grid = new GpuHexGrid();
         BoardScene scene = contrastScene(0xff000000);
@@ -398,7 +393,7 @@ class GpuHexTextSmokeTest {
 
     /** Panning moves the seven taps across source pixels; history must suppress threshold-only toggles. */
     private static void checkContrastHistory(GpuTerrain terrain, GpuAtmosphere atmosphere, SpriteBatch batch,
-          GpuHexText labels, BoardCamera camera, BoardScene scene, BitmapFont font, BitmapFont outline) {
+          GpuHexText labels, BoardCamera camera, BoardScene scene, UiFont font, UiFont outline) {
         camera.setPerspective(false);
         camera.setIsometric(false);
         camera.camera.zoom = .20f;
@@ -631,7 +626,7 @@ class GpuHexTextSmokeTest {
     }
 
     private static void checkContrastDisabled(GpuTerrain terrain, SpriteBatch batch, BoardCamera camera,
-          BoardScene scene, BitmapFont font, BitmapFont outline) {
+          BoardScene scene, UiFont font, UiFont outline) {
         GpuAtmosphere disabled = new GpuAtmosphere(0);
         GpuHexText labels = new GpuHexText();
         GpuHexGrid grid = new GpuHexGrid();
@@ -748,13 +743,13 @@ class GpuHexTextSmokeTest {
         return sum / (double) count;
     }
 
-    private record LegacyChunk(BitmapFontCache glyphs, BoundingBox bounds) { }
+    private record ReferenceChunk(GlyphQuads glyphs, BoundingBox bounds) { }
 
     /** Compares the same font-cache draws before and after static upload, including alpha and atlas-page ordering. */
     private static void checkStaticMeshes(SpriteBatch batch) {
         GpuHexText labels = new GpuHexText();
         Texture first = texture(0xffffffff), second = texture(0x5fff8fc0), depth = texture(0xffffffff);
-        BitmapFont font = font(first, second);
+        UiFont font = font(List.of(first, second));
         GLProfiler profiler = new GLProfiler(Gdx.graphics);
         String meshesBefore = Mesh.getManagedStatus();
         try {
@@ -763,18 +758,18 @@ class GpuHexTextSmokeTest {
             camera.setIsometric(false);
             Gdx.gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
             BoardScene scene = textScene(24, "ABAB");
-            assertEquals(1, font.getRegions().size);
+            assertEquals(1, font.textures().size());
             labels.update(scene, font, font, coords -> null);
             camera.fit(scene);
             List<Object> whole = laidOut(labels, batch, camera, depth, 0);
-            assertEquals(2, font.getRegions().size, "Later chunks introduce another incremental font atlas page");
+            assertEquals(2, font.textures().size(), "Later chunks introduce another incremental font atlas page");
             assertEquals(1, whole.size(), "Alternating atlas textures must share the same ordered batch");
-            List<LegacyChunk> legacy = legacy(scene, font, true);
+            List<ReferenceChunk> legacy = reference(scene, font, true);
             assertVertices(labels, legacy, font);
             // Client Settings > Hex label outline off: the text alone, one run of glyphs instead of outline then text.
             labels.update(scene, font, font, coords -> null, false, false, false);
             laidOut(labels, batch, camera, depth, 0);
-            assertVertices(labels, legacy(scene, font, false), font);
+            assertVertices(labels, reference(scene, font, false), font);
             labels.update(scene, font, font, coords -> null);
             laidOut(labels, batch, camera, depth, 0);
             assertVertices(labels, legacy, font);
@@ -805,7 +800,7 @@ class GpuHexTextSmokeTest {
             camera.fit(large);
             List<Object> pages = laidOut(labels, batch, camera, depth, 0);
             assertEquals(3, pages.size(), "The board's 82,944 glyphs fill three meshes of 32,768");
-            assertVertices(labels, legacy(large, font, true), font);
+            assertVertices(labels, reference(large, font, true), font);
             labels.update(large, font, font, coords -> { throw new AssertionError("Unchanged labels must keep their meshes"); });
             assertSame(pages.getFirst(), pages(labels).getFirst());
             camera.fit(large);
@@ -825,8 +820,8 @@ class GpuHexTextSmokeTest {
             labels.update(varied, font, font, coords -> null);
             camera.fit(varied);
             laidOut(labels, batch, camera, depth, 0);
-            assertVertices(labels, legacy(varied, font, true), font);
-            parity(labels, legacy(varied, font, true), batch, camera, depth);
+            assertVertices(labels, reference(varied, font, true), font);
+            parity(labels, reference(varied, font, true), batch, camera, depth);
             profiler.enable();
             try {
                 profiler.reset();
@@ -840,7 +835,6 @@ class GpuHexTextSmokeTest {
         } finally {
             if (profiler.isEnabled()) { profiler.disable(); }
             labels.dispose();
-            font.dispose();
             first.dispose(); second.dispose(); depth.dispose();
         }
         assertEquals(meshesBefore, Mesh.getManagedStatus());
@@ -849,16 +843,10 @@ class GpuHexTextSmokeTest {
     /** More than the bound sampler count must split safely without reordering overlapping transparent glyphs. */
     private static void checkManyAtlases(SpriteBatch batch) {
         var textures = new ArrayList<Texture>();
-        var regions = new Array<TextureRegion>();
-        var data = new BitmapFont.BitmapFontData();
-        data.lineHeight = 16; data.capHeight = 14; data.down = -16; data.spaceXadvance = 7;
         for (int index = 0; index < 10; index++) {
-            Texture texture = texture((20 + index * 21) << 24 | (230 - index * 20) << 16 | 0x8050);
-            textures.add(texture);
-            regions.add(new TextureRegion(texture));
-            data.setGlyph('A' + index, glyph((char) ('A' + index), index));
+            textures.add(texture((20 + index * 21) << 24 | (230 - index * 20) << 16 | 0x8050));
         }
-        BitmapFont font = new BitmapFont(data, regions, false);
+        var font = font(textures);
         Texture depth = texture(0xffffffff);
         GpuHexText labels = new GpuHexText();
         try {
@@ -869,15 +857,15 @@ class GpuHexTextSmokeTest {
             camera.setIsometric(false);
             camera.fit(scene);
             assertTrue(laidOut(labels, batch, camera, depth, 0).size() > 1, "This fixture must cross the sampler budget");
-            assertVertices(labels, legacy(scene, font, true), font);
-            parity(labels, legacy(scene, font, true), batch, camera, depth);
+            assertVertices(labels, reference(scene, font, true), font);
+            parity(labels, reference(scene, font, true), batch, camera, depth);
         } finally {
-            labels.dispose(); font.dispose(); depth.dispose();
+            labels.dispose(); depth.dispose();
             textures.forEach(Texture::dispose);
         }
     }
 
-    private static void parity(GpuHexText labels, List<LegacyChunk> legacy, SpriteBatch batch, BoardCamera camera,
+    private static void parity(GpuHexText labels, List<ReferenceChunk> legacy, SpriteBatch batch, BoardCamera camera,
           Texture depth) {
         ScreenUtils.clear(.1f, .2f, .3f, 1, true);
         labels.render(batch, camera, depth, 0);
@@ -890,7 +878,7 @@ class GpuHexTextSmokeTest {
         batch.setTransformMatrix(new Matrix4().setToTranslation(0, 0, .6f * BoardGeometry.HEX_SCALE));
         batch.begin();
         try {
-            for (LegacyChunk chunk : legacy) {
+            for (ReferenceChunk chunk : legacy) {
                 if (camera.camera.frustum.boundsInFrustum(chunk.bounds())) { chunk.glyphs().draw(batch); }
             }
         } finally {
@@ -907,19 +895,19 @@ class GpuHexTextSmokeTest {
             }
             assertTrue(ink, "Pixel parity must include rendered glyphs");
             assertTrue(actual.getPixels().equals(expected.getPixels()),
-                  "Static glyph meshes must reproduce every pixel of the existing BitmapFontCache draw path");
+                  "Static glyph meshes must reproduce every pixel of the immediate glyph rendering path");
         } finally { actual.dispose(); expected.dispose(); }
     }
 
-    private static void assertVertices(GpuHexText labels, List<LegacyChunk> chunks, BitmapFont font) {
+    private static void assertVertices(GpuHexText labels, List<ReferenceChunk> chunks, UiFont font) {
         FloatArray expected = new FloatArray(), actual = new FloatArray();
         List<Texture> textures = new ArrayList<>();
-        for (LegacyChunk chunk : chunks) {
-            for (int region = 0; region < chunk.glyphs().getPageCount(); region++) {
-                int count = chunk.glyphs().getVertexCount(region);
+        for (ReferenceChunk chunk : chunks) {
+            for (int region = 0; region < chunk.glyphs().pageCount(); region++) {
+                int count = chunk.glyphs().floatCount(region);
                 if (count == 0) { continue; }
-                expected.addAll(chunk.glyphs().getVertices(region), 0, count);
-                for (int glyph = 0; glyph < count / 20; glyph++) { textures.add(font.getRegion(region).getTexture()); }
+                expected.addAll(chunk.glyphs().vertices(region), 0, count);
+                for (int glyph = 0; glyph < count / 20; glyph++) { textures.add(font.textures().get(region)); }
             }
         }
         int glyph = 0;
@@ -956,40 +944,37 @@ class GpuHexTextSmokeTest {
      * Independent copy of the previous single-plane layout/draw input, without static mesh construction: every chunk's
      * outlines (drawn with {@code font} as the outline font too) when {@code outlined}, then every chunk's text.
      */
-    private static List<LegacyChunk> legacy(BoardScene scene, BitmapFont font, boolean outlined) {
+    private static List<ReferenceChunk> reference(BoardScene scene, UiFont font, boolean outlined) {
         java.util.Comparator<Coords> cells = java.util.Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY);
-        Map<Coords, LegacyChunk> chunks = new java.util.TreeMap<>(cells), outlines = new java.util.TreeMap<>(cells);
-        float scaleX = font.getData().scaleX, scaleY = font.getData().scaleY;
-        var color = new com.badlogic.gdx.graphics.Color(font.getColor());
-        try {
-            for (BoardScene.Tile tile : scene.tiles()) {
-                for (BoardHexText text : tile.text()) {
-                    Coords cell = new Coords(tile.coords().getX() / TerrainLod.CHUNK_SIZE,
-                          tile.coords().getY() / TerrainLod.CHUNK_SIZE);
-                    LegacyChunk chunk = chunks.computeIfAbsent(cell,
-                          key -> new LegacyChunk(new BitmapFontCache(font, false), new BoundingBox().inf()));
-                    LegacyChunk outline = outlines.computeIfAbsent(cell,
-                          key -> new LegacyChunk(new BitmapFontCache(font, false), chunk.bounds()));
-                    float x = BoardGeometry.centerX(tile.coords()), y = BoardGeometry.centerY(tile.coords());
-                    chunk.bounds().ext(x - BoardGeometry.WIDTH, y - BoardGeometry.WIDTH, -1)
-                          .ext(x + BoardGeometry.WIDTH, y + BoardGeometry.WIDTH, 1);
-                    font.getData().setScale(text.font().getSize2D() / GpuBoardSkin.FONT_RESOLUTION);
-                    int argb = text.argb();
-                    font.setColor((argb >>> 16 & 255) / 255f, (argb >>> 8 & 255) / 255f,
-                          (argb & 255) / 255f, (argb >>> 24 & 255) / 255f);
-                    GlyphLayout layout = new GlyphLayout(font, text.text());
-                    float baseline = y + BoardGeometry.HEIGHT / 2 - text.baseline() * BoardGeometry.HEX_SCALE;
-                    float left = x - layout.width / 2, top = text.fromTop() ? baseline : baseline + layout.height;
-                    // Every label's outline: the bordered text in the outline's colour, from its first glyph's border.
-                    var ring = new com.badlogic.gdx.graphics.Color();
-                    com.badlogic.gdx.graphics.Color.argb8888ToColor(ring, BoardHexText.outline(argb));
-                    outline.glyphs().addText(new GlyphLayout(font, text.text(), ring, 0, Align.left, false),
-                          left - GpuBoardSkin.OUTLINE * font.getData().scaleX, top);
-                    chunk.glyphs().addText(layout, left, top);
-                }
+        Map<Coords, ReferenceChunk> chunks = new java.util.TreeMap<>(cells), outlines = new java.util.TreeMap<>(cells);
+        var color = new com.badlogic.gdx.graphics.Color();
+        for (BoardScene.Tile tile : scene.tiles()) {
+            for (BoardHexText text : tile.text()) {
+                Coords cell = new Coords(tile.coords().getX() / TerrainLod.CHUNK_SIZE,
+                      tile.coords().getY() / TerrainLod.CHUNK_SIZE);
+                ReferenceChunk chunk = chunks.computeIfAbsent(cell,
+                      key -> new ReferenceChunk(new GlyphQuads(font), new BoundingBox().inf()));
+                ReferenceChunk outline = outlines.computeIfAbsent(cell,
+                      key -> new ReferenceChunk(new GlyphQuads(font), chunk.bounds()));
+                float x = BoardGeometry.centerX(tile.coords()), y = BoardGeometry.centerY(tile.coords());
+                chunk.bounds().ext(x - BoardGeometry.WIDTH, y - BoardGeometry.WIDTH, -1)
+                      .ext(x + BoardGeometry.WIDTH, y + BoardGeometry.WIDTH, 1);
+                float scale = text.font().getSize2D() / GpuBoardSkin.FONT_RESOLUTION;
+                int argb = text.argb();
+                color.set((argb >>> 16 & 255) / 255f, (argb >>> 8 & 255) / 255f,
+                      (argb & 255) / 255f, (argb >>> 24 & 255) / 255f);
+                var layout = font.layout(text.text(), scale);
+                float baseline = y + BoardGeometry.HEIGHT / 2 - text.baseline() * BoardGeometry.HEX_SCALE;
+                float left = x - layout.width() / 2, top = text.fromTop() ? baseline : baseline + layout.height();
+                // Every label's outline: the bordered text in the outline's colour, from its first glyph's border.
+                var ring = new com.badlogic.gdx.graphics.Color();
+                com.badlogic.gdx.graphics.Color.argb8888ToColor(ring, BoardHexText.outline(argb));
+                outline.glyphs().add(layout,
+                      left - GpuBoardSkin.OUTLINE * scale, top, ring);
+                chunk.glyphs().add(layout, left, top, color);
             }
-        } finally { font.getData().setScale(scaleX, scaleY); font.setColor(color); }
-        List<LegacyChunk> drawn = new ArrayList<>(outlined ? outlines.values() : List.of());
+        }
+        List<ReferenceChunk> drawn = new ArrayList<>(outlined ? outlines.values() : List.of());
         drawn.addAll(chunks.values());
         return drawn;
     }
@@ -1017,33 +1002,20 @@ class GpuHexTextSmokeTest {
         return new BoardScene(0, size, size, tiles, List.of(), List.of(), -1, "", List.of());
     }
 
-    private static BitmapFont font(Texture first, Texture second) {
-        Array<TextureRegion> regions = new Array<>();
-        regions.add(new TextureRegion(first));
-        BitmapFont.BitmapFontData data = new BitmapFont.BitmapFontData() {
+    /** One 11 by 14 glyph per 16 by 16 page, with overlapping advances and a lazy second page. */
+    private static UiFont font(List<Texture> textures) {
+        return new UiFont(14, 16, 0, 7, 1) {
+            private int pages = 1;
+
+            @Override public List<Texture> textures() { return textures.subList(0, pages); }
+
             @Override
-            public BitmapFont.Glyph getGlyph(char character) {
-                if (character == 'B' && super.getGlyph(character) == null) {
-                    regions.add(new TextureRegion(second));
-                    BitmapFont.Glyph glyph = glyph('B', 1);
-                    setGlyph(character, glyph);
-                    setGlyphRegion(glyph, regions.peek());
-                }
-                return super.getGlyph(character);
+            protected Glyph load(int point) {
+                int page = point - 'A';
+                pages = Math.max(pages, page + 1);
+                return new Glyph(point, 7, 0, 11, new Ink(page, 0, 0, 11, 14, 0, 14 / 16f, 11 / 16f, 0));
             }
         };
-        data.lineHeight = 16; data.capHeight = 14; data.down = -16; data.spaceXadvance = 7;
-        data.setGlyph('A', glyph('A', 0));
-        BitmapFont result = new BitmapFont(data, regions, false);
-        assertFalse(result.ownsTexture());
-        return result;
-    }
-
-    private static BitmapFont.Glyph glyph(char character, int page) {
-        BitmapFont.Glyph glyph = new BitmapFont.Glyph();
-        glyph.id = character; glyph.page = page; glyph.width = 11; glyph.height = 14;
-        glyph.xadvance = 7; glyph.yoffset = -14;
-        return glyph;
     }
 
     private static Texture texture(int rgba) {
@@ -1140,7 +1112,7 @@ class GpuHexTextSmokeTest {
     }
 
     private static void checkHeightOcclusion(GpuTerrain terrain, GpuAtmosphere atmosphere, GpuHexText labels,
-          BitmapFont font, BitmapFont outline, SpriteBatch batch, BoardCamera camera) {
+          UiFont font, UiFont outline, SpriteBatch batch, BoardCamera camera) {
         BoardScene scene = scene(false, true, 2);
         terrain.update(scene);
         labels.update(scene, font, outline, terrain::roofBounds);

@@ -22,11 +22,11 @@ public final class GlyphQuads {
         float[] vertices = new float[16 * QUAD];
         int size;
 
-        void append(Ink ink, float pen, float baseline, float scale, float color) {
+        void append(Ink ink, float origin, float pen, float baseline, float scale, float color) {
             if (size + QUAD > vertices.length) {
                 vertices = Arrays.copyOf(vertices, vertices.length * 2);
             }
-            float x = pen + ink.left() * scale;
+            float x = origin + (pen + ink.left() * scale);
             float y = baseline + ink.bottom() * scale;
             float right = x + ink.width() * scale;
             float top = y + ink.height() * scale;
@@ -71,7 +71,8 @@ public final class GlyphQuads {
         // A retained line can outlive the atlas it was measured against. Metrics are stable across a scale swap.
         boolean remap = layout.revision != font.revision();
         for (var line : layout.lines()) {
-            float pen = x + line.x() - line.glyphs().getFirst().left() * scale;
+            // Accumulate in local coordinates so moving a label cannot change its letter spacing.
+            float pen = line.x() - line.glyphs().getFirst().left() * scale;
             float baseline = y + line.y() - font.cap * scale;
             for (int i = 0; i < line.glyphs().size(); i++) {
                 var glyph = line.glyphs().get(i);
@@ -80,7 +81,7 @@ public final class GlyphQuads {
                     while (pages.size() <= ink.page()) {
                         pages.add(new Page());
                     }
-                    pages.get(ink.page()).append(ink, pen, baseline, scale, packed);
+                    pages.get(ink.page()).append(ink, x, pen, baseline, scale, packed);
                 }
                 pen += line.step(i) * scale;
             }

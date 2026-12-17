@@ -874,8 +874,14 @@ The desktop uses MegaMek's widget framework throughout the lobby, board editor a
 widget tree handles a frame in either renderer. The stage owns keyboard and wheel focus, pointer capture,
 queued tooltips and nested clip rectangles. A window drains input on its rendering thread.
 
-The remaining libGDX dependencies include `Batch`, texture regions, bitmap font pages, glyph layout, the
-viewport, key codes and the desktop service adapters. The board also uses libGDX math, model and mesh types.
+The widget path uses `UiFont` to resolve each Unicode code point, `TextLayout` to measure immutable lines
+and `GlyphQuads` to group ink by atlas page. The theme's small text style uses Roboto. A macOS Control
+symbol (⌃) uses the shared shortcut substitution. An unsupported code point uses a single question mark.
+A scale change rebuilds screen masks while preserving layout metrics. Retained labels draw from the new pages.
+World labels use the same layout with their own mipmapped pages.
+
+The remaining libGDX dependencies include `Batch`, textures and regions, the viewport, key codes and the
+desktop service adapters. The board also uses libGDX math, model and mesh types.
 Image loading, the OpenGL fallback and desktop runtime packaging still depend on libGDX.
 
 `:megamek:vulkanBoard -PcheckUi=true` checks loading, cards, editor text, print cancellation and the Game Master
@@ -911,7 +917,7 @@ Only a hovered control creates its text widget. OpenGL uses a wrapping label.
 Rules (checkstyle enforces the first):
 - `config/checkstyle/import-control.xml` lists the permitted toolkit imports, including design tokens, font selections
   and window metrics. Keep AWT out of the toolkit. Only the test harness `UiTestStage` may open a desktop
-  window. A separate Checkstyle rule rejects Scene2D imports and fully qualified class references.
+  window. Checkstyle also rejects references to Scene2D and libGDX's bitmap font and glyph layout classes.
 - Toolkit classes are `public final` (except `UiButton`), use no battle vocabulary, hold no static GL object, and take
   every user text from the caller. Tokens are read-only: derive colours with `UiTheme.alpha` or `tint`.
 - Battle-only widgets stay in `GpuHudKit`: unit sprites (masks tinted #E4EBE7 for friends, coral for enemies), unit

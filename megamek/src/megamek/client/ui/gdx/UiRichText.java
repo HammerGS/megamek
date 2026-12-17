@@ -10,13 +10,12 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Cursor;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.UiFont;
 import megamek.client.ui.widgets.Widget;
 
 /**
@@ -32,18 +31,18 @@ public class UiRichText extends Widget {
         /** The sizes of headings 1 to 3 against body text; headings 4 to 6 are bold body text. */
         public static final float[] HEADING_SCALES = { 1.45f, 1.28f, 1.12f };
 
-        final BitmapFont regular;
-        final BitmapFont bold;
-        final BitmapFont italic;
-        final BitmapFont boldItalic;
-        final BitmapFont[] headings;
+        final UiFont regular;
+        final UiFont bold;
+        final UiFont italic;
+        final UiFont boldItalic;
+        final UiFont[] headings;
         final Color color;
         final Color link;
         final TextureRegion white;
         final float size;
 
-        public Style(BitmapFont regular, BitmapFont bold, BitmapFont italic, BitmapFont boldItalic,
-              BitmapFont[] headings, float size, Color color, Color link, TextureRegion white) {
+        public Style(UiFont regular, UiFont bold, UiFont italic, UiFont boldItalic,
+              UiFont[] headings, float size, Color color, Color link, TextureRegion white) {
             this.regular = regular;
             this.bold = bold;
             this.italic = italic;
@@ -55,7 +54,7 @@ public class UiRichText extends Widget {
             this.size = size;
         }
 
-        BitmapFont font(UiRichDocument.Block block, UiRichDocument.Run run) {
+        UiFont font(UiRichDocument.Block block, UiRichDocument.Run run) {
             if (block.kind() == UiRichDocument.Kind.HEADING && block.level() <= headings.length) {
                 return headings[block.level() - 1];
             }
@@ -68,7 +67,7 @@ public class UiRichText extends Widget {
 
     /** Text on one line in one face: x from the left, baseline down from the top, and its line's band. */
     private static final class Piece {
-        final BitmapFont font;
+        final UiFont font;
         final Color color;
         final String link;
         final int start;
@@ -79,7 +78,7 @@ public class UiRichText extends Widget {
         float lineTop;
         float lineBottom;
 
-        Piece(BitmapFont font, String text, float x, float width, Color color, String link, int start) {
+        Piece(UiFont font, String text, float x, float width, Color color, String link, int start) {
             this.font = font;
             this.text = text;
             this.x = x;
@@ -96,7 +95,7 @@ public class UiRichText extends Widget {
     private static final float CARET_BLINK = 0.53f;
 
     private final Style style;
-    private final GlyphLayout measure = new GlyphLayout();
+    private final Color tint = new Color();
     private final List<Piece> pieces = new ArrayList<>();
     private final List<Rule> rules = new ArrayList<>();
     private final List<Piece> line = new ArrayList<>();
@@ -265,8 +264,7 @@ public class UiRichText extends Widget {
     @Override
     public void draw(Batch batch, float parentAlpha) {
         validate();
-        Color tint = getColor();
-        float alpha = tint.a * parentAlpha;
+        float alpha = getColor().a * parentAlpha;
         float left = getX();
         float top = getY() + getHeight();
         Color before = new Color(batch.getColor());
@@ -286,19 +284,16 @@ public class UiRichText extends Widget {
             }
             int shown = (int) Math.min(piece.text.length(), revealed - piece.start);
             Color color = color(piece);
-            BitmapFont font = piece.font;
+            UiFont font = piece.font;
             float baseline = top - piece.baseline;
-            font.setColor(color.r, color.g, color.b, color.a * alpha);
-            font.draw(batch, piece.text, left + piece.x, baseline + font.getCapHeight(), 0, shown, 0, Align.left,
-                  false);
-            float width = piece.width;
-            if (shown < piece.text.length()) {
-                measure.setText(font, piece.text, 0, shown, color, 0, Align.left, false, null);
-                width = measure.width;
-                caretX = left + piece.x + width + style.size * .08f;
-                caretY = baseline;
-                caretHeight = font.getCapHeight();
-            } else if (revealing()) {
+            if (shown > 0 && shown < piece.text.length() && Character.isLowSurrogate(piece.text.charAt(shown))) {
+                shown--;
+            }
+            tint.set(color.r, color.g, color.b, color.a * alpha);
+            var layout = font.layout(piece.text, 0, shown, font.scale(), 0, Align.left, false, false);
+            font.draw(batch, layout, left + piece.x, baseline + font.getCapHeight(), tint);
+            float width = layout.width();
+            if (shown < piece.text.length() || revealing()) {
                 caretX = left + piece.x + width + style.size * .08f;
                 caretY = baseline;
                 caretHeight = font.getCapHeight();
@@ -307,7 +302,6 @@ public class UiRichText extends Widget {
                 batch.setColor(color.r, color.g, color.b, color.a * alpha * (piece.link.equals(hovered) ? 1 : .55f));
                 batch.draw(style.white, left + piece.x, baseline - style.size * .14f, width, thickness);
             }
-            font.setColor(Color.WHITE);
         }
         if (revealing() && !Float.isNaN(caretX) && caretTime % (2 * CARET_BLINK) < CARET_BLINK * 1.4f) {
             batch.setColor(style.link.r, style.link.g, style.link.b, alpha);
@@ -374,7 +368,7 @@ public class UiRichText extends Widget {
             lineWidth = 0;
             line.clear();
             for (UiRichDocument.Run run : block.runs()) {
-                BitmapFont font = style.font(block, run);
+                UiFont font = style.font(block, run);
                 if ("\n".equals(run.text())) {
                     endLine(block, indent, width);
                     index++;
@@ -385,9 +379,9 @@ public class UiRichText extends Widget {
             endLine(block, indent, width);
             if (!block.marker().isEmpty() && first < pieces.size()) {
                 Piece lead = pieces.get(first);
-                BitmapFont font = style.regular;
-                measure.setText(font, block.marker());
-                Piece marker = new Piece(font, block.marker(), indent - measure.width - size * .45f, measure.width,
+                UiFont font = style.regular;
+                float markerWidth = font.layout(block.marker()).width();
+                Piece marker = new Piece(font, block.marker(), indent - markerWidth - size * .45f, markerWidth,
                       null, null, markerAt);
                 marker.baseline = lead.baseline;
                 marker.lineTop = lead.lineTop;
@@ -412,7 +406,7 @@ public class UiRichText extends Widget {
     }
 
     /** Places a run's words and spaces on lines, breaking before a word that would cross the width. */
-    private void words(UiRichDocument.Run run, BitmapFont font, float indent, float width,
+    private void words(UiRichDocument.Run run, UiFont font, float indent, float width,
           UiRichDocument.Block block) {
         String text = run.text();
         float room = Math.max(style.size, width - indent);
@@ -431,16 +425,16 @@ public class UiRichText extends Widget {
                 end = text.length();
             }
             String word = text.substring(i, end);
-            measure.setText(font, word);
-            if (lineWidth + measure.width > room && hasInk()) {
+            float wordWidth = font.layout(word).width();
+            if (lineWidth + wordWidth > room && hasInk()) {
                 endLine(block, indent, width);
             }
-            while (measure.width > room && word.length() > 1) {
+            while (wordWidth > room && word.codePointCount(0, word.length()) > 1) {
                 int fit = fitting(font, word, room - lineWidth);
                 place(font, word.substring(0, fit), run);
                 endLine(block, indent, width);
                 word = word.substring(fit);
-                measure.setText(font, word);
+                wordWidth = font.layout(word).width();
             }
             place(font, word, run);
             i = end;
@@ -448,14 +442,14 @@ public class UiRichText extends Widget {
     }
 
     /** The longest prefix of {@code word}, at least one character, that fits in {@code room}. */
-    private int fitting(BitmapFont font, String word, float room) {
-        int fit = 1;
+    private int fitting(UiFont font, String word, float room) {
+        int fit = word.offsetByCodePoints(0, 1);
         while (fit < word.length()) {
-            measure.setText(font, word, 0, fit + 1, Color.WHITE, 0, Align.left, false, null);
-            if (measure.width > room) {
+            int next = word.offsetByCodePoints(fit, 1);
+            if (font.layout(word, 0, next, font.scale(), 0, Align.left, false, false).width() > room) {
                 break;
             }
-            fit++;
+            fit = next;
         }
         return fit;
     }
@@ -469,17 +463,16 @@ public class UiRichText extends Widget {
         return false;
     }
 
-    private void place(BitmapFont font, String text, UiRichDocument.Run run) {
-        measure.setText(font, text);
-        float width = measure.width;
+    private void place(UiFont font, String text, UiRichDocument.Run run) {
+        float width = font.layout(text).width();
         if (!line.isEmpty()) {
             Piece last = line.getLast();
             if (last.font == font && Objects.equals(last.link, run.link()) && Objects.equals(last.color, run.color())
                   && last.start + last.text.length() == index) {
                 last.text += text;
-                measure.setText(font, last.text);
-                lineWidth += measure.width - last.width;
-                last.width = measure.width;
+                float combined = font.layout(last.text).width();
+                lineWidth += combined - last.width;
+                last.width = combined;
                 index += text.length();
                 return;
             }
@@ -498,9 +491,8 @@ public class UiRichText extends Widget {
             Piece last = line.getLast();
             String trimmed = last.text.stripTrailing();
             if (trimmed.length() < last.text.length()) {
-                measure.setText(last.font, trimmed);
                 last.text = trimmed;
-                last.width = measure.width;
+                last.width = last.font.layout(trimmed).width();
             }
         }
         float ascent = 0;

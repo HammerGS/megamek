@@ -22,19 +22,17 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.BitmapFontCache;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.FloatArray;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
+import megamek.client.ui.widgets.GlyphQuads;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.board.Coords;
 
 /**
@@ -83,12 +81,12 @@ final class GpuHexText implements Disposable {
     }
     /** A chunk's glyph instances, one array per page of the outline font and of the text font, in drawing order. */
     private record Chunk(List<FloatArray> outlines, List<FloatArray> pages, BoundingBox bounds) {
-        static void add(List<FloatArray> pages, BitmapFontCache glyphs, float contrast, Coords tile, float headroom, Plane plane) {
-            for (int page = 0; page < glyphs.getPageCount(); page++) {
+        static void add(List<FloatArray> pages, GlyphQuads glyphs, float contrast, Coords tile, float headroom, Plane plane) {
+            for (int page = 0; page < glyphs.pageCount(); page++) {
                 if (pages.size() == page) { pages.add(new FloatArray()); }
-                float[] vertices = glyphs.getVertices(page);
+                float[] vertices = glyphs.vertices(page);
                 FloatArray instances = pages.get(page);
-                for (int at = 0; at < glyphs.getVertexCount(page); at += 20) {
+                for (int at = 0; at < glyphs.floatCount(page); at += 20) {
                     instances.add(vertices[at], vertices[at + 1], vertices[at + 10], vertices[at + 11]);
                     instances.add(vertices[at + 2]);
                     instances.add(vertices[at + 3], vertices[at + 4], vertices[at + 13], vertices[at + 14]);
@@ -202,8 +200,8 @@ final class GpuHexText implements Disposable {
     /** The tiles the played events lead to, as last given, and the tile each hex's labels were laid out from. */
     private List<BoardScene.Tile> coming;
     private List<BoardScene.Tile> shown = List.of();
-    private BitmapFont font;
-    private BitmapFont outline;
+    private UiFont font;
+    private UiFont outline;
     private int tuning = -1;
     private boolean tactical;
     private boolean types;
@@ -244,7 +242,7 @@ final class GpuHexText implements Disposable {
         return GpuGlsl.compile("GPU hex text", vertex, fragment);
     }
 
-    void update(BoardScene scene, BitmapFont font, BitmapFont outline, Function<Coords, BoundingBox> roofBounds) {
+    void update(BoardScene scene, UiFont font, UiFont outline, Function<Coords, BoundingBox> roofBounds) {
         update(scene, font, outline, roofBounds, false, false, true);
     }
 
@@ -255,7 +253,7 @@ final class GpuHexText implements Disposable {
      * in the Tactical View ({@code tactical}), its labels of the captured water depths and structures; with View > Hex
      * Types on ({@code types}) the captured type block tells the depths instead.
      */
-    void update(BoardScene scene, BitmapFont font, BitmapFont outline, Function<Coords, BoundingBox> roofBounds,
+    void update(BoardScene scene, UiFont font, UiFont outline, Function<Coords, BoundingBox> roofBounds,
           boolean tactical, boolean types, boolean outlined) {
         update(scene, font, outline, roofBounds, tactical, types, outlined, at -> false, 0, scene.tiles());
     }
@@ -267,7 +265,7 @@ final class GpuHexText implements Disposable {
      * not again at each scene the playback shows on the way (user, 2026-11-10). While it still has a roof label there,
      * that label is left out until its collapse settles.
      */
-    void update(BoardScene scene, BitmapFont font, BitmapFont outline, Function<Coords, BoundingBox> roofBounds,
+    void update(BoardScene scene, UiFont font, UiFont outline, Function<Coords, BoundingBox> roofBounds,
           boolean tactical, boolean types, boolean outlined, Predicate<Coords> fallen, int falls,
           List<BoardScene.Tile> coming) {
         boolean fell = this.falls != falls;
@@ -365,12 +363,9 @@ final class GpuHexText implements Disposable {
      * it left out.
      */
     private boolean lay(Coords cell, Set<Coords> hexes, long deadline) {
-        float scaleX = font.getData().scaleX, scaleY = font.getData().scaleY;
-        float outlineX = outline.getData().scaleX, outlineY = outline.getData().scaleY;
-        Color color = new Color(font.getColor()), ringColor = new Color();
-        // One label at a time: a font's cache grows its arrays to the exact size at every text it adds, so a chunk's
-        // labels in one cache would copy them over and over (quadratic in the chunk's glyphs).
-        BitmapFontCache glyphs = new BitmapFontCache(font, false), rings = new BitmapFontCache(outline, false);
+        Color color = new Color(), ringColor = new Color();
+        var glyphs = new GlyphQuads(font);
+        var rings = new GlyphQuads(outline);
         List<BoardScene.Tile> tiles = cellTiles.getOrDefault(cell, List.of());
         int from = 0;
         float skipped = 0, largest = 0;
@@ -387,98 +382,91 @@ final class GpuHexText implements Disposable {
             }
         }
         if (cell.equals(laying)) { laying = null; }
-        try {
-            for (int index = from; index < tiles.size(); index++) {
-                if (index > from && System.nanoTime() >= deadline) {
-                    laying = cell;
-                    layingNext = index;
-                    layingSkipped = skipped;
-                    layingLaid = largest;
-                    return false;
-                }
-                BoardScene.Tile tile = tiles.get(index);
-                Coords at = tile.coords();
-                float centerX = BoardGeometry.centerX(at), centerY = BoardGeometry.centerY(at);
-                // Unchanged in a chunk gathered again: its glyphs as they were laid out, and its roof.
-                List<Laid> kept = hexes != null && !hexes.contains(at) ? laid.get(at) : null;
-                List<Laid> parts = kept != null ? kept : new ArrayList<>();
-                if (kept == null) {
-                    roofs.remove(at);
-                    down.remove(at);
-                }
-                laid.put(at, parts);
-                for (BoardHexText label : kept != null ? List.<BoardHexText>of()
-                      : labels(tile, tactical, types, covered.contains(at))) {
-                    BoundingBox roof = label.elevation() > 0 ? roofBounds.apply(tile.coords()) : null;
-                    if (label.elevation() > 0) {
-                        roofs.put(tile.coords(), roof == null ? null : new BoundingBox(roof));
-                        if (fallen.test(tile.coords())) {
-                            down.add(tile.coords());
-                            continue;
-                        }
-                    }
-                    // A label too small to read is not laid out; a roof's fit only makes it smaller.
-                    if (!readable(label.font().getSize2D(), pixelsPerUnit)) {
-                        skipped = Math.max(skipped, label.font().getSize2D());
-                        continue;
-                    }
-                    float headroom = headroom(tile, label);
-                    font.getData().setScale(label.font().getSize2D() / GpuBoardSkin.FONT_RESOLUTION);
-                    int argb = label.argb();
-                    // Space always uses white ink and its dark outline; other neutral ink adapts without
-                    // rebuilding, and deliberately colored labels retain their color.
-                    float contrast = contrast(tile, argb);
-                    font.setColor(((argb >>> 16) & 255) / 255f, ((argb >>> 8) & 255) / 255f,
-                          (argb & 255) / 255f, ((argb >>> 24) & 255) / 255f);
-                    GlyphLayout layout = new GlyphLayout(font, label.text());
-                    float x = centerX;
-                    float baseline = baseline(label, centerY);
-                    if (roof != null) {
-                        float fit = roofFit(roof, layout.width);
-                        font.getData().setScale(font.getData().scaleX * fit);
-                        layout.setText(font, label.text());
-                        x = roof.getCenterX();
-                        baseline = roof.getCenterY() - layout.height / 2;
-                    }
-                    float size = Math.round(font.getData().scaleX * GpuBoardSkin.FONT_RESOLUTION * 4) / 4f;
-                    if (!readable(size, pixelsPerUnit)) {
-                        skipped = Math.max(skipped, size);
-                        continue;
-                    }
-                    largest = Math.max(largest, size);
-                    Plane plane = new Plane(tile.elevation() + label.elevation(), label.elevation() > 0, size);
-                    Laid part = new Laid(plane, new ArrayList<>(), new ArrayList<>());
-                    parts.add(part);
-                    float left = x - layout.width / 2, top = label.fromTop() ? baseline : baseline + layout.height;
-                    if (outlined) {
-                        // The outline: the bordered glyphs in the outline's colour. A line starts at its first
-                        // glyph's border, so they go OUTLINE texels left to put each glyph's ink on the text's.
-                        outline.getData().setScale(font.getData().scaleX, font.getData().scaleY);
-                        Color.argb8888ToColor(ringColor, BoardHexText.outline(argb));
-                        rings.clear();
-                        rings.addText(new GlyphLayout(outline, label.text(), ringColor, 0, Align.left, false),
-                              left - GpuBoardSkin.OUTLINE * outline.getData().scaleX, top);
-                        Chunk.add(part.outlines(), rings, -contrast, tile.coords(), headroom, plane);
-                    }
-                    glyphs.clear();
-                    glyphs.addText(layout, left, top);
-                    Chunk.add(part.pages(), glyphs, contrast, tile.coords(), headroom, plane);
-                }
-                for (Laid part : parts) {
-                    Chunk chunk = built.computeIfAbsent(part.plane(), key -> new TreeMap<>(CELLS))
-                          .computeIfAbsent(cell, key -> new Chunk(new ArrayList<>(), new ArrayList<>(),
-                                new BoundingBox().inf()));
-                    float z = part.plane().elevation() * BoardGeometry.level();
-                    chunk.bounds().ext(centerX - BoardGeometry.width(), centerY - BoardGeometry.width(), z - 1)
-                          .ext(centerX + BoardGeometry.width(), centerY + BoardGeometry.width(), z + 1);
-                    Laid.append(chunk.outlines(), part.outlines());
-                    Laid.append(chunk.pages(), part.pages());
-                }
+        for (int index = from; index < tiles.size(); index++) {
+            if (index > from && System.nanoTime() >= deadline) {
+                laying = cell;
+                layingNext = index;
+                layingSkipped = skipped;
+                layingLaid = largest;
+                return false;
             }
-        } finally {
-            font.getData().setScale(scaleX, scaleY);
-            outline.getData().setScale(outlineX, outlineY);
-            font.setColor(color);
+            BoardScene.Tile tile = tiles.get(index);
+            Coords at = tile.coords();
+            float centerX = BoardGeometry.centerX(at), centerY = BoardGeometry.centerY(at);
+            // Unchanged in a chunk gathered again: its glyphs as they were laid out, and its roof.
+            List<Laid> kept = hexes != null && !hexes.contains(at) ? laid.get(at) : null;
+            List<Laid> parts = kept != null ? kept : new ArrayList<>();
+            if (kept == null) {
+                roofs.remove(at);
+                down.remove(at);
+            }
+            laid.put(at, parts);
+            for (BoardHexText label : kept != null ? List.<BoardHexText>of()
+                  : labels(tile, tactical, types, covered.contains(at))) {
+                BoundingBox roof = label.elevation() > 0 ? roofBounds.apply(tile.coords()) : null;
+                if (label.elevation() > 0) {
+                    roofs.put(tile.coords(), roof == null ? null : new BoundingBox(roof));
+                    if (fallen.test(tile.coords())) {
+                        down.add(tile.coords());
+                        continue;
+                    }
+                }
+                // A label too small to read is not laid out; a roof's fit only makes it smaller.
+                if (!readable(label.font().getSize2D(), pixelsPerUnit)) {
+                    skipped = Math.max(skipped, label.font().getSize2D());
+                    continue;
+                }
+                float headroom = headroom(tile, label);
+                float scale = label.font().getSize2D() / GpuBoardSkin.FONT_RESOLUTION;
+                int argb = label.argb();
+                // Space always uses white ink and its dark outline; other neutral ink adapts without
+                // rebuilding, and deliberately colored labels retain their color.
+                float contrast = contrast(tile, argb);
+                color.set(((argb >>> 16) & 255) / 255f, ((argb >>> 8) & 255) / 255f,
+                      (argb & 255) / 255f, ((argb >>> 24) & 255) / 255f);
+                var layout = font.layout(label.text(), scale);
+                float x = centerX;
+                float baseline = baseline(label, centerY);
+                if (roof != null) {
+                    float fit = roofFit(roof, layout.width());
+                    scale *= fit;
+                    layout = font.layout(label.text(), scale);
+                    x = roof.getCenterX();
+                    baseline = roof.getCenterY() - layout.height() / 2;
+                }
+                float size = Math.round(scale * GpuBoardSkin.FONT_RESOLUTION * 4) / 4f;
+                if (!readable(size, pixelsPerUnit)) {
+                    skipped = Math.max(skipped, size);
+                    continue;
+                }
+                largest = Math.max(largest, size);
+                Plane plane = new Plane(tile.elevation() + label.elevation(), label.elevation() > 0, size);
+                Laid part = new Laid(plane, new ArrayList<>(), new ArrayList<>());
+                parts.add(part);
+                float left = x - layout.width() / 2, top = label.fromTop() ? baseline : baseline + layout.height();
+                if (outlined) {
+                    // The outline: the bordered glyphs in the outline's colour. A line starts at its first
+                    // glyph's border, so they go OUTLINE texels left to put each glyph's ink on the text's.
+                    Color.argb8888ToColor(ringColor, BoardHexText.outline(argb));
+                    rings.clear();
+                    rings.add(outline.layout(label.text(), scale),
+                          left - GpuBoardSkin.OUTLINE * scale, top, ringColor);
+                    Chunk.add(part.outlines(), rings, -contrast, tile.coords(), headroom, plane);
+                }
+                glyphs.clear();
+                glyphs.add(layout, left, top, color);
+                Chunk.add(part.pages(), glyphs, contrast, tile.coords(), headroom, plane);
+            }
+            for (Laid part : parts) {
+                Chunk chunk = built.computeIfAbsent(part.plane(), key -> new TreeMap<>(CELLS))
+                      .computeIfAbsent(cell, key -> new Chunk(new ArrayList<>(), new ArrayList<>(),
+                            new BoundingBox().inf()));
+                float z = part.plane().elevation() * BoardGeometry.level();
+                chunk.bounds().ext(centerX - BoardGeometry.width(), centerY - BoardGeometry.width(), z - 1)
+                      .ext(centerX + BoardGeometry.width(), centerY + BoardGeometry.width(), z + 1);
+                Laid.append(chunk.outlines(), part.outlines());
+                Laid.append(chunk.pages(), part.pages());
+            }
         }
         built.values().removeIf(Map::isEmpty);
         laidCells.put(cell, new Extent(skipped, largest));
@@ -677,7 +665,7 @@ final class GpuHexText implements Disposable {
         return centerY + BoardGeometry.height() / 2 - label.baseline() * BoardGeometry.hexScale();
     }
 
-    private record Glyphs(List<FloatArray> regions, BoundingBox bounds, float size, BitmapFont font, Coords cell) { }
+    private record Glyphs(List<FloatArray> regions, BoundingBox bounds, float size, UiFont font, Coords cell) { }
 
     /**
      * Ordered glyphs into meshes that share a bounded instance buffer and up to eight font textures, without repacking
@@ -741,7 +729,7 @@ final class GpuHexText implements Disposable {
             for (int region = 0; region < regions.size(); region++) {
                 FloatArray quads = regions.get(region);
                 int remaining = quads.size;
-                Texture font = chunk.font().getRegions().get(region).getTexture();
+                Texture font = chunk.font().textures().get(region);
                 int offset = 0;
                 while (remaining > 0) {
                     int texture = textures.indexOf(font);

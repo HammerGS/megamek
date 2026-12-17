@@ -14,13 +14,12 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.UiFont;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -39,25 +38,22 @@ class GpuHexTextFilteringSmokeTest {
             GpuBoardSkin skin = new GpuBoardSkin();
             SpriteBatch batch = new SpriteBatch();
             try {
-                BitmapFont font = skin.skin.getFont("default-font");
-                BitmapFont outline = skin.skin.getFont(GpuBoardSkin.OUTLINE_FONT);
-                List<BitmapFont> fonts = List.of(font, outline);
-                for (BitmapFont face : fonts) {
-                    face.getData().setScale(1);
-                }
+                UiFont font = skin.skin.getFont("default-font");
+                UiFont outline = skin.skin.getFont(GpuBoardSkin.OUTLINE_FONT);
+                List<UiFont> fonts = List.of(font, outline);
                 checkMinification(batch, font, outline);
 
                 // These characters were not in the initial atlas. First add a few to its existing pages.
                 checkMipmaps(batch, fonts, "\u03a9\u03a8\u0416\u042f");
-                int oldPages = font.getRegions().size;
+                int oldPages = font.textures().size();
                 StringBuilder extra = new StringBuilder();
                 for (char character = '\u0100'; character < '\u0250'; character++) {
                     extra.append(character);
                 }
-                for (BitmapFont face : fonts) {
-                    new GlyphLayout(face, extra);
+                for (UiFont face : fonts) {
+                    face.layout(extra.toString());
                 }
-                assertTrue(font.getRegions().size > oldPages, "The fixture must grow the incremental font atlas");
+                assertTrue(font.textures().size() > oldPages, "The fixture must grow the incremental font atlas");
                 checkMipmaps(batch, fonts, "\u04e8\u04ee\u04f0\u04f2");
 
                 // Wide empty slots must never acquire ink from nearby atlas glyphs at the tested viewing angles.
@@ -79,12 +75,12 @@ class GpuHexTextFilteringSmokeTest {
         });
     }
 
-    private static void checkMinification(SpriteBatch batch, BitmapFont font, BitmapFont outline) {
-        List<BitmapFont> fonts = List.of(font, outline);
+    private static void checkMinification(SpriteBatch batch, UiFont font, UiFont outline) {
+        List<UiFont> fonts = List.of(font, outline);
         String text = "0613   LEVEL 2";
         Pixmap filtered = render(batch, font, outline, text, 1);
-        var minFilter = font.getRegion().getTexture().getMinFilter();
-        float anisotropy = font.getRegion().getTexture().getAnisotropicFilter();
+        var minFilter = font.textures().getFirst().getMinFilter();
+        float anisotropy = font.textures().getFirst().getAnisotropicFilter();
         sampling(fonts, Texture.TextureFilter.Linear, 1);
         Pixmap bilinear = render(batch, font, outline, text, 1);
         Pixmap reference = render(batch, font, outline, text, REFERENCE_SCALE);
@@ -106,18 +102,18 @@ class GpuHexTextFilteringSmokeTest {
         }
     }
 
-    private static void checkMipmaps(SpriteBatch batch, List<BitmapFont> fonts, String text) {
-        for (BitmapFont face : fonts) {
-            new GlyphLayout(face, text);
+    private static void checkMipmaps(SpriteBatch batch, List<UiFont> fonts, String text) {
+        for (UiFont face : fonts) {
+            face.layout(text);
             for (int index = 0; index < text.length(); index++) {
-                var glyph = face.getData().getGlyph(text.charAt(index));
-                assertTrue(glyph != null && glyph != face.getData().missingGlyph,
+                var glyph = face.glyph(text.charAt(index));
+                assertTrue(glyph.codePoint() == text.charAt(index),
                       "The incremental fixture must render actual glyphs, not missing-character boxes");
             }
             // Check both pages independently: opaque text must not conceal a stale outline mipmap.
             Pixmap actual = render(batch, face, null, text, 1);
-            for (var region : face.getRegions()) {
-                region.getTexture().bind();
+            for (var texture : face.textures()) {
+                texture.bind();
                 Gdx.gl.glGenerateMipmap(GL20.GL_TEXTURE_2D);
             }
             Pixmap regenerated = render(batch, face, null, text, 1);
@@ -132,17 +128,17 @@ class GpuHexTextFilteringSmokeTest {
         }
     }
 
-    private static void sampling(List<BitmapFont> fonts, Texture.TextureFilter minFilter, float anisotropy) {
-        for (BitmapFont font : fonts) {
-            for (var region : font.getRegions()) {
-                region.getTexture().setFilter(minFilter, Texture.TextureFilter.Linear);
-                region.getTexture().setAnisotropicFilter(anisotropy);
+    private static void sampling(List<UiFont> fonts, Texture.TextureFilter minFilter, float anisotropy) {
+        for (UiFont font : fonts) {
+            for (var texture : font.textures()) {
+                texture.setFilter(minFilter, Texture.TextureFilter.Linear);
+                texture.setAnisotropicFilter(anisotropy);
             }
         }
     }
 
     /** Three font sizes and three grazing angles; the outlined fill follows GpuHexText's border alignment. */
-    private static Pixmap render(SpriteBatch batch, BitmapFont font, BitmapFont outline, String text, int supersample) {
+    private static Pixmap render(SpriteBatch batch, UiFont font, UiFont outline, String text, int supersample) {
         FrameBuffer target = new FrameBuffer(Pixmap.Format.RGBA8888, WIDTH * supersample,
               HEIGHT * supersample, false);
         target.begin();
@@ -157,11 +153,9 @@ class GpuHexTextFilteringSmokeTest {
                           .rotate(0, 0, 1, 20).scale(scale, scale * tilt, 1));
                     batch.begin();
                     if (outline != null) {
-                        outline.setColor(Color.BLACK);
-                        outline.draw(batch, text, -GpuBoardSkin.OUTLINE, 0);
+                        outline.draw(batch, outline.layout(text, 1), -GpuBoardSkin.OUTLINE, 0, Color.BLACK);
                     }
-                    font.setColor(Color.WHITE);
-                    font.draw(batch, text, 0, 0);
+                    font.draw(batch, font.layout(text, 1), 0, 0, Color.WHITE);
                     batch.end();
                 }
             }

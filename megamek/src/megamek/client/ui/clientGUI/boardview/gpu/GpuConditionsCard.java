@@ -3,7 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.gdx.UiButton;
@@ -16,6 +15,7 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.UiFont;
 
 /**
  * Planetary conditions beside the forces (C.1 G1, plan B11), shown while the View menu's planetary conditions
@@ -111,7 +111,7 @@ final class GpuConditionsCard implements GpuHud.Component {
         if (!next.equals(shown)) {
             shown = next;
             lines.clearChildren();
-            BitmapFont font = ui.skin.getFont(FONT);
+            UiFont font = ui.skin.getFont(FONT);
             for (String line : next) {
                 String text = drawable(line, font);
                 // A line of indicators only (labels and values off) may have nothing left to draw.
@@ -133,22 +133,11 @@ final class GpuConditionsCard implements GpuHud.Component {
         close.setDisabled(toggle == null);
     }
 
-    /**
-     * The line as {@code font} can draw it. The indicator characters that no face of the skin's font chain has are
-     * left out instead of drawing as blanks: the emoji outside the Basic Multilingual Plane (a BitmapFont keys its
-     * glyphs by UTF-16 char; the thermometer and flame of the temperature, the eye and wind face of fog and blowing
-     * sand) and such symbols as the fog's and pitch black's full block, the hail's shade or the calm wind's flag.
-     */
-    private static String drawable(String line, BitmapFont font) {
-        BitmapFont.BitmapFontData data = font.getData();
+    /** Omit unsupported weather indicators instead of adding question marks to the summary. */
+    private static String drawable(String line, UiFont font) {
         StringBuilder text = new StringBuilder();
-        line.codePoints().filter(point -> Character.isWhitespace(point)
-              || (Character.isBmpCodePoint(point) && hasGlyph(data, (char) point))).forEach(text::appendCodePoint);
+        line.codePoints().filter(point -> Character.isWhitespace(point) || font.glyph(point).codePoint() == point)
+              .forEach(text::appendCodePoint);
         return text.toString().strip();
-    }
-
-    private static boolean hasGlyph(BitmapFont.BitmapFontData data, char character) {
-        BitmapFont.Glyph glyph = data.getGlyph(character);
-        return glyph != null && glyph != data.missingGlyph;
     }
 }

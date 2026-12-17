@@ -300,7 +300,7 @@ class GpuWeaponsPanelSmokeTest {
                 Label title = column.find("solution-title");
                 Label roll = column.find("solution-roll");
                 assertTrue(title.getWidth() < title.getPrefWidth() - .5f, "the name is cut at " + size[0]);
-                assertTrue(title.getGlyphLayout().width <= title.getWidth() + .5f, "and drawn inside its cell");
+                assertTrue(title.getTextLayout().width() <= title.getWidth() + .5f, "and drawn inside its cell");
                 assertTrue(roll.getWidth() >= roll.getPrefWidth() - .5f, "the roll keeps its width at " + size[0]);
                 Rectangle shown = GpuHudTestStage.bounds(roll);
                 Rectangle card = GpuHudTestStage.bounds(column.solution.actor());

@@ -57,12 +57,12 @@
             <property name="path" value="megamek.client.ui.gdx." />
         </module>
 
-        <!-- The HUD owns its scene graph. Guard imports and fully qualified references in screens and tests. -->
+        <!-- The HUD owns its scene graph and typography. Guard imports and fully qualified references in screens and tests. -->
         <module name="RegexpSinglelineJava">
             <property name="id" value="HudWidgets" />
-            <property name="format" value="\bcom\.badlogic\.gdx\.scenes\." />
+            <property name="format" value="\bcom\.badlogic\.gdx\.(scenes\.|graphics\.g2d\.(BitmapFont(Cache)?|GlyphLayout)\b)" />
             <property name="ignoreComments" value="true" />
-            <property name="message" value="Use megamek.client.ui.widgets for HUD controls and events." />
+            <property name="message" value="Use megamek.client.ui.widgets for HUD controls, events and typography." />
         </module>
 
         <!-- Nullability annotations must be jakarta.annotation.Nullable and jakarta.annotation.Nonnull -->

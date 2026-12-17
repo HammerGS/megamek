@@ -69,7 +69,7 @@ public abstract class UiFont {
     }
 
     /** Scale changes rebuild the active repertoire in code point order. */
-    protected final int[] used() {
+    public final int[] usedCodePoints() {
         return glyphs.keySet().stream().mapToInt(Integer::intValue).sorted().toArray();
     }
 

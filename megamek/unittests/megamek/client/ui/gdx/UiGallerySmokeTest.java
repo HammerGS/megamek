@@ -15,7 +15,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Align;
@@ -49,14 +48,14 @@ class UiGallerySmokeTest {
     @Test
     void charactersNoFaceHasDrawAsTheirLookalike() {
         UiTestStage.run(ui -> {
-            BitmapFont.BitmapFontData font = ui.theme.skin.getFont("hud-small").getData();
+            var font = ui.theme.skin.getFont("hud-small");
             for (char[] pair : new char[][] { { '⋯', '…' }, { '⟐', '◈' } }) {
-                BitmapFont.Glyph glyph = font.getGlyph(pair[0]);
-                BitmapFont.Glyph lookalike = font.getGlyph(pair[1]);
+                var glyph = font.glyph(pair[0]);
+                var lookalike = font.glyph(pair[1]);
                 String name = Integer.toHexString(pair[0]);
-                assertTrue(glyph != null && glyph != font.missingGlyph, name + " has a glyph of its own");
-                assertEquals(List.of(lookalike.width, lookalike.height, lookalike.xadvance),
-                      List.of(glyph.width, glyph.height, glyph.xadvance), name + " looks like its lookalike");
+                assertTrue(glyph.codePoint() == pair[0], name + " has a glyph of its own");
+                assertEquals(List.of(lookalike.ink().width(), lookalike.ink().height(), lookalike.advance()),
+                      List.of(glyph.ink().width(), glyph.ink().height(), glyph.advance()), name + " looks like its lookalike");
             }
         });
     }

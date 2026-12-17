@@ -15,9 +15,6 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.BitmapFontCache;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -42,8 +39,10 @@ import com.badlogic.gdx.utils.ShortArray;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.GlyphQuads;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 
@@ -870,7 +869,7 @@ final class GpuUnitBases implements Disposable {
         private final List<Group> groups = new ArrayList<>();
         private final Map<String, PartBuilder> parts = new LinkedHashMap<>();
         private final Texture white = skin.get("white", Texture.class);
-        private final BitmapFont font = skin.getFont("default-font");
+        private final UiFont font = skin.getFont("default-font");
         private final Vector2 shift = new Vector2();
         private String group;
 
@@ -1011,30 +1010,30 @@ final class GpuUnitBases implements Disposable {
 
         /** The width of {@code text} at a cap height of {@code capHeight} apothems. */
         float textWidth(String text, float capHeight) {
-            return new GlyphLayout(font, text).width * capHeight / font.getCapHeight();
+            return font.layout(text).width() * capHeight / font.getCapHeight();
         }
 
         /** {@code text} (capitals and digits) from its left end at {@code x}, centred on {@code y}, in the HUD's font. */
         void text(String id, String text, float x, float y, float capHeight, Color color) {
             float scale = capHeight / font.getCapHeight();
-            BitmapFontCache cache = new BitmapFontCache(font, false);
-            cache.setText(text, 0, 0);
+            var cache = new GlyphQuads(font);
+            cache.add(font.layout(text), 0, 0, Color.WHITE);
             // Centred on its glyphs' own extent, whatever the font's line metrics.
             float low = Float.POSITIVE_INFINITY;
             float high = Float.NEGATIVE_INFINITY;
-            for (int page = 0; page < font.getRegions().size; page++) {
-                float[] vertices = cache.getVertices(page);
-                for (int at = 1; at < cache.getVertexCount(page); at += 5) {
+            for (int page = 0; page < cache.pageCount(); page++) {
+                float[] vertices = cache.vertices(page);
+                for (int at = 1; at < cache.floatCount(page); at += 5) {
                     low = Math.min(low, vertices[at]);
                     high = Math.max(high, vertices[at]);
                 }
             }
             float middle = (low + high) / 2;
-            for (int page = 0; page < font.getRegions().size; page++) {
-                float[] vertices = cache.getVertices(page);
-                int count = cache.getVertexCount(page);
+            for (int page = 0; page < cache.pageCount(); page++) {
+                float[] vertices = cache.vertices(page);
+                int count = cache.floatCount(page);
                 if (count == 0) { continue; }
-                PartBuilder part = part(id, false, font.getRegions().get(page).getTexture());
+                PartBuilder part = part(id, false, font.textures().get(page));
                 for (int glyph = 0; glyph < count; glyph += 20) {
                     short[] corners = new short[4];
                     for (int corner = 0; corner < 4; corner++) {

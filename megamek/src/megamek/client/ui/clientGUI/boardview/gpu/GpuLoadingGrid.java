@@ -4,13 +4,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.gdx.UiDefaults;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.UiFont;
 import megamek.client.ui.widgets.Widget;
 
 /** One hex per terrain section. Borrows the loading skin's font and white texture; owns no GL resources. */
@@ -23,8 +22,7 @@ final class GpuLoadingGrid extends Widget {
     /** The numbers on unfinished sections: the old loading skin's neutral text (the HUD's whites are sage). */
     private static final Color TEXT = UiDefaults.color(LoadingGrid.TEXT);
     private final Texture white;
-    private final BitmapFont font;
-    private final GlyphLayout label = new GlyphLayout();
+    private final UiFont font;
     private final Color tint = new Color();
     private final Color fontColor = new Color();
     private final float[] vertices = new float[20];
@@ -57,7 +55,6 @@ final class GpuLoadingGrid extends Widget {
         boolean turned = grid.turned();
         if (radius <= 0) { return; }
         float centerX = getX() + getWidth() / 2, centerY = getY() + getHeight() / 2;
-        fontColor.set(font.getColor());
         float batchColor = batch.getPackedColor();
         batch.setColor(Color.WHITE);
         try {
@@ -87,16 +84,15 @@ final class GpuLoadingGrid extends Widget {
                         hex(batch, x, y, radius - inset, color(fill, light, parentAlpha), turned);
                     } else {
                         Color text = state == TerrainLoadProgress.SectionState.READY ? INK : TEXT;
-                        font.setColor(text.r, text.g, text.b, getColor().a * parentAlpha);
-                        label.setText(font, numbers[sections.number(index) - 1]);
-                        if (label.width < radius * 1.4f) {
-                            font.draw(batch, label, x - label.width / 2, y + label.height / 2);
+                        fontColor.set(text.r, text.g, text.b, getColor().a * parentAlpha);
+                        var label = font.layout(numbers[sections.number(index) - 1]);
+                        if (label.width() < radius * 1.4f) {
+                            font.draw(batch, label, x - label.width() / 2, y + label.height() / 2, fontColor);
                         }
                     }
                 }
             }
         } finally {
-            font.setColor(fontColor);
             batch.setPackedColor(batchColor);
         }
     }

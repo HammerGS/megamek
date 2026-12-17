@@ -4,8 +4,6 @@ package megamek.client.ui.gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
@@ -17,6 +15,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.UiFont;
 
 /**
  * A token select (docs/design-system/tokens.md, Select): a face showing the current item or a muted placeholder and a
@@ -37,7 +36,7 @@ public final class UiSelect extends Table {
     private final UiListPopup popup;
     private final ClickListener clicks;
     private final Cell<Label> labelCell;
-    private final BitmapFont font;
+    private final UiFont font;
     private final float border;
     private final float height;
     private float widest;
@@ -61,10 +60,8 @@ public final class UiSelect extends Table {
         label = new Label("", new Label.LabelStyle(font, Color.WHITE));
         label.setEllipsis(true);
         chevron = kit.icon("chevron-down", icon, Color.WHITE);
-        GlyphLayout layout = new GlyphLayout();
         for (String item : items) {
-            layout.setText(font, item);
-            widest = Math.max(widest, layout.width);
+            widest = Math.max(widest, font.layout(item).width());
         }
         float side = kind == Kind.INLINE ? tokens.space().get("xs") : border + tokens.space().get("md");
         float trailing = kind == Kind.INLINE ? tokens.space().get("xs") : border + tokens.space().get("sm");
@@ -143,15 +140,12 @@ public final class UiSelect extends Table {
         items[index] = text;
         popup.label(index).setText(text);
         popup.invalidateHierarchy();
-        GlyphLayout layout = new GlyphLayout();
         widest = 0;
         for (String item : items) {
-            layout.setText(font, item);
-            widest = Math.max(widest, layout.width);
+            widest = Math.max(widest, font.layout(item).width());
         }
         if (placeholder != null) {
-            layout.setText(font, placeholder);
-            labelCell.prefWidth(Math.max(widest, layout.width));
+            labelCell.prefWidth(Math.max(widest, font.layout(placeholder).width()));
         } else {
             labelCell.prefWidth(widest);
         }
@@ -163,8 +157,7 @@ public final class UiSelect extends Table {
     /** Shows {@code text} in the muted placeholder color until the user chooses an item; nothing is current. */
     public UiSelect placeholder(String text) {
         placeholder = text;
-        GlyphLayout layout = new GlyphLayout(font, text);
-        labelCell.prefWidth(Math.max(widest, layout.width));
+        labelCell.prefWidth(Math.max(widest, font.layout(text).width()));
         selected = -1;
         refresh();
         invalidateHierarchy();

@@ -47,10 +47,10 @@ class LobbyGameMasterSeatSmokeTest {
                     assertTrue(tip.getContainer().hasParent(), "hover shows the Game Master tooltip");
                     var label = (Label) tip.getActor();
                     assertTrue(label.getText().toString().contains(held.holder()));
-                    var data = label.getStyle().font.getData();
-                    var glyphs = label.getGlyphLayout().runs.first().glyphs;
-                    assertTrue(glyphs.contains(data.getGlyph('⌃'), true));
-                    assertTrue(glyphs.contains(data.missingGlyph, true));
+                    var font = label.getStyle().font;
+                    var glyphs = label.getTextLayout().lines().getFirst().glyphs();
+                    assertTrue(glyphs.contains(font.glyph('⌃')));
+                    assertTrue(glyphs.contains(font.glyph('?')));
                     return;
                 }
             }

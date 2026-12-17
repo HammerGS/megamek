@@ -3,13 +3,12 @@ package megamek.client.ui.widgets;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.utils.Align;
 
 /** A button with a reusable caption. Composite buttons arrange that caption beside their own icons. */
 public class TextButton extends Button {
     public static class TextButtonStyle extends ButtonStyle {
-        public BitmapFont font;
+        public UiFont font;
         public Color fontColor;
         public Color downFontColor;
         public Color overFontColor;
@@ -21,7 +20,7 @@ public class TextButton extends Button {
         public TextButtonStyle() {
         }
 
-        public TextButtonStyle(Drawable up, Drawable down, Drawable checked, BitmapFont font) {
+        public TextButtonStyle(Drawable up, Drawable down, Drawable checked, UiFont font) {
             this.up = up;
             this.down = down;
             this.checked = checked;

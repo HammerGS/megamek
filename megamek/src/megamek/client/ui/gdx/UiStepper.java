@@ -6,8 +6,6 @@ import java.util.List;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Cursor;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
@@ -23,6 +21,7 @@ import megamek.client.ui.widgets.NinePatchDrawable;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.UiFont;
 
 /**
  * A compact whole-number stepper: an optional caption, then − the value + ({@code button-icon} compact buttons round the
@@ -196,15 +195,8 @@ public final class UiStepper extends Table {
      * The width a text field needs to show {@code text} whole: the sum of its glyphs' advances after the first's offset,
      * as {@code TextField} lays it out. Less, and the field scrolls a whole character out of view.
      */
-    private static float typedWidth(BitmapFont font, String text) {
-        GlyphLayout layout = new GlyphLayout(font, text);
-        float width = 0;
-        for (GlyphLayout.GlyphRun run : layout.runs) {
-            for (int i = 1; i < run.xAdvances.size; i++) {
-                width += run.xAdvances.get(i);
-            }
-        }
-        return width;
+    private static float typedWidth(UiFont font, String text) {
+        return font.positions(text)[text.length()];
     }
 
     /** The space between the caption, the buttons and the value: {@code xs}. */

@@ -12,12 +12,11 @@ import java.util.zip.ZipFile;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
@@ -29,6 +28,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.tileset.MekTileset;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.Configuration;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Mek;
@@ -109,25 +109,21 @@ final class GpuVariantSheetReview {
             most = Math.max(most, variant.triangles());
         }
         var theme = new UiTheme(Configuration.fontsDir());
-        BitmapFont title = theme.font("review-title", "Noto Sans/NotoSans-Regular.ttf", 38);
-        BitmapFont small = theme.font("review-small", "Noto Sans/NotoSans-Regular.ttf", 15);
+        UiFont title = theme.font("review-title", "Noto Sans/NotoSans-Regular.ttf", 38);
+        UiFont small = theme.font("review-small", "Noto Sans/NotoSans-Regular.ttf", 15);
         var batch = new SpriteBatch();
         try {
             batch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, width, height));
             batch.begin();
-            title.setColor(1, 1, 1, .95f);
-            small.setColor(1, 1, 1, .72f);
-            centred(batch, title, chassis.toUpperCase(), width / 2f, height - 34f);
+            centred(batch, title, chassis.toUpperCase(), width / 2f, height - 34f, .95f);
             centred(batch, small, variants.size() + " variants  |  " + least + "-" + most
-                  + " triangles  |  actual exported game meshes", width / 2f, height - 74f);
+                  + " triangles  |  actual exported game meshes", width / 2f, height - 74f, .72f);
             for (int index = 0; index < variants.size(); index++) {
                 Variant variant = variants.get(index);
                 float middle = (index % COLUMNS) * CELL + CELL / 2f;
                 float base = height - (HEADER + (index / COLUMNS) * (CELL + CAPTION) + CELL);
-                small.setColor(1, 1, 1, .9f);
-                centred(batch, small, variant.model(), middle, base - 6);
-                small.setColor(1, 1, 1, .6f);
-                centred(batch, small, variant.triangles() + " triangles", middle, base - 27);
+                centred(batch, small, variant.model(), middle, base - 6, .9f);
+                centred(batch, small, variant.triangles() + " triangles", middle, base - 27, .6f);
             }
             batch.end();
         } finally {
@@ -136,9 +132,9 @@ final class GpuVariantSheetReview {
         }
     }
 
-    private static void centred(SpriteBatch batch, BitmapFont font, String text, float middle, float baseline) {
-        var layout = new GlyphLayout(font, text);
-        font.draw(batch, layout, middle - layout.width / 2, baseline);
+    private static void centred(SpriteBatch batch, UiFont font, String text, float middle, float baseline, float alpha) {
+        var layout = font.layout(text);
+        font.draw(batch, layout, middle - layout.width() / 2, baseline, new Color(1, 1, 1, alpha));
     }
 
     private static List<Variant> collect(GpuUnitModels library, MekTileset tileset, String chassis, String asset)

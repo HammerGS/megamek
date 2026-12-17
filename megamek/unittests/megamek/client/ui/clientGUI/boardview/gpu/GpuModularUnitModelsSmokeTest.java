@@ -19,12 +19,11 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
@@ -39,6 +38,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.MekTileset;
 import megamek.client.ui.tileset.UnitModelEquipment;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.Configuration;
 import megamek.common.battleArmor.BattleArmor;
 import megamek.common.board.Coords;
@@ -381,15 +381,14 @@ class GpuModularUnitModelsSmokeTest {
     /** Names the unit in the top right, so a sheet is identifiable once it leaves the build directory. */
     private static void caption(String text) {
         var theme = new UiTheme(Configuration.fontsDir());
-        BitmapFont font = theme.font("review-caption", "Noto Sans/NotoSans-Bold.ttf", 26);
+        UiFont font = theme.font("review-caption", "Noto Sans/NotoSans-Bold.ttf", 26);
         var batch = new SpriteBatch();
         try {
-            font.setColor(1, 1, 1, .85f);
-            var layout = new GlyphLayout(font, text);
+            var layout = font.layout(text);
             batch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight()));
             batch.begin();
-            font.draw(batch, layout, Gdx.graphics.getWidth() - layout.width - 18,
-                  Gdx.graphics.getHeight() - 16);
+            font.draw(batch, layout, Gdx.graphics.getWidth() - layout.width() - 18,
+                  Gdx.graphics.getHeight() - 16, new Color(1, 1, 1, .85f));
             batch.end();
         } finally {
             batch.dispose();

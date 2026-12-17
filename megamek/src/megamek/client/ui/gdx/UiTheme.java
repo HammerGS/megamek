@@ -18,14 +18,11 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
-import com.badlogic.gdx.utils.GdxRuntimeException;
 import megamek.client.ui.design.ColorMath;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
@@ -42,6 +39,7 @@ import megamek.client.ui.widgets.SplitPane;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.UiFont;
 
 /**
  * Theme for every native view: its color tokens, the Roboto type scale, the icon sheet
@@ -283,14 +281,14 @@ public final class UiTheme implements Disposable {
     // size they are drawn on the screen, on pages of one channel without mips, again when a scene's display scale
     // changes (wantScale, settle).
     private GlyphPages hudGlyphs = new GlyphPages(GLYPH_PADDING);
-    /** Each HUD font as it was asked for, which a new display scale rasterises again in place ({@link #raster}). */
-    private record HudRaster(String path, float size, float tracking, float border, BitmapFont root) { }
+    /** Each HUD font as it was asked for, which a new display scale rasterises again in place. */
+    private record HudRaster(String path, float size, float tracking, float border, UiFont root) { }
     /** Held weakly: a size no element holds any more drops out, its glyphs with the next raster. */
-    private final Map<BitmapFont, HudRaster> rasters = new java.util.WeakHashMap<>();
+    private final Map<ThemeFont, HudRaster> rasters = new java.util.WeakHashMap<>();
     /** The HUD fonts at the sizes elements asked for ({@link #sized}), by root font and size. */
-    private final Map<SizeKey, java.lang.ref.WeakReference<BitmapFont>> sizes = new HashMap<>();
-    /** A root font (identity: BitmapFont keeps Object's equals) at a size. */
-    private record SizeKey(BitmapFont root, float size) { }
+    private final Map<SizeKey, java.lang.ref.WeakReference<UiFont>> sizes = new HashMap<>();
+    /** A root font (identity: UiFont keeps Object's equals) at a size. */
+    private record SizeKey(UiFont root, float size) { }
     /** Screen pixels a stage unit the HUD's glyphs are rasterised for, and the one a scene last reported. */
     private float pixelScale = 1, wantedScale = 1;
     private long wantedSince;
@@ -309,11 +307,11 @@ public final class UiTheme implements Disposable {
         faces = new HudFonts(fonts);
         skin.add("white", UiPixels.rgba(1, 1, ByteBuffer.allocateDirect(4).putInt(0, 0xFFFFFFFF), false));
         for (HudFont hud : HUD_FONTS) {
-            BitmapFont face = font(hud.name(), hud.face().path, hud.size(), hud.tracking(), 0, hudGlyphs);
+            UiFont face = font(hud.name(), hud.face().path, hud.size(), hud.tracking(), 0, hudGlyphs);
             skin.add(hud.name(), new Label.LabelStyle(face, hud.color()));
         }
         for (HudFont type : TYPE_STYLES) {
-            BitmapFont face = font(TYPE + type.name(), type.face().path, type.size(), type.tracking(), 0,
+            UiFont face = font(TYPE + type.name(), type.face().path, type.size(), type.tracking(), 0,
                   hudGlyphs);
             skin.add(TYPE + type.name(), new Label.LabelStyle(face, type.color()));
         }
@@ -324,7 +322,7 @@ public final class UiTheme implements Disposable {
             boolean upper = tokens.upperCase(role, DesignTokens.Presentation.GAME);
             String name = TYPE + style.name() + (upper ? CAPS : CONDENSED);
             if (!skin.has(name, Label.LabelStyle.class)) {
-                BitmapFont face = font(name, condensedFace(style).path, style.size(), style.tracking(upper), 0,
+                UiFont face = font(name, condensedFace(style).path, style.size(), style.tracking(upper), 0,
                       hudGlyphs);
                 skin.add(name, new Label.LabelStyle(face, TEXT));
             }
@@ -2215,7 +2213,7 @@ public final class UiTheme implements Disposable {
      * A font for a view's own styles in this look, registered as {@code name}: the face at {@code path} in the fonts
      * directory at {@code size} stage units, on shared text pages, with the theme's fallback faces.
      */
-    public BitmapFont font(String name, String path, float size) {
+    public UiFont font(String name, String path, float size) {
         return font(name, path, size, 0, 0, textGlyphs);
     }
 
@@ -2224,7 +2222,7 @@ public final class UiTheme implements Disposable {
      * every glyph, for drawing tinted under the borderless font as its outline. Its glyphs advance as the borderless
      * font's do, but a line's first glyph starts at its border, {@code border} to the left of the borderless ink.
      */
-    public BitmapFont font(String name, String path, float size, float border) {
+    public UiFont font(String name, String path, float size, float border) {
         return font(name, path, size, 0, border, textGlyphs);
     }
 
@@ -2239,7 +2237,7 @@ public final class UiTheme implements Disposable {
         if (skin.has(key, UiRichText.Style.class)) {
             return skin.get(key, UiRichText.Style.class);
         }
-        BitmapFont[] headings = new BitmapFont[UiRichText.Style.HEADING_SCALES.length];
+        UiFont[] headings = new UiFont[UiRichText.Style.HEADING_SCALES.length];
         for (int i = 0; i < headings.length; i++) {
             headings[i] = richFont(prefix + "h" + (i + 1), Face.BOLD, size * UiRichText.Style.HEADING_SCALES[i]);
         }
@@ -2250,29 +2248,25 @@ public final class UiTheme implements Disposable {
         return add(key, style, UiRichText.Style.class);
     }
 
-    private BitmapFont richFont(String name, Face face, float size) {
-        return skin.has(name, BitmapFont.class) ? skin.getFont(name) : font(name, face.path, size);
+    private UiFont richFont(String name, Face face, float size) {
+        return skin.has(name, UiFont.class) ? skin.getFont(name) : font(name, face.path, size);
     }
 
     /** A board label font, with an optional outline, on padded, mipmapped and anisotropically filtered pages. */
-    public BitmapFont worldFont(String name, String path, float size, float border) {
+    public UiFont worldFont(String name, String path, float size, float border) {
         return font(name, path, size, 0, border, worldGlyphs);
     }
 
-    private BitmapFont font(String name, String path, float size, float tracking, float border, GlyphPages packer) {
+    private UiFont font(String name, String path, float size, float tracking, float border, GlyphPages packer) {
         var style = new HudRaster(path, size, tracking, border, null);
-        return add(name, bitmap(style, packer), BitmapFont.class);
+        return add(name, bitmap(style, packer), UiFont.class);
     }
 
     /** HUD labels keep quarter-unit layout. Only the HUD raster changes when the window moves between displays. */
-    private BitmapFont bitmap(HudRaster style, GlyphPages packer) {
+    private UiFont bitmap(HudRaster style, GlyphPages packer) {
         boolean hud = packer == hudGlyphs;
-        HudFontData data = new HudFontData(this, style, packer, hud ? pixelScale : 4, hud);
-        data.regions = new Array<>();
-        data.upload();
-        data.setScale(.25f);
-        if (!hud) { return new BitmapFont(data, data.regions, false); }
-        BitmapFont font = new HudBitmapFont(data, data.regions, false);
+        var font = new ThemeFont(style, packer, hud ? pixelScale : 4, hud);
+        if (!hud) { return font; }
         rasters.put(font, style.root() == null
               ? new HudRaster(style.path(), style.size(), style.tracking(), style.border(), font) : style);
         return font;
@@ -2314,13 +2308,13 @@ public final class UiTheme implements Disposable {
     private final class RasterJob {
         final float scale;
         final GlyphPages packer = new GlyphPages(GLYPH_PADDING);
-        final List<BitmapFont> fonts = new ArrayList<>();
-        final List<HudFontData> built = new ArrayList<>();
-        final Set<BitmapFont> known = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        final List<ThemeFont> fonts = new ArrayList<>();
+        final List<ThemeFont> built = new ArrayList<>();
+        final Set<ThemeFont> known = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         /** The font and character being built. */
         int font;
         int glyph;
-        String chars = "";
+        int[] chars;
         boolean swapped;
 
         RasterJob(float scale) {
@@ -2330,7 +2324,7 @@ public final class UiTheme implements Disposable {
 
         /** Fonts made since the job began (a new size): they are built too, before the swap. */
         private void more() {
-            for (BitmapFont each : new ArrayList<>(rasters.keySet())) {
+            for (ThemeFont each : new ArrayList<>(rasters.keySet())) {
                 if (known.add(each)) { fonts.add(each); }
             }
         }
@@ -2355,16 +2349,16 @@ public final class UiTheme implements Disposable {
 
         /** One step of the build: a font's new data, then one of the glyphs it has drawn. */
         private void build() {
-            BitmapFont each = fonts.get(font);
+            ThemeFont each = fonts.get(font);
             HudRaster raster = rasters.get(each);
             if (built.size() == font) {
-                built.add(new HudFontData(UiTheme.this, raster, packer, scale, true));
-                chars = ((HudFontData) each.getData()).drawn();
+                built.add(new ThemeFont(raster, packer, scale, true));
+                chars = each.usedCodePoints();
                 glyph = 0;
                 return;
             }
-            if (glyph < chars.length()) {
-                built.get(font).getGlyph(chars.charAt(glyph++));
+            if (glyph < chars.length) {
+                built.get(font).glyph(chars[glyph++]);
                 return;
             }
             font++;
@@ -2372,27 +2366,9 @@ public final class UiTheme implements Disposable {
 
         /** Every font takes its new data, in one frame; the new pages go up and the old ones are freed. */
         private void swap() {
-            Array<TextureRegion> pages = new Array<>();
-            packer.upload(pages, false);
+            packer.upload(false);
             for (int i = 0; i < fonts.size(); i++) {
-                BitmapFont each = fonts.get(i);
-                HudFontData data = built.get(i);
-                Array<TextureRegion> regions = each.getRegions();
-                regions.clear();
-                regions.addAll(pages);
-                // A glyph requested later can add another page to this font.
-                data.regions = regions;
-                data.dirty = false;
-                for (BitmapFont.Glyph[] glyphs : ((BitmapFont.BitmapFontData) data).glyphs) {
-                    if (glyphs == null) { continue; }
-                    for (BitmapFont.Glyph glyph : glyphs) {
-                        if (glyph != null) { data.setGlyphRegion(glyph, regions.get(glyph.page)); }
-                    }
-                }
-                if (data.missingGlyph != null) {
-                    data.setGlyphRegion(data.missingGlyph, regions.get(data.missingGlyph.page));
-                }
-                ((HudFontData) each.getData()).adopt(data);
+                fonts.get(i).swap(built.get(i));
             }
             hudGlyphs.dispose();
             hudGlyphs = packer;
@@ -2407,79 +2383,49 @@ public final class UiTheme implements Disposable {
         }
     }
 
-    /** Adapts the engine's coverage masks to HUD labels. Metrics stay at four pixels per unit. */
-    private static final class HudFontData extends BitmapFont.BitmapFontData {
-        private final java.util.BitSet drawn = new java.util.BitSet();
-        final UiTheme owner;
-        private HudFonts.Raster raster;
-        private final boolean world;
+    /** A stable face for the lifetime of a style. Only its atlas and screen raster change with the display. */
+    private final class ThemeFont extends UiFont {
+        private final UiTheme owner = UiTheme.this;
         private final boolean hud;
         private GlyphPages packer;
-        private boolean dirty;
-        private Array<TextureRegion> regions;
-        float rasterScale;
+        private HudFonts.Raster raster;
 
-        HudFontData(UiTheme owner, HudRaster style, GlyphPages packer, float scale, boolean hud) {
-            this.owner = owner;
+        ThemeFont(HudRaster style, GlyphPages packer, float scale, boolean hud) {
+            this(faces.new Raster(style.path(), style.size(), style.tracking(), style.border(), scale), packer, hud);
+        }
+
+        private ThemeFont(HudFonts.Raster raster, GlyphPages packer, boolean hud) {
+            super(raster.capHeight, raster.lineHeight, raster.descent, raster.spaceAdvance(), .25f);
+            this.raster = raster;
             this.packer = packer;
             this.hud = hud;
-            world = packer == owner.worldGlyphs;
-            raster = owner.faces.new Raster(style.path(), style.size(), style.tracking(), style.border(), scale);
-            rasterScale = raster.scale;
-            lineHeight = raster.lineHeight;
-            descent = raster.descent;
-            capHeight = raster.capHeight;
-            xHeight = raster.xHeight;
-            ascent = raster.baseline - capHeight;
-            down = -lineHeight;
-            if (world) { padLeft = padRight = WORLD_GLYPH_PAD; }
-            missingGlyph = make('?');
-            setGlyph(0, missingGlyph);
-            spaceXadvance = raster.spaceAdvance();
+            glyph('?');
         }
 
         @Override
-        public BitmapFont.Glyph getGlyph(char c) {
-            BitmapFont.Glyph cached = super.getGlyph(c);
-            if (cached != null) { return cached; }
-            HudGlyph glyph = make(c);
-            if (glyph == null) { return missingGlyph; }
-            setGlyph(c, glyph);
-            return glyph;
-        }
-
-        private HudGlyph make(char c) {
-            var letter = raster.glyph(c);
+        protected Glyph load(int codePoint) {
+            var letter = raster.glyph(codePoint);
             if (letter == null) { return null; }
-            var glyph = new HudGlyph();
-            glyph.id = c;
-            glyph.xadvance = letter.advance();
-            int pad = world ? WORLD_GLYPH_PAD : 0;
-            glyph.xoffset = letter.left() - pad;
-            glyph.yoffset = -raster.baseline - letter.top() - letter.height();
-            glyph.width = letter.width() + 2 * pad;
-            var ink = letter.mask();
-            if (ink == null) { return glyph; }
-            glyph.yoffset -= pad;
-            glyph.height = letter.height() + 2 * pad;
-            if (hud) { strengthen(ink.coverage()); }
-            var at = packer.pack(ink);
-            glyph.page = at.page();
-            glyph.srcX = at.x() - pad;
-            glyph.srcY = at.y() - pad;
-            glyph.texelWidth = ink.width() + 2 * pad;
-            glyph.texelHeight = ink.height() + 2 * pad;
+            int right = letter.left() + letter.width();
+            var mask = letter.mask();
+            if (mask == null) {
+                return new Glyph(codePoint, letter.advance(), letter.left(), right, null);
+            }
+            if (hud) { strengthen(mask.coverage()); }
+            var slot = packer.pack(mask);
+            int pad = packer == worldGlyphs ? WORLD_GLYPH_PAD : 0;
+            float left = letter.left() - pad;
+            float bottom = -letter.top() - letter.height() - pad;
             if (hud) {
-                float ratio = 4f / rasterScale;
-                glyph.dx = ink.x() * ratio - letter.left();
-                glyph.dy = letter.top() + letter.height() - (ink.y() + ink.height()) * ratio;
+                // Keep the display outline at its own bearing on the quarter-unit layout grid.
+                float ratio = 4f / raster.scale;
+                left = mask.x() * ratio;
+                bottom = -(mask.y() + mask.height()) * ratio;
             }
-            dirty = true;
-            if (regions != null) {
-                if (glyph.page >= regions.size) { upload(); }
-                setGlyphRegion(glyph, regions.get(glyph.page));
-            }
-            return glyph;
+            var ink = new Ink(slot.page(), left, bottom, letter.width() + 2 * pad, letter.height() + 2 * pad,
+                  (slot.x() - pad) / (float) GlyphPages.SIZE, (slot.y() + mask.height() + pad) / (float) GlyphPages.SIZE,
+                  (slot.x() + mask.width() + pad) / (float) GlyphPages.SIZE, (slot.y() - pad) / (float) GlyphPages.SIZE);
+            return new Glyph(codePoint, letter.advance(), letter.left(), right, ink);
         }
 
         /** Keep very thin marks visible at the smallest display sizes. */
@@ -2492,174 +2438,17 @@ public final class UiTheme implements Disposable {
             }
         }
 
-        private void upload() {
-            if (!dirty) { return; }
-            packer.upload(regions, world);
-            dirty = false;
-        }
-
-        /** A display glyph's UVs come from its texel rectangle, not from its box in quarter units. */
         @Override
-        public void setGlyphRegion(BitmapFont.Glyph glyph, TextureRegion region) {
-            if (!(glyph instanceof HudGlyph hud)) {
-                super.setGlyphRegion(glyph, region);
-                return;
-            }
-            Texture texture = region.getTexture();
-            float u = 1f / texture.getWidth(), v = 1f / texture.getHeight();
-            glyph.u = region.getU() + hud.srcX * u;
-            glyph.u2 = region.getU() + (hud.srcX + hud.texelWidth) * u;
-            glyph.v2 = region.getV() + hud.srcY * v;
-            glyph.v = region.getV() + (hud.srcY + hud.texelHeight) * v;
+        public List<Texture> textures() {
+            return packer.upload(packer == worldGlyphs);
         }
 
-        @Override
-        public void getGlyphs(com.badlogic.gdx.graphics.g2d.GlyphLayout.GlyphRun run, CharSequence str, int start,
-              int end, BitmapFont.Glyph lastGlyph) {
-            for (int i = start; i < end; i++) { drawn.set(str.charAt(i)); }
-            super.getGlyphs(run, str, start, end, lastGlyph);
-            upload();
-        }
+        @Override protected float rasterScale() { return hud ? raster.scale : 0; }
 
-        /** The characters drawn with this font so far. */
-        String drawn() {
-            StringBuilder chars = new StringBuilder();
-            drawn.stream().forEach(c -> chars.append((char) c));
-            return chars.toString();
-        }
-
-        /** Keep the layout metrics and the font object. Only its glyphs and backing pages change. */
-        void adopt(HudFontData other) {
-            System.arraycopy(other.glyphs, 0, glyphs, 0, glyphs.length);
-            missingGlyph = other.missingGlyph;
-            rasterScale = other.rasterScale;
-            packer = other.packer;
-            raster = other.raster;
-            regions = other.regions;
-            dirty = false;
-        }
-    }
-
-    /** The display bitmap can cover a different pixel rectangle than its quarter-unit layout box. */
-    private static final class HudGlyph extends BitmapFont.Glyph {
-        int texelWidth;
-        int texelHeight;
-        float dx;
-        float dy;
-    }
-
-    /** A display-rastered HUD font: its cache draws its glyphs texel for texel ({@link HudFontCache}). */
-    private static final class HudBitmapFont extends BitmapFont {
-        HudBitmapFont(BitmapFont.BitmapFontData data, Array<TextureRegion> regions, boolean integer) {
-            super(data, regions, integer);
-        }
-
-        @Override
-        public com.badlogic.gdx.graphics.g2d.BitmapFontCache newFontCache() { return new HudFontCache(this); }
-    }
-
-    /**
-     * Draws a display-rastered font's glyphs where the layout (the 4x advances, fractional) puts them, each origin
-     * snapped to a screen pixel and its bitmap drawn at its raster's scale: texel for texel once the raster is the
-     * screen's, scaled during a drag. A rotated or mirrored transform draws the glyphs as laid out.
-     */
-    private static final class HudFontCache extends com.badlogic.gdx.graphics.g2d.BitmapFontCache {
-        private static final Matrix4 COMBINED = new Matrix4();
-        /** Reflection: BitmapFontCache keeps its page arrays private and says nowhere how many it has. */
-        private static final java.lang.reflect.Field PAGES;
-
-        static {
-            try {
-                PAGES = com.badlogic.gdx.graphics.g2d.BitmapFontCache.class.getDeclaredField("pageVertices");
-                PAGES.setAccessible(true);
-            } catch (NoSuchFieldException failure) {
-                throw new ExceptionInInitializerError(failure);
-            }
-        }
-
-        private float[] snapped = new float[0];
-
-        HudFontCache(BitmapFont font) { super(font, font.usesIntegerPositions()); }
-
-        /** The layout's glyphs, each quad moved from its layout box onto its display bitmap (HudGlyph#dx, #dy). */
-        @Override
-        public void addText(com.badlogic.gdx.graphics.g2d.GlyphLayout layout, float x, float y) {
-            BitmapFont.BitmapFontData data = getFont().getData();
-            // A precomputed run bypasses glyph lookup. Keep its advances intact if a slot is empty.
-            for (int r = 0; r < layout.runs.size; r++) {
-                layout.runs.get(r).glyphs.replaceAll(null, true, data.missingGlyph);
-            }
-            int[] at = new int[getFont().getRegions().size];
-            int pages = pages();
-            for (int page = 0; page < Math.min(at.length, pages); page++) { at[page] = getVertexCount(page); }
-            super.addText(layout, x, y);
-            float scaleX = data.scaleX, scaleY = data.scaleY;
-            for (int r = 0; r < layout.runs.size; r++) {
-                com.badlogic.gdx.graphics.g2d.GlyphLayout.GlyphRun run = layout.runs.get(r);
-                for (int g = 0; g < run.glyphs.size; g++) {
-                    BitmapFont.Glyph glyph = run.glyphs.get(g);
-                    if (glyph.page >= at.length) { continue; }
-                    int i = at[glyph.page];
-                    at[glyph.page] += 20;
-                    if (!(glyph instanceof HudGlyph hud) || hud.dx == 0 && hud.dy == 0) { continue; }
-                    float[] vertices = getVertices(glyph.page);
-                    for (int k = 0; k < 20; k += 5) {
-                        vertices[i + k] += hud.dx * scaleX;
-                        vertices[i + k + 1] += hud.dy * scaleY;
-                    }
-                }
-            }
-        }
-
-        /** The cache's pages (BitmapFontCache#pageVertices is private). */
-        private int pages() {
-            try {
-                return ((float[][]) PAGES.get(this)).length;
-            } catch (IllegalAccessException failure) {
-                throw new GdxRuntimeException(failure);
-            }
-        }
-
-        @Override
-        public void draw(Batch batch) {
-            BitmapFont font = getFont();
-            float raster = ((HudFontData) font.getData()).rasterScale;
-            Matrix4 m = COMBINED.set(batch.getProjectionMatrix()).mul(batch.getTransformMatrix());
-            float halfWidth = Gdx.graphics.getBackBufferWidth() / 2f;
-            float halfHeight = Gdx.graphics.getBackBufferHeight() / 2f;
-            float ax = m.val[Matrix4.M00] * halfWidth, bx = (m.val[Matrix4.M03] + 1) * halfWidth;
-            float ay = m.val[Matrix4.M11] * halfHeight, by = (m.val[Matrix4.M13] + 1) * halfHeight;
-            if (ax <= 0 || ay <= 0 || m.val[Matrix4.M01] != 0 || m.val[Matrix4.M10] != 0) {
-                super.draw(batch);
-                return;
-            }
-            Array<TextureRegion> regions = font.getRegions();
-            int pages = Math.min(regions.size, pages());
-            for (int page = 0; page < pages; page++) {
-                int count = getVertexCount(page);
-                if (count == 0) { continue; }
-                float[] from = getVertices(page);
-                Texture texture = regions.get(page).getTexture();
-                if (snapped.length < count) { snapped = new float[count]; }
-                System.arraycopy(from, 0, snapped, 0, count);
-                // Four vertices of five floats (x, y, color, u, v) a glyph: bottom left, top left, top right,
-                // bottom right.
-                for (int i = 0; i < count; i += 20) {
-                    float width = Math.round((from[i + 13] - from[i + 3]) * texture.getWidth()) / raster;
-                    float height = Math.round((from[i + 4] - from[i + 9]) * texture.getHeight()) / raster;
-                    float x = (Math.round(from[i] * ax + bx) - bx) / ax;
-                    float y = (Math.round(from[i + 1] * ay + by) - by) / ay;
-                    snapped[i] = x;
-                    snapped[i + 1] = y;
-                    snapped[i + 5] = x;
-                    snapped[i + 6] = y + height;
-                    snapped[i + 10] = x + width;
-                    snapped[i + 11] = y + height;
-                    snapped[i + 15] = x + width;
-                    snapped[i + 16] = y;
-                }
-                batch.draw(texture, snapped, 0, count);
-            }
+        void swap(ThemeFont next) {
+            adopt(next);
+            raster = next.raster;
+            packer = next.packer;
         }
     }
 
@@ -2667,16 +2456,16 @@ public final class UiTheme implements Disposable {
      * {@code font} of this theme at {@code size} stage units, rasterised at that size: made the first time an element
      * asks, cached by font and size; null for a font that is no HUD raster (the caller scales the font instead).
      */
-    public BitmapFont sized(BitmapFont font, float size) {
+    public UiFont sized(UiFont font, float size) {
         HudRaster asked = rasters.get(font);
         if (asked == null) { return null; }
         // Sizes hang off the root font, whichever of its sizes asks.
-        BitmapFont root = asked.root();
+        UiFont root = asked.root();
         HudRaster base = rasters.get(root);
         if (Math.abs(size - base.size()) < 1e-3f) { return root; }
         SizeKey key = new SizeKey(root, size);
-        java.lang.ref.WeakReference<BitmapFont> held = sizes.get(key);
-        BitmapFont made = held == null ? null : held.get();
+        java.lang.ref.WeakReference<UiFont> held = sizes.get(key);
+        UiFont made = held == null ? null : held.get();
         if (made == null) {
             made = bitmap(new HudRaster(base.path(), size, base.tracking(), base.border(), root), hudGlyphs);
             sizes.put(key, new java.lang.ref.WeakReference<>(made));
@@ -2685,8 +2474,8 @@ public final class UiTheme implements Disposable {
     }
 
     /** {@code font} at {@code size} from the theme that rasterised it ({@link #sized}); null where none did. */
-    public static BitmapFont sizedFor(BitmapFont font, float size) {
-        return font.getData() instanceof HudFontData data ? data.owner.sized(font, size) : null;
+    public static UiFont sizedFor(UiFont font, float size) {
+        return font instanceof ThemeFont face ? face.owner.sized(font, size) : null;
     }
 
     @Override
@@ -2704,12 +2493,14 @@ public final class UiTheme implements Disposable {
 
         private static final class Page {
             final ByteBuffer coverage = ByteBuffer.allocateDirect(SIZE * SIZE);
-            Texture texture;
             boolean dirty;
         }
 
         private final AtlasLayout layout;
         private final List<Page> pages = new ArrayList<>();
+        private final List<Texture> textures = new ArrayList<>();
+        private final List<Texture> view = java.util.Collections.unmodifiableList(textures);
+        private boolean dirty;
 
         GlyphPages(int padding) {
             layout = new AtlasLayout(SIZE, SIZE, padding);
@@ -2722,32 +2513,35 @@ public final class UiTheme implements Disposable {
             for (int y = 0; y < ink.height(); y++) {
                 page.coverage.put((at.y() + y) * SIZE + at.x(), ink.coverage(), y * ink.width(), ink.width());
             }
-            page.dirty = true;
+            page.dirty = dirty = true;
             return at;
         }
 
-        void upload(Array<TextureRegion> regions, boolean world) {
-            for (Page page : pages) {
+        List<Texture> upload(boolean world) {
+            if (!dirty) { return view; }
+            for (int i = 0; i < pages.size(); i++) {
+                var page = pages.get(i);
                 if (!page.dirty) { continue; }
-                if (page.texture == null) {
-                    page.texture = new Texture(UiPixels.coverage(SIZE, SIZE, page.coverage, world));
+                Texture texture;
+                if (i == textures.size()) {
+                    texture = new Texture(UiPixels.coverage(SIZE, SIZE, page.coverage, world));
+                    textures.add(texture);
                     var filter = world ? Texture.TextureFilter.MipMapLinearLinear : Texture.TextureFilter.Linear;
-                    page.texture.setFilter(filter, Texture.TextureFilter.Linear);
+                    texture.setFilter(filter, Texture.TextureFilter.Linear);
                 } else {
-                    page.texture.load(page.texture.getTextureData());
+                    texture = textures.get(i);
+                    texture.load(texture.getTextureData());
                 }
-                if (world) { bindGlyphPage(page.texture); }
+                if (world) { bindGlyphPage(texture); }
                 page.dirty = false;
             }
-            while (regions.size < pages.size()) {
-                regions.add(new TextureRegion(pages.get(regions.size).texture));
-            }
+            dirty = false;
+            return view;
         }
 
         void dispose() {
-            for (Page page : pages) {
-                if (page.texture != null) { page.texture.dispose(); }
-            }
+            textures.forEach(Texture::dispose);
+            textures.clear();
             pages.clear();
         }
     }

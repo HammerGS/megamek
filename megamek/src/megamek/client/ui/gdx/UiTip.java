@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.InputEvent;
@@ -101,12 +100,10 @@ public final class UiTip extends InputListener {
             box.width(style.width());
             if (style.fit()) {
                 box.width(new Value() {
-                    private final GlyphLayout measure = new GlyphLayout();
-
                     @Override
                     public float get(Actor context) {
-                        measure.setText(label.getStyle().font, label.getText());
-                        return Math.min(style.width(), (float) Math.ceil(measure.width * label.getFontScaleX()));
+                        var measure = label.getStyle().font.layout(label.getText());
+                        return Math.min(style.width(), (float) Math.ceil(measure.width() * label.getFontScaleX()));
                     }
                 });
             }

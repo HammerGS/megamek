@@ -8,12 +8,12 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.board.Board;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -44,7 +44,7 @@ public final class GpuBoardInspection implements Disposable {
      * {@code back} and runs {@code close}. Adds the board's hex-label fonts to the skin when it has none.
      */
     public GpuBoardInspection(UiTheme theme, UiKit kit, String back, Runnable close) {
-        if (!theme.skin.has("default-font", BitmapFont.class)) {
+        if (!theme.skin.has("default-font", UiFont.class)) {
             GpuBoardSkin.worldFonts(theme);
         }
         preview = new LobbyBoardPreview(kit, back, close);

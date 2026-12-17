@@ -16,6 +16,20 @@ import org.junit.jupiter.api.Test;
 
 class GlyphQuadsTest {
     @Test
+    void drawingAtAnOffsetOnlyTranslatesTheMeasuredLine() {
+        var face = TextLayoutTest.font(.25f * 10 / 11.5f);
+        var line = face.layout("W".repeat(100));
+        var quads = new GlyphQuads(face);
+        quads.add(line, 0, 0, Color.WHITE);
+        float[] local = quads.vertices(0).clone();
+        quads.clear();
+        quads.add(line, 140, 0, Color.WHITE);
+        for (int i = 0; i < quads.floatCount(0); i += 20) {
+            assertEquals(local[i] + 140, quads.vertices(0)[i]);
+        }
+    }
+
+    @Test
     void aRetainedLineFollowsItsGlyphsToANewPageAfterRescaling() {
         var face = TextLayoutTest.font(1);
         var label = face.layout("HUD");

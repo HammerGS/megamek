@@ -45,7 +45,6 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.OrientedBoundingBox;
-import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Pool;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -2552,22 +2551,14 @@ class GpuBattleView extends ApplicationAdapter {
     private void renderAuthoredHeights() {
         var selected = authoredSelection();
         if (selected.isEmpty()) { return; }
-        var font = theme.skin.getFont("default-font");
-        float scale = font.getData().scaleX;
-        font.getData().setScale(GpuEditorPreview.LABEL_HEIGHT * layoutScale * scale / font.getCapHeight());
-        try {
-            for (var tile : selected) {
-                if (tile.cover().height() <= 0) { continue; }
-                Vector3 point = boardCamera.camera.project(BoardGeometry.center(tile.coords(), tile.elevation() + tile.cover().height() + .25f),
-                      0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
-                if (point.z < 0 || point.z > 1) { continue; }
-                String label = Messages.getString("BoardEditor.derivedHeightLabel", tile.cover().height());
-                font.setColor(0, 0, 0, .85f);
-                font.draw(annotationBatch, label, point.x + layoutScale, point.y - layoutScale, 0, Align.center, false);
-                font.setColor(1, .8f, .35f, 1);
-                font.draw(annotationBatch, label, point.x, point.y, 0, Align.center, false);
-            }
-        } finally { font.getData().setScale(scale); font.setColor(Color.WHITE); }
+        for (var tile : selected) {
+            if (tile.cover().height() <= 0) { continue; }
+            Vector3 point = boardCamera.camera.project(BoardGeometry.center(tile.coords(), tile.elevation() + tile.cover().height() + .25f),
+                  0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            if (point.z < 0 || point.z > 1) { continue; }
+            String label = Messages.getString("BoardEditor.derivedHeightLabel", tile.cover().height());
+            drawEditorCaption(label, point, HEIGHT_COLOR);
+        }
     }
 
     /** The editor preview's label over its hex: what the click brings, or for Erase what goes, in red. */
@@ -2576,18 +2567,19 @@ class GpuBattleView extends ApplicationAdapter {
         Vector3 point = boardCamera.camera.project(new Vector3(editorPreview.labelPoint()), 0, 0,
               boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
         if (preview.label().isEmpty() || point.z < 0 || point.z > 1) { return; }
+        drawEditorCaption(preview.label(), point, preview.erase() ? UiTheme.CORAL : Color.WHITE);
+    }
+
+    private static final Color HEIGHT_COLOR = new Color(1, .8f, .35f, 1);
+    private static final Color CAPTION_SHADOW = new Color(0, 0, 0, .85f);
+
+    private void drawEditorCaption(String label, Vector3 point, Color color) {
         var font = theme.skin.getFont("default-font");
-        float scale = font.getData().scaleX;
-        font.getData().setScale(GpuEditorPreview.LABEL_HEIGHT * layoutScale * scale / font.getCapHeight());
-        try {
-            font.setColor(0, 0, 0, .85f);
-            font.draw(annotationBatch, preview.label(), point.x + layoutScale, point.y - layoutScale, 0, Align.center, false);
-            font.setColor(preview.erase() ? UiTheme.CORAL : Color.WHITE);
-            font.draw(annotationBatch, preview.label(), point.x, point.y, 0, Align.center, false);
-        } finally {
-            font.getData().setScale(scale);
-            font.setColor(Color.WHITE);
-        }
+        float scale = GpuEditorPreview.LABEL_HEIGHT * layoutScale * font.scale() / font.getCapHeight();
+        var caption = font.layout(label, scale);
+        float left = point.x - caption.width() / 2;
+        font.draw(annotationBatch, caption, left + layoutScale, point.y - layoutScale, CAPTION_SHADOW);
+        font.draw(annotationBatch, caption, left, point.y, color);
     }
 
     static Rectangle spreadAnnotation(Rectangle preferred, List<Rectangle> occupied,

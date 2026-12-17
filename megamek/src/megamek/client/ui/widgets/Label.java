@@ -5,22 +5,19 @@ import java.util.Objects;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.BitmapFontCache;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.utils.Align;
 
 /**
  * A HUD caption. Measurement uses the full text so an ellipsized caption can grow
- * back to its natural width. Painting uses the theme font's pixel-snapped cache.
+ * back to its natural width. The face draws the retained lines at the display scale.
  */
 public class Label extends Widget {
     public static class LabelStyle {
-        public BitmapFont font;
+        public UiFont font;
         public Color fontColor;
         public Drawable background;
 
-        public LabelStyle(BitmapFont font, Color color) {
+        public LabelStyle(UiFont font, Color color) {
             this.font = font;
             fontColor = color;
         }
@@ -31,14 +28,14 @@ public class Label extends Widget {
         }
     }
 
-    private final GlyphLayout glyphs = new GlyphLayout();
+    private TextLayout glyphs;
+    private float inkX, inkY;
     private final Color tint = new Color();
     private LabelStyle style;
-    private BitmapFontCache cache;
     private String text;
     private int alignment = Align.left;
     private boolean wrap;
-    private String ellipsis;
+    private boolean ellipsis;
     private float scale;
     private boolean measured;
     private float preferredWidth;
@@ -59,14 +56,13 @@ public class Label extends Widget {
 
     public LabelStyle getStyle() { return style; }
     public String getText() { return text; }
-    public GlyphLayout getGlyphLayout() { return glyphs; }
+    public TextLayout getTextLayout() { validate(); return glyphs; }
     public boolean getWrap() { return wrap; }
     public float getFontScaleX() { return scale == 0 ? 1 : scale; }
     public float getFontScaleY() { return getFontScaleX(); }
 
     public void setStyle(LabelStyle value) {
         style = value;
-        cache = value.font.newFontCache();
         invalidateHierarchy();
     }
 
@@ -103,8 +99,8 @@ public class Label extends Widget {
     }
 
     public void setEllipsis(boolean value) {
-        if (value != (ellipsis != null)) {
-            ellipsis = value ? "..." : null;
+        if (value != ellipsis) {
+            ellipsis = value;
             invalidateHierarchy();
         }
     }
@@ -139,7 +135,7 @@ public class Label extends Widget {
 
     @Override
     public void layout() {
-        if (wrap && ellipsis == null) {
+        if (wrap && !ellipsis) {
             float height = getPrefHeight();
             if (height != lastHeight) {
                 lastHeight = height;
@@ -152,57 +148,40 @@ public class Label extends Widget {
     }
 
     private void typeset(boolean paint) {
-        BitmapFont font = style.font;
-        var data = font.getData();
-        float previousX = data.scaleX;
-        float previousY = data.scaleY;
-        if (scale != 0) {
-            data.setScale(scale);
+        UiFont font = style.font;
+        float units = scale == 0 ? font.scale() : scale;
+        Drawable art = style.background;
+        float padX = art == null ? 0 : art.getLeftWidth() + art.getRightWidth();
+        float padY = art == null ? 0 : art.getTopHeight() + art.getBottomHeight();
+        float width = getWidth() - padX;
+        boolean reflow = wrap && !ellipsis;
+        if (!paint) {
+            var full = font.layout(text, 0, text.length(), units, width, Align.left, reflow, false);
+            preferredWidth = full.width() + padX;
+            preferredHeight = full.height() - 2 * font.descent * units + padY;
+            if (art != null) {
+                preferredWidth = Math.max(preferredWidth, art.getMinWidth());
+                preferredHeight = Math.max(preferredHeight, art.getMinHeight());
+            }
+            return;
         }
-        try {
-            Drawable art = style.background;
-            float padX = art == null ? 0 : art.getLeftWidth() + art.getRightWidth();
-            float padY = art == null ? 0 : art.getTopHeight() + art.getBottomHeight();
-            float width = getWidth() - padX;
-            boolean reflow = wrap && ellipsis == null;
-            if (!paint) {
-                var measure = new GlyphLayout();
-                measure.setText(font, text, Color.WHITE, reflow ? width : 0, Align.left, reflow);
-                preferredWidth = measure.width + padX;
-                preferredHeight = measure.height - 2 * font.getDescent() + padY;
-                measure.reset();
-                if (art != null) {
-                    preferredWidth = Math.max(preferredWidth, art.getMinWidth());
-                    preferredHeight = Math.max(preferredHeight, art.getMinHeight());
-                }
-                return;
+        inkX = art == null ? 0 : art.getLeftWidth();
+        inkY = art == null ? 0 : art.getBottomHeight();
+        float height = getHeight() - padY;
+        if (reflow || text.indexOf('\n') >= 0) {
+            var block = font.layout(text, 0, text.length(), units, width, Align.left, reflow, ellipsis);
+            if (!Align.isLeft(alignment)) {
+                inkX += (width - block.width()) * (Align.isRight(alignment) ? 1 : .5f);
             }
-            float x = art == null ? 0 : art.getLeftWidth();
-            float y = art == null ? 0 : art.getBottomHeight();
-            float height = getHeight() - padY;
-            float ink = font.getCapHeight();
-            if (reflow || text.indexOf('\n') >= 0) {
-                glyphs.setText(font, text, 0, text.length(), Color.WHITE, width, Align.left, reflow, ellipsis);
-                ink = glyphs.height;
-                if (!Align.isLeft(alignment)) {
-                    x += (width - glyphs.width) * (Align.isRight(alignment) ? 1 : .5f);
-                }
-                width = glyphs.width;
-            }
-            if (Align.isTop(alignment)) {
-                y += height + font.getDescent();
-            } else if (Align.isBottom(alignment)) {
-                y += ink - font.getDescent();
-            } else {
-                y += (height + ink) / 2;
-            }
-            glyphs.setText(font, text, 0, text.length(), Color.WHITE, width, alignment, reflow, ellipsis);
-            cache.setText(glyphs, x, y);
-        } finally {
-            // The type scale is shared. A local caption size must never leak to the next widget.
-            if (scale != 0) {
-                data.setScale(previousX, previousY);
-            }
+            width = block.width();
+        }
+        glyphs = font.layout(text, 0, text.length(), units, width, alignment, reflow, ellipsis);
+        if (Align.isTop(alignment)) {
+            inkY += height + font.descent * units;
+        } else if (Align.isBottom(alignment)) {
+            inkY += glyphs.height() - font.descent * units;
+        } else {
+            inkY += (height + glyphs.height()) / 2;
         }
     }
 
@@ -218,8 +197,6 @@ public class Label extends Widget {
         if (style.fontColor != null) {
             tint.mul(style.fontColor);
         }
-        cache.tint(tint);
-        cache.setPosition(getX(), getY());
-        cache.draw(batch);
+        style.font.draw(batch, glyphs, getX() + inkX, getY() + inkY, tint);
     }
 }

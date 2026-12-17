@@ -126,7 +126,7 @@ public final class HudFonts {
     public final class Raster {
         private final Font layout;
         private final int pixels, border, tracking;
-        public final int baseline, descent, lineHeight, capHeight, xHeight;
+        public final int descent, lineHeight, capHeight;
         public final float scale;
 
         public Raster(String path, float size, float spacing, float outline, float displayScale) {
@@ -136,11 +136,9 @@ public final class HudFonts {
             tracking = Math.round(spacing * size * 4);
             border = Math.round(4 * outline);
             var metrics = layout.getLineMetrics("Hx", GlyphAtlas.CONTEXT);
-            baseline = (int) Math.ceil(metrics.getAscent());
             lineHeight = Math.round(metrics.getHeight());
             descent = -(int) Math.ceil(metrics.getDescent());
             capHeight = (int) Math.round(GlyphAtlas.symbol(layout, 'H').getVisualBounds().getHeight());
-            xHeight = (int) Math.round(GlyphAtlas.symbol(layout, 'x').getVisualBounds().getHeight());
         }
 
         public int spaceAdvance() {

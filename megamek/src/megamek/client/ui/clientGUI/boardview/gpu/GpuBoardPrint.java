@@ -18,12 +18,12 @@ import java.util.function.Consumer;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.Messages;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
 
@@ -53,7 +53,7 @@ final class GpuBoardPrint implements Disposable {
 
     private final Request request;
     private final GpuTerrain lender;
-    private final BitmapFont font, outline;
+    private final UiFont font, outline;
     private final BoardAtmosphere.Settings lighting;
     /** The view's air pressure: the print's lighting air is standard, its landscape the view's. */
     private final boolean vacuum;
@@ -96,7 +96,7 @@ final class GpuBoardPrint implements Disposable {
         request.failed().accept(error);
     }
 
-    GpuBoardPrint(Request request, GpuTerrain lender, BitmapFont font, BitmapFont outline,
+    GpuBoardPrint(Request request, GpuTerrain lender, UiFont font, UiFont outline,
           BoardAtmosphere.Settings conditions, GpuAtmosphere.Options lightingOptions, ShaderProgram sprites) {
         this.request = request;
         this.lender = lender;

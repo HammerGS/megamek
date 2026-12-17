@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -27,8 +28,6 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
@@ -40,6 +39,7 @@ import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.GlyphQuads;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;
@@ -48,6 +48,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.UiFont;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.megamek.render.GlyphAtlas;
@@ -111,7 +112,7 @@ class GpuHudSkinSmokeTest {
     @Test
     void tooltipFontKeepsMacShortcutsAndReplacesUnknownCharactersAcrossScales() {
         UiTestStage.run(ui -> {
-            BitmapFont font = ui.theme.skin.getFont(UiTheme.TYPE + "small");
+            UiFont font = ui.theme.skin.getFont(UiTheme.TYPE + "small");
             checkTooltipGlyphs(font);
             ui.theme.wantScale(2);
             assertTrue(ui.theme.settle());
@@ -119,25 +120,26 @@ class GpuHudSkinSmokeTest {
         });
     }
 
-    private static void checkTooltipGlyphs(BitmapFont font) {
-        GlyphLayout layout = font.getCache().setText("⌃+Enter \uE000", 0, 0);
-        var glyphs = layout.runs.first().glyphs;
-        assertEquals('⌃', glyphs.first().id);
-        assertSame(font.getData().missingGlyph, glyphs.peek());
-        assertEquals('?', glyphs.peek().id);
-        assertEquals(new GlyphLayout(font, "^+Enter ?").width, layout.width, 1e-4f);
+    private static void checkTooltipGlyphs(UiFont font) {
+        var layout = font.layout("⌃+Enter \uE000");
+        var glyphs = layout.lines().getFirst().glyphs();
+        assertEquals('⌃', glyphs.getFirst().codePoint());
+        assertSame(font.glyph('?'), glyphs.getLast());
+        assertEquals('?', glyphs.getLast().codePoint());
+        assertEquals(font.layout("^+Enter ?").width(), layout.width(), 1e-4f);
     }
 
     @Test
-    void hudCacheHandlesANullGlyphInAnAlreadyMeasuredRun() {
+    void aMeasuredRunCannotAcquireANullGlyphBeforeDrawing() {
         UiTestStage.run(ui -> {
-            BitmapFont font = ui.theme.skin.getFont(UiTheme.TYPE + "small");
-            GlyphLayout layout = new GlyphLayout(font, "A?B");
-            var glyphs = layout.runs.first().glyphs;
-            glyphs.set(1, null);
-            font.getCache().setText(layout, 0, 0);
-            assertSame(font.getData().missingGlyph, glyphs.get(1));
-            assertTrue(font.getCache().getVertexCount(glyphs.get(1).page) > 0);
+            var font = ui.theme.skin.getFont(UiTheme.TYPE + "small");
+            var layout = font.layout("A\uE000B");
+            var glyphs = layout.lines().getFirst().glyphs();
+            assertSame(font.glyph('?'), glyphs.get(1));
+            assertThrows(UnsupportedOperationException.class, () -> glyphs.set(1, null));
+            var quads = new GlyphQuads(font);
+            quads.add(layout, 0, 0, Color.WHITE);
+            assertTrue(quads.floatCount(glyphs.get(1).ink().page()) > 0);
         });
     }
 
@@ -153,25 +155,25 @@ class GpuHudSkinSmokeTest {
             GpuBoardSkin theme = new GpuBoardSkin();
             try {
                 Skin skin = theme.skin;
-                for (var font : skin.getAll(BitmapFont.class).entrySet()) {
-                    BitmapFont.BitmapFontData data = font.getValue().getData();
-                    // Laid out first, as a Label does, so incremental glyphs are created and uploaded.
-                    new GlyphLayout(font.getValue(), HUD_CHARACTERS);
+                for (var font : skin.getAll(UiFont.class).entrySet()) {
+                    var data = font.getValue();
+                    // Lay out the caption first to populate the atlas.
+                    data.layout(HUD_CHARACTERS);
                     for (char character : HUD_CHARACTERS.toCharArray()) {
-                        BitmapFont.Glyph glyph = data.getGlyph(character);
+                        var glyph = data.glyph(character);
                         String name = font.getKey() + " U+" + Integer.toHexString(character).toUpperCase(Locale.ROOT);
-                        assertTrue(glyph != null && glyph != data.missingGlyph, name + " has its own glyph");
-                        assertTrue(glyph.width > 0 && glyph.height > 0, name + " has a non-empty region");
-                        assertTrue(glyph.xadvance > 0, name + " advances the pen");
+                        assertTrue(glyph.codePoint() == character, name + " has its own glyph");
+                        assertTrue(glyph.ink() != null && glyph.ink().width() > 0 && glyph.ink().height() > 0, name + " has a non-empty region");
+                        assertTrue(glyph.advance() > 0, name + " advances the pen");
                     }
                 }
                 Set<Texture> pages = new LinkedHashSet<>();
                 for (UiTheme.HudFont hud : UiTheme.HUD_FONTS) {
-                    BitmapFont font = skin.getFont(hud.name());
+                    UiFont font = skin.getFont(hud.name());
                     // The glyph margins stay out of line metrics: a lone space measures its advance.
-                    assertEquals(font.getData().getGlyph(' ').xadvance * font.getScaleX(),
-                          new GlyphLayout(font, " ").width, 1e-4f, hud.name() + " space width");
-                    font.getRegions().forEach(region -> pages.add(region.getTexture()));
+                    assertEquals(font.glyph(' ').advance() * font.scale(),
+                          font.layout(" ").width(), 1e-4f, hud.name() + " space width");
+                    pages.addAll(font.textures());
                 }
                 // Filtering mixes a glyph's ink with the texels around it; a colour around the ink would darken its
                 // edges. The pages hold coverage only, read as white with the coverage as alpha.
@@ -294,15 +296,14 @@ class GpuHudSkinSmokeTest {
             for (int row = 0; row < rows.size(); row++) {
                 for (int column = 0; column < rows.get(row).size(); column++) {
                     Cell cell = rows.get(row).get(column);
-                    BitmapFont font = skin.getFont(cell.font());
-                    float scale = font.getScaleX();
-                    font.getData().setScale(scale * cell.size() / hudFont(cell.font()).size());
-                    // y is the top of the capitals; arrows and quotes stay within the cell.
-                    font.draw(batch, String.valueOf(cell.glyph()), column * CELL + 6 + cell.offset(),
-                          (row + 1) * CELL - 7 + cell.offset());
-                    font.getData().setScale(scale);
+                    UiFont font = skin.getFont(cell.font());
+                    float scale = font.scale() * cell.size() / hudFont(cell.font()).size();
+                    var quads = new GlyphQuads(font);
+                    quads.add(font.layout(String.valueOf(cell.glyph()), scale), column * CELL + 6 + cell.offset(),
+                          (row + 1) * CELL - 7 + cell.offset(), Color.WHITE);
+                    quads.draw(batch);
                     boolean arrow = cell.thin() && ARROWS.indexOf(cell.glyph()) >= 0;
-                    regions.put(cell, arrow ? shaft(font, cell.glyph())
+                    regions.put(cell, arrow ? shaft(quads, font.glyph(cell.glyph()))
                           : new Rectangle(column * CELL, row * CELL, CELL, CELL));
                 }
             }
@@ -326,13 +327,13 @@ class GpuHudSkinSmokeTest {
     }
 
     /**
-     * The tail SHAFT of the quad that the font just drew for an arrow, read from the font's cache, which holds x, y,
+     * The tail SHAFT of the quad that the font just drew for an arrow, read from its geometry, which holds x, y,
      * color, u and v for each corner, the first corner lower left and the third upper right.
      */
-    private static Rectangle shaft(BitmapFont font, char arrow) {
-        float[] corners = font.getCache().getVertices(font.getData().getGlyph(arrow).page);
+    private static Rectangle shaft(GlyphQuads quads, UiFont.Glyph arrow) {
+        float[] corners = quads.vertices(arrow.ink().page());
         Rectangle quad = new Rectangle(corners[0], corners[1], corners[10] - corners[0], corners[11] - corners[1]);
-        return switch (arrow) {
+        return switch (arrow.codePoint()) {
             case '\u2192' -> quad.setWidth(quad.width * SHAFT);
             case '\u2190' -> quad.setX(quad.x + quad.width * (1 - SHAFT)).setWidth(quad.width * SHAFT);
             case '\u2191' -> quad.setHeight(quad.height * SHAFT);
@@ -409,10 +410,10 @@ class GpuHudSkinSmokeTest {
             }
             Set<Texture> hudPages = new LinkedHashSet<>();
             for (UiTheme.HudFont font : UiTheme.HUD_FONTS) {
-                skin.getFont(font.name()).getRegions().forEach(region -> hudPages.add(region.getTexture()));
+                hudPages.addAll(skin.getFont(font.name()).textures());
             }
-            assertSame(skin.getFont("hud-body").getRegion(0).getTexture(),
-                  skin.getFont("hud-phase").getRegion(0).getTexture(), "hud fonts share their glyph pages");
+            assertSame(skin.getFont("hud-body").textures().getFirst(),
+                  skin.getFont("hud-phase").textures().getFirst(), "hud fonts share their glyph pages");
             System.out.println("hud-* glyph pages: " + hudPages.size());
 
             stage.addActor(swatch(skin));
@@ -422,7 +423,7 @@ class GpuHudSkinSmokeTest {
 
             textures.addAll(hudPages);
             skin.getAll(Texture.class).values().forEach(textures::add);
-            skin.getFont("default-font").getRegions().forEach(region -> textures.add(region.getTexture()));
+            textures.addAll(skin.getFont("default-font").textures());
         } finally {
             stage.dispose();
             theme.dispose();
@@ -661,7 +662,7 @@ class GpuHudSkinSmokeTest {
     private static Label label(Skin skin, String text, String font, float size, Color color, String background) {
         Label label = new Label(text, style(skin, font, color, background));
         // Label.setFontScale replaces the font's own scale (hud fonts are rasterised at 4x), so it is multiplied in.
-        label.setFontScale(skin.getFont(font).getScaleX() * size / hudFont(font).size());
+        label.setFontScale(skin.getFont(font).scale() * size / hudFont(font).size());
         label.setAlignment(Align.center);
         return label;
     }

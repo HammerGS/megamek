@@ -49,12 +49,8 @@ public class TextArea extends TextField {
     }
 
     private float bearingAt(int start) {
-        var data = getStyle().font.getData();
-        var glyph = data.getGlyph(display.charAt(start));
-        if (glyph == null) {
-            glyph = data.missingGlyph;
-        }
-        return glyph == null || glyph.fixedWidth ? 0 : -glyph.xoffset * data.scaleX - data.padLeft;
+        var font = getStyle().font;
+        return -font.glyph(display.codePointAt(start)).left() * font.scale();
     }
 
     private void wrap(float width) {
@@ -62,7 +58,7 @@ public class TextArea extends TextField {
         wrapWidth = width;
         lines.clear();
         var boundaries = edit.boundaries();
-        var data = getStyle().font.getData();
+        var font = getStyle().font;
         int start = 0;
         while (start < display.length()) {
             int end = start;
@@ -70,12 +66,9 @@ public class TextArea extends TextField {
             float offset = display.charAt(start) == '\n' ? 0 : bearingAt(start);
             while (end < display.length() && display.charAt(end) != '\n') {
                 int next = boundaries.following(end);
-                var glyph = data.getGlyph(display.charAt(next - 1));
-                float extent = positions[next] - positions[start] + offset;
-                if (glyph != null && !glyph.fixedWidth) {
-                    extent = positions[next - 1] - positions[start] + offset
-                          + (glyph.xoffset + glyph.width) * data.scaleX - data.padRight;
-                }
+                int last = display.offsetByCodePoints(next, -1);
+                var glyph = font.glyph(display.codePointAt(last));
+                float extent = positions[last] - positions[start] + offset + glyph.right() * font.scale();
                 if (end > start && extent > width) {
                     if (space > start) {
                         end = space;
@@ -182,8 +175,9 @@ public class TextArea extends TextField {
         for (int i = first; i < end; i++) {
             Line line = lines.get(i);
             if (line.start < display.length()) {
-                style.font.draw(batch, display, x, top - (i - first) * height, line.start, line.end,
-                      0, Align.left, false);
+                var text = style.font.layout(display, line.start, line.end, style.font.scale(),
+                      0, Align.left, false, false);
+                style.font.draw(batch, text, x, top - (i - first) * height, textColor);
             }
         }
         drawCaret(batch, x + xAt(lines.get(row), edit.cursor()), y - (row - first + 1) * height, height);

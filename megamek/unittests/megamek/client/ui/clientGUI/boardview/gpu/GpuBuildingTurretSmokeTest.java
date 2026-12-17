@@ -18,7 +18,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
@@ -35,6 +35,7 @@ import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.GunEmplacement;
+import megamek.client.ui.gdx.UiTheme;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.AbstractBuildingEntity;
 import megamek.common.units.Entity;
@@ -661,18 +662,19 @@ class GpuBuildingTurretSmokeTest {
                 batch.begin(camera); batch.render(views.get(i).instance(), env); batch.end();
             }
             Gdx.gl.glViewport(0, 0, w, h); surface.display();
-            var font = new BitmapFont(); var captions = new SpriteBatch();
+            var theme = new UiTheme(new File("data", "fonts"));
+            var captions = new SpriteBatch();
             try {
-                font.getData().setScale(1.3f);
+                var font = theme.skin.getFont("hud-name");
                 captions.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, w, h));
                 captions.begin();
                 for (int i = 0; i < views.size(); i++) {
                     var view = views.get(i);
-                    font.draw(captions, view.label() + " | LOD" + lod + " | " + view.triangles() + " tris",
-                          (i % cols) * cw + 16, (rows - i / cols) * ch - 15);
+                    var text = font.layout(view.label() + " | LOD" + lod + " | " + view.triangles() + " tris");
+                    font.draw(captions, text, (i % cols) * cw + 16, (rows - i / cols) * ch - 15, Color.WHITE);
                 }
                 captions.end();
-            } finally { captions.dispose(); font.dispose(); }
+            } finally { captions.dispose(); theme.dispose(); }
             var pixels = Pixmap.createFromFrameBuffer(0, 0, w, h);
             try { PixmapIO.writePNG(new FileHandle(output.resolve(name + "-lod" + lod + (top ? "-top" : "") + ".png").toFile()), pixels, -1, true); }
             finally { pixels.dispose(); }

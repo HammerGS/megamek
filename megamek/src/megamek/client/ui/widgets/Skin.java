@@ -10,7 +10,6 @@ import java.util.Set;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Disposable;
 
@@ -51,8 +50,8 @@ public final class Skin implements Disposable {
         return (Map<String, T>) Collections.unmodifiableMap(resources.getOrDefault(type, Map.of()));
     }
 
-    public BitmapFont getFont(String name) {
-        return get(name, BitmapFont.class);
+    public UiFont getFont(String name) {
+        return get(name, UiFont.class);
     }
 
     public TextureRegion getRegion(String name) {

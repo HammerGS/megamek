@@ -489,8 +489,8 @@ class GpuTargetCardsSmokeTest {
             assertEquals(500 + 26, card.y, 1, "26 above it, as above a head");
             assertEquals(List.of("B", UiTheme.upper(targetName)), rows(layer.card(building.id())).subList(0, 2));
             Label name = layer.card(building.id()).findActor("card-name");
-            assertTrue(name.getGlyphLayout().height > name.getStyle().font.getLineHeight() * name.getFontScaleY());
-            assertTrue(name.getGlyphLayout().width <= name.getWidth(), "the full name fits inside the header");
+            assertTrue(name.getTextLayout().height() > name.getStyle().font.getLineHeight() * name.getFontScaleY());
+            assertTrue(name.getTextLayout().width() <= name.getWidth(), "the full name fits inside the header");
             hud.capture("cards-hex").dispose();
             click(hud, name);
             verify(orders).focusTarget(building);

@@ -11,11 +11,11 @@ import java.util.Set;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.UiFont;
 import megamek.client.ui.widgets.WidgetGroup;
 
 /**
@@ -108,7 +108,7 @@ final class GpuPaperdoll extends WidgetGroup {
     private static final Color VIVID_CRITICAL = DamageTier.over(alpha(UiTheme.CORAL, .62f));
 
     private final Texture white;
-    private final BitmapFont font;
+    private final UiFont font;
     private final float fontSize;
     private final List<Figure> figures = new ArrayList<>();
     private GpuPaperdolls.Doll doll;

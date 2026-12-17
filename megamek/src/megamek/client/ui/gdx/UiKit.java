@@ -34,7 +34,6 @@ import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Slider;
-import megamek.client.ui.widgets.SplitPane;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
@@ -270,7 +269,7 @@ public final class UiKit {
         }
         Drawable background = label.getStyle().background;
         float padding = background == null ? 0 : background.getLeftWidth() + background.getRightWidth();
-        return label.getGlyphLayout().width + 0.5f < label.getPrefWidth() - padding;
+        return label.getTextLayout().width() + 0.5f < label.getPrefWidth() - padding;
     }
 
     /**
@@ -461,7 +460,7 @@ public final class UiKit {
      * quarter scale (S1), so the font's scale is multiplied in.
      */
     public static void size(Label label, String font, float size) {
-        com.badlogic.gdx.graphics.g2d.BitmapFont sized = UiTheme.sizedFor(label.getStyle().font, size);
+        var sized = UiTheme.sizedFor(label.getStyle().font, size);
         if (sized != null) {
             // Rasterised at that size (UiTheme#sizedFor): drawn at its own scale, which a new display scale keeps.
             if (label.getStyle().font != sized) {
@@ -473,7 +472,7 @@ public final class UiKit {
         }
         float tableSize = UiTheme.HUD_FONTS.stream().filter(entry -> entry.name().equals(font)).findFirst()
               .orElseThrow().size();
-        label.setFontScale(label.getStyle().font.getScaleX() * size / tableSize);
+        label.setFontScale(label.getStyle().font.scale() * size / tableSize);
     }
 
     /** Every widget under {@code root} lays itself out again: its fonts' glyphs changed (UiTheme#settle). */

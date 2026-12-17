@@ -3,7 +3,6 @@ package megamek.client.ui.widgets;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 
@@ -13,7 +12,7 @@ public final class CheckBox extends TextButton {
         private final Drawable off;
         private final Drawable on;
 
-        public CheckBoxStyle(Drawable off, Drawable on, BitmapFont font, Color color) {
+        public CheckBoxStyle(Drawable off, Drawable on, UiFont font, Color color) {
             this.off = off;
             this.on = on;
             this.font = font;
