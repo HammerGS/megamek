@@ -7,7 +7,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
@@ -21,6 +20,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 
 /**
@@ -161,7 +161,7 @@ final class LobbyReadoutView {
         TextureRegionDrawable drawable = null;
         if (dossier.sprite() != null) {
             Texture texture = GpuStartScreen.texture(dossier.sprite(), true);
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+            texture.setFilter(Texture.Filter.MIPMAP);
             textures.add(texture);
             drawable = new TextureRegionDrawable(texture);
         }
@@ -220,7 +220,7 @@ final class LobbyReadoutView {
         }
         return cards.computeIfAbsent(dossier, each -> {
             Texture texture = GpuStartScreen.texture(each.card(), true);
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+            texture.setFilter(Texture.Filter.MIPMAP);
             return texture;
         });
     }

@@ -12,7 +12,6 @@ import java.util.stream.Collectors;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -36,10 +35,12 @@ import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.ShortArray;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.GlyphQuads;
 import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.UiFont;
@@ -592,7 +593,7 @@ final class GpuUnitBases implements Disposable {
             builder.node().id = group.id();
             for (Part part : group.parts()) {
                 Material material = new Material(part.material(), ColorAttribute.createDiffuse(1, 1, 1, 1),
-                      TextureAttribute.createDiffuse(part.texture()),
+                      TextureAttribute.createDiffuse(GdxTexture.gdx(part.texture())),
                       new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA),
                       new DepthTestAttribute(GL20.GL_ALWAYS, part.depth()), IntAttribute.createCullFace(GL20.GL_NONE));
                 MeshPartBuilder mesh = builder.part(part.material(), GL20.GL_TRIANGLES, VertexAttributes.Usage.Position
@@ -896,7 +897,7 @@ final class GpuUnitBases implements Disposable {
         }
 
         private PartBuilder part(String id, boolean depth, Texture texture) {
-            String key = id + ":" + depth + ":" + texture.getTextureObjectHandle();
+            String key = id + ":" + depth + ":" + GdxTexture.gdx(texture).getTextureObjectHandle();
             return parts.computeIfAbsent(key, ignored -> new PartBuilder(id + "-" + parts.size(), depth, texture));
         }
 

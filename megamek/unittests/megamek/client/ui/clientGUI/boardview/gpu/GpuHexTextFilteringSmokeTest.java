@@ -17,6 +17,7 @@ import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.UiFont;
@@ -79,8 +80,8 @@ class GpuHexTextFilteringSmokeTest {
         List<UiFont> fonts = List.of(font, outline);
         String text = "0613   LEVEL 2";
         Pixmap filtered = render(batch, font, outline, text, 1);
-        var minFilter = font.textures().getFirst().getMinFilter();
-        float anisotropy = font.textures().getFirst().getAnisotropicFilter();
+        var minFilter = GdxTexture.gdx(font.textures().getFirst()).getMinFilter();
+        float anisotropy = GdxTexture.gdx(font.textures().getFirst()).getAnisotropicFilter();
         sampling(fonts, Texture.TextureFilter.Linear, 1);
         Pixmap bilinear = render(batch, font, outline, text, 1);
         Pixmap reference = render(batch, font, outline, text, REFERENCE_SCALE);
@@ -112,8 +113,8 @@ class GpuHexTextFilteringSmokeTest {
             }
             // Check both pages independently: opaque text must not conceal a stale outline mipmap.
             Pixmap actual = render(batch, face, null, text, 1);
-            for (var texture : face.textures()) {
-                texture.bind();
+            for (var page : face.textures()) {
+                GdxTexture.gdx(page).bind();
                 Gdx.gl.glGenerateMipmap(GL20.GL_TEXTURE_2D);
             }
             Pixmap regenerated = render(batch, face, null, text, 1);
@@ -130,7 +131,8 @@ class GpuHexTextFilteringSmokeTest {
 
     private static void sampling(List<UiFont> fonts, Texture.TextureFilter minFilter, float anisotropy) {
         for (UiFont font : fonts) {
-            for (var texture : font.textures()) {
+            for (var page : font.textures()) {
+                Texture texture = GdxTexture.gdx(page);
                 texture.setFilter(minFilter, Texture.TextureFilter.Linear);
                 texture.setAnisotropicFilter(anisotropy);
             }

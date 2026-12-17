@@ -25,12 +25,12 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Align;
@@ -45,6 +45,7 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.UiFont;
@@ -175,7 +176,7 @@ class GpuHudSkinSmokeTest {
                 // Filtering mixes a glyph's ink with the texels around it; a colour around the ink would darken its
                 // edges. The pages hold coverage only, read as white with the coverage as alpha.
                 for (Texture page : pages) {
-                    assertEquals(Pixmap.Format.Alpha, page.getTextureData().getFormat(),
+                    assertEquals(Pixmap.Format.Alpha, GdxTexture.gdx(page).getTextureData().getFormat(),
                           "hud glyph pages hold coverage");
                 }
                 Stage stage = UiTestStage.stage();
@@ -426,7 +427,8 @@ class GpuHudSkinSmokeTest {
         }
         assertTrue(textures.size() > 20, "The skin's own textures were collected");
         for (Texture texture : textures) {
-            assertEquals(0, texture.getTextureObjectHandle(), "GpuBoardSkin.dispose frees every texture it created");
+            assertEquals(0, GdxTexture.gdx(texture).getTextureObjectHandle(),
+                  "GpuBoardSkin.dispose frees every texture it created");
         }
     }
 

@@ -13,7 +13,6 @@ import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.UnitConfigForm;
@@ -40,6 +39,7 @@ import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.board.Board;
 
@@ -229,7 +229,7 @@ final class LobbyUnitBayView {
         Table stack = new Table();
         for (int i = 0; i < Math.min(STACKED, sprites.size()); i++) {
             Texture texture = GpuStartScreen.texture(sprites.get(i), true);
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+            texture.setFilter(Texture.Filter.MIPMAP);
             textures.add(texture);
             Image image = new Image(new TextureRegionDrawable(texture), Scaling.fit);
             float shown = (i == 0) ? spriteSize : spriteSize * .75f;
@@ -1195,7 +1195,7 @@ final class LobbyUnitBayView {
             return;
         }
         Texture texture = GpuStartScreen.texture(picture, true);
-        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+        texture.setFilter(Texture.Filter.MIPMAP);
         textures.add(texture);
         image.setDrawable(new TextureRegionDrawable(texture));
     }

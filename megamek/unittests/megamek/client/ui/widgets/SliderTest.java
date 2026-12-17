@@ -9,7 +9,6 @@ import static org.mockito.Mockito.mock;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Texture;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import org.junit.jupiter.api.Test;
 

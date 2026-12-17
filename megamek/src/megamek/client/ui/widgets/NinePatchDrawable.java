@@ -1,8 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.Texture.TextureFilter;
 
 /** A texture cut three by three with square corners: the corners keep their size, the rest stretches to fill. */
 public final class NinePatchDrawable extends Drawable implements TransformDrawable {
@@ -21,8 +19,7 @@ public final class NinePatchDrawable extends Drawable implements TransformDrawab
         this.texture = texture;
         tint = new Color(Color.WHITE);
         corner = split * scale;
-        boolean linear = texture.getMagFilter() == TextureFilter.Linear
-              || texture.getMinFilter() == TextureFilter.Linear;
+        boolean linear = texture.getFilter() != Texture.Filter.NEAREST;
         float[] u = cuts(texture.getWidth(), split, linear);
         float[] v = cuts(texture.getHeight(), split, linear);
         // A corner of one texel is sampled nearer its centre: stretched from its edges it bleeds on some drivers.

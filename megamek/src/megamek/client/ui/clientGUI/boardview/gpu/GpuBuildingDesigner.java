@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
@@ -20,6 +19,7 @@ import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.board.BoardDoors;
 import megamek.common.board.Coords;

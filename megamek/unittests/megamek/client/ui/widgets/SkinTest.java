@@ -9,25 +9,31 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.utils.Disposable;
 import org.junit.jupiter.api.Test;
 
 class SkinTest {
     @Test
     void namesAreLocalToATypeAndAliasesShareOwnership() {
         Skin skin = new Skin();
-        Disposable resource = mock(Disposable.class);
-        skin.add("default", resource, Disposable.class);
-        skin.add("alias", resource, Disposable.class);
+        Texture resource = mock(Texture.class);
+        skin.add("default", resource, Texture.class);
+        skin.add("alias", resource, Texture.class);
         skin.add("default", "caption");
-        assertSame(resource, skin.get(Disposable.class));
+        assertSame(resource, skin.get(Texture.class));
         assertEquals("caption", skin.get(String.class));
         assertThrows(IllegalArgumentException.class, () -> skin.get("alias", String.class));
         skin.dispose();
         skin.dispose();
         verify(resource).dispose();
-        assertFalse(skin.has("alias", Disposable.class));
+        assertFalse(skin.has("alias", Texture.class));
+    }
+
+    @Test
+    void aTextureAddedByNameAloneIsFoundAsATexture() {
+        Skin skin = new Skin();
+        Texture page = mock(Texture.class);
+        skin.add("white", page);
+        assertSame(page, skin.get("white", Texture.class));
     }
 
     @Test

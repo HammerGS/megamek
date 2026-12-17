@@ -22,6 +22,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.BufferUtils;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Stage;
@@ -191,7 +192,7 @@ class GpuExactProgramsSmokeTest {
                 assertTrue(System.nanoTime() < deadline, "The sample must render");
                 LockSupport.parkNanos(1_000_000);
             }
-            Texture texture = ((TextureRegionDrawable) image.getDrawable()).getRegion().getTexture();
+            Texture texture = GdxTexture.gdx(((TextureRegionDrawable) image.getDrawable()).getRegion().getTexture());
             ByteBuffer pixels = BufferUtils.newByteBuffer(texture.getWidth() * texture.getHeight() * 4);
             texture.bind();
             GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);

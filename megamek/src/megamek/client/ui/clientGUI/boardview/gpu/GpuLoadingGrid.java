@@ -1,13 +1,13 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.gdx.UiDefaults;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.UiFont;
 import megamek.client.ui.widgets.Widget;

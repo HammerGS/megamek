@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Scaling;
 
 /** Fits artwork into a layout rectangle. Spinner and compass artwork rotate about the widget's origin. */

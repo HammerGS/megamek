@@ -8,7 +8,6 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BuildingEditForm;
@@ -33,6 +32,7 @@ import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.Hex;
 import megamek.common.Player;

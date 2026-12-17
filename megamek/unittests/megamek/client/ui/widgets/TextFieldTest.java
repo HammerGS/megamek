@@ -16,7 +16,6 @@ import static org.mockito.Mockito.verify;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Texture;
 import org.junit.jupiter.api.Test;
 
 class TextFieldTest {

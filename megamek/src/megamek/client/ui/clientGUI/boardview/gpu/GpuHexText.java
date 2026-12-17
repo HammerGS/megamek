@@ -30,6 +30,7 @@ import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.FloatArray;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.GlyphQuads;
 import megamek.client.ui.widgets.UiFont;
@@ -729,7 +730,7 @@ final class GpuHexText implements Disposable {
             for (int region = 0; region < regions.size(); region++) {
                 FloatArray quads = regions.get(region);
                 int remaining = quads.size;
-                Texture font = chunk.font().textures().get(region);
+                Texture font = GdxTexture.gdx(chunk.font().textures().get(region));
                 int offset = 0;
                 while (remaining > 0) {
                     int texture = textures.indexOf(font);

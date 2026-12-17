@@ -14,7 +14,6 @@ import java.util.Set;
 import java.util.function.IntConsumer;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.graphics.Texture;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.Side;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.UnitRow;
@@ -32,6 +31,7 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.units.Entity;
 

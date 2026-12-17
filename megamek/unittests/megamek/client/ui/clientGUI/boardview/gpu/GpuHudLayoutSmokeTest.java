@@ -18,17 +18,18 @@ import java.util.stream.Stream;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -209,7 +210,7 @@ class GpuHudLayoutSmokeTest {
               : width == 1280 && layout.name().equals("firing") ? "15-compact-1280x720.jpg" : null;
         File file = mock == null ? null : new File(GpuHudTestStage.MOCK, mock);
         if (file != null && file.isFile()) {
-            Texture shot = new Texture(new FileHandle(file));
+            Texture shot = new GdxTexture(new com.badlogic.gdx.graphics.Texture(new FileHandle(file)));
             try {
                 GpuHost.windowViewport(hud.stage);
                 hud.stage.getBatch().getProjectionMatrix().setToOrtho2D(0, 0, hud.stage.getWidth(), hud.stage.getHeight());

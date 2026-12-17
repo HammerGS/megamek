@@ -23,6 +23,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.boardeditor.BoardEditorSession.Level;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiNumber;
 import megamek.client.ui.gdx.UiTheme;
@@ -627,7 +628,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
                 buffer = GpuAtmosphere.buffer(width, height, true);
                 try { sceneBuffer = GpuHeatGlow.buffer(width, height, true); }
                 catch (RuntimeException failure) { buffer.dispose(); buffer = null; throw failure; }
-                image = new TextureRegion(buffer.getColorBufferTexture()); image.flip(false, true);
+                image = new TextureRegion(new GdxTexture(buffer.getColorBufferTexture())); image.flip(false, true);
             }
             if (display == null) { display = new GpuSceneDisplay(); }
             aim(width, height);

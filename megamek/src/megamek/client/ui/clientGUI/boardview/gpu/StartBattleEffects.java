@@ -18,12 +18,13 @@ import java.util.List;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Texture;
 
 /**
  * A battle's start screen effects ({@link StartScreenContent.Ambience#BATTLE}), subtle touches over the art once it is
@@ -517,7 +518,7 @@ final class StartBattleEffects implements Disposable {
         if (mask == null || strength <= 0) {
             return;
         }
-        mask.bind(1);
+        GdxTexture.gdx(mask).bind(1);
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
         SpriteBatch sprites = ((GdxBatch) batch).sprites();
         sprites.setShader(haze);
@@ -531,7 +532,7 @@ final class StartBattleEffects implements Disposable {
         batch.end();
 
         sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
-        blasts.bind(2);
+        GdxTexture.gdx(blasts).bind(2);
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
         sprites.setShader(glow);
         batch.begin();
@@ -552,18 +553,20 @@ final class StartBattleEffects implements Disposable {
     /** The desktop composites the art and both overlays together, before drawing any menu widgets. */
     boolean drawBackdrop(Texture backdrop, float time, float strength) {
         if (desktop == null || mask == null || strength <= 0) { return false; }
-        desktop.battle(backdrop.getTextureObjectHandle(), mask.getTextureObjectHandle(), blasts.getTextureObjectHandle(),
-              time, strength, beams.size(), beamEnds, beamColours);
+        desktop.battle(GdxTexture.gdx(backdrop).getTextureObjectHandle(), GdxTexture.gdx(mask).getTextureObjectHandle(),
+              GdxTexture.gdx(blasts).getTextureObjectHandle(), time, strength, beams.size(), beamEnds, beamColours);
         return true;
     }
 
     @Override
     public void dispose() {
-        for (Disposable disposable : new Disposable[] { glow, haze, mask, blasts }) {
+        for (Disposable disposable : new Disposable[] { glow, haze }) {
             if (disposable != null) {
                 disposable.dispose();
             }
         }
+        if (mask != null) { mask.dispose(); }
+        if (blasts != null) { blasts.dispose(); }
         glow = null;
         haze = null;
         mask = null;

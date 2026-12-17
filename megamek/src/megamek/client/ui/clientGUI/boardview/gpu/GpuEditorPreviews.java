@@ -5,9 +5,9 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.widgets.Texture;
 
 /** Offscreen renderer for cards without shipped artwork. Only finished RGBA pixels cross onto the UI thread. */
 interface GpuEditorPreviews extends Disposable {
@@ -21,7 +21,7 @@ interface GpuEditorPreviews extends Disposable {
     default Texture texture(String id, byte[] rgba, int width, int height) {
         ByteBuffer pixels = ByteBuffer.allocateDirect(rgba.length).put(rgba).flip();
         var texture = UiPixels.rgba(width, height, pixels, false);
-        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        texture.setFilter(Texture.Filter.LINEAR);
         if (id != null) { cache(id, rgba, width, height); }
         return texture;
     }

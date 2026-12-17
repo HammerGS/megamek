@@ -19,7 +19,6 @@ import static megamek.client.ui.gdx.UiTheme.tint;
 import java.io.File;
 import java.nio.ByteBuffer;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Palette;
@@ -35,6 +34,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TiledDrawable;
 import megamek.client.ui.widgets.UiFont;

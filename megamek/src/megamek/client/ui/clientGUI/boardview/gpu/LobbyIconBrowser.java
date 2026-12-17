@@ -17,7 +17,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.IconCatalog;
@@ -37,6 +36,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.icons.AbstractIcon;
@@ -297,7 +297,7 @@ final class LobbyIconBrowser<T extends AbstractIcon> {
             return;
         }
         Texture texture = GpuStartScreen.texture(image, true);
-        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+        texture.setFilter(Texture.Filter.MIPMAP);
         Texture old = thumbnails.put(key, texture);
         if (old != null) {
             old.dispose();

@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.badlogic.gdx.graphics.Texture;
 import org.junit.jupiter.api.Test;
 
 /** The board cuts the same atlas pages with libGDX regions: a HUD region has to sample the same texels. */
@@ -24,11 +23,14 @@ class TextureRegionTest {
         Texture texture = mock(Texture.class);
         when(texture.getWidth()).thenReturn(48);
         when(texture.getHeight()).thenReturn(20);
+        var gdx = mock(com.badlogic.gdx.graphics.Texture.class);
+        when(gdx.getWidth()).thenReturn(48);
+        when(gdx.getHeight()).thenReturn(20);
         // The last three are single texels and a single column, which libGDX insets or leaves alone.
         int[][] rectangles = { { 0, 0, 48, 20 }, { 3, 5, 7, 11 }, { 47, 19, 1, 1 }, { 0, 0, 1, 1 }, { 10, 0, 1, 6 } };
         for (int[] at : rectangles) {
             var region = new TextureRegion(texture, at[0], at[1], at[2], at[3]);
-            var expected = new com.badlogic.gdx.graphics.g2d.TextureRegion(texture, at[0], at[1], at[2], at[3]);
+            var expected = new com.badlogic.gdx.graphics.g2d.TextureRegion(gdx, at[0], at[1], at[2], at[3]);
             assertSame(expected, region);
             region.flip(false, true);
             expected.flip(false, true);
@@ -37,6 +39,6 @@ class TextureRegionTest {
             expected.flip(true, false);
             assertSame(expected, region);
         }
-        assertSame(new com.badlogic.gdx.graphics.g2d.TextureRegion(texture), new TextureRegion(texture));
+        assertSame(new com.badlogic.gdx.graphics.g2d.TextureRegion(gdx), new TextureRegion(texture));
     }
 }

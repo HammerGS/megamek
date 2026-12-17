@@ -7,8 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Texture;
 import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -27,7 +27,7 @@ class UiSignalFeedSmokeTest {
     @Test
     void feedsTuneInAndTalk() {
         UiTestStage.run(ui -> {
-            Texture texture = new Texture(new FileHandle(PORTRAIT));
+            Texture texture = new GdxTexture(new com.badlogic.gdx.graphics.Texture(new FileHandle(PORTRAIT)));
             TextureRegion white = new TextureRegion(ui.theme.skin.get("white", Texture.class));
             List<UiSignalFeed> feeds = new ArrayList<>();
             try {

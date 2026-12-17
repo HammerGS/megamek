@@ -17,14 +17,15 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Texture;
 
 /**
  * A command post's start screen effects ({@link StartScreenContent.Ambience#COMMAND}). The intro draws a star map that
@@ -525,7 +526,7 @@ final class StartCommandEffects implements Disposable {
     void drawHologram(Batch batch, Texture backdrop, double progress, float time) {
         float reveal = (float) Math.max(0, Math.min(1, progress));
         if (GpuHost.desktop != null) {
-            GpuHost.desktop.hologram(backdrop.getTextureObjectHandle(), bw, bh, time, reveal, edge);
+            GpuHost.desktop.hologram(GdxTexture.gdx(backdrop).getTextureObjectHandle(), bw, bh, time, reveal, edge);
             return;
         }
         SpriteBatch sprites = ((GdxBatch) batch).sprites();
@@ -909,7 +910,7 @@ final class StartCommandEffects implements Disposable {
         }
         float cell = 16 * scale;
         if (GpuHost.desktop != null) {
-            GpuHost.desktop.ambience(mask.getTextureObjectHandle(), bw, bh, time, strength, hasLight ? lightU : -1,
+            GpuHost.desktop.ambience(GdxTexture.gdx(mask).getTextureObjectHandle(), bw, bh, time, strength, hasLight ? lightU : -1,
                   lightV, cell);
             return;
         }
@@ -950,12 +951,12 @@ final class StartCommandEffects implements Disposable {
 
     @Override
     public void dispose() {
-        for (Disposable disposable : new Disposable[] { rays, monitors, hologram, stars, starMesh,
-                                                        mask }) {
+        for (Disposable disposable : new Disposable[] { rays, monitors, hologram, stars, starMesh }) {
             if (disposable != null) {
                 disposable.dispose();
             }
         }
+        if (mask != null) { mask.dispose(); }
         rays = null;
         monitors = null;
         hologram = null;

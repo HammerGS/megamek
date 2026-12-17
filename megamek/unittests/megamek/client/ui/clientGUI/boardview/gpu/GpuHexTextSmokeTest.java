@@ -44,6 +44,7 @@ import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
 import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.widgets.GlyphQuads;
 import megamek.client.ui.widgets.UiFont;
 import megamek.common.board.Coords;
@@ -912,7 +913,7 @@ class GpuHexTextSmokeTest {
                 int count = chunk.glyphs().floatCount(region);
                 if (count == 0) { continue; }
                 expected.addAll(chunk.glyphs().vertices(region), 0, count);
-                for (int glyph = 0; glyph < count / 20; glyph++) { textures.add(font.textures().get(region)); }
+                for (int glyph = 0; glyph < count / 20; glyph++) { textures.add(GdxTexture.gdx(font.textures().get(region))); }
             }
         }
         int glyph = 0;
@@ -1009,10 +1010,12 @@ class GpuHexTextSmokeTest {
 
     /** One 11 by 14 glyph per 16 by 16 page, with overlapping advances and a lazy second page. */
     private static UiFont font(List<Texture> textures) {
+        List<megamek.client.ui.widgets.Texture> owned = textures.stream()
+              .<megamek.client.ui.widgets.Texture>map(GdxTexture::new).toList();
         return new UiFont(14, 16, 0, 7, 1) {
             private int pages = 1;
 
-            @Override public List<Texture> textures() { return textures.subList(0, pages); }
+            @Override public List<megamek.client.ui.widgets.Texture> textures() { return owned.subList(0, pages); }
 
             @Override
             protected Glyph load(int point) {

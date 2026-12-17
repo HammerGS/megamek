@@ -16,7 +16,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Scaling;
@@ -82,6 +81,7 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Value;
 import megamek.client.ui.widgets.WidgetGroup;

@@ -22,7 +22,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter;
 import com.badlogic.gdx.graphics.Cubemap;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.Texture3D;
 import com.badlogic.gdx.graphics.TextureArray;
 import com.badlogic.gdx.graphics.glutils.GLFrameBuffer;
@@ -652,7 +651,7 @@ public final class GpuHost {
     public static void forget(Application ended) {
         ShaderProgram.clearAllShaderPrograms(ended);
         Mesh.clearAllMeshes(ended);
-        Texture.clearAllTextures(ended);
+        com.badlogic.gdx.graphics.Texture.clearAllTextures(ended);
         Cubemap.clearAllCubemaps(ended);
         TextureArray.clearAllTextureArrays(ended);
         Texture3D.clearAllTextureArrays(ended);

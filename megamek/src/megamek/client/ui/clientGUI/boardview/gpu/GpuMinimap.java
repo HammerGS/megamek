@@ -5,7 +5,6 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
@@ -23,6 +22,7 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.board.Coords;
@@ -405,7 +405,7 @@ final class GpuMinimap implements GpuHud.Component {
                 board.dispose();
             }
             board = UiPixels.rgba(width, height, image, false);
-            board.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            board.setFilter(Texture.Filter.LINEAR);
         }
 
         void dispose() {

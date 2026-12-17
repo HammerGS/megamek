@@ -8,18 +8,18 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.utils.Disposable;
 
 /**
  * Named styles, fonts and artwork owned by a HUD theme. Names are local to a
  * resource type, so a button, its label and its background may share a name.
+ * The skin releases the textures it holds.
  */
-public final class Skin implements Disposable {
+public final class Skin {
     private final Map<Class<?>, Map<String, Object>> resources = new HashMap<>();
 
     public void add(String name, Object resource) {
-        add(name, resource, resource.getClass());
+        // A texture is found as a texture, whichever renderer made it.
+        add(name, resource, resource instanceof Texture ? Texture.class : resource.getClass());
     }
 
     public void add(String name, Object resource, Class<?> type) {
@@ -84,13 +84,12 @@ public final class Skin implements Disposable {
         throw new IllegalArgumentException("Cannot tint " + source.getClass().getName());
     }
 
-    @Override
     public void dispose() {
-        Set<Disposable> released = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<Texture> released = Collections.newSetFromMap(new IdentityHashMap<>());
         for (var group : resources.values()) {
             for (Object value : group.values()) {
-                if (value instanceof Disposable resource && released.add(resource)) {
-                    resource.dispose();
+                if (value instanceof Texture texture && released.add(texture)) {
+                    texture.dispose();
                 }
             }
         }

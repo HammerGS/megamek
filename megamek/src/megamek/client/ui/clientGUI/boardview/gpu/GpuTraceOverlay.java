@@ -7,7 +7,6 @@ import java.util.Set;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
@@ -16,6 +15,7 @@ import com.badlogic.gdx.utils.GdxRuntimeException;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Texture;
 import megamek.logging.MMLogger;
 
 /**

@@ -10,7 +10,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.PortraitCatalog;
@@ -24,6 +23,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.icons.Portrait;
 
@@ -167,7 +167,7 @@ final class LobbyPortraitView {
             return;
         }
         previewTexture = GpuStartScreen.texture(image, true);
-        previewTexture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+        previewTexture.setFilter(Texture.Filter.MIPMAP);
         preview.setDrawable(new TextureRegionDrawable(previewTexture));
     }
 

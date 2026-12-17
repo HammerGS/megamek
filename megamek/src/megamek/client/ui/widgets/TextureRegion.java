@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.graphics.Texture;
 
 /** A rectangle of a texture. Its coordinates count from the texture's top left corner, in parts of its size. */
 public final class TextureRegion {

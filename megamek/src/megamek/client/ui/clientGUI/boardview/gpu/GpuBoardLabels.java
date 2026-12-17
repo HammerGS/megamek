@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -31,6 +30,7 @@ import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
@@ -643,7 +643,7 @@ final class GpuBoardLabels implements GpuHud.Component {
     private static Texture ramp() {
         ByteBuffer pixels = ByteBuffer.allocateDirect(8).putInt(0xFFFFFF00).putInt(0xFFFFFFFF);
         Texture texture = UiPixels.rgba(2, 1, pixels.flip(), false);
-        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        texture.setFilter(Texture.Filter.LINEAR);
         return texture;
     }
 
@@ -658,7 +658,7 @@ final class GpuBoardLabels implements GpuHud.Component {
             }
         }
         Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
-        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        texture.setFilter(Texture.Filter.LINEAR);
         return texture;
     }
 

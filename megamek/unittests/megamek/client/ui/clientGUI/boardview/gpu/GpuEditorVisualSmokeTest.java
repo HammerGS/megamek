@@ -16,6 +16,7 @@ import com.badlogic.gdx.graphics.GL20;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
@@ -155,7 +156,7 @@ class GpuEditorVisualSmokeTest {
     }
     private static int pixels(Actor card) {
         var drawable = (TextureRegionDrawable) images(card).getFirst().getDrawable();
-        var texture = drawable.getRegion().getTexture();
+        var texture = GdxTexture.gdx(drawable.getRegion().getTexture());
         var bytes = com.badlogic.gdx.utils.BufferUtils.newByteBuffer(texture.getWidth() * texture.getHeight() * 4);
         texture.bind();
         org.lwjgl.opengl.GL11.glGetTexImage(GL20.GL_TEXTURE_2D, 0, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, bytes);

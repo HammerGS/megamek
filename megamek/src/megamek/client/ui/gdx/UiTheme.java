@@ -12,10 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.GL30;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
@@ -36,6 +32,7 @@ import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.SplitPane;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.UiFont;
@@ -1959,7 +1956,7 @@ public final class UiTheme implements Disposable {
             }
         }
         Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
-        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        texture.setFilter(Texture.Filter.LINEAR);
         add(name + "-texture", texture, Texture.class);
         NinePatchDrawable drawable = new NinePatchDrawable(texture, split, .5f);
         drawable.setTopHeight(vertical);
@@ -2005,7 +2002,7 @@ public final class UiTheme implements Disposable {
             }
         }
         Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
-        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        texture.setFilter(Texture.Filter.LINEAR);
         add(name + "-texture", texture, Texture.class);
         add(name, pad(new NinePatchDrawable(texture, split, .5f), blur, blur), Drawable.class);
     }
@@ -2094,7 +2091,7 @@ public final class UiTheme implements Disposable {
             }
         }
         Texture texture = UiPixels.rgba(width, height, sheet, true);
-        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+        texture.setFilter(Texture.Filter.MIPMAP);
         skin.add("icon-texture", texture);
         for (int i = 0; i < names.size(); i++) {
             TextureRegion region = new TextureRegion(texture, i % columns * ICON_CELL + margin,
@@ -2115,7 +2112,7 @@ public final class UiTheme implements Disposable {
             throw new IllegalStateException("The skin already has the icon-" + name);
         }
         Texture texture = add("icon-" + name + "-texture", iconCell(HudFonts.Mask.fromImage(file)), Texture.class);
-        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+        texture.setFilter(Texture.Filter.MIPMAP);
         int margin = (ICON_CELL - ICON_SIZE) / 2;
         add("icon-" + name, new TextureRegionDrawable(new TextureRegion(texture, margin, margin, ICON_SIZE,
               ICON_SIZE)), Drawable.class);
@@ -2532,19 +2529,18 @@ public final class UiTheme implements Disposable {
                 if (!page.dirty) { continue; }
                 Texture texture;
                 if (i == textures.size()) {
-                    texture = new Texture(UiPixels.coverage(SIZE, SIZE, page.coverage, world));
+                    texture = UiPixels.coverage(SIZE, SIZE, page.coverage, world);
                     textures.add(texture);
-                    var filter = world ? Texture.TextureFilter.MipMapLinearLinear : Texture.TextureFilter.Linear;
-                    texture.setFilter(filter, Texture.TextureFilter.Linear);
+                    texture.setFilter(world ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR);
                 } else if (world) {
                     // The mip chain follows the whole page.
                     texture = textures.get(i);
-                    texture.load(texture.getTextureData());
+                    UiPixels.reload(texture);
                 } else {
                     texture = textures.get(i);
                     UiPixels.rows(texture, page.coverage, page.top, page.bottom - page.top);
                 }
-                if (world) { bindGlyphPage(texture); }
+                if (world) { UiPixels.boardText(texture); }
                 page.dirty = false;
                 page.top = SIZE;
                 page.bottom = 0;
@@ -2558,16 +2554,6 @@ public final class UiTheme implements Disposable {
             textures.clear();
             pages.clear();
         }
-    }
-
-    /**
-     * The board text's pages use trilinear/anisotropic sampling through mip 3; deeper levels would average unrelated
-     * glyphs together across even their wider margins.
-     */
-    private static void bindGlyphPage(Texture page) {
-        page.bind();
-        Gdx.gl.glTexParameteri(GL20.GL_TEXTURE_2D, GL30.GL_TEXTURE_MAX_LEVEL, 3);
-        page.setAnisotropicFilter(8);
     }
 
     /** Physical pixels per stage unit, from the orthographic projection the stage draws with. */

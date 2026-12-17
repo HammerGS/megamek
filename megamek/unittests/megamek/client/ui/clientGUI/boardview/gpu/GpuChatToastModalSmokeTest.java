@@ -32,7 +32,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -48,6 +47,7 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRow;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.FieldKind;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiPopover;
@@ -67,6 +67,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.enums.GamePhase;
@@ -760,7 +761,7 @@ class GpuChatToastModalSmokeTest {
                 hud.key(Keys.ENTER, KeyEvent.VK_ENTER);
                 answered(hud.source, 71, new DialogAnswer(0, List.of(), null, false, List.of()));
                 hud.show(frame, null);
-                assertEquals(0, texture.getTextureObjectHandle(), "the dialog freed its image");
+                assertEquals(0, GdxTexture.gdx(texture).getTextureObjectHandle(), "the dialog freed its image");
 
                 // An image that does not decode leaves the text.
                 String notAnImage = Base64.getEncoder().encodeToString("not an image".getBytes());

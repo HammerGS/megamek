@@ -25,6 +25,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -48,7 +49,7 @@ final class GpuEditorModelPreviews implements Disposable {
     static final int SCALE = 2;
     static final int WIDTH = SCALE * CARD_WIDTH, HEIGHT = SCALE * CARD_HEIGHT;
     static final int STRAIGHT = RailRoute.side(0) | RailRoute.side(3);
-    private final Map<Image, Texture> cards = new HashMap<>();
+    private final Map<Image, megamek.client.ui.widgets.Texture> cards = new HashMap<>();
     private Future<byte[]> pixels;
     private Future<ModelData> pending;
     private Request current;
@@ -230,7 +231,7 @@ final class GpuEditorModelPreviews implements Disposable {
                 if (display == null) { display = new GpuSceneDisplay(); }
                 display.render(scene, image, exposure);
             } finally { image.end(); }
-            TextureRegion region = new TextureRegion(image.getColorBufferTexture()); region.flip(false, true);
+            TextureRegion region = new TextureRegion(new GdxTexture(image.getColorBufferTexture())); region.flip(false, true);
             target.setDrawable(new TextureRegionDrawable(region)); target.setUserObject("Ready"); images.put(target, image); image = null;
             return true;
         } finally {

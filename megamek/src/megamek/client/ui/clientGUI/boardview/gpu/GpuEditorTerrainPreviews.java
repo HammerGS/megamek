@@ -8,10 +8,11 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -155,7 +156,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
                         return;
                     }
                     if (buffer != null) {
-                        TextureRegion region = new TextureRegion(buffer.getColorBufferTexture());
+                        TextureRegion region = new TextureRegion(new GdxTexture(buffer.getColorBufferTexture()));
                         region.flip(false, true);
                         keep(new Cached(buffer, new TextureRegionDrawable(region), targets));
                     }
@@ -243,7 +244,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
                 for (Coords coords : THEME_HEXES) { terrain.renderEditorSection(camera.camera, coords, ""); }
             } else { terrain.render(camera.camera); terrain.renderTransparent(camera.camera); }
             atmosphere.end(camera.camera, terrain, scene, 0, null, false, buffer);
-            buffer.getColorBufferTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            buffer.getColorBufferTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
             return buffer;
         } catch (RuntimeException failure) { buffer.dispose(); throw failure; }
     }

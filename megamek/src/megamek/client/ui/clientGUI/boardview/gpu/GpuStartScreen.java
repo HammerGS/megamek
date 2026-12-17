@@ -29,7 +29,6 @@ import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import megamek.MMConstants;
@@ -72,6 +71,7 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
@@ -278,7 +278,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         BufferedImage logoImage = content.logo();
         if (logoImage != null) {
             logoTexture = texture(logoImage, true);
-            logoTexture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+            logoTexture.setFilter(Texture.Filter.MIPMAP);
             logo = new Image(logoTexture);
             stage.addActor(logo);
         }
@@ -1433,7 +1433,7 @@ final class GpuStartScreen extends ApplicationAdapter {
             for (int argb : row) { pixels.putInt(Integer.rotateLeft(argb, 8)); }
         }
         Texture texture = UiPixels.rgba(width, height, pixels.flip(), mipMaps);
-        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        texture.setFilter(Texture.Filter.LINEAR);
         return texture;
     }
 

@@ -4,14 +4,15 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.Objects;
 
 import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Affine2;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.Widget;
 import org.megamek.render.vulkan.VulkanSprites;
@@ -138,7 +139,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
     }
 
     private void use(Texture texture) {
-        use(texture.getTextureObjectHandle());
+        use(GdxTexture.gdx(texture).getTextureObjectHandle());
     }
 
     private void use(int id) {

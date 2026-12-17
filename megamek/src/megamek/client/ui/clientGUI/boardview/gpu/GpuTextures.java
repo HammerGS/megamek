@@ -21,6 +21,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.gdx.AtlasLayout;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiPixels;
 
 /** Shared atlas ownership. Pixel changes update existing slots without invalidating mesh UVs. */
@@ -40,8 +41,8 @@ final class GpuTextures<K> implements Disposable {
             this.pixels = pixels;
             this.page = page;
             this.region = region;
-            sprite = new megamek.client.ui.widgets.TextureRegion(region.getTexture(), region.getRegionX(),
-                  region.getRegionY(), region.getRegionWidth(), region.getRegionHeight());
+            sprite = new megamek.client.ui.widgets.TextureRegion(page.hud, region.getRegionX(), region.getRegionY(),
+                  region.getRegionWidth(), region.getRegionHeight());
         }
     }
 
@@ -51,6 +52,8 @@ final class GpuTextures<K> implements Disposable {
     private static final class Page {
         final ByteBuffer rgba;
         Texture texture;
+        /** The same texture as a HUD batch takes it. */
+        megamek.client.ui.widgets.Texture hud;
 
         Page(int width, int height) {
             rgba = ByteBuffer.allocateDirect(width * height * 4);
@@ -308,6 +311,7 @@ final class GpuTextures<K> implements Disposable {
             Page page = atlas.pages.get(i);
             Texture texture = new Texture(UiPixels.page(atlas.width, atlas.height, page.rgba, mipmaps, sceneColors));
             page.texture = texture;
+            page.hud = new GdxTexture(texture);
             texture.setFilter(mipmaps ? Texture.TextureFilter.MipMapLinearLinear : Texture.TextureFilter.Linear,
                   Texture.TextureFilter.Linear);
             if (mipmaps) {
@@ -358,7 +362,7 @@ final class GpuTextures<K> implements Disposable {
     }
 
     /** Dialog and trace images use trilinear filtering. The persistent trace keeps its pixels for context reloads. */
-    static Texture picture(MaterialPixels image, boolean managed) {
+    static megamek.client.ui.widgets.Texture picture(MaterialPixels image, boolean managed) {
         byte[] source = image.bytes();
         ByteBuffer pixels = ByteBuffer.allocateDirect(image.width() * image.height() * 4);
         if (image.channels() == 4) {
@@ -374,10 +378,10 @@ final class GpuTextures<K> implements Disposable {
             }
         }
         pixels.flip();
-        Texture texture = managed
-              ? new Texture(UiPixels.page(image.width(), image.height(), pixels, true, false))
+        megamek.client.ui.widgets.Texture texture = managed
+              ? new GdxTexture(new Texture(UiPixels.page(image.width(), image.height(), pixels, true, false)))
               : UiPixels.rgba(image.width(), image.height(), pixels, true);
-        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+        texture.setFilter(megamek.client.ui.widgets.Texture.Filter.MIPMAP);
         return texture;
     }
 

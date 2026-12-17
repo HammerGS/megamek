@@ -7,7 +7,7 @@ import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
@@ -20,6 +20,7 @@ import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
@@ -527,7 +528,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             image.setDrawable(null);
             if (target != null) { target.dispose(); }
             target = GpuAtmosphere.buffer(width, height, true);
-            target.getColorBufferTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            target.getColorBufferTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
             camera.resize(width, height, scene, scale);
         }
         updateCamera(delta);
@@ -568,7 +569,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             target.end();
         }
         if (image.getDrawable() == null) {
-            TextureRegion region = new TextureRegion(target.getColorBufferTexture());
+            TextureRegion region = new TextureRegion(new GdxTexture(target.getColorBufferTexture()));
             region.flip(false, true);
             image.setDrawable(new TextureRegionDrawable(region));
         }
