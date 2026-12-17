@@ -114,10 +114,17 @@ vec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
 
 // WATER_REFLECTION
 
-// Surface coordinates and explicit gradients in hex widths, including when a current restarts a phase.
+// Coordinates and gradients are in hex widths. Displacement (layer 3) shares the swell patch.
 vec4 oceanBand(int band, vec2 position, vec2 dx, vec2 dy) {
-    float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES[band]);
-    return textureGrad(u_ocean, vec3(position * scale, band), dx * scale, dy * scale);
+    float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES[band == 3 ? 0 : band]);
+    vec3 uv = vec3(position * scale, band);
+    vec2 sx = dx * scale, sy = dy * scale;
+    // The sum bounds the squared footprint in any direction. Use mip zero only when it
+    // fits within one texel, keeping gradient filtering across zoom and current changes.
+    if (dot(sx, sx) + dot(sy, sy) <= 1.0 / (OCEAN_SIZE * OCEAN_SIZE)) {
+        return textureLod(u_ocean, uv, 0.0);
+    }
+    return textureGrad(u_ocean, uv, sx, sy);
 }
 
 // Map screen-space distance derivatives back onto the water plane.
@@ -319,9 +326,7 @@ void main() {
             vec4 swell = vec4(0.0);
             float compression = 0.0;
             if (energy.x > 0.0) {
-                float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES.x);
-                vec4 shape = textureGrad(u_ocean, vec3((p - delay) * scale, 3.0),
-                      (dx - delayDx) * scale, (dy - delayDy) * scale);
+                vec4 shape = oceanBand(3, p - delay, dx - delayDx, dy - delayDy);
                 offset = shape.xy * (energy.x * u_metre / WATER_WIDTH);
                 compression = shape.w * energy.x;
                 swell = oceanBand(0, p - delay - offset, dx - delayDx, dy - delayDy);
