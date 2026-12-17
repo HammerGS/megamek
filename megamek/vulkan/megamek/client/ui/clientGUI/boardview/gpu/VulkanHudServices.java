@@ -7,14 +7,12 @@ import java.lang.reflect.Proxy;
 import java.util.BitSet;
 import java.util.EnumMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.LifecycleListener;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
 import com.badlogic.gdx.graphics.GL20;
 import megamek.client.ui.gdx.UiCursorCapture;
@@ -33,8 +31,6 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     private final VulkanTarget target;
     private final Thread owner = Thread.currentThread();
     private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
-    // The libGDX timer unregisters itself on its own thread while the window disposes the same listeners.
-    private final CopyOnWriteArrayList<LifecycleListener> lifecycle = new CopyOnWriteArrayList<>();
     private final EnumMap<Cursor, Long> cursors = new EnumMap<>(Cursor.class);
     private Cursor current = Cursor.ARROW;
     private Cursor widget = Cursor.ARROW;
@@ -245,8 +241,6 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
                 case "getFiles": return Gdx.files;
                 case "getInput": return Gdx.input;
                 case "getApplicationListener": return null;
-                case "addLifecycleListener": lifecycle.add((LifecycleListener) args[0]); return null;
-                case "removeLifecycleListener": lifecycle.remove(args[0]); return null;
                 case "getLogLevel": return Application.LOG_ERROR;
                 case "error", "log", "debug":
                     System.getLogger((String) args[0]).log(System.Logger.Level.INFO, (String) args[1],
@@ -389,21 +383,17 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
         UiPixels.maker(null);
         GpuHost.standaloneTasks(null);
         try {
-            for (var listener : lifecycle) { listener.dispose(); }
-        } finally {
-            try {
-                if (window != null) { glfwSetCursor(window.handle(), 0); }
-                for (long cursor : cursors.values()) {
-                    if (cursor != 0) { glfwDestroyCursor(cursor); }
-                }
-                GpuHost.forget(Gdx.app);
-            } finally {
-                Gdx.app = null;
-                Gdx.graphics = null;
-                Gdx.input = null;
-                Gdx.files = null;
-                Gdx.gl = Gdx.gl20 = null;
+            if (window != null) { glfwSetCursor(window.handle(), 0); }
+            for (long cursor : cursors.values()) {
+                if (cursor != 0) { glfwDestroyCursor(cursor); }
             }
+            GpuHost.forget(Gdx.app);
+        } finally {
+            Gdx.app = null;
+            Gdx.graphics = null;
+            Gdx.input = null;
+            Gdx.files = null;
+            Gdx.gl = Gdx.gl20 = null;
         }
     }
 }
