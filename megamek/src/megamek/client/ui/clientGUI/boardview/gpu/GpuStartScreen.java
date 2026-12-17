@@ -41,6 +41,7 @@ import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.DesignTokens.Presentation;
 import megamek.client.ui.design.swing.TokenFonts;
 import megamek.client.ui.gdx.DisplayScale;
+import megamek.client.ui.gdx.GdxInput;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiChoice;
 import megamek.client.ui.gdx.UiKit;
@@ -174,6 +175,7 @@ final class GpuStartScreen extends ApplicationAdapter {
     private GpuHudKit hud;
     UiKit kit;
     Stage stage;
+    private GdxInput input;
     private boolean inputBlocked;
     private Batch batch;
     private Texture white;
@@ -258,7 +260,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (blocked) {
             stage.cancelTouchFocus();
         }
-        Gdx.input.setInputProcessor(blocked ? null : stage);
+        Gdx.input.setInputProcessor(blocked ? null : input);
     }
 
     @Override
@@ -269,8 +271,9 @@ final class GpuStartScreen extends ApplicationAdapter {
         kit = hud.ui;
         kit.presentation(Presentation.GAME);
         stage = GpuHost.stage(false);
+        input = new GdxInput(stage);
         kit.cutTips(stage);
-        Gdx.input.setInputProcessor(inputBlocked ? null : stage);
+        Gdx.input.setInputProcessor(inputBlocked ? null : input);
         batch = stage.getBatch();
         white = boardSkin.skin.get("white", Texture.class);
         File artFile = content.art();

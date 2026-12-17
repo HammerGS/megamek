@@ -8,16 +8,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.FocusListener.FocusEvent;
 import megamek.client.ui.widgets.InputEvent.Type;
 
 /**
  * A HUD tree, its input owners and the scale shared by drawing and picking. A stage covers its whole window:
- * screen positions count pixels from the top left, stage units from the bottom left.
+ * screen positions count pixels from the top left, stage units from the bottom left. Its window hands it keys,
+ * typed characters, the pointer and the wheel, and each call answers whether the stage used the event.
  */
-public class Stage extends InputAdapter {
+public class Stage {
     private record Capture(EventListener listener, Actor owner, Actor target, int pointer, int button) {
     }
 
@@ -145,14 +145,12 @@ public class Stage extends InputAdapter {
         return event.isHandled();
     }
 
-    @Override
     public boolean mouseMoved(int screenX, int screenY) {
         mouse.move(screenX, screenY);
         var p = screenToStageCoordinates(new Vector2(screenX, screenY));
         return dispatch(hit(p.x, p.y, true), new InputEvent(Type.mouseMoved, this).at(p.x, p.y, -1, -1));
     }
 
-    @Override
     public boolean scrolled(float amountX, float amountY) {
         var p = screenToStageCoordinates(new Vector2(mouse.x, mouse.y));
         var event = new InputEvent(Type.scrolled, this).at(p.x, p.y, -1, -1);
@@ -161,7 +159,6 @@ public class Stage extends InputAdapter {
         return dispatch(scrollFocus, event);
     }
 
-    @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
         pointers.computeIfAbsent(pointer, id -> new Pointer()).move(screenX, screenY);
         var p = screenToStageCoordinates(new Vector2(screenX, screenY));
@@ -175,7 +172,6 @@ public class Stage extends InputAdapter {
         }
     }
 
-    @Override
     public boolean touchDragged(int screenX, int screenY, int pointer) {
         mouse.move(screenX, screenY);
         Pointer state = pointers.get(pointer);
@@ -185,7 +181,6 @@ public class Stage extends InputAdapter {
         return deliver(screenX, screenY, pointer, -1, false);
     }
 
-    @Override
     public boolean touchUp(int screenX, int screenY, int pointer, int button) {
         Pointer state = pointers.remove(pointer);
         if (state != null) {
@@ -210,7 +205,6 @@ public class Stage extends InputAdapter {
         return event.isHandled();
     }
 
-    @Override
     public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
         Pointer state = pointers.remove(pointer);
         if (state != null) {
@@ -321,21 +315,18 @@ public class Stage extends InputAdapter {
         }
     }
 
-    @Override
     public boolean keyDown(int keyCode) {
         var event = new InputEvent(Type.keyDown, this);
         event.keyCode = keyCode;
         return dispatch(keyboardFocus, event);
     }
 
-    @Override
     public boolean keyUp(int keyCode) {
         var event = new InputEvent(Type.keyUp, this);
         event.keyCode = keyCode;
         return dispatch(keyboardFocus, event);
     }
 
-    @Override
     public boolean keyTyped(char character) {
         var event = new InputEvent(Type.keyTyped, this);
         event.character = character;

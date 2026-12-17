@@ -56,6 +56,7 @@ import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardClicks.Pick;
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.gdx.GdxInput;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -379,7 +380,7 @@ class GpuBattleView extends ApplicationAdapter {
     private void createView() {
         if (source == null) {
             createLoadingStage();
-            installInput(new InputMultiplexer(fullscreenKey, loadingStage));
+            installInput(new InputMultiplexer(fullscreenKey, new GdxInput(loadingStage)));
             return;
         }
         createBoard();
@@ -480,7 +481,7 @@ class GpuBattleView extends ApplicationAdapter {
                 dialogs.materialPalette(reload);
             }
         });
-        installInput(new InputMultiplexer(ui.stage(), boardInput) {
+        installInput(new InputMultiplexer(new GdxInput(ui.stage()), boardInput) {
             // The HUD's Stage takes the presses on its widgets; every key goes through BoardInput, which asks the
             // HUD first (C.4), so no key reaches the Stage twice.
             @Override

@@ -30,6 +30,7 @@ import megamek.client.ui.design.DesignTokens.Palette;
 import megamek.client.ui.design.DesignTokens.Presentation;
 import megamek.client.ui.design.HudFonts.Face;
 import megamek.client.ui.gdx.DisplayScale;
+import megamek.client.ui.gdx.GdxInput;
 import megamek.client.ui.gdx.UiAngleDial;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiCardGrid;
@@ -260,7 +261,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         kit.presentation(Presentation.GAME);
         stage = GpuHost.stage(false);
         kit.cutTips(stage);
-        Gdx.input.setInputProcessor(stage);
+        Gdx.input.setInputProcessor(new GdxInput(stage));
         sprite = loadSprite();
 
         Table root = new Table();

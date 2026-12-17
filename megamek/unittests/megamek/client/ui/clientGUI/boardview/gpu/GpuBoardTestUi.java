@@ -19,6 +19,7 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.math.Vector2;
+import megamek.client.ui.gdx.GdxInput;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
@@ -133,8 +134,8 @@ final class GpuBoardTestUi {
     static Stage stage() {
         for (InputProcessor processor : ((InputMultiplexer) GpuHost.unguarded(Gdx.input.getInputProcessor()))
               .getProcessors()) {
-            if (processor instanceof Stage stage) {
-                return stage;
+            if (processor instanceof GdxInput input) {
+                return input.stage();
             }
         }
         throw new IllegalStateException("The window's input has no stage");

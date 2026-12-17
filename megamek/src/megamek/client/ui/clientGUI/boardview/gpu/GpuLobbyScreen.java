@@ -49,6 +49,7 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.DesignTokens.Presentation;
 import megamek.client.ui.gdx.DisplayScale;
+import megamek.client.ui.gdx.GdxInput;
 import megamek.client.ui.gdx.UiCollapsible;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
@@ -115,6 +116,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
     private GpuHudKit hud;
     private UiKit kit;
     private Stage stage;
+    private GdxInput input;
     private float scale = 1;
     private int bw;
     private int bh;
@@ -229,7 +231,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             focusLost();
             stage.getTooltips().hide();
         }
-        Gdx.input.setInputProcessor(blocked ? null : stage);
+        Gdx.input.setInputProcessor(blocked ? null : input);
     }
 
     /** End held preview gestures before a native dialog or another window takes their releases. */
@@ -251,6 +253,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         kit = hud.ui;
         kit.presentation(Presentation.GAME);
         stage = GpuHost.stage(true);
+        input = new GdxInput(stage);
         kit.cutTips(stage);
         build();
         map(window.lastMap(), true);
