@@ -21,7 +21,7 @@ class TerrainSettingsTest {
     @Test
     void shutdownCancelsGeometryInsideARunningTerrainTask() throws Exception {
         TerrainSettings settings = TerrainSettings.capture();
-        var scene = GpuTerrainReliefSmokeTest.scene(BoardScene.Surface.SAND);
+        var scene = BoardScenes.reliefTerraces(BoardScene.Surface.SAND);
         var tile = scene.tile(new Coords(4, 4));
         CountDownLatch started = new CountDownLatch(1), resume = new CountDownLatch(1);
         try (var workers = TerrainSettings.workers(2)) {
@@ -109,7 +109,7 @@ class TerrainSettingsTest {
     void aRunningBuildKeepsItsGeometryWhenControlsChangeAndReleasesItsScope() throws Exception {
         GdxNativesLoader.load();
         TerrainSettings original = TerrainSettings.capture();
-        var scene = GpuTerrainReliefSmokeTest.scene(BoardScene.Surface.SAND);
+        var scene = BoardScenes.reliefTerraces(BoardScene.Surface.SAND);
         var tile = scene.tile(new Coords(4, 4));
         var expected = new BoardSurface(scene, tile, TerrainLod.COARSE).faces;
         CountDownLatch entered = new CountDownLatch(1), changed = new CountDownLatch(1);

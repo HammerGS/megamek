@@ -65,7 +65,7 @@ class GpuGeysersTest {
     @Test
     void onlyMoltenDescentsAndVentsThrowSpatter() {
         GdxNativesLoader.load();
-        var scene = GpuMagmaSmokeTest.scene(false);
+        var scene = BoardScenes.magmaBasin(false);
         List<GpuGeysers.Emitter> impacts = new ArrayList<>();
         for (int x : new int[] { 2, 6 }) {
             for (int y : new int[] { 1, 4 }) {

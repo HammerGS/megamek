@@ -26,6 +26,7 @@ import megamek.common.board.Board;
 import megamek.common.board.BoardFile;
 import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
+import megamek.common.board.RailRoute;
 import megamek.common.game.Game;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
@@ -103,6 +104,56 @@ final class BoardScenes {
         int py = (int) Math.floor((y - mask.y()) / mask.height() * mask.pixels().height());
         if (px < 0 || py < 0 || px >= mask.pixels().width() || py >= mask.pixels().height()) { return 0; }
         return mask.pixels().rgba(py * mask.pixels().width() + px);
+    }
+
+    /**
+     * A rock basin of magma (crust on its near half, or everywhere when {@code cooled}), with a gentle grade at the
+     * back and a three-level spill in front: both forms of flow.
+     */
+    static BoardScene magmaBasin(boolean cooled) {
+        List<BoardScene.Tile> tiles = new ArrayList<>();
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 6; y++) {
+                boolean inside = y > 0 && y < 5 && x > 0 && x < 8 && x != 4;
+                BoardLiquid liquid = inside ? new BoardLiquid(x < 4 || cooled ? BoardLiquid.Kind.MAGMA_CRUST
+                      : BoardLiquid.Kind.MAGMA, "", 0) : BoardLiquid.NONE;
+                tiles.add(newTile(new Coords(x, y), y < 2 ? 3 : y < 4 ? 2 : -1, -1, false, 0,
+                      BoardScene.Surface.ROCK, List.of(), List.of(), liquid, null));
+            }
+        }
+        return new BoardScene(0, 9, 6, tiles, List.of(), List.of(), -1, "", List.of());
+    }
+
+    /** Terraces of one surface family stepping down to water that deepens at the board's edge. */
+    static BoardScene reliefTerraces(BoardScene.Surface family) {
+        List<BoardScene.Tile> tiles = new ArrayList<>();
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 9; y++) {
+                int level = x > 1 && x < 7 && y < 6 ? y < 3 ? 5 : y < 5 ? 3 : 1 : 0;
+                boolean water = (x >= 6 && y >= 4) || y >= 6;
+                if (water) { level = 0; }
+                int depth = water ? x >= 7 ? 2 : 1 : -1;
+                tiles.add(newTile(new Coords(x, y), level, depth, false, 0, family, List.of(),
+                      List.of(), water ? BoardLiquid.WATER : BoardLiquid.NONE, null));
+            }
+        }
+        return new BoardScene(0, 9, 9, tiles, List.of(), List.of(), -1, "", List.of());
+    }
+
+    /** Two rising tracks: one on ballast with a crossing, the other embedded in an asphalt road. */
+    static BoardScene risingTracks(boolean rails) {
+        Board board = Board.createEmptyBoard(9, 9);
+        board.setNativeFormat(true);
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 9; y++) {
+                Hex hex = new Hex(y >= 4 ? 1 : 0);
+                if (x == 5) { hex.addTerrain(new Terrain(Terrains.ROAD, 1, true, 9)); }
+                if (x >= 1 && x <= 3 && y == 4) { hex.addTerrain(new Terrain(Terrains.ROAD, 1, true, 18)); }
+                if (rails && (x == 2 || x == 5)) { RailRoute.lay(hex, false, 9, 0, RailRoute.Kind.RAIL); }
+                board.setHex(x, y, hex);
+            }
+        }
+        return new BoardScene(0, 9, 9, BoardTiles.captureAll(board), List.of(), List.of(), -1, "", List.of());
     }
 
     static BoardScene scene(String path) {

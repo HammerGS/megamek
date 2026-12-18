@@ -905,7 +905,6 @@ tasks.register('gpuBoardLargeMapTest', Test) {
     useJUnitPlatform { includeTags 'on-demand' }
     filter {
         includeTestsMatching 'megamek.client.ui.clientGUI.boardview.gpu.GpuLargeMapTest'
-        includeTestsMatching 'megamek.client.ui.clientGUI.boardview.gpu.GpuLargeMapSmokeTest'
     }
     minHeapSize = '128m'
     maxHeapSize = '512m'

@@ -253,7 +253,7 @@ final class GpuTreeInstances {
         private final Map<String, Dissolve> dissolves = new HashMap<>();
         private float pixelsPerUnit, now, duration, settles;
         /**
-         * For tools that compare detail levels in the board's own frame (GpuImpostorCalibrationSmokeTest): every tree
+         * For tools that compare detail levels in the board's own frame: every tree
          * at this level. The last level hides the plant. At -1 each chooses its own level as in the game.
          * The shadow map keeps the level its texel chooses (GpuTerrain#renderDepth).
          */

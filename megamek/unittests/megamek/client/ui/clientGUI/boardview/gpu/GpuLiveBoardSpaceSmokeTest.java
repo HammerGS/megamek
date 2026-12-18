@@ -1207,7 +1207,7 @@ class GpuLiveBoardSpaceSmokeTest {
 
     /**
      * Where the minimap draws a world point: its mapping from world to stage units, derived from two presses on its
-     * canvas, each of which centres the camera on the point under it (as GpuUtilityMinimapSmokeTest derives it).
+     * canvas, each of which centres the camera on the point under it.
      */
     private record Minimap(Vector2 pressed, Vector3 origin, Vector2 scale, float density) {
         int pixel(Pixmap window, float worldX, float worldY) {
@@ -1267,7 +1267,6 @@ class GpuLiveBoardSpaceSmokeTest {
     /**
      * The view under test over a recording source that publishes the real source's captures as the local player's
      * turn; GL thread only. The pointer rests over the phase header, where it hovers no hex, unless a check moves it.
-     * GpuLivePlaybackSmokeTest drives it too.
      */
     static final class Live {
         final GpuBoardSource real;

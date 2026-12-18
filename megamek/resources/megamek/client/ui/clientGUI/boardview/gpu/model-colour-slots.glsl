@@ -5,7 +5,7 @@
 // 0xRRGGBB. A negative value keeps the model's own. Model colors and shade factors stay linear, including values above 1.
 // KEEP IN SYNC with RigidGlb#recolour (the CPU copies of layout rows, truss decks and editor previews): the same packed
 // 0xRRGGBB decode (channel / 255), the same negative = own colour rule and shade * linear(replacement).
-// RigidGlbTest compares the two per vertex; GpuSceneryColourSmokeTest checks the drawn colours of placed objects.
+// RigidGlbTest compares the two per vertex.
 // v_slotGlow is what a replacement does to the vertex's colour, 1 without one: model.frag tints the vertex's glow by it.
 // The CPU copies keep the model's own glow.
 #ifdef colourSlotsFlag

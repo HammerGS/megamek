@@ -43,7 +43,7 @@ class BoardContainerYardTest {
     private static final String ROWS = "woods/container-yard/rows", CRANE = "woods/container-yard/quay-crane";
     private static final String BOOM = "scenery/seaport/yard/crane-boom";
     /**
-     * The legacy art's crane headings (0-5 = N, NE, SE, S, SW, NW), as GpuScenerySmokeTest states them: the four row
+     * The legacy art's crane headings (0-5 = N, NE, SE, S, SW, NW): the four row
      * families of fluff:81 (N-S, NE-SW, NW-SE, E-W) each hold four groups of three cranes.
      */
     private static final int[][] HEADINGS = { { 1, 2, 4, 5 }, { 2, 3, 5, 0 }, { 0, 1, 3, 4 }, { 1, 2, 4, 5 } };
