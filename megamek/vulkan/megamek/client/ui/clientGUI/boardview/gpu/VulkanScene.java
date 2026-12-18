@@ -1754,6 +1754,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         falls.tree(at, currentFeature, levels, transform);
         // Retain the placed object's near pick proxy, independent of visual wind and camera LOD.
         if (receiver != null) { placedPlants.add(pick(at, transform, levels[0])); }
+        else if (editor != null) {
+            editor.plant(new VulkanBuildingPick(at, transform, "vegetation", levels[0].box(),
+                  pickMeshes.computeIfAbsent(levels[0], VulkanBuildingPick.Faces::of), false, null));
+        }
         light(at, species, placed);
         treeModels.putIfAbsent(species, levels);
         placement.clear();

@@ -40,6 +40,8 @@ final class VulkanEditorObjects {
     private final Map<VulkanBuildingPick, Item> owners = new IdentityHashMap<>();
     private final List<Paint> paint = new ArrayList<>();
     private final Map<Coords, List<BoardEditorGeometry.ObjectShape>> byHex = new HashMap<>();
+    private List<VulkanBuildingPick> plants = List.of();
+    private List<VulkanBuildingPick.Group> plantGroups = List.of();
 
     private BoardScene shown;
     private Motion motion;
@@ -148,6 +150,15 @@ final class VulkanEditorObjects {
         }
     }
 
+    /** The nearer of {@code surface} and a terrain plant on the ray. Board picking looks through these crowns. */
+    BoardGeometry.Hit plant(VulkanScene.Picking picking, Ray ray, BoardGeometry.Hit surface) {
+        var nearest = surface;
+        for (var group : plantGroups) {
+            nearest = group.pick(picking.scene(), plants, ray, VulkanBuildingPick.Query.IMPACT, nearest, null);
+        }
+        return nearest;
+    }
+
     Item get(String id) { return items.get(id); }
 
     List<BoardEditorGeometry.ObjectShape> at(Coords at) { return byHex.getOrDefault(at, List.of()); }
@@ -248,6 +259,15 @@ final class VulkanEditorObjects {
                 result = new BoardEditorGeometry.SectionHit(id, component);
             }
         }
+        // Each plant group holds one hex's plants.
+        for (var group : isolate.isEmpty() ? plantGroups : List.<VulkanBuildingPick.Group>of()) {
+            if (!plants.get(group.first()).owner().equals(at)) { continue; }
+            var plant = group.pick(scene, plants, ray, VulkanBuildingPick.Query.IMPACT, null, null);
+            if (plant != null && plant.distance() < nearest) {
+                nearest = plant.distance();
+                result = new BoardEditorGeometry.SectionHit("", "vegetation");
+            }
+        }
         for (var decal : paint) {
             String id = decal.stamp.object().id();
             if (!decal.stamp.owner().equals(at) || !isolate.isEmpty() && !id.equals(isolate)
@@ -325,6 +345,7 @@ final class VulkanEditorObjects {
         private final Map<String, ObjectParts> parts = new LinkedHashMap<>();
         private final Map<VulkanFlags.Flag, ObjectParts> flags = new IdentityHashMap<>();
         private final Map<BoardDecals.Stamp, Paint> paint = new java.util.TreeMap<>(BoardDecals.ORDER);
+        private final List<VulkanBuildingPick> plants = new ArrayList<>();
         private ObjectParts current;
         boolean route;
         String authored;
@@ -363,6 +384,8 @@ final class VulkanEditorObjects {
             end();
         }
 
+        void plant(VulkanBuildingPick part) { plants.add(part); }
+
         void flag(VulkanFlags.Flag flag) {
             if (current != null) { flags.put(flag, current); }
         }
@@ -390,6 +413,8 @@ final class VulkanEditorObjects {
                 result.add(decal.item());
                 result.paint.add(decal);
             }
+            result.plants = List.copyOf(plants);
+            result.plantGroups = VulkanBuildingPick.groups(result.plants);
             return result;
         }
     }

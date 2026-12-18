@@ -36,7 +36,8 @@ final class VulkanEditorSelection {
         this.additive = additive;
         this.remove = remove;
         var object = picking.decoration(ray);
-        var surface = picking.hit(ray);
+        var ground = picking.hit(ray);
+        var surface = picking.objects() == null ? ground : picking.objects().plant(picking, ray, ground);
         var pointed = surface == null ? null : new Selection(surface.coords(), "");
         var selected = state.selection();
         boolean hex = pointed != null && selected.contains(pointed);
@@ -53,7 +54,8 @@ final class VulkanEditorSelection {
         item = object == null ? pointed : object.selection();
         layer = component(surface);
         building = object != null && BuildingVolumes.of(object.object().asset()).present();
-        Vector3 point = surface == null ? null : ray.getEndPoint(new Vector3(), (float) Math.sqrt(surface.distance()));
+        // A plant takes the layer and the hex. The grab plane and the hover stay on the ground under the pointer.
+        Vector3 point = ground == null ? null : ray.getEndPoint(new Vector3(), (float) Math.sqrt(ground.distance()));
         plane = object != null ? object.geometry().anchor().z : point == null ? 0 : point.z;
         var pressed = onPlane(ray);
         grabbed = !additive && !remove && item != null && pressed != null && selected.contains(item);
