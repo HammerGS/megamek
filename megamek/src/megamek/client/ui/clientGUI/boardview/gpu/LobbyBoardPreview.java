@@ -370,6 +370,9 @@ final class LobbyBoardPreview extends Table implements Disposable {
         Pick pick(int x, int y);
         boolean update(BoardSource.Frame frame, BoardSource.UiPreferences preferences, float scale, float delta,
               Coords hovered, float height, GpuLoadingPanel loading, Image image);
+
+        /** Whether the inset was built for other ground than {@code frame}'s, such as a board now in vacuum. */
+        boolean outdated(BoardSource.Frame frame);
     }
 
     private Pick pick(float x, float y) {
@@ -477,6 +480,14 @@ final class LobbyBoardPreview extends Table implements Disposable {
             }
             updateCamera(delta);
             var preferences = source.uiPreferences();
+            if (inset != null && inset.outdated(frame)) {
+                // New ground needs a new build; the camera stays where the player left it.
+                inset.dispose();
+                inset = null;
+                image.setDrawable(null);
+                loading.reset(Messages.getString("GpuBoard.previewLoading"));
+                loading.setVisible(true);
+            }
             if (inset == null) { inset = GpuHost.desktop.preview(camera, frame, preferences); }
             if (!inset.update(frame, preferences, scale, delta, hovered, hoverZ, loading, image)) { return; }
         } else if (!renderGl(width, height, scale, delta)) {

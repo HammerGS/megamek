@@ -470,6 +470,11 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         static Environment of(boolean vacuum, boolean weightless) {
             return weightless ? ZERO_GRAVITY : vacuum ? VACUUM : NORMAL;
         }
+
+        /** The ground {@code sky} leaves: airless or weightless boards show other terrain. */
+        static Environment of(BoardAtmosphere.Settings sky) {
+            return of(sky.pressure().isVacuum(), sky.gravity() == 0);
+        }
     }
 
     /**
@@ -1084,7 +1089,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
     /** The view's terrain and the capture it came from. A change of atmosphere never clears the game's planting. */
     record Landscape(BoardScene source, BoardScene shown) {
         static Landscape of(BoardScene source, BoardAtmosphere.Settings sky, Landscape last) {
-            return of(source, Environment.of(sky.pressure().isVacuum(), sky.gravity() == 0), last);
+            return of(source, Environment.of(sky), last);
         }
 
         static Landscape of(BoardScene source, Environment environment, Landscape last) {
