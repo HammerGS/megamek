@@ -59,6 +59,7 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Host;
 import megamek.client.ui.widgets.InputMultiplexer;
 import megamek.client.ui.widgets.InputProcessor;
 import megamek.client.ui.widgets.Keys;
