@@ -8,7 +8,6 @@ import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
@@ -19,6 +18,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
+import megamek.client.ui.widgets.Host;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
 
@@ -149,8 +149,8 @@ final class BoardCamera {
 
     /** Scene pixels per logical window pixel: the display's framebuffer scaling times the render resolution. */
     static float scenePixelScale() {
-        return Gdx.graphics == null ? 1
-              : Gdx.graphics.getBackBufferHeight() / (float) Math.max(1, Gdx.graphics.getHeight()) * renderScale;
+        Host window = GpuHost.host();
+        return window.height() == 0 ? 1 : window.pixelHeight() / (float) window.height() * renderScale;
     }
 
     static float worldUnitsPerPixel(Camera camera) {

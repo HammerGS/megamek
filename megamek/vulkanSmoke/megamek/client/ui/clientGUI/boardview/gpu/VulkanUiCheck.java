@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
@@ -49,9 +48,9 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var check = new VulkanUiCheck(view, readback, clean);
         check.loading();
         check.hover(output);
-        var beforePulse = Gdx.app;
+        var beforePulse = GpuHost.window;
         check.pulse();
-        if (Gdx.app != beforePulse) { throw new AssertionError("Route pulse started a HUD host"); }
+        if (GpuHost.window != beforePulse) { throw new AssertionError("Route pulse started a HUD host"); }
         view.ui().update(view.board(), false, false, card, 1, RulerModel.Snapshot.NONE);
         var first = check.draw();
         VulkanBoardPreview.save(first, output);
@@ -131,7 +130,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
     }
 
     private void loading() throws IOException {
-        var application = Gdx.app;
+        var host = GpuHost.window;
         int w = view.target().width(), h = view.target().height();
         int bytes = w * h * Integer.BYTES;
         var progress = new VulkanLoadProgress(4, 3);
@@ -142,7 +141,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         nextJob.advance();
         view.ui().loading(progress, null, 1);
         var first = ByteBuffer.allocate(bytes).order(clean.order()).put(0, draw(), 0, bytes);
-        if (Gdx.app != application) { throw new AssertionError("Loading the board started a HUD host"); }
+        if (GpuHost.window != host) { throw new AssertionError("Loading the board started a HUD host"); }
         progress.finish();
         var state = progress.snapshot();
         var status = state.details().getFirst();

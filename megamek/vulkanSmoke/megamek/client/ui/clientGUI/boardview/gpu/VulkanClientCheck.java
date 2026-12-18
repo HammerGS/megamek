@@ -38,8 +38,6 @@ import java.util.concurrent.TimeUnit;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Matrix4;
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.MegaMekGUI;
@@ -200,7 +198,7 @@ final class VulkanClientCheck {
                     move.invoke(handle, 11, 20);
                     move.invoke(handle, 42, 20);
                 }).join();
-                if (!moves.isEmpty() || Gdx.input.getX() != 0) { throw new AssertionError("Input changed mid-frame"); }
+                if (!moves.isEmpty() || services.pointerX() != 0) { throw new AssertionError("Input changed mid-frame"); }
                 services.begin(0);
                 var size = services.metrics();
                 if (!moves.equals(List.of(size.pixelX(11), size.pixelX(42)))) {
@@ -214,9 +212,9 @@ final class VulkanClientCheck {
                     focus.invoke(handle, false);
                     move.invoke(handle, 19, 10);
                 }).join();
-                if (!events.isEmpty() || !Gdx.input.isTouched()) { throw new AssertionError("Input changed mid-drag"); }
+                if (!events.isEmpty() || !services.touched()) { throw new AssertionError("Input changed mid-drag"); }
                 services.begin(0);
-                if (!"DS\uD83C\uDF0D".contentEquals(events) || Gdx.input.isTouched()
+                if (!"DS\uD83C\uDF0D".contentEquals(events) || services.touched()
                       || !moves.equals(List.of(size.pixelX(11), size.pixelX(42), size.pixelX(19)))) {
                     throw new AssertionError("Lost drag, scroll, Unicode or focus reset " + events + " " + moves);
                 }
