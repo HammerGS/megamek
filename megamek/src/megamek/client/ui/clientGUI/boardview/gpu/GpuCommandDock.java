@@ -1031,7 +1031,7 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         footIcon(null, null);
         if (variant != Variant.PLAN) {
-            showStand(null, "");
+            showStand(null, "", null);
         }
         switch (variant) {
             case INITIATIVE -> showInitiative();
@@ -1468,7 +1468,9 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuStandUp stand = entering ? null : move.traits().stand();
         boolean choosing = stand != null && stand.able() && stand.carefulRoll() != null;
         boolean down = stand != null && !stand.able();
-        showStand(stand, name(unit));
+        GpuMovePlan.Step end = route ? move.route().getLast() : null;
+        showStand(stand, name(unit), end == null ? null
+              : GpuUnitConditions.blastNote(state.presentedUnits(), move.entityId(), end.coords(), end.boardId()));
         showNextUp(entering || entered || choosing ? null : nextToMove(inputs.frame().status(), move.entityId()));
         if ((entrySetupCell.getActor() != null) != entered) {
             entrySetupCell.setActor(entered ? entrySetup : null).padLeft(entered ? 8 : 0);
@@ -2486,9 +2488,10 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /**
      * A down Mek's stand around the context slot: the head's Normal or Careful choice and its hint, and the note above
-     * Confirm. A null stand hides them all.
+     * Confirm. A null stand hides them all. {@code blast} warns that the route ends inside a self-destruct blast; it
+     * takes the note unless the stand has a warning of its own.
      */
-    private void showStand(@Nullable GpuStandUp stand, String name) {
+    private void showStand(@Nullable GpuStandUp stand, String name, @Nullable String blast) {
         boolean choosing = stand != null && stand.able() && stand.carefulRoll() != null;
         if (choosing) {
             standNormal.setText(UiTheme.upper(text("GpuBoard.hud.stand.normal", stand.normal().label(),
@@ -2520,6 +2523,11 @@ final class GpuCommandDock implements GpuHud.Component {
                 color = UiTheme.AMBER;
                 icon = "warn";
             }
+        }
+        if ((blast != null) && ((note == null) || (color == UiTheme.ACCENT))) {
+            note = blast;
+            color = UiTheme.CORAL;
+            icon = "self-destruct";
         }
         note(note, color, icon);
         // Hold position, the main button's while the Mek can't stand, needs no style of its own; Flee or Fly on set one

@@ -249,7 +249,9 @@ public final class UiTheme {
           // turn_slight_right (side-slips) and vertical_align_top (VIFF)
           Map.entry("maneuver-1", 0xE040), Map.entry("maneuver-2", 0xE8E5), Map.entry("maneuver-3", 0xE8E3),
           Map.entry("maneuver-4", 0xE0C3), Map.entry("maneuver-5", 0xE3E8), Map.entry("maneuver-6", 0xE028),
-          Map.entry("maneuver-7", 0xEBA4), Map.entry("maneuver-8", 0xEB9A), Map.entry("maneuver-9", 0xE25A));
+          Map.entry("maneuver-7", 0xEBA4), Map.entry("maneuver-8", 0xEB9A), Map.entry("maneuver-9", 0xE25A),
+          // crisis_alert: a unit set to self-destruct
+          Map.entry("self-destruct", 0xEBE9));
     /**
      * Icons the prototype draws filled. The shipped font has no filled named instance, so their outlines are closed:
      * every texel that the glyph's outline encloses becomes opaque.

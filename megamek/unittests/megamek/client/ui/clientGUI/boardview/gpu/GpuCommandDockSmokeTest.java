@@ -350,6 +350,14 @@ class GpuCommandDockSmokeTest {
             assertTrue(label(dock, "dock-stand-note").startsWith("Stands first, 7+. If it fails, "));
             assertTrue(label(dock, "dock-stand-note").endsWith("then may try again with the MP it has left."));
 
+            // A route that ends inside another unit's self-destruct blast: the note warns of the damage there.
+            Shot blast = withBlast(movement(atlasRoute(), ATLAS), WARHAMMER, new Coords(14, 12));
+            show(hud, dock, blast);
+            GpuBattleStatus.UnitStatus warhammer = blast.status().units().stream()
+                  .filter(unit -> unit.id() == WARHAMMER).findFirst().orElseThrow();
+            assertEquals(Messages.getString("GpuBoard.hud.cond.blastNote", 1, warhammer.chassis(), 30),
+                  label(dock, "dock-stand-note"));
+
             // A Mek that can't stand: the slot is disabled and says so, the note says why, the gaits are disabled and
             // Hold position leads.
             Shot stuck = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false),
@@ -2233,6 +2241,19 @@ class GpuCommandDockSmokeTest {
                   status.turnOrderHidden(), status.links(), status.arc(), status.incoming());
         }
         return new Shot(status, shot.panels(), commands);
+    }
+
+    /** The shot with unit {@code id} standing at {@code at} and set to self-destruct with a 300 engine. */
+    private static Shot withBlast(Shot shot, int id, Coords at) {
+        GpuUnitConditions.Condition selfDestruct = new GpuUnitConditions.Condition(
+              GpuUnitConditions.Kind.SELF_DESTRUCT, false, 4, 5, 72, GpuUnitConditions.blast(300), false);
+        GpuBattleStatus.Snapshot status = shot.status();
+        status = new GpuBattleStatus.Snapshot(status.round(), status.phase(), status.myTurn(),
+              status.localPlayerId(), status.actorId(), status.turns(), status.turnIndex(), status.units().stream()
+              .map(unit -> unit.id() != id ? unit : GpuHudFixtures.with(unit, Map.of("position", at, "boardId", 0,
+                    "conditions", List.of(selfDestruct)))).toList(), status.initiative(),
+              status.turnOrderHidden(), status.links(), status.arc(), status.incoming());
+        return new Shot(status, shot.panels(), shot.commands());
     }
 
     private static GpuBattleStatus.UnitStatus prone(GpuBattleStatus.UnitStatus unit,
