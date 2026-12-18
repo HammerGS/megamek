@@ -3570,18 +3570,20 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
         }
     }
 
+    /** The modifier keys held in the window of either renderer, as AWT's masks. */
     static int modifiers() {
+        Host window = GpuHost.host();
         int result = 0;
-        if (Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT)) {
+        if (window.keyPressed(Keys.SHIFT_LEFT) || window.keyPressed(Keys.SHIFT_RIGHT)) {
             result |= InputEvent.SHIFT_DOWN_MASK;
         }
-        if (Gdx.input.isKeyPressed(Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT)) {
+        if (window.keyPressed(Keys.CONTROL_LEFT) || window.keyPressed(Keys.CONTROL_RIGHT)) {
             result |= InputEvent.CTRL_DOWN_MASK;
         }
-        if (Gdx.input.isKeyPressed(Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Keys.ALT_RIGHT)) {
+        if (window.keyPressed(Keys.ALT_LEFT) || window.keyPressed(Keys.ALT_RIGHT)) {
             result |= InputEvent.ALT_DOWN_MASK;
         }
-        if (Gdx.input.isKeyPressed(Keys.SYM)) {
+        if (window.keyPressed(Keys.SYM)) {
             result |= InputEvent.META_DOWN_MASK;
         }
         return result;
