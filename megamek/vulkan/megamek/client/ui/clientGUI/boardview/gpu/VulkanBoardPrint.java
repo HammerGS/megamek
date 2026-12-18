@@ -90,6 +90,7 @@ final class VulkanBoardPrint implements AutoCloseable {
         try (var pixels = new VulkanBuffer(view.gpu(), target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             GpuBoardPrint.Tiles tiles = () -> {
                 var board = view.board();
+                board.printTile(print.tile());
                 view.ui().update(board, board.scene(), true, true, "", 1, RulerModel.Snapshot.NONE);
                 var cmd = commands.begin();
                 view.accept(cmd, target);
