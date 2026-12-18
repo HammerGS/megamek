@@ -1108,6 +1108,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
         updateChaffButton();
         updateStartupButton();
         updateShutdownButton();
+        updateSelfDestructButton();
+        updateTraitorButton();
 
         updateAeroButtons();
 
@@ -4613,7 +4615,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     private void updateRollButton() {
         final Entity currentEntity = currentEntity();
-        if ((currentEntity == null) || !currentEntity.isAero()) {
+        if (currentEntity == null) {
+            return;
+        }
+        if (!currentEntity.isAero()) {
+            setRollEnabled(false);
             return;
         }
 
@@ -4640,16 +4646,15 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (currentEntity.isAero()) {
-            if (!((IAero) currentEntity).isVSTOL()) {
-                return;
-            }
-            if (game.getBoard(currentEntity).isSpace()) {
+            if (!((IAero) currentEntity).isVSTOL() || game.getBoard(currentEntity).isSpace()) {
+                setHoverEnabled(false);
                 return;
             }
         } else if (!(currentEntity instanceof ProtoMek) &&
                    !(currentEntity instanceof LandAirMek && (currentEntity.getConversionMode()
                                                              == LandAirMek.CONV_MODE_AIR_MEK)) &&
                    (currentEntity.getAltitude() <= 3)) {
+            setHoverEnabled(false);
             return;
         }
 
@@ -4663,6 +4668,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (!currentEntity.isAero()) {
+            setThrustEnabled(false);
             return;
         }
 
@@ -4967,11 +4973,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_EVADE)) {
-            return;
-        }
-
-        if (!((currentEntity instanceof Mek) || (currentEntity instanceof Tank))) {
+        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_EVADE)
+              || !((currentEntity instanceof Mek) || (currentEntity instanceof Tank))) {
+            setEvadeEnabled(false);
             return;
         }
 
@@ -4986,19 +4990,12 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (!game
-                .getOptions()
-                .booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_VEHICLE_ADVANCED_MANEUVERS)) {
-            return;
-        }
-
-        if (!(currentEntity instanceof Tank || currentEntity instanceof QuadVee)) {
-            return;
-        }
-
-        if (currentEntity.getMovementMode() != EntityMovementMode.WHEELED &&
-            currentEntity.getMovementMode() != EntityMovementMode.HOVER &&
-            currentEntity.getMovementMode() != EntityMovementMode.VTOL) {
+        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_VEHICLE_ADVANCED_MANEUVERS)
+              || !(currentEntity instanceof Tank || currentEntity instanceof QuadVee)
+              || (currentEntity.getMovementMode() != EntityMovementMode.WHEELED
+                    && currentEntity.getMovementMode() != EntityMovementMode.HOVER
+                    && currentEntity.getMovementMode() != EntityMovementMode.VTOL)) {
+            setBootleggerEnabled(false);
             return;
         }
 
@@ -5013,6 +5010,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (currentEntity instanceof Infantry) {
+            setShutdownEnabled(false);
             return;
         }
 
@@ -5027,6 +5025,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (currentEntity instanceof Infantry) {
+            setStartupEnabled(false);
             return;
         }
 
@@ -5040,13 +5039,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (!game
-                .getOptions()
-                .booleanOption(OptionsConstants.ADVANCED_TAC_OPS_SELF_DESTRUCT)) {
-            return;
-        }
-
-        if (currentEntity instanceof Infantry) {
+        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_TAC_OPS_SELF_DESTRUCT)
+              || (currentEntity instanceof Infantry)) {
+            setSelfDestructEnabled(false);
             return;
         }
 
@@ -5583,37 +5578,18 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (game.getBoard(currentEntity).isSpace()) {
-            return;
-        }
-
-        if (!currentEntity.isAirborne()) {
-            return;
-        }
-
-        if (!currentEntity.isAero()) {
-            return;
-        }
-
-        IAero a = (IAero) currentEntity;
-
-        if (a.isSpheroid()) {
-            return;
-        }
-
-        if (a.didFailManeuver()) {
+        if (game.getBoard(currentEntity).isSpace() || !currentEntity.isAirborne() || !currentEntity.isAero()
+              || ((IAero) currentEntity).isSpheroid()) {
             setManeuverEnabled(false);
+            return;
         }
 
         setManeuverEnabled((cmd == null) || !cmd.contains(MoveStepType.MANEUVER));
     }
 
     private void updateStrafeButton() {
-        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_VTOL_STRAFING)) {
-            return;
-        }
-
-        setStrafeEnabled(currentEntity() instanceof VTOL);
+        setStrafeEnabled(game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_VTOL_STRAFING)
+              && (currentEntity() instanceof VTOL));
     }
 
     private void updateBombButton() {

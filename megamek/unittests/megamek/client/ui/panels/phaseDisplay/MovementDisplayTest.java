@@ -56,15 +56,19 @@ import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
+import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.MegaMekController;
 import megamek.common.Hex;
+import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.enums.MoveStepType;
+import megamek.common.equipment.Engine;
 import megamek.common.equipment.MiscType;
 import megamek.common.game.Game;
 import megamek.common.moves.MovePath;
 import megamek.common.moves.MoveStep;
+import megamek.common.options.OptionsConstants;
 import megamek.common.units.AeroSpaceFighter;
 import megamek.common.units.BipedMek;
 import megamek.common.units.ConvInfantry;
@@ -649,6 +653,41 @@ class MovementDisplayTest {
         movementDisplay.clear();
         assertEquals(EntityMovementMode.BIPED, mek.getMovementMode(), "Clear takes the conversion back.");
         assertFalse(mek.isConvertingNow());
+    }
+
+    @Test
+    @DisplayName("each selected unit gets its own More commands, not the previous unit's")
+    void buttonsFollowTheSelectedUnit() throws Exception {
+        game.getOptions().getOption(OptionsConstants.ADVANCED_TAC_OPS_SELF_DESTRUCT).setValue(true);
+        game.addPlayer(0, new Player(0, "Test Player"));
+        BipedMek mek = new BipedMek();
+        mek.setWeight(50);
+        mek.setEngine(new Engine(200, Engine.NORMAL_ENGINE, 0));
+        ConvInfantry infantry = new ConvInfantry();
+        for (Entity unit : List.of(mek, infantry)) {
+            unit.setOwner(game.getPlayer(0));
+            unit.setGame(game);
+            unit.setBoardId(game.getBoard().getBoardId());
+            game.addEntity(unit);
+            unit.setPosition(new Coords(1, 1));
+        }
+
+        for (Entity unit : List.of(mek, infantry, mek)) {
+            movementDisplay.currentEntity = unit.getId();
+            setField(movementDisplay, "cmd", new MovePath(game, unit));
+            setField(movementDisplay, "unloadableUnits", new java.util.ArrayList<>());
+            setField(movementDisplay, "towedUnits", new java.util.ArrayList<>());
+            invoke("updateButtons");
+            assertEquals(unit == mek, isEnabled(MoveCommand.MOVE_SELF_DESTRUCT),
+                  "Self-destruct follows the selected unit: " + unit.getShortName());
+            assertFalse(isEnabled(MoveCommand.MOVE_EVADE), "Evasion stays off without its option.");
+        }
+    }
+
+    private boolean isEnabled(MoveCommand command) throws Exception {
+        Method method = MovementDisplay.class.getDeclaredMethod("isEnabled", MoveCommand.class);
+        method.setAccessible(true);
+        return (boolean) method.invoke(movementDisplay, command);
     }
 
     private void adjustConvertSteps(EntityMovementMode mode) throws Exception {
