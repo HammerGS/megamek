@@ -813,12 +813,16 @@ record GpuLobbyProbe(Set<String> options, List<File> units, int bots, File shot,
      */
     static void reportWindows() {
         String nativeWindows;
-        try {
-            java.lang.reflect.Field field = Gdx.app.getClass().getDeclaredField("windows");
-            field.setAccessible(true);
-            nativeWindows = String.valueOf(((Array<?>) field.get(Gdx.app)).size);
-        } catch (ReflectiveOperationException | RuntimeException failure) {
-            nativeWindows = "unknown (" + failure + ")";
+        if (Gdx.app == null) {
+            nativeWindows = "unknown (no libGDX application)";
+        } else {
+            try {
+                java.lang.reflect.Field field = Gdx.app.getClass().getDeclaredField("windows");
+                field.setAccessible(true);
+                nativeWindows = String.valueOf(((Array<?>) field.get(Gdx.app)).size);
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                nativeWindows = "unknown (" + failure + ")";
+            }
         }
         long gpuThreads = Thread.getAllStackTraces().keySet().stream()
               .filter(thread -> thread.getName().startsWith("MegaMek-GPU")).count();

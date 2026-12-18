@@ -156,6 +156,9 @@ public final class GpuHost {
     /** Held keys, clipboard and pointer shape of the window that new stages belong to. */
     static Host host() { return window != null ? window : GdxHost.INSTANCE; }
 
+    /** Whether a window of either renderer hosts stages now: the Vulkan one, or a live libGDX application. */
+    static boolean hosted() { return window != null || Gdx.app != null || Gdx.gl != null; }
+
     /** Suite hosts can open a battle without invoking MegaMek's launcher. Discover the packaged
      * Vulkan renderer here so every desktop starts with the same provider. */
     private static DesktopRenderer renderer() {
