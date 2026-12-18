@@ -38,15 +38,13 @@ import megamek.common.units.Entity;
 /**
  * Context menus and select lists in one popover (C.1 G12; r1 3.17, r2 8.1, shot 13): the unit menus at the pointer
  * (M2-M4), the hex menu with MegaMek's own map menu in sections (M5, M10), the weapon row and queued attack menus
- * (H36, H37), the dock's More above its button (A.7 G14, H38) and the select lists of select faces (C.3). A group
+ * (H36, H37) and the select lists of select faces (C.3). A group
  * opens its submenu beside its item, as a desktop menu does: the menus before it
  * stay open, a press outside them all closes them, and Esc closes the deepest. Items run existing commands only: the
  * HUD's selection rule, the source's locate and centre requests, and the movement, fire and line-of-sight services.
  * Opening a menu never changes orders.
  */
 final class GpuContextMenu implements GpuHud.Component {
-    /** The dock's More opens this far left of its button (app.js pop:more). */
-    private static final float MORE_SHIFT = -150;
     static final String SEPARATOR = " \u00B7 ";
 
     private final UiKit ui;
@@ -480,22 +478,6 @@ final class GpuContextMenu implements GpuHud.Component {
     }
 
     /**
-     * Shows the dock's More popover above its {@code button}, 150 units to its left: the dock's two groups, each
-     * command with its detail, and a separator when both groups have items.
-     */
-    void more(GpuCommandDock.More more, Actor button) {
-        cancel();
-        UiMenuList list = new UiMenuList(ui);
-        commands(popover, list, more.items(), false);
-        if (!more.items().isEmpty() && !more.commands().isEmpty()) {
-            list.separator();
-        }
-        commands(popover, list, more.commands(), false);
-        popover.header(more.title(), more.subtitle()).content(list);
-        popover.showAbove(button, MORE_SHIFT);
-    }
-
-    /**
      * Opens the select list of a select face (C.3) below it: the choices, a check mark at {@code selected}; choosing
      * one calls {@code choose} with its index.
      */
@@ -552,7 +534,7 @@ final class GpuContextMenu implements GpuHud.Component {
             item(list, choices.get(index), null, index == selected, true, () -> choose.accept(choice));
         }
         popover.header(title, detail).content(list).openedFrom(face);
-        popover.showAbove(face, 0);
+        popover.showAbove(face);
     }
 
     /** A dock tile's own controls above it, which {@code content} makes; the popover stays open as they change. */
@@ -562,7 +544,7 @@ final class GpuContextMenu implements GpuHud.Component {
         padded.pad(6, 12, 8, 12);
         padded.add(content.apply(ui));
         popover.header(title, null).content(padded).openedFrom(face);
-        popover.showAbove(face, 0);
+        popover.showAbove(face);
     }
 
     /**
@@ -574,7 +556,7 @@ final class GpuContextMenu implements GpuHud.Component {
         UiMenuList list = new UiMenuList(ui);
         commands(popover, list, commands, false);
         popover.header(title, null).content(list).openedFrom(face);
-        popover.showAbove(face, 0);
+        popover.showAbove(face);
     }
 
     /**
@@ -611,7 +593,7 @@ final class GpuContextMenu implements GpuHud.Component {
         content.add(ui.label(String.valueOf(max), "hud-caption", 10, UiTheme.MUTED)).right().padTop(2);
         content.add();
         popover.header(title, detail).content(content).openedFrom(face);
-        popover.showAbove(face, 0);
+        popover.showAbove(face);
         if (slider.getStage() != null && max > 0) {
             slider.getStage().setKeyboardFocus(slider);
         }

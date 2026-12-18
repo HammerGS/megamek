@@ -2859,7 +2859,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             for (Option option : options) {
                 list.item(option.label(), null, null, false, true, () -> { choices.cancel(); face.setText(option.label()); commit.accept(option.id()); });
             }
-            choices.header(label, null).content(list).openedFrom(face); choices.showAbove(face, 0);
+            choices.header(label, null).content(list).openedFrom(face); choices.showAbove(face);
         });
         return row;
     }
@@ -3154,7 +3154,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         }
         if (snapshot.boardComponents().isEmpty()) { list.item(UiKit.text("BoardEditor.none"), null, null, false, false, () -> { }); }
         choices.header(UiKit.text("CommonMenuBar.boardRemove"), null).content(list).openedFrom(face);
-        choices.showAbove(face, 0);
+        choices.showAbove(face);
     }
 
     /** A Settings button that sends a whole-board command; its message shows in the dialog's status line. */

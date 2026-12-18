@@ -202,13 +202,13 @@ public final class UiPopover extends Table {
     }
 
     /**
-     * Opens the popover above {@code anchor}: its bottom 8 units above the anchor's top and its left edge {@code dx}
-     * units right of the anchor's (the prototype's More opens 150 to the left), kept 10 units inside its parent.
+     * Opens the popover above {@code anchor}: its bottom 8 units above the anchor's top and its left edge at the
+     * anchor's, kept 10 units inside its parent.
      */
-    public void showAbove(Actor anchor, float dx) {
+    public void showAbove(Actor anchor) {
         this.anchor = null;
         Vector2 corner = anchor.localToActorCoordinates(getParent(), new Vector2(0, anchor.getHeight()));
-        show(corner.x + dx, corner.y + ABOVE, true);
+        show(corner.x, corner.y + ABOVE, true);
     }
 
     /**

@@ -99,7 +99,7 @@ public final class UiNumber extends Table {
                 stage.setKeyboardFocus(null);
                 origin = event.getStageX(); originY = event.getStageY(); start = value; dragged = false; held = true;
                 syncSlider(value, true);
-                popup.showAbove(caption, 0);
+                popup.showAbove(caption);
                 if (dial != null) { dial.begin(event.getStageX(), event.getStageY(), value); }
                 cursor.capture(event.getStageX(), event.getStageY(), event.getStage());
                 return true;

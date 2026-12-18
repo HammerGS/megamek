@@ -430,12 +430,12 @@ class UiGallerySmokeTest {
 
             UiButton anchor = place(ui.window, ui.kit.button("hud", "more", null, null), 700, 900);
             Rectangle button = UiTestStage.bounds(anchor);
-            popover.showAbove(anchor, -150);
+            popover.showAbove(anchor);
             area = UiTestStage.bounds(popover);
-            assertEquals(button.x - 150, area.x, .01f, "More opens 150 units left of its button");
+            assertEquals(button.x, area.x, .01f, "it opens at its anchor's left edge");
             assertEquals(button.y + button.height + 8, area.y, .01f, "and 8 units above it");
-            UiButton corner = place(ui.window, ui.kit.button("hud", "more", null, null), 60, 900);
-            popover.showAbove(corner, -150);
+            UiButton corner = place(ui.window, ui.kit.button("hud", "more", null, null), 2, 900);
+            popover.showAbove(corner);
             assertEquals(10, UiTestStage.bounds(popover).x, .01f, "kept 10 inside the left edge");
 
             UiMenuList tall = new UiMenuList(ui.kit);
