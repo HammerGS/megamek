@@ -2859,7 +2859,8 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             for (Option option : options) {
                 list.item(option.label(), null, null, false, true, () -> { choices.cancel(); face.setText(option.label()); commit.accept(option.id()); });
             }
-            choices.header(label, null).content(list).openedFrom(face); choices.showAbove(face);
+            choices.header(label, null).content(list).openedFrom(face); 
+            choices.showAbove(face);
         });
         return row;
     }
