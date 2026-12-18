@@ -727,7 +727,7 @@ The open items below were copied to the gap analysis and are tracked there; this
        Checks: `UnitConfigFormTest`, `UnitEquipmentFormTest` (munitions, bombs, an untouched OK keeps a weapon's feed
        and a slave's C3 link, the ECM choice), `UnitAbilitiesFormTest`, `C3NetworkBoardTest` and the moved
        `C3FormationPlannerTest`; the on-demand `UnitBaySmokeTest` (steppers, the zone grid, Next, OK with bad input,
-       stances and ability chips clicked through the stage) and `LobbyC3ManagerSmokeTest`. Live: the probe's
+       stances and ability chips clicked through the stage). Live: the probe's
        `lobby+configure` (`+multi`, `+bayrules`, `+bayclick=...`) opens the bay and clicks through it, and an OK after
        Next customizes both units; `lobby+c3+c3plan+c3build` plans a ten-unit force into two lances and builds them
        (two C3 networks, team BV 17,879 to 20,845). MekHQ and MegaMekLab compile.
@@ -863,8 +863,7 @@ The open items below were copied to the gap analysis and are tracked there; this
        - Nested cards (the unit bay's sections, the equipment bins and the options cards) use the plain frame; only
          the outer frame has corner ticks.
        Checks: `UnitConfigFormTest` (the compass thirds, the zone hexes following offset and width), the on-demand
-       `UnitBaySmokeTest` (a click on the picture chooses the zone, the offset steps it in, the hint), and
-       `LobbyC3ManagerSmokeTest`. Live: `lobby+configure+bayclick=bay-tab-deployment,bay-zone-<id>` and `lobby+c3`.
+       `UnitBaySmokeTest` (a click on the picture chooses the zone, the offset steps it in, the hint). Live: `lobby+configure+bayclick=bay-tab-deployment,bay-zone-<id>` and `lobby+c3`.
      - ~~Review polish 3~~. From the third live review:
        - Start screen welcome: the Swing licensing dialog is now `StartWelcome`, a token card that unfolds from a
          line at its centre while the screen behind darkens (`UiDialog.unfold`), then reveals its bands: the
@@ -889,7 +888,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          keeps at least four rows.
        Checks: `RequisitionCatalogTest` (the kept category), `UiArcDiagramTest` (the even gap), the on-demand
        `StartWelcomeSmokeTest` (unfold timing, the blocked screen, links, checkbox, Enter, Quit and Escape),
-       `UnitBaySmokeTest`, `LobbyC3ManagerSmokeTest`, `LobbyMapSetupSmokeTest` and `LobbyDossierTabsSmokeTest`.
+       `UnitBaySmokeTest`, `LobbyMapSetupSmokeTest` and `LobbyDossierTabsSmokeTest`.
        Live: `main+welcome`, `lobby+readout`, `lobby+c3`, `lobby+mapsetup` and the pilot tab.
      - ~~Random army table browser~~. The random army's table was one select listing all ~8,600 random assignment
        tables. It is now a browser on the dialog's left, beside the hand:
@@ -1149,8 +1148,7 @@ The open items below were copied to the gap analysis and are tracked there; this
        `theSystemMenuSavesLoadsOpensTheSettingsAndLeaves` and `aLobbyThatCannotLoadOffersOnlySaving`;
        `LobbyPlayerCardSmokeTest` (the rail's icons, the team list and the deployment compass, clicked through the
        stage; another player's card has no controls) and `LobbyRecipientSmokeTest`, whose card click now lands on
-       the name line; `LobbyBattlefieldToolsSmokeTest` (with the conditions and victory cards, and space's disabled
-       conditions), `LobbyMapSetupSmokeTest` (Board Editor) and
+       the name line; `LobbyMapSetupSmokeTest` (Board Editor) and
        `LobbyBattlefieldTest.generatedRandomAndSurpriseSheetsAreRolled`; `LobbyUnitCardActionsSmokeTest` (the card's
        icons and the submenu's Back, Esc and Left, clicked through the stage);
        `LobbyNativeDialogsSmokeTest.escapeClosesADialogWhoseTextFieldHasTheFocus` and
@@ -1276,7 +1274,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          reinforcements (the Force Generator; `Reinforcements` makes the units arrive next round, as the Swing
          random army does) and Help (the Readme and the skinning guide in `LobbyDocumentView`). In the lounge these
          menu items behave as before. `GameOptionsDialog`, `PlayerSettingsDialog`, `MMReadMeHelpDialog` and
-         `HelpDialog` left `SWING_DIALOGS`. Checks: `ReinforcementsTest`, `BattleMenuCardsSmokeTest`.
+         `HelpDialog` left `SWING_DIALOGS`. Checks: `ReinforcementsTest`.
        - Done: the Game Master's small editors and notices are native cards over the battle (`GpuBattleTools`, views
          in `LobbyGameMasterViews`, models in `megamek.client.lobby`), and their Swing dialogs are deleted:
          - Map note (`MapNoteForm`): its text and who reads it; hot keys are ignored while it shows.
@@ -1295,7 +1293,7 @@ The open items below were copied to the gap analysis and are tracked there; this
            paints, board clicks paint hexes (one or seven), marked on the board, and the phase ignores them. Apply
            and Undo send the same `HexEditSpec`.
          - Checks: `MapNoteFormTest`, `ClientCommandFormTest`, `GameMasterPlayerSetupTest`, `BuildingEditFormTest`,
-         `HexBrushTest`, `LobbyGameMasterTest`, `GameMasterCardsSmokeTest`.
+         `HexBrushTest`, `LobbyGameMasterTest`.
        - The board's remaining Swing dialogs, the `SWING_DIALOGS` allowlist (R6/U2), by size of the port:
          - Medium: the Nova network view (`NovaNetworkViewDialog`), Network information
            (`NetworkInformationDialog`) and the accessibility window (`AccessibilityDialog`).
@@ -1309,8 +1307,8 @@ The open items below were copied to the gap analysis and are tracked there; this
          units change, and its units arrive next round as reinforcements (`Reinforcements.prepare`, now also in
          `LobbyCommands.addUnits`). Added units show as plain chips, since a sent reinforcement is not taken back
          from the card. Its Load list and Random army sources open the unit file chooser and the native Force
-         Generator. The Swing `MegaMekUnitSelectorDialog` is deleted. Covered by `LobbyCommandsTest`,
-         `GameMasterCardsSmokeTest` and `LobbyRecipientSmokeTest`.
+         Generator. The Swing `MegaMekUnitSelectorDialog` is deleted. Covered by `LobbyCommandsTest`
+         and `LobbyRecipientSmokeTest`.
        - Done: Edit Bots is a native card over the battle (`LobbyEditBotsView`, from Game > Edit Bots). Each seat is
          a panel with its type chip and a segmented action bar: a ghost is kept or replaced with Princess (or CASPAR
          when it is on), defaulting to its saved bot; a local bot gets No action, Edit or Kick; a remote bot No
@@ -1318,8 +1316,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          sets the seat to Edit; a saved configuration can be restored. The toolkit-free `EditBotsForm` holds the
          choices and builds the result, which `ClientGUI.applyBotEdits` applies as the Swing dialog's OK did, so
          `EditBotsDialog` and `BotConfigDialog` left the allowlist. Both Swing classes stay for the lounge, the
-         start screen and the Swing player settings. Covered by `EditBotsFormTest` and
-         `BattleMenuCardsSmokeTest`.
+         start screen and the Swing player settings. Covered by `EditBotsFormTest`.
        - Done: the medium group of the board's Swing dialogs.
          - Network information (View > Network Information) is a native card (`LobbyNetworkInfoView`). It shows the
            local address, the public address and the host, each hidden behind a reveal eye like a password, so a
@@ -1341,7 +1338,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          legal notice as the start screen's welcome: the open source callout, the rules, wiki and Discord links and
          the trademark fine print. The welcome and About share that notice (`SuiteLegalNotice`). About left the
          kept message boxes in `GpuBoardWindow`; the Swing `MMAboutDialog` stays for the lounge and the Legacy 2D
-         preview. Covered by `GpuSwingDialogGateTest`, `GpuMapMenuSmokeTest`, `BattleMenuCardsSmokeTest`,
+         preview. Covered by `GpuSwingDialogGateTest`,
          `StartWelcomeSmokeTest` and `GpuBoardWindowSmokeTest`, and it was tried by hand in the game.
        - The "Save First?" question when leaving a battle is native since #39.
        - Done: the portrait chooser is native (`LobbyPortraitView`). It shares its search, category tree and

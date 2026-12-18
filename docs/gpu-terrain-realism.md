@@ -145,7 +145,7 @@ shading. It is presentation styling, not a physical claim about altitude.
 Shader costs and the remaining expensive workloads, including terrain-only scenes
 on Intel Iris Xe, are in the [shader audit](gpu-shader-audit.md). No measurement
 establishes complete-game 60 FPS on any adapter. Many local lights over dense
-vegetation add GPU cost (`GpuVegetationLightingSmokeTest` benchmarks it), and local
+vegetation add GPU cost, and local
 spill casts no occlusion. Environment reflection covers the analytic sky and ground
 only; nearby objects are not reflected.
 
@@ -214,67 +214,17 @@ Budgets are acceptance rules, not claims of measured speedups:
   counting and coverage out of timed samples, and measure loading, shader linking
   and camera-refinement stalls separately. First-run build timing includes cache
   and initialization effects. A 60 FPS target means 16.7 ms per complete frame.
-- Keep the 16-sampler portability check (`GpuSamplerBudgetSmokeTest`). Run the
-  material map check (`GpuMaterialLodSmokeTest`) when changing
-  normal/height reads, filtering or layer selection.
+- Keep programs within 16 samplers for portability.
 
 Shared geometry changes use `BoardSculptTest`, `BoardReliefTest`,
 `BoardSurfaceContactTest`, `BoardCliffTest`, the road/slope/tunnel
-regressions and mixed-LOD checks. Shared shader changes use
-`GpuTerrainContactSmokeTest`, `GpuMaterialLodSmokeTest` and
-`GpuSamplerBudgetSmokeTest`. Add a test only for a newly identified behavioral gap.
+regressions and mixed-LOD checks. Add a test only for a newly identified behavioral gap.
 
 The visual regression set is the terrain showcase, Short Canyon, `16x17 Mines 1`,
 `16x17 Lava Tubes 1`, `Strassengitter 3`, a concrete city, snow/grass and
 sand/grass contacts, six-exit ramps/bridges, and a large board. Check for holes,
 floating dressing, terrain penetration, repeating patterns, transition rings and
 distant shimmering.
-
-## Native reviews
-
-These tests open an OpenGL window and save captures under
-`megamek/build/gpu-board-review/`; `-Dmegamek.gpu.screenshots=<folder>` selects
-another folder. Keep the original captures when comparing a later change.
-
-`GpuTerrainRealismSmokeTest` renders shipped landscapes through the real scene
-compositor in top and isometric views, and times settled terrain frames with
-`GpuStageTimings`, separately from loading and whole-game FPS. By default it covers
-Heavy Forest 1, Box Canyon (Savannah), Mountain Lake (Savannah), Lava Tubes 1 and
-Fungal Crevasse at morning, midday and overcast, plus night on the lava and fungus
-boards. `megamek.gpu.realismBoards` also accepts `dome-vent`, `box-canyon` and
-`calibration` (the [material calibration board](gpu-terrain-calibration.md));
-`megamek.gpu.realismViews` and `megamek.gpu.realismConditions` narrow the views
-and conditions.
-
-```powershell
-.\gradlew.bat :megamek:gpuBoardBenchmark --tests '*GpuTerrainRealismSmokeTest' '-Dmegamek.gpu.realismBoards=forest,canyon,lake,lava,fungus'
-```
-
-`GpuTerrainMaterialReviewSmokeTest` pans and zooms deterministically over sand,
-desert and volcanic terrain, top and isometric. It times the moving frames, checks
-that pans keep aligned material pixels stable and captures gameplay scales and
-crest close-ups.
-
-```powershell
-.\gradlew.bat :megamek:gpuBoardBenchmark --tests '*GpuTerrainMaterialReviewSmokeTest'
-```
-
-`GpuBoxCanyonSmokeTest` captures material, normal, contact-distance and albedo
-views of the notched Box Canyon plateau tops; `megamek.gpu.measureBoxCanyon=true`
-adds timings. `GpuGroundDamageSmokeTest` checks combat scars over the worn
-ground; `megamek.gpu.measureGroundDamage=true` times both, and
-`megamek.gpu.measureAccumulatedScars=true` times LRM20 bursts
-that leave 1000 scars.
-
-```powershell
-.\gradlew.bat :megamek:gpuBoardSmoke --tests '*GpuBoxCanyonSmokeTest' '-Dmegamek.gpu.measureBoxCanyon=true'
-.\gradlew.bat :megamek:gpuBoardSmoke --tests '*GpuGroundDamageSmokeTest' '-Dmegamek.gpu.measureGroundDamage=true'
-```
-
-`GpuTerrainShowcaseSmokeTest` renders a deterministic plateau, notch, formation,
-ridge, basin, lake and woods for each surface family;
-`megamek.gpu.showcase.families` (default `SAND,GRASS`) and
-`megamek.gpu.showcase.hours` choose families and times.
 
 ## Environment lighting table
 

@@ -223,12 +223,7 @@ joint with a maglev carried on an ordinary deck. The room check, footing samplin
 liquid sink, stretched shaft and LoD remain shared. A maglev joint beside a building,
 industrial plant or fuel tank gets no pier. Piers belong to the bridge's terrain shape
 and select its hex, rather than a retired route object. Limits: chunks of different LOD can meet on one pier with slightly different
-halves; the Tactical View shows no piers (nor decks); the 2D views draw no pier art. `GpuBridgeSmokeTest.piersReachTheDrawnDeckOnEveryDeckKind`
-checks paved decks over water and at 1 and 6 levels over dry ground, a one-level joint, a natural span (no piers), a built deck without a road (unmarked, no apron on
-its pavement bank), a junction, a
-one-hex bridge and a ground-level deck at level heights 18 and 30 (captures `bridges/piers-*.png`).
-`corpusExamplesDrawTheTypeTheConversionStores` draws a shipped span per decode reason (road, pillar art, pavement,
-rail, building, natural) converted, in the type the conversion stores (captures `bridges/corpus-*-imported.png`).
+halves; the Tactical View shows no piers (nor decks); the 2D views draw no pier art.
 
 A manufactured terminal without an attached road keeps full-height rails over the void, then slopes them
 down over 1.5 metres of supported bank. Lane markings stop before that taper. Beyond the solid slab, a
@@ -262,7 +257,7 @@ optional maglev piers, their shared joint/grade, clearance beneath them and stru
 exclusions. `WayLayerEditorTest` checks the Pillars action and undo without changing
 the implicit guideway into an ordinary bridge.
 
-The NVIDIA `GpuMaglevDeckSmokeTest` passed and its top/angled captures were reviewed
+The NVIDIA maglev deck top/angled captures were reviewed
 for Karkand's route and station, Koryo's structures and Rail Crossing. These are under
 `build/shader-audit/handoff-20261018/verified/maglev-decks/`. Natural and sloped bridge
 native checks also passed, with captures in the neighbouring `natural-bridges/` and

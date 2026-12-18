@@ -726,10 +726,7 @@ the tileset columns, Enhanced the shaded 3D terrain), without the scatter.
     off, the chip stays `CF n ▲h`.
   - The panel floats over the board's top-right corner; the camera's framing leaves no room for it. The utility bar's
     Jamming and Ranges buttons are gone (their settings are rows).
-  - Tests: `GpuTacticalOverlaysTest` (rows, settings, H, placement at 1920 x 1080 and 1280 x 800);
-    `GpuTacticalViewSmokeTest.theOverlaysPanelDrivesItsOverlaysAndStandsBesideTheRightColumn` (each Tactical View row's
-    overlay on the mock-up battle with the game's View menu; `tactical-overlays-*.png`); `GpuElectronicWarfareSmokeTest`
-    (Fields and Jamming).
+  - Tests: `GpuTacticalOverlaysTest` (rows, settings, H, placement at 1920 x 1080 and 1280 x 800).
 - **Camera.** `BoardCamera.setTactical(enabled, scene)` saves the full 3D pose (focus, zoom, azimuth, tilt, whether
   the view fits the window) and turns the same orthographic camera straight down. Pan, zoom, reset, fit
   and automatic framing work as usual; framing keeps the top view. Zoom has the
@@ -762,12 +759,7 @@ the tileset columns, Enhanced the shaded 3D terrain), without the scatter.
 - **Board overlay.** One palette serves both views; the route's ghost is the translucent icon, and the front arc and
   the selected weapon's wedge show as in 3D. Cliff strokes belong to the ground layer.
 - **Tests.** `BoardCameraTacticalTest` covers the camera, `GpuUnitBasesTest` the bases' spec and fade rules,
-  `GpuHexGridTest` the ground layer's codes. `GpuTacticalViewSmokeTest` renders a 12 x 10 board with woods, jungle,
-  buildings, a fuel tank, an industrial hex and a bridged river at 1920 x 1080 and enters and leaves through the real T
-  bind. It checks the restored pose, the icons and their bases, the fixed light, that the icons cast no shadow, that one
-  frame submits no scatter or grass draw while a click on every hex picks the same hex and floor as with the scatter
-  shown, in Enhanced and Classic, picking on the columns' art and the icons, and field-of-view dimming;
-  it captures the mock-up battle in both graphics. `GpuGraphicsModeSmokeTest` checks that T starts no rebuild.
+  `GpuHexGridTest` the ground layer's codes.
 
 ## 6. Zoom-out unit scaling
 
@@ -792,7 +784,7 @@ Tests:
 - `GpuUnitScreenScaleSmokeTest` zooms the running view out from the threshold. The Atlas stays 46.9 pixels tall on
   screen on hexes from 80 down to 40 pixels wide and 31.2 pixels at 26.7 (past the cap). Its anchor keeps pace, a
   point above the ungrown Atlas's head picks it, and the tuning rows change the growth on the next frame.
-- `GpuLivePlaybackSmokeTest` measured the real Atlas's stride: 25.57 world units at its size and 50.64 grown twice.
+- The real Atlas's stride measured 25.57 world units at its size and 50.64 grown twice.
 - All on Windows 11 with an Intel Iris Xe.
 
 ## 7. Unit panel and paperdolls
@@ -1203,12 +1195,12 @@ A developer and tester tool, to be removed before release.
 | Camera | Fixed sun/moon, framing on selection, framing on movement (combat framing is the dock's Follow toggle); the model's camera rows: Free Flight, the thermal wireframe view, the Free Flight field of view; the live view as one line with Copy (`BoardCamera.readout`: `cam ortho\|persp\|fly fov az tilt span at x,y,z hex`) |
 
 **Removing it before release:**
-1. Delete `GpuTuningPanel`, `GpuTuningPanelSmokeTest` and `BoardCamera.readout`.
+1. Delete `GpuTuningPanel` and `BoardCamera.readout`.
 2. In `GpuHud`, delete the tuning block (its comment says so) and the `tuningModel` constructor parameter, and drop
    the argument in `GpuBattleView.createBoard`.
 3. Delete `GpuHudState.Dialog.TUNING` and the `GpuBoard.hud.tuning.*` message keys.
-4. Remove the panel steps from the tests that click `tuning-button` or measure it: GpuAtmosphereSmokeTest,
-   GpuBoardSmokeTest, GpuHudLayoutSmokeTest, GpuHudRoutingSmokeTest and GpuPlanetaryConditionsSmokeTest.
+4. Remove the panel steps from the tests that click `tuning-button` or measure it: GpuHudLayoutSmokeTest
+   and GpuHudRoutingSmokeTest.
 5. Keep `GpuBoardTuning`: the board reads its values, and the Wireframe utility and Free Flight switch its camera
    rows. Its `cameraRows()`, `boardRows()`, `atmosphereRows()`, `terrainRows()` and footer buttons also serve
    `GpuBoardTestUi.tuning`, which many smoke tests use. Keep `UiKit.checkbox` too: `GpuModalDialog` uses it.
@@ -1244,19 +1236,19 @@ checkout. `test` excludes `@Tag("on-demand")`, runs `checkstyleMain` first and s
   comparisons with the hud-v3 screenshots read the folder named by `megamek.gpu.hudMock` (default
   `../../megamek_temp/docs/design/claude-ui-concepts/hud-v3`, relative to `megamek`) and are skipped without it.
 - Every capture through `UiTestStage` or `GpuHudTestStage` fails when a label shows a missing message key
-  (`!key!`). `GpuUnitCardSmokeTest` runs that check on the whole stage of a real `GpuHud`.
+  (`!key!`).
 - Lit 3D scenes take a random time of day per board source, so their screenshots differ from run to run.
 
 | Area | Tests |
 | --- | --- |
 | Routing and keys | `GpuHudInputTest` (dispatch, Esc chain, focus rule, held units, click routing; no GL), `GpuHudRoutingSmokeTest` (real `BoardInput` and `GpuHud`: every default bind in 14 scenarios, clicks and drags, text fields, dialogs before the first board), `GpuKeyboardSmokeTest`, `ClientGUIHotKeyTest` |
 | Modal bridge and Swing cut | `GpuModalBridgeTest`, `GpuDialogRoutingTest`, `GpuListPromptBridgeTest`, `GpuChatToastModalSmokeTest`, `GpuSwingCutTest`, `GpuSwingCutSmokeTest` (a scripted round with real Swing windows under the native window), `GpuVictoryHexFormTest`, `GpuStoryDialogTest`, `GpuHexPickTest` (the bot orders' hex pick), `GpuTurretFacingRoutingTest`, `GpuSwingDialogGateTest` (every prompt opener with the window presented and on the Legacy 2D client; the allowlist) |
-| Live view | `GpuLiveBoardSpaceSmokeTest` (board labels, overlay, traces, minimap, 100 v 100), `GpuLivePlaybackSmokeTest` (presented units, review, speeds, stride), `GpuHudParitySmokeTest` (the live view of a real battle beside each of the 16 hud-v3 shots: every anchored panel within 2 units of the mock's frame; `parity-NN-sbs.png`) |
+| Live view | `GpuLiveBoardSpaceSmokeTest` (board labels, overlay, traces, minimap, 100 v 100), `GpuHudParitySmokeTest` (the live view of a real battle beside each of the 16 hud-v3 shots: every anchored panel within 2 units of the mock's frame; `parity-NN-sbs.png`) |
 | Layout and coverage | `GpuHudLayoutSmokeTest` (900 x 600, 1280 x 720, 1920 x 1080), `GpuMenuCoverageSmokeTest` (every menu item and every phase command of real phase displays reachable) |
-| Board overlay | `GpuBoardOverlaySmokeTest` (beside the mock's shots; envelopes, route, hover preview, ghost, rebuilds), `GpuRoutePulseSmokeTest` (the route's pulse frame by frame: the head from the unit to the destination, the surge, the rhythm across rebuilds, a jump's arc, a turn in place, none without a plotted route or switched off, the Tactical View, and the real view's own frames moving it on without a rebuild; `pulse-*.png` and its measured cost in `pulse-cost.txt`) |
+| Board overlay | `GpuBoardOverlaySmokeTest` (beside the mock's shots; envelopes, route, hover preview, ghost, rebuilds) |
 | Services | `GpuHudServicesTest`, `GpuMovePlanTest`, `GpuFireOrdersTest`, `GpuFireDraftsTest`, `GpuOffBoardTargetsTest` (the off-board target rules pinned; the dock's command sends the same attack; the native choice and its Esc), `GpuPhysicalOptionsTest`, `GpuUnitRecordTest`, `GpuFirePreviewTest`, `GpuLosResultTest`, `GpuHudMessagesTest`, `GpuChatRoundLinesTest`, `GpuBattleStatusTest`, `GpuReportLogTest`, `GpuPlaybackHistoryTest`, `GpuBotCommandsTest` |
-| Components | one smoke test per component, e.g. `GpuPhaseHeaderSmokeTest`, `GpuForcesPanelSmokeTest`, `GpuCommandDockSmokeTest`, `GpuWeaponsPanelSmokeTest`, `GpuTargetCardsSmokeTest`, `GpuLogPanelSmokeTest`, `GpuUnitCardSmokeTest`, `GpuTuningPanelSmokeTest`; `GpuCardPlacementTest`, `GpuContextMenuTest` |
-| Toolkit and skin | `UiGallerySmokeTest`, `UiListSmokeTest`, `UiTreeSmokeTest`, `DisplayScaleTest`, `GpuHudKitSmokeTest`, `GpuHudSkinSmokeTest`, `GpuPaperdollsTest`, `GpuPaperdollSmokeTest` |
+| Components | one smoke test per component, e.g. `GpuPhaseHeaderSmokeTest`, `GpuForcesPanelSmokeTest`, `GpuCommandDockSmokeTest`, `GpuWeaponsPanelSmokeTest`, `GpuTargetCardsSmokeTest`, `GpuLogPanelSmokeTest`; `GpuCardPlacementTest`, `GpuContextMenuTest` |
+| Toolkit and skin | `UiGallerySmokeTest`, `UiListSmokeTest`, `UiTreeSmokeTest`, `DisplayScaleTest`, `GpuHudSkinSmokeTest`, `GpuPaperdollsTest`, `GpuPaperdollSmokeTest` |
 
 ## 12. Known limits
 
@@ -1302,10 +1294,7 @@ checkout. `test` excludes `@Tag("on-demand")`, runs `checkstyleMain` first and s
 - `GpuBoardWindowSmokeTest`'s `switchesExclusiveWindows...` failed under load ("A second request must retain the same
   framing"): it read the camera before the source's timer had published the center request. It now waits until the
   render thread has applied the request.
-- Smoke tests bounded by a frame count can run out early when frames are very fast; `GpuCombatCameraSmokeTest` uses a
-  30-second budget because a hidden, uncapped window rendered 400-600 frames per second.
-- Five smoke tests outside the HUD fail in every recorded full run: `GpuAtmosphericTaintSmokeTest`,
-  `GpuBuildingMaterialsSmokeTest`, `GpuPlaybackSmokeTest`, `GpuScatterSmokeTest` and `GpuVolleySmokeTest`.
+- One smoke test outside the HUD fails in every recorded full run: `GpuVolleySmokeTest`.
 
 ### 12.4 Measured costs
 
@@ -1314,7 +1303,7 @@ All on Windows 11; GPU numbers on an Intel Iris Xe, often with other builds runn
 | What | Measured |
 | --- | --- |
 | Board overlay rebuild at 100 v 100 | 2.7-3.2 ms in 3D, 1.7-2.1 ms in the Tactical View; an unchanged recapture at most 0.22 ms and no rebuild |
-| The route's pulse, per frame (1920 x 1080, `GpuRoutePulseSmokeTest`) | the overlay's draw takes 0.026-0.039 ms more GPU time with the pulse (median of 100 timestamped frames each: 43 quads while the head travels, 75 while the ring ripples) and under 0.02 ms more submission time; filling and uploading the quads 0.001-0.004 ms median (CPU timings under JaCoCo) |
+| The route's pulse, per frame (1920 x 1080) | the overlay's draw takes 0.026-0.039 ms more GPU time with the pulse (median of 100 timestamped frames each: 43 quads while the head travels, 75 while the ring ripples) and under 0.02 ms more submission time; filling and uploading the quads 0.001-0.004 ms median (CPU timings under JaCoCo) |
 | The frame's "board-space HUD" stage (HudView, `GpuHud.update`, overlay update) at about 200 units | 0.39-0.66 ms median; while the pointer sweeps, 2.1-3.6 ms median, at most 10.4 ms |
 | Forces overview, first open at 100 v 100 | about 0.5 s in a profiling run (200 cards built in 251 ms, laid out in 91 ms, first frame 165 ms), 133 ms in a later run; a status change then 1.5-2.9 ms. Mostly the JVM's and the fonts' first use: a second overview built in the same run took 80-120 ms (cards 40-74 ms, layout 29-38 ms, first frame 6 ms), and 49 ms after other tests had run |
 | Movement fire preview (CPU only, i7-13700H) | a plan change 16-43 ms at 12 v 12 and 0.24-0.50 s at 100 v 100; slices of 8 ms budget, at least one enemy each, up to about 31 ms per Swing event at 100 v 100; where the unit stands, a preview starts only after 250 ms without a game change |

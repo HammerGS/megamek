@@ -6,10 +6,7 @@ stutters during edits, or draws stale geometry.
 
 For the realism scope and the user's decisions, start with
 [terrain realism](gpu-terrain-realism.md#scope-and-decisions).
-Ordinary flat tops use six-triangle fans. The
-[landscape review](gpu-terrain-realism.md#native-reviews) renders five shipped
-landscapes in the main renderer's top and isometric views and times settled
-terrain frames separately from loading and whole-game FPS.
+Ordinary flat tops use six-triangle fans.
 Older dated reports below apply to their recorded revisions and fixtures.
 
 ## Quality: presets of switches
@@ -58,8 +55,7 @@ by the root of that (the Grass blades option keeps its choice, disabled). Medium
   from 1,029,131 to 1,169,240 with at most about 1 ms (23.9-25.2 ms against 25.2-25.8 ms); loads unchanged.
 
 Measured on an RTX 4070 Laptop at 3840x2160 and 100% render resolution, Enhanced,
-`GpuBoardPerformanceSmokeTest` with `performanceCompareQuality` (`performanceComparedQuality` for Low): High, the level, the
-level, High in one process, 60 warm-up and 120 sampled frames per view. Median frame-interval gain against High, overview /
+High, the level, the level, High in one process, 60 warm-up and 120 sampled frames per view. Median frame-interval gain against High, overview /
 close / moving:
 
 | Board | Medium | Low |
@@ -478,11 +474,7 @@ ground or road edit within six hexes of liquid, and for a pool that only grows
 deeper or shallower while staying at least a level deep, since beyond a level the
 shore field and river channels read no depth; `BoardSurface.SHORE_RINGS` (six)
 where liquid appears or disappears or a neighbour's shore class changes. Changed
-river currents and bridge spans add their own hexes. The on-demand
-`GpuTerrainEditReachSmokeTest` applies and reverts edits incrementally on shipped
-boards (`megamek.gpu.reach.boards`, `.samples`) and fails when a hex differs from
-a full build or changed without being rebuilt. It leaves road masks' atlas slots
-out of that comparison, since each build packs a section's masks afresh.
+river currents and bridge spans add their own hexes.
 
 Camera refinement and local edits use the same bounded preparation pipeline, with
 at most four sections in flight (`GpuTerrain.BUILD_JOBS`). A new board's update plan
@@ -638,9 +630,7 @@ wireframe plots are in `build/water-bed-review`.
 Verification: 84 CPU cases pass across bed geometry, coverage, material blending,
 slopes, waterfalls and wet cliffs. A focused native render also passes, capturing
 flat beds, changing depths and mixed shores in top and oblique views, with and
-without water. The broader `GpuTerrainBlendSmokeTest` fails its dry-ground
-edit/rebuild comparison before reaching the water captures; the saved original
-code fails identically (mean byte error 0.0172764). That separate failure remains.
+without water.
 
 ## Valencia loading investigation (2026-10-06)
 
@@ -751,7 +741,7 @@ time, so the ratios are more reliable than the absolute times.
 | 32×32 shoreline block, full detail | 4.81–4.97 s | 2.29–2.39 s | 1.29–1.42 s |
 | whole board, distant detail, 384 chunks | not run | 48.6 s | 42.0 s |
 
-Live load, `GpuBoardPerformanceSmokeTest.measuresTheCompleteBoardViewWithLiveCapture`
+Live load
 on the same two worktrees (1920×1080, terrain LOD on, 4 GB heap, JFR on, both runs
 while other builds and a 13 GB smoke-test JVM from another session were running):
 
@@ -864,10 +854,6 @@ and 56af45d8 full on the reference block) and, for the atlas, the same rendered 
   `GpuTerrain.update(BoardScene)` drives its blocking loop with that slice too. A chunk's
   collection and upload take about 60 ms of render-thread time, so an edit now lands in a
   handful of frames.
-- **Harness.** `GpuBoardPerformanceSmokeTest.updateWithTimeline` prints the wall time of
-  every stage the terrain reports while driving an edit, the test adds a planting edit
-  (woods on a plain hex) next to the level edit, and it captures `performance-edit.png`
-  and `performance-woods.png` so an atlas or mesh change can be compared pixel for pixel.
 
 ### Measurements
 
@@ -1171,8 +1157,7 @@ over-budget frames stayed at 9-16 per drag in every variant.
 
 The Tactical View hides an occupied building's instanced parts by its hex's key
 (`GpuTerrain#syncHidden`); only a structure drawn from a model of its own leaves
-its chunk's packed caches, which repacks that page. `GpuSmallObjectSmokeTest`
-checks that hiding a placed object repacks no page.
+its chunk's packed caches, which repacks that page.
 
 Page grouping is used for orthographic rendering. Perspective keeps the original
 ranges and their projected-detail uniforms. Large meshes and ineligible material
@@ -1201,8 +1186,7 @@ counting disabled during timing. The measured moving view was:
 This removes page-upload stalls, with a small draw-count cost for opened chunks;
 it does not establish a general FPS increase. The median of the whole view was
 slower in this pair. Native page comparisons retain identical pixels, including
-pan/cull/edit transitions. The separate `GpuRoofHoverSmokeTest` checks legacy and
-modular roof picks in both projections. The roof-selection and prop-page pixel
+pan/cull/edit transitions. The roof-selection and prop-page pixel
 checks pass independently.
 The measurements are recorded in `build/urban-review/frozen-old`
 and `build/urban-review/frozen-patched` (2026-10-06).
@@ -1230,7 +1214,7 @@ Only the changed units' footprints are restored from the cache: each unit's ligh
 bounds mark 64-texel tiles, before and after it moved or posed anew, and the marked
 row runs are copied back (`restoreTiles`), then every unit is drawn again. The whole
 map is copied where it holds another cache's terrain, past half its tiles or past 32
-runs. In `GpuMixedUnitBenchmarkSmokeTest` on an Iris Xe (two rounds, 2026-10-29) the
+runs. On an Iris Xe (two rounds, 2026-10-29) the
 geometry shadows' GPU median fell from 0.56-0.69 to 0.17-0.21 ms with 64 units, from
 1.14-1.52 to 0.69-1.16 ms with 256 and from 4.1-4.8 to 4.05 ms with 512.
 
@@ -1241,7 +1225,7 @@ without requiring a new geometry shadow.
 
 Below 100% render resolution the composite and SMAA run at the scene's size and FSR 1
 (`GpuFsr`: EASU, then RCAS at one stop) scales up to the window. On an Iris Xe at
-1920 x 1080 (`GpuRenderResolutionSmokeTest.compositeAndSmaaTimings`, ABAB, 2026-10-29)
+1920 x 1080 (ABAB, 2026-10-29)
 the composite stage costs 0.4-0.8 ms more than the former bilinear scale-up (70% with
 SMAA 1.37 -> 1.80 ms, 80% without 0.86 -> 1.68 ms); 100% is unchanged. It buys detail,
 not time: at 75% it is visibly sharper than the bilinear scale-up.
@@ -1266,9 +1250,8 @@ props with the keep rule instead (the design's first plan) cost about 1 s more o
 
 Measured 2026-10-12 on the user's laptop (RTX 4070 Laptop with `-Dmegamek.gpu.card=DISCRETE`, Intel Iris Xe with
 `INTEGRATED`), 1920x1080 hidden window, `glFinish` per frame, 15 warm-up and 30 sample frames, before = 79273ff075,
-after = this change, in `GpuBoardPerformanceSmokeTest.measuresTheCompleteBoardViewWithLiveCapture` with
-`-Dmegamek.gpu.performanceGraphics` (one JVM loads one graphics, then switches to the other) and
-`-Dmegamek.gpu.performanceTactical=true` (overview, close and moving in the 3D view, then in the Tactical View). Other
+after = this change, with one JVM loading one graphics and then switching to the other, and overview, close and
+moving measured in the 3D view, then in the Tactical View. Other
 sessions' builds and, for long stretches, an interactive MegaMek client on the Iris Xe shared the machine: a scenario
 during which a foreign Gradle test JVM ran, or other processes put 10 % or more 3D load on the card, is left out.
 Ranges over 1-6 runs (NVIDIA) and 1-4 (Iris Xe). "Load" is the first frame to three frames without a terrain job;
@@ -1330,8 +1313,7 @@ what was actually measured.
 Batch 9 (2026-10-10): every place that loads a legacy board converts it
 (`BoardSceneryLayouts.convert`; docs/3d-board-editor.md, Legacy conversion), so no
 legacy render exists any more and the "legacy" figures in this and the following
-sections are history. The benchmark that measured them is now
-`measuresValenciaInTheGameAndTheEditor` (see "Batch 9: one conversion, one capture" at
+sections are history (see "Batch 9: one conversion, one capture" at
 the end).
 
 Opening a legacy board in the editor, or saving a game board as `.board2`,
@@ -1343,9 +1325,8 @@ instanced (see "Editor objects drawn instanced" below). Since batch 13 every vie
 draws them the editor's way ("Batch 13: one object renderer" at the end).
 
 Valencia City (128x192), legacy `.board` against its import (4,484 objects in
-479 groups; maglev and seaport stay legacy tokens). Measured by
-`GpuLegacyImportSmokeTest.measuresValenciaLegacyAgainstImported`
-(`gpuBoardBenchmark`), hidden 1600x1000 window, 60 frames after the terrain
+479 groups; maglev and seaport stay legacy tokens). Measured with a
+hidden 1600x1000 window, 60 frames after the terrain
 settled, `glFinish` after each frame, two runs on the same laptop:
 
 | | legacy | imported |
@@ -1460,7 +1441,7 @@ above 20 ms, and each step still redraws the changed chunks' geometry shadows
 (3.7, 4.6 ms CPU and 4.2, 5.6 ms GPU median in the final runs): refreshing them only
 on release, or every few steps, is the next candidate and has not been measured.
 
-`gpuBoardBenchmark` `measuresValenciaLegacyAgainstImported` afterwards, two runs:
+Afterwards, two runs:
 
 | View | Overview | Close view | Opaque draws (overview / close) |
 |---|---:|---:|---:|
@@ -1492,12 +1473,12 @@ to 3,098. Two changes in `GpuTerrain` bring them down:
   chunk in view is one bucket (`GpuBucketBridge`; orthographic views), issued as one
   multi-draw per slab of the geometry pool. A paint edit uploads only its chunk's mesh.
 
-`GpuDecalBatchingSmokeTest` checks that a decal painted between two decals of another
-image stays under the later one in the paged view. In `GpuDecalReviewSmokeTest` the 39
+A decal painted between two decals of another
+image stays under the later one in the paged view. The 39
 emblem decals add 16 draws to the overview instead of 45; the imported template board
 draws 52 instead of 114 and the Perdition Spaceport crop 116 instead of 223.
 
-`gpuBoardBenchmark` `measuresValenciaLegacyAgainstImported`, four runs before (machine
+Four runs before (machine
 busy with other builds) and four after (`-Dmegamek.gpu.card=DISCRETE`, started only
 while no other build or test ran). Frame medians and p90 per run, in ms; draws are
 opaque / all:
@@ -1595,14 +1576,14 @@ editor's objects into prop pages stays rejected):
   CPU copies until batch 13: their packed pages already merged the copies into the same
   draws.
 
-Checked by native tests (not timed):
+Checked natively (not timed):
 
-- `GpuSmallObjectSmokeTest`: at a 9 px hex exactly the fixture's cars disappear from
+- At a 9 px hex exactly the fixture's cars disappear from
   the colour and shadow passes, in the editor and the game; at 16 px nothing does;
   crossings rebuild no prop page; at 16 px the rule adds no draw, and at 9 px the
   game draws as many times as the same board without the cars. The editor's upright
   cars of two different colours cost one instanced draw.
-- `GpuSceneryColourSmokeTest`: the editor's opaque pass draws the colour fixture
+- The editor's opaque pass draws the colour fixture
   109 times both with every object in its model's own colours and with the fixture's
   colours; the editor's close-ups of its 66 hexes, a mirrored car and a car in a
   colour far from the model's included, match the game view's CPU-recoloured copies
@@ -1626,11 +1607,10 @@ Every 3D view captures through one owner, `BoardTiles`. So the game view and the
 view of one board differed only by the draw strategy of placed objects: instanced with
 per-instance colours in the editor, packed prop pages with CPU recolouring in the game
 and the previews (b9-decisions D9, KEEP IN SYNC comments on both sides;
-`GpuSceneryColourSmokeTest` held them to 1/255 per pixel but for at most 8 edge pixels
+a native comparison held them to 1/255 per pixel but for at most 8 edge pixels
 per capture). Batch 13 replaced the two strategies with the editor's (below).
 
-`gpuBoardBenchmark` `GpuLegacyImportSmokeTest.measuresValenciaInTheGameAndTheEditor`
-replaces `measuresValenciaLegacyAgainstImported`. It prints Valencia's read, its sheet
+The Valencia measurement prints Valencia's read, its sheet
 load (read and convert) and the editor's open, the Board packet and savegame XML sizes
 as read and converted, and for the game view (`GpuBoardSource` through
 `GpuBoardFixture`, which also places one Atlas) and the editor view
@@ -1752,8 +1732,7 @@ mirrored and 31-33 ms unmirrored at the overview are indicative only: another se
 object parts again; buildings still repack the chunk's prop caches once all its props have taken their levels
 (`GpuTerrain.detailProps`; a live view spreads them over frames, `takeLevels`). The shadow map keeps the previous level until its next
 refit, as before. After the level change of a faded (hovered-roof) mirrored tree, consecutive frames took a few frames
-to become identical again (2 pixels by 2/255 on its trunk; cause not isolated), so the orchard round trip of
-`GpuSceneryColourSmokeTest` compares settled frames.
+to become identical again (2 pixels by 2/255 on its trunk; cause not isolated), so the orchard round trip compares settled frames.
 
 **Tactical View.** It hides placed plants as it hides every other plant (the game's
 former rule, now also the editor's): a placed plant is no structure (`Prop.structure`),
@@ -1826,16 +1805,16 @@ with the after/before ratio of the four quads (true median):
   all-mirrored stress also on thin edges of open mirrored meshes, whose back faces the
   packed path drew (culling none) and the instanced mirror image culls as its model.
 
-Checked by native tests (not timed), all in the game view unless named:
+Checked natively (not timed), all in the game view unless named:
 
-- `GpuMirroredObjectSmokeTest`: a mirrored parking barrier (off its model's centre),
+- A mirrored parking barrier (off its model's centre),
   three mirrored recoloured cars and a mirrored coral draw instanced as mirror images
   (no part one by one), in one draw per model part (the same cars drawn one by one cost
   two more draws per car part), and alike their one-by-one draw with both faces (a tilt
   of 0.05 degrees): barrier 6 of 7,673 object pixels over 32/255, car 30 of 7,749, coral
   766 of 60,245 (its fine self-shadowing); unmirrored, the barrier and the coral differ
   in 15,341 and 45,202 pixels.
-- `GpuSceneryColourSmokeTest`: the converted colour fixture loaded the game's way draws
+- The converted colour fixture loaded the game's way draws
   205 object parts instanced (3 of them mirror images) and 2 one by one, each with its
   object's colours; the magenta mirrored car shows 3,016 magenta and no red pixels and
   the white car 2,957 white ones, as the editor showed them before; levels, the hover
@@ -1845,10 +1824,10 @@ Checked by native tests (not timed), all in the game view unless named:
   magenta car draws magenta: of 15,720 changed pixels 3,223 magenta and 16 red (without
   the placement's colours on the patch, or with the patch merged into a scar page: 3,239
   red, 0 magenta).
-- `GpuSmallObjectSmokeTest`: the cars hide and return in every pass as before; the upright cars of
+- The cars hide and return in every pass as before; the upright cars of
   three colours cost one instanced draw and the mirrored car one more; a unit fades the lone car without
   rebuilding a prop page.
-- `GpuLegacyImportSmokeTest`: 84 object parts of the converted fixture, 81 instanced and 3 one by one (a
+- 84 object parts of the converted fixture, 81 instanced and 3 one by one (a
   tilted and a stretched table and the narrow glass roof; the mirrored table instanced); a unit inside the
   roof's building fades its roof objects; 48x48's roof cars stand on the roof.
 
@@ -1889,8 +1868,7 @@ times across experiments. No FPS gain or cross-GPU result is claimed. Animated f
 artifacts, not a claim of pixel-identical output. Since neither change was retained, no visual tradeoff was shipped.
 
 The retained benchmark option is `-Dmegamek.gpu.performanceCompareShaders=<absolute-folder>`: place the original
-shader files in that folder before editing, then run
-`GpuBoardPerformanceSmokeTest.measuresTheCompleteBoardViewWithLiveCapture` with the candidate in the checkout.
+shader files in that folder before editing, then run the complete-board benchmark with the candidate in the checkout.
 Use `performanceOverviewOnly=true`, `performanceFrozenCapture=true` and explicit camera settings. The benchmark
 rejects simultaneous graphics/page comparisons. It uses the shader
 editor's in-memory replacement mechanism; it does not save or modify shader files. Existing

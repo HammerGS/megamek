@@ -97,22 +97,4 @@ Its three mesh levels share matching root positions.
 
 `BoardFungusTest` covers asset loading, theme selection, density and support of the
 actual GLB's rear vertices on the finished cliffs.
-`GpuFungusSmokeTest` compiles and renders the actual GL shaders on Fungal Crevasse
-by day and night, verifies visible night emission, checks the mist changes over
-time through the shared HDR/display boundary, checks one cloud per occupied hex,
-and compares the same night frame with and without spill lighting. Replacement
-cliff-only and scatter-only boards must have no mist or leftover clouds. A controlled
-overhead comparison keeps the physical plateau, material and camera fixed at level 2
-while changing only the actual shader's height-grade argument through levels 1–5.
-Raising the physical board would also change cyan colony coverage and world-space
-material noise, conflating the grade with a different pigment mixture. The comparison
-tracks the same cyan pixels through the complete rendering pipeline and requires
-each grade step to lighten and gently lose saturation.
-The full progression must span more than four display luminance levels and a
-normalized saturation change of 1/255, while retaining at least 85% of the first
-shelf's saturation. `GpuTerrainGradeSmokeTest` separately
-checks the actual shader's chromaticity, texture contrast and bounded height curve. Captures
-and `fungus-elevation.csv` are saved under the configured GPU review directory's
-`fungus` folder. `GpuLavaLightingSmokeTest` guards existing lava lighting,
-fungal illumination of ordinary objects, field-of-view gating and source removal.
 `BoardUltraSublevelTest` guards the shared pit geometry and retained tactical tiles.

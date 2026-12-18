@@ -145,9 +145,7 @@ can lose detail. Incremental glyph uploads, including fallback characters and ne
 filtering and refresh mipmaps. HUD fonts keep their separate atlas and existing mip-level-1 limit.
 Apart from the roof's structure line the type block is a ground label: angled views hide it under buildings. Tests:
 `BoardHexTextTest`, `BoardLunarTest`, `GpuBoardSourceTest`, `GpuBoardActionsTest`, `BoardEditorSessionTest` (the
-printed outline), `GpuHexTextSmokeTest`, `GpuHexTextFilteringSmokeTest` (angled filtering and incremental atlas uploads),
-and `GpuTacticalViewSmokeTest.hexTypesLabelTheHexesInEveryView`
-(`hex-types-*.png`).
+printed outline) and `GpuHexTextFilteringSmokeTest` (angled filtering and incremental atlas uploads).
 
 `GpuHexGrid` repeats the existing terrain border pattern in top view after scene geometry and before
 labels. It shares the terrain's grid shading control, clips to the board footprint and does not write

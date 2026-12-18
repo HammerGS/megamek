@@ -128,12 +128,6 @@ with the same 10-damage threshold. A bin that ignites independently plays a loca
 Artillery and bombs use the actual landing, including scatter. Fuel-air rounds wait for ignition.
 Scheduled strikes use their reported base damage. Duds, mines and illumination rounds give no kick.
 
-To review attack effects with a fixed camera and clock, run
-`./gradlew :megamek:gpuBoardSmoke --tests '*GpuAttackEffectsSmokeTest'` on an OpenGL machine.
-Add `-Dmegamek.gpu.attackSequence=true` for the full sequence instead of two stills per case.
-The captures go in `megamek/build/gpu-board-review/attacks` by default. Set
-`-Dmegamek.gpu.screenshots=<absolute-directory>` to keep separate before and after captures.
-
 A `DEATH` that directly follows the hit that caused it joins that hit's action and plays
 from its landing; one no hit caused plays as its own action. The server reports a death
 before the movement or fall it happened in: `GpuBoardSource` queues it once the game shows
@@ -537,12 +531,7 @@ feature. Classic, for low-end computers, is a build mode of the same chunk pipel
   Tactical View retains the selected graphics mode's geometry. The atmosphere (grading, fog, weather,
   glare, lightning) applies as in Enhanced; fire and smoke particles are left out, since the tileset art shows them.
 
-Tests: `GpuGraphicsModeSmokeTest` (a game started in Classic builds no water or lava field, wave simulation, tree,
-scatter or grass, of the biome map only its per-hex texels; infrastructure retains its shared materials; the building
-stands on its column; overlays drape on and picks hit the column tops; a switch either way shows the loading stage and retires the other
-build, also when reversed after its atlases were packed; T starts no rebuild), `GpuTilesetTerrainSmokeTest` (an edit
-rebuilds only the chunks of its hex and of the neighbours that read it; water stays inside the shore picking uses;
-review captures), `GpuTilesetTerrainTest` (column geometry), `BoardRimTest.classicColumnsBakeNoCliffStroke`,
+Tests: `GpuTilesetTerrainTest` (column geometry), `BoardRimTest.classicColumnsBakeNoCliffStroke`,
 `BoardInfrastructureModeTest` and `GpuRoadModeTest` (shared infrastructure, support and paint). `GpuTerrainLoadBenchmarkTest` with
 `-Dmegamek.gpu.benchmarkGraphics=CLASSIC` times `prepareColumns` and digests the columns in the region's order.
 
@@ -554,7 +543,7 @@ one draw rule. The terrain does not follow the view: the 3D Graphics setting cho
 
 - **Draw rule.** `GpuBattleView` calls `GpuTerrain.setScatterHidden(boardCamera.tactical())` every frame: scatter, grass
   and biome vegetation hide, and only the shadow map is redrawn. Everything else draws as in every view. Picking is
-  unchanged (`GpuTacticalViewSmokeTest.verifyScatterHidden`).
+  unchanged.
 - **Units.** Every unit is its flat icon (`MeepleVisual.icon`, the artwork the 3D view's token extrudes, with no shading
   baked in: `EntityImage` keeps the facing's camouflage overlay to its rotated images) on a `GpuUnitBases` base,
   unlit and casting no shadow. Icons draw after the water, in the depth range up to `MeepleVisual.ICON_DEPTH`, nearer than

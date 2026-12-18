@@ -392,16 +392,11 @@ These changes use the existing road material and rail vertex colours.
 The editable `data/boards/examples/Road and Rail Junctions.board2` fixture contains
 all 64 exit masks for roads, rails, Middle and Beside corridors, plus mixed crossings,
 triangle layouts, rotated Seaport junctions, parking, trees, bridges and tunnels.
-`GpuRoadJunctionFixtureSmokeTest` captures each group and the original Seaport board;
 `BoardInfrastructureModeTest` checks shared geometry across graphics modes.
-For a focused native review, `-Dmegamek.gpu.fixtureGroups=seaport-board,width-oblique`
-selects capture groups; omitting it renders the complete fixture.
 
 `RailCorridorTest` covers layer matching, persistence, flips, run propagation, stops
 and riders. `BoardRoadRailTest` covers widths, markings, crossings, wheel wear and
-the shared height at the shipped Trainjob approach. The on-demand
-`GpuRoadRailSmokeTest` renders Middle and Beside on Trainjob, Depot and Ocoee from
-above and at an angle. These focused CPU and native checks passed on 2026-10-18;
+the shared height at the shipped Trainjob approach. These focused CPU and native checks passed on 2026-10-18;
 the reviewed corridor captures are in
 `build/shader-audit/handoff-20261018/final/road-rail/`. The later Depot42 mask and
 draw-order regression also passed in the grouped run recorded by
