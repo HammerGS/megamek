@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -274,5 +275,48 @@ class UnitAnimatorTest {
         assertEquals(0, attack.recoil(energy));
         var extreme = new ResolvedAttack.Shot("", Set.of(), false, false, 1, 0, false, null, null, null, true, 10000);
         assertTrue(UnitAttack.cannonScale(extreme) < 3, "Large values cannot yank the gun out of its mounting");
+    }
+
+    @Test
+    void hoverWaveStaysWithinItsAmplitudeAndRepeatsItsPeriod() {
+        float amplitude = UnitAnimator.HOVER_LEVELS * BoardGeometry.LEVEL;
+        float reached = 0;
+        for (int sample = 0; sample < 2000; sample++) {
+            float offset = UnitAnimator.hoverOffset(sample / 60f, 7, -1);
+            assertTrue(Math.abs(offset) <= amplitude + 0.001f, "A hover offset stays within its amplitude");
+            reached = Math.max(reached, Math.abs(offset));
+        }
+        assertTrue(reached > amplitude * 0.98f, "The wave must reach its amplitude");
+        assertEquals(UnitAnimator.hoverOffset(1.25f, 7, -1),
+              UnitAnimator.hoverOffset(1.25f + UnitAnimator.HOVER_PERIOD_SECONDS, 7, -1), 0.001f,
+              "One period must return to the same height");
+    }
+
+    @Test
+    void hoverWaveStartsAtDifferentPhasesPerUnitAndPart() {
+        assertNotEquals(UnitAnimator.hoverOffset(0, 1, -1), UnitAnimator.hoverOffset(0, 2, -1), 0.01f,
+              "Neighboring units must not rise and fall together");
+        assertNotEquals(UnitAnimator.hoverOffset(0.7f, 4, -1), UnitAnimator.hoverOffset(0.7f, 4, 1), 0.01f,
+              "Multiple parts of one unit must not rise and fall together");
+    }
+
+    @Test
+    void floatingUnitsAreTiedToTheirHexCenter() {
+        BoardScene.Unit floating = unit(true);
+        Vector3 center = new Vector3(10, 20, 5 * BoardGeometry.LEVEL);
+        assertEquals(3 * BoardGeometry.LEVEL, UnitAnimator.tetherGround(floating, 3, center, false), 0.001f,
+              "The stem ends at the center of the hex under the token");
+        assertTrue(Float.isNaN(UnitAnimator.tetherGround(floating, 3, center, true)),
+              "A moving visual is between hexes and gets no stem");
+        assertTrue(Float.isNaN(UnitAnimator.tetherGround(unit(false), 3, center, false)),
+              "A grounded visual covers its hex and gets no stem");
+        assertTrue(Float.isNaN(UnitAnimator.tetherGround(floating, 3,
+              new Vector3(10, 20, 3 * BoardGeometry.LEVEL), false)),
+              "A token at its tile surface has nothing to point at");
+    }
+
+    private static BoardScene.Unit unit(boolean airborne) {
+        return new BoardScene.Unit(1, -1, "test", new BoardScene.Waypoint(new Coords(0, 0), 0, 0), null, false, null, 1,
+              airborne);
     }
 }

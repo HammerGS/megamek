@@ -157,7 +157,7 @@ final class VulkanPlayback {
         boolean active = playing || busy();
         BoardScene.Animation instant = null;
         var speed = history.speed();
-        boolean dramatic = tuning == null ? GpuBattleView.DRAMATIC_DEATH : tuning.dramaticDeath();
+        boolean dramatic = tuning == null ? UnitSlowMotion.DRAMATIC_DEATH : tuning.dramaticDeath();
         if (replaced || active || !next.timeline().isEmpty() || next.reports() != last.reports()
               || scene.units() != previous.units() || scene.tiles() != previous.tiles()) {
             history.accept(next.timeline(), scene, next.reports(), unit -> units != null && units.hasTransports(unit));

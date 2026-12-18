@@ -91,7 +91,7 @@ final class VulkanInput implements AutoCloseable {
     void standalone(boolean value) { standalone = value; }
 
     boolean control() {
-        return battle != null && (GpuBattleView.modifiers() & InputEvent.CTRL_DOWN_MASK) != 0;
+        return battle != null && (GpuBoardKeys.modifiers() & InputEvent.CTRL_DOWN_MASK) != 0;
     }
 
     void block(boolean value) {
@@ -107,7 +107,7 @@ final class VulkanInput implements AutoCloseable {
     void scroll(double x, double y, double horizontal, double vertical) {
         if (blocked) { return; }
         if (widget && UiCursorCapture.pointerHidden()) {
-            if (minimap && !battle.ui.isModal()) { camera.zoom(GpuBattleView.wheelZoom((float) -vertical)); }
+            if (minimap && !battle.ui.isModal()) { camera.zoom(BoardCameraControls.wheelZoom((float) -vertical)); }
             return;
         }
         boolean centered = dragged && orbiting;
@@ -119,14 +119,14 @@ final class VulkanInput implements AutoCloseable {
             boolean overHud = battle.hit(px, py);
             if (editor != null && !overHud) { battle.stage().setKeyboardFocus(null); }
             if (battle.stage().scrolled((float) horizontal, (float) -vertical) || overHud) { return; }
-            if (editor != null && GpuBattleView.modifiers() == InputEvent.CTRL_DOWN_MASK) {
+            if (editor != null && GpuBoardKeys.modifiers() == InputEvent.CTRL_DOWN_MASK) {
                 if (button == -1 && !battle.ui.isTextEditing() && !modal(editor) && px >= 0 && py >= 0 && shown != null) {
                     var at = shown.selection(px, py, size.pixelWidth(), size.pixelHeight()).coords();
                     gestures.elevate(editor, at, (float) vertical, publication.boardGeneration());
                 }
                 return;
             }
-            if (battle.hud != null && GpuBattleView.modifiers() == InputEvent.CTRL_DOWN_MASK
+            if (battle.hud != null && GpuBoardKeys.modifiers() == InputEvent.CTRL_DOWN_MASK
                   && battle.hud.wheelHeight((float) -vertical)) {
                 return;
             }
@@ -134,7 +134,7 @@ final class VulkanInput implements AutoCloseable {
         if (vertical == 0) { return; }
         gestures.finishElevation(editor);
         queueDrag();
-        float factor = GpuBattleView.wheelZoom((float) -vertical);
+        float factor = BoardCameraControls.wheelZoom((float) -vertical);
         if (centered) {
             navigation.add(size -> camera.zoom(factor));
         } else {
@@ -426,7 +426,7 @@ final class VulkanInput implements AutoCloseable {
             return;
         }
         int mask = modifiers(mods);
-        if (action == GLFW_PRESS && GpuBattleView.isFullscreenSwitch(VulkanHudServices.keyCode(key), mask,
+        if (action == GLFW_PRESS && GpuBoardKeys.isFullscreenSwitch(VulkanHudServices.keyCode(key), mask,
               Platform.get() == Platform.MACOSX)) {
             fullscreenKey = key;
             host.fullscreen(!host.fullscreen());
@@ -514,8 +514,8 @@ final class VulkanInput implements AutoCloseable {
                     camera.setTactical(false, scene);
                     camera.setIsometric(true);
                 }
-                case GLFW_KEY_EQUAL, GLFW_KEY_KP_ADD -> camera.zoom(1 / GpuBattleView.ZOOM_STEP);
-                case GLFW_KEY_MINUS, GLFW_KEY_KP_SUBTRACT -> camera.zoom(GpuBattleView.ZOOM_STEP);
+                case GLFW_KEY_EQUAL, GLFW_KEY_KP_ADD -> camera.zoom(1 / BoardCameraControls.ZOOM_STEP);
+                case GLFW_KEY_MINUS, GLFW_KEY_KP_SUBTRACT -> camera.zoom(BoardCameraControls.ZOOM_STEP);
             }
         }
         var commands = battle == null ? held : battle.keys.held.values();

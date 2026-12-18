@@ -138,7 +138,7 @@ final class VulkanEditorOverlay {
 
     private void edge(Coords at, float z, int i, float extra, float thickness) {
         var center = BoardGeometry.center(at, 0);
-        float inset = GpuBattleView.HOVER_HEX_INSET + extra;
+        float inset = GpuHexHover.HOVER_HEX_INSET + extra;
         segment(BoardGeometry.inset(BoardGeometry.corner(at, 0, i), center, inset).add(0, 0, z),
               BoardGeometry.inset(BoardGeometry.corner(at, 0, (i + 1) % 6), center, inset).add(0, 0, z), thickness);
     }

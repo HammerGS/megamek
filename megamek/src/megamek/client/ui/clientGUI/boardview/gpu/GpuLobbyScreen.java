@@ -443,8 +443,8 @@ final class GpuLobbyScreen implements GpuHost.Screen {
         if (stage.getKeyboardFocus() instanceof TextField) {
             return false;
         }
-        int key = GpuBattleView.awtKey(keycode);
-        int modifiers = GpuBattleView.modifiers();
+        int key = GpuBoardKeys.awtKey(keycode);
+        int modifiers = GpuBoardKeys.modifiers();
         KeyCommandBind settings = KeyCommandBind.CLIENT_SETTINGS;
         if (key == settings.key && modifiers == settings.modifiers) {
             window.openSettings();

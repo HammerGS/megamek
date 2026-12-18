@@ -140,10 +140,10 @@ class GpuHudServicesTest {
         // The window: Alt already counts as held when its own press is delivered.
         try (GpuHudTestStage.Window window = new GpuHudTestStage.Window()) {
             window.host.held.add(Keys.ALT_LEFT);
-            int alt = GpuBattleView.awtKey(Keys.ALT_LEFT);
-            assertTrue(KeyCommandBind.getAllBindsByKey(alt, GpuBattleView.modifiers()).contains(nameplates));
+            int alt = GpuBoardKeys.awtKey(Keys.ALT_LEFT);
+            assertTrue(KeyCommandBind.getAllBindsByKey(alt, GpuBoardKeys.modifiers()).contains(nameplates));
             window.host.held.add(Keys.CONTROL_LEFT);
-            assertFalse(KeyCommandBind.getAllBindsByKey(alt, GpuBattleView.modifiers()).contains(nameplates),
+            assertFalse(KeyCommandBind.getAllBindsByKey(alt, GpuBoardKeys.modifiers()).contains(nameplates),
                   "Ctrl+Alt is another chord");
         }
         // Only the pressed key's own mask is ignored: Alt+Up stays a called shot and is not Up (previous weapon).

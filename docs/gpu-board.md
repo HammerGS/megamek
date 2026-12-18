@@ -100,7 +100,7 @@ shared assets can stay installed. Camera movement changes the view and visible d
 without asking the game to construct another scene.
 
 The battle clock (the playback, unit animation, meeple debris and artillery blasts) can
-run in slow motion while the camera and the HUD keep real time. `GpuBattleView.BULLET_TIME`
+run in slow motion while the camera and the HUD keep real time. `UnitSlowMotion.BULLET_TIME`
 (off) slows it to a quarter from just before a shot that hits lands until it has landed,
 easing in and out. `DRAMATIC_DEATH` (on) uses the time until a ranged death's scheduled start:
 the final .18 animation seconds (.36 seconds at normal playback) ease from full speed toward

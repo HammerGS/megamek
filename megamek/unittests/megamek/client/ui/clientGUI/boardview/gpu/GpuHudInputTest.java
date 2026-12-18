@@ -1674,7 +1674,7 @@ class GpuHudInputTest {
         Map<Key, Set<KeyCommandBind>> keys = new LinkedHashMap<>();
         for (KeyCommandBind bind : KeyCommandBind.values()) {
             // Num Lock decides whether the keypad's navigation keys exist.
-            IntStream.rangeClosed(1, Keys.MAX_KEYCODE).filter(key -> GpuBattleView.awtKey(key) == bind.keyDefault)
+            IntStream.rangeClosed(1, Keys.MAX_KEYCODE).filter(key -> GpuBoardKeys.awtKey(key) == bind.keyDefault)
                   .findFirst().ifPresent(gdx -> keys.computeIfAbsent(new Key(gdx, bind.keyDefault,
                         bind.modifiersDefault), key -> EnumSet.noneOf(KeyCommandBind.class)).add(bind));
         }

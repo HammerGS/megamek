@@ -144,9 +144,9 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             float z = BoardTacticalGeometry.floatingZ(scene, at);
             var samples = new ArrayList<Vector3>();
             for (int edge = 0; edge < 6; edge++) {
-                var a = BoardGeometry.inset(BoardGeometry.corner(at, 0, edge), center, GpuBattleView.HOVER_HEX_INSET);
+                var a = BoardGeometry.inset(BoardGeometry.corner(at, 0, edge), center, GpuHexHover.HOVER_HEX_INSET);
                 var b = BoardGeometry.inset(BoardGeometry.corner(at, 0, (edge + 1) % 6), center,
-                      GpuBattleView.HOVER_HEX_INSET);
+                      GpuHexHover.HOVER_HEX_INSET);
                 for (float t : new float[] { .25f, .5f, .75f }) {
                     var point = a.cpy().lerp(b, t);
                     point.z = z;

@@ -212,7 +212,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             lastX = startX = x;
             lastY = startY = y;
             button = pressed;
-            modifiers = GpuBattleView.modifiers();
+            modifiers = GpuBoardKeys.modifiers();
             dragged = false;
             orbiting = BoardCameraControls.cameraButton(pressed) && BoardCameraControls.orbits(pressed, modifiers);
             hover(x, y);
@@ -294,10 +294,10 @@ final class LobbyBoardPreview extends Table implements Disposable {
             if (!interactive()) { return false; }
             focus();
             if (dragged && orbiting) {
-                camera.zoom(GpuBattleView.wheelZoom(amountY));
+                camera.zoom(BoardCameraControls.wheelZoom(amountY));
                 return true;
             }
-            camera.zoomAt(GpuBattleView.wheelZoom(amountY), x * camera.camera.viewportWidth / image.getWidth(),
+            camera.zoomAt(BoardCameraControls.wheelZoom(amountY), x * camera.camera.viewportWidth / image.getWidth(),
                   y * camera.camera.viewportHeight / image.getHeight());
             return true;
         }
@@ -305,8 +305,8 @@ final class LobbyBoardPreview extends Table implements Disposable {
         @Override
         public boolean keyDown(InputEvent event, int keycode) {
             if (!interactive() || getStage().getKeyboardFocus() != image) { return false; }
-            int awt = GpuBattleView.awtKey(keycode);
-            int modifiers = GpuBattleView.modifiers();
+            int awt = GpuBoardKeys.awtKey(keycode);
+            int modifiers = GpuBoardKeys.modifiers();
             if (keycode == Keys.ESCAPE && (menu.cancel() || los.cancel())) { return true; }
             var binds = KeyCommandBind.getAllBindsByKey(awt, modifiers);
             if (binds.contains(KeyCommandBind.LOS_SETTING) || binds.contains(KeyCommandBind.HEX_COORDS)) {
@@ -503,7 +503,8 @@ final class LobbyBoardPreview extends Table implements Disposable {
         }
         camera.advance(delta);
         if (interactive() && getStage().getKeyboardFocus() == image) {
-            BoardCameraControls.move(camera, cameraKeys.values(), delta * BoardCameraControls.speed(GpuBattleView.modifiers()));
+            BoardCameraControls.move(camera, cameraKeys.values(),
+                  delta * BoardCameraControls.speed(GpuBoardKeys.modifiers()));
         }
         if (interactive() && input.hovering) { input.hover(input.hoverX, input.hoverY); }
     }

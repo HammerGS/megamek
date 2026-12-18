@@ -111,7 +111,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
         if (pending == null && built == brush && installed == picking) {
             meshes.ghost(cmd, target, projection, .22f);
             paint.draw(cmd, target, projection);
-            outlines.draw(cmd, target, projection, 1, .33f, .3f, GpuBattleView.HOVER_OCCLUDED_ALPHA);
+            outlines.draw(cmd, target, projection, 1, .33f, .3f, GpuHexHover.HOVER_OCCLUDED_ALPHA);
         }
     }
 

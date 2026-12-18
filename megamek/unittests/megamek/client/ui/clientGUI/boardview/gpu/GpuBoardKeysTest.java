@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static java.awt.event.InputEvent.CTRL_DOWN_MASK;
 import static java.awt.event.InputEvent.SHIFT_DOWN_MASK;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.util.List;
 import java.util.Map;
@@ -121,5 +123,27 @@ class GpuBoardKeysTest {
         List<BoardSource.Bind> binds = defaults.binds().stream().map(bind -> moved.containsKey(bind.command())
               ? new BoardSource.Bind(bind.command(), moved.get(bind.command()), 0, bind.text()) : bind).toList();
         return GpuHudFixtures.with(defaults, Map.of("binds", binds));
+    }
+
+    /** The fullscreen switch takes its keys ahead of the game's bindings, so no default bind on any platform uses one. */
+    @Test
+    void noDefaultBindUsesAFullscreenKey() {
+        int[] masks = { InputEvent.SHIFT_DOWN_MASK, InputEvent.CTRL_DOWN_MASK, InputEvent.ALT_DOWN_MASK,
+              InputEvent.META_DOWN_MASK };
+        for (boolean mac : new boolean[] { false, true }) {
+            for (int key = 0; key <= Keys.MAX_KEYCODE; key++) {
+                for (int combination = 0; combination < 1 << masks.length; combination++) {
+                    int modifiers = 0;
+                    for (int bit = 0; bit < masks.length; bit++) {
+                        if ((combination & 1 << bit) != 0) { modifiers |= masks[bit]; }
+                    }
+                    if (!GpuBoardKeys.isFullscreenSwitch(key, modifiers, mac)) { continue; }
+                    for (KeyCommandBind bind : KeyCommandBind.values()) {
+                        assertFalse(KeyCommandBind.matches(bind.keyDefault, bind.modifiersDefault,
+                              GpuBoardKeys.awtKey(key, true), modifiers), bind.cmd + " uses a fullscreen key");
+                    }
+                }
+            }
+        }
     }
 }

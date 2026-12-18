@@ -7,6 +7,10 @@ import com.badlogic.gdx.math.MathUtils;
 
 /** Presentation-only battle-clock scale, approaching a ranged death's scheduled start. */
 final class UnitSlowMotion {
+    /** Slow motion as a shot that hits comes in, just before its impact. */
+    static final boolean BULLET_TIME = false;
+    /** Slow the lead-in to a ranged death; infantry dies with its last trooper. */
+    static final boolean DRAMATIC_DEATH = true;
     /** Final .36 seconds at normal playback, stretched to about one real second by the easing curve. */
     static final float DEATH_LEAD_SECONDS = .18f;
     static final float DEATH_RATE = .1f;
@@ -16,7 +20,7 @@ final class UnitSlowMotion {
     static float scale(List<UnitAttack> attacks, boolean dramaticDeath) {
         float approach = 1, bulletRate = 1;
         for (var attack : attacks) {
-            if (GpuBattleView.BULLET_TIME && attack.landing(BULLET_TIME_LEAD_SECONDS)) { bulletRate = BULLET_TIME_RATE; }
+            if (BULLET_TIME && attack.landing(BULLET_TIME_LEAD_SECONDS)) { bulletRate = BULLET_TIME_RATE; }
             if (!dramaticDeath || !attack.death() || attack.seconds >= 0 || attack.event.result().crewLoss()
                   || attack.cause == null || !attack.cause.shot()) { continue; }
             float remaining = -attack.seconds / DEATH_LEAD_SECONDS;

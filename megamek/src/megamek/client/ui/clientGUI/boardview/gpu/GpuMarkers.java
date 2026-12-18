@@ -9,6 +9,7 @@ import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -470,6 +471,57 @@ final class GpuMarkers implements Disposable {
         labels.draw(batch, camera, layoutScale, occupied, tagOpacity);
     }
 
+    static Rectangle spreadAnnotation(Rectangle preferred, List<Rectangle> occupied,
+          float viewportWidth, float viewportHeight, float gap) {
+        float maxX = Math.max(0, viewportWidth - preferred.width);
+        float maxY = Math.max(0, viewportHeight - preferred.height);
+        Rectangle origin = new Rectangle(MathUtils.clamp(preferred.x, 0, maxX),
+              MathUtils.clamp(preferred.y, 0, maxY), preferred.width, preferred.height);
+        // Most labels already fit. Only search the other columns if the preferred position is occupied.
+        boolean free = true;
+        for (Rectangle bounds : occupied) {
+            if (origin.x + origin.width + gap > bounds.x && origin.x < bounds.x + bounds.width + gap
+                  && origin.y + origin.height + gap > bounds.y && origin.y < bounds.y + bounds.height + gap) {
+                free = false;
+                break;
+            }
+        }
+        if (free) { return origin; }
+        Rectangle result = new Rectangle(origin);
+        float nearest = Float.POSITIVE_INFINITY;
+        List<Float> columns = new ArrayList<>(List.of(origin.x, 0f, maxX));
+        for (Rectangle bounds : occupied) {
+            columns.add(MathUtils.clamp(bounds.x - gap - origin.width, 0, maxX));
+            columns.add(MathUtils.clamp(bounds.x + bounds.width + gap, 0, maxX));
+        }
+        var sorted = occupied.stream().sorted(Comparator.comparingDouble(bounds -> bounds.y)).toList();
+        for (float left : columns) {
+            float dx = left - origin.x;
+            if (dx * dx >= nearest) { continue; }
+            float bottom = 0;
+            for (int index = 0; index <= sorted.size(); index++) {
+                Rectangle obstacle = index < sorted.size() ? sorted.get(index) : null;
+                if (obstacle != null && (left + origin.width + gap <= obstacle.x
+                      || left >= obstacle.x + obstacle.width + gap)) {
+                    continue;
+                }
+                float top = obstacle == null ? maxY : Math.min(maxY, obstacle.y - gap - origin.height);
+                if (bottom <= top) {
+                    float candidateY = MathUtils.clamp(origin.y, bottom, top);
+                    float distance = dx * dx + (candidateY - origin.y) * (candidateY - origin.y);
+                    if (distance < nearest) {
+                        nearest = distance;
+                        result.set(left, candidateY, result.width, result.height);
+                    }
+                }
+                if (obstacle != null) {
+                    bottom = Math.max(bottom, obstacle.y + obstacle.height + gap);
+                }
+            }
+        }
+        return result;
+    }
+
     /** Both renderers place the text and its collision bounds from the posed marker geometry. */
     static final class Labels implements Disposable {
         private record Symbol(BoardMarker marker, ModelInstance pose, float size) { }
@@ -581,7 +633,7 @@ final class GpuMarkers implements Disposable {
             float scale = Math.min(tag ? layoutScale / 2 : layoutScale, camera.viewportWidth / region.getRegionWidth());
             float width = region.getRegionWidth() * scale;
             float height = region.getRegionHeight() * scale;
-            Rectangle bounds = GpuBattleView.spreadAnnotation(new Rectangle(point.x - width / 2,
+            Rectangle bounds = spreadAnnotation(new Rectangle(point.x - width / 2,
                   tag ? point.y - height - 2 * layoutScale : point.y + 3 * layoutScale, width, height), occupied,
                   camera.viewportWidth, camera.viewportHeight, 2 * layoutScale);
             occupied.add(bounds);

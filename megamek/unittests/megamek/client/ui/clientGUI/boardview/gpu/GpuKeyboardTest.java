@@ -240,16 +240,16 @@ class GpuKeyboardTest {
     void everyDefaultBindingHasADesktopKeyMappingIncludingKeypadNavigation() {
         Set<Integer> mapped = new HashSet<>();
         for (int key = 0; key <= Keys.MAX_KEYCODE; key++) {
-            mapped.add(GpuBattleView.awtKey(key, true));
-            mapped.add(GpuBattleView.awtKey(key, false));
+            mapped.add(GpuBoardKeys.awtKey(key, true));
+            mapped.add(GpuBoardKeys.awtKey(key, false));
         }
         for (KeyCommandBind bind : KeyCommandBind.values()) {
             assertTrue(mapped.contains(bind.keyDefault), "No desktop key can invoke " + bind.cmd);
         }
-        assertEquals(KeyEvent.VK_KP_UP, GpuBattleView.awtKey(Keys.NUMPAD_8, false));
-        assertEquals(KeyEvent.VK_NUMPAD8, GpuBattleView.awtKey(Keys.NUMPAD_8, true));
-        assertEquals(KeyEvent.VK_QUOTE, GpuBattleView.awtKey(Keys.APOSTROPHE, true));
-        assertEquals(KeyEvent.VK_F24, GpuBattleView.awtKey(Keys.F24, true));
+        assertEquals(KeyEvent.VK_KP_UP, GpuBoardKeys.awtKey(Keys.NUMPAD_8, false));
+        assertEquals(KeyEvent.VK_NUMPAD8, GpuBoardKeys.awtKey(Keys.NUMPAD_8, true));
+        assertEquals(KeyEvent.VK_QUOTE, GpuBoardKeys.awtKey(Keys.APOSTROPHE, true));
+        assertEquals(KeyEvent.VK_F24, GpuBoardKeys.awtKey(Keys.F24, true));
     }
 
     private void press(KeyCommandBind bind) throws Exception {

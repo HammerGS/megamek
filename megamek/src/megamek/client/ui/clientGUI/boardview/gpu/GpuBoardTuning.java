@@ -225,7 +225,7 @@ final class GpuBoardTuning {
         cameraRows = rows;
         rows.top().defaults().pad(0, 3, 0, 3);
         dramaticDeath = checkbox(skin, Messages.getString("GpuBoard.dramaticDeath"), "camera-dramatic-death");
-        dramaticDeath.setChecked(GpuBattleView.DRAMATIC_DEATH);
+        dramaticDeath.setChecked(UnitSlowMotion.DRAMATIC_DEATH);
         descriptions.put(dramaticDeath, Messages.getString("GpuBoard.dramaticDeathHelp"));
         firstPerson = checkbox(skin, "Free Flight", "tuning-free-flight");
         descriptions.put(firstPerson, "Fly freely: WASD moves, Q/E lowers/raises, Shift speeds up, "
@@ -986,7 +986,7 @@ final class GpuBoardTuning {
      * anti-aliasing choices saved preferences, not board values, so a reset leaves them alone.
      */
     private void restoreDefaults() {
-        dramaticDeath.setChecked(GpuBattleView.DRAMATIC_DEATH);
+        dramaticDeath.setChecked(UnitSlowMotion.DRAMATIC_DEATH);
         camera.setReturnAfterPlayback(true);
         syncing = true;
         firstPerson.setChecked(false);

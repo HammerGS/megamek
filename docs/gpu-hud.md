@@ -378,7 +378,7 @@ it damages (decals, route markers and building models stay).
    pending, the scrim takes every press.
 2. A press on the board calls `GpuHud.boardPress()`, which ends a keyboard focus and closes the context menu. Right
    drags pan and middle drags orbit; Shift held at the press swaps the two. A drag starts past 6 pixels times the layout scale. A left drag moves nothing and cancels its
-   click. A middle drag on the minimap's map orbits the camera as well, by the same `GpuBattleView.ORBIT_DEGREES` per
+   click. A middle drag on the minimap's map orbits the camera as well, by the same `BoardCameraControls.ORBIT_DEGREES` per
    unit. An orbit (in free flight a look) hides the
    cursor and wraps it inside the window (`UiCursorCapture`), so the screen's edge
    never stops it: the board's hides at the drag's start, so a click keeps the cursor, the minimap's at the press. The
@@ -593,7 +593,7 @@ Two board-space components are world meshes that `GpuBattleView` draws:
 - `GpuFireControl`: range walls of the displayed weapon, the firing lines and the flat range labels
   ([attack controls](gpu-attack-controls.md)). During the local weapon declaration the actor's lines are the HUD's
   traces instead; every other line is drawn in its attacker's side colour. Lines hide while an attack plays
-  (`GpuBattleView.HIDE_TARGET_ARROWS_DURING_ATTACKS`).
+  (`BoardFiringGeometry.HIDE_TARGET_ARROWS_DURING_ATTACKS`).
 
 **Region markings** The displayed weapon's range brackets are `GpuFireControl`'s continuous walls along the brackets'
 contours (`BoardFiringGeometry`) with the camera-facing S/M/L letters. 
