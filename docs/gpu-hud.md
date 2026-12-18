@@ -693,7 +693,7 @@ Forwarded to MegaMek on purpose, among others: `NEXT_UNIT`/`PREV_UNIT` (Tab, Shi
 cycling binds, `FIRE`, `PHYS_PUNCH`, `PHYS_KICK` and `PHYS_PUSH` (they declare at once, because the native window
 skips the "To hit" question), `MINIMAP` and `PLANETARY_CONDITIONS` (menu accelerators that toggle the preferences
 the minimap and the conditions card follow), and in TARGETING and OFFBOARD the targeting display's own binds.
-`GpuHudRoutingSmokeTest` presses every default bind in 14 phase and turn scenarios and checks that exactly one
+`GpuHudInputTest` presses every default bind in 14 phase and turn scenarios and checks that exactly one
 handler runs.
 
 ## 5. The Tactical View
@@ -980,7 +980,7 @@ Only a hovered control creates its text widget. OpenGL uses a wrapping label.
 
 Rules (checkstyle enforces the first):
 - `config/checkstyle/import-control.xml` lists the permitted toolkit imports, including design tokens, font selections
-  and window metrics. Keep AWT out of the toolkit. Only the test harness `UiTestStage` may open a desktop
+  and window metrics. Keep AWT out of the toolkit. Only the OpenGL test harness `GlUiTestStage` may open a desktop
   window. Checkstyle also rejects references to Scene2D and libGDX's bitmap font and glyph layout classes.
 - Toolkit classes are `public final` (except `UiButton`), use no battle vocabulary, hold no static GL object, and take
   every user text from the caller. Tokens are read-only: derive colours with `UiTheme.alpha` or `tint`.
@@ -1029,9 +1029,9 @@ the size), merged into the same font. Icons are Material Symbols Rounded glyphs 
    `theme.font(...)`; a name the toolkit owns throws.
 8. `dispose()`: `stage.dispose()`, then `theme.dispose()`, which frees every texture, glyph page, font and generator.
    Never share a theme between two applications.
-9. Test with `UiTestStage.run(...)` (a hidden 1920 x 1080 window with a theme from `data/fonts`, which fails when a
-   texture outlives the test or a label shows a missing message key), `UiTestStage.place`, `capture` and `compare`,
-   as `UiGallerySmokeTest` does.
+9. Test with `UiTestStage.run(ui -> ...)` (a 1920 x 1080 window without a renderer and a theme from `data/fonts`; the
+   run fails when a texture page outlives it or a label shows a missing message key) and its helpers `place`,
+   `click`, `move`, `bounds`, `shown`, `texts` and `settle`, as `UiKitInputTest` does.
 
 ## 9. Swing in GPU mode
 
@@ -1079,9 +1079,9 @@ stage input dispatch needs no extra picker-specific handler. Continue acting/dra
 viewport on resize; the picker sizes itself in stage units. The battle HUD preserves existing game-dialog key
 bindings, and an incoming game prompt leaves the higher picker's focused field intact.
 
-Coverage: `FileDialogPathsTest`, `GpuEditorFilesTest`, `UiFileDialogSmokeTest`, and `GpuFileDialogSmokeTest` cover
-filesystem/path handling, document preservation and stale replies, rendering/focus/resize/fullscreen, and the two
-real HUD integrations. `GpuHudInputTest` and `GpuChatToastModalSmokeTest` check game-dialog key routing and focus,
+Coverage: `FileDialogPathsTest`, `GpuEditorFilesTest`, `UiFileDialogTest`, and `GpuFileDialogSmokeTest` cover
+filesystem/path handling, document preservation and stale replies, navigation/focus/resize, and the two
+real HUD integrations. `GpuHudInputTest` and `GpuChatModalTest` check game-dialog key routing and focus,
 including a prompt arriving underneath another modal. Desktop execution is verified on Windows only; Linux and
 macOS runs remain required for platform verification. The Windows run skips symlink creation when the account lacks
 that privilege.
@@ -1199,8 +1199,7 @@ A developer and tester tool, to be removed before release.
 2. In `GpuHud`, delete the tuning block (its comment says so) and the `tuningModel` constructor parameter, and drop
    the argument in `GpuBattleView.createBoard`.
 3. Delete `GpuHudState.Dialog.TUNING` and the `GpuBoard.hud.tuning.*` message keys.
-4. Remove the panel steps from the tests that click `tuning-button` or measure it: GpuHudLayoutSmokeTest
-   and GpuHudRoutingSmokeTest.
+4. Remove the panel steps from the tests that click `tuning-button` or measure it.
 5. Keep `GpuBoardTuning`: the board reads its values, and the Wireframe utility and Free Flight switch its camera
    rows. Its `cameraRows()`, `boardRows()`, `atmosphereRows()`, `terrainRows()` and footer buttons also serve
    `GpuBoardTestUi.tuning`, which many smoke tests use. Keep `UiKit.checkbox` too: `GpuModalDialog` uses it.
@@ -1220,12 +1219,20 @@ checkout. `test` excludes `@Tag("on-demand")`, runs `checkstyleMain` first and s
 # One class or method
 .\gradlew.bat :megamek:test --tests "*GpuHudInputTest"
 # Smoke tests (on-demand; need desktop OpenGL; write PNGs to megamek/build/gpu-board-review)
-.\gradlew.bat :megamek:gpuBoardSmoke --tests "*GpuHudRoutingSmokeTest"
+.\gradlew.bat :megamek:gpuBoardSmoke --tests "*GpuHudParitySmokeTest"
 .\gradlew.bat :megamek:gpuBoardSmoke
 # Checkstyle, as CI runs it
 .\gradlew.bat :megamek:checkstyleMain :megamek:checkstyleTest
 ```
 
+- The HUD, lobby and toolkit tests are ordinary unit tests in `test`. `UiTestStage.run(ui -> ...)` (toolkit and
+  lobby views) and `GpuHudTestStage.run(hud -> ...)` (battle HUD components; `GpuHudTestStage.Window` for a test
+  that builds a whole `GpuHud` before each method) give a test a window without a renderer (`TestWindow`,
+  `TestBatch`), 1920 x 1080 at one stage unit a pixel, with the theme, kit and stage. `draw()` is one frame: the
+  stage acts and walks its widgets without drawing, and the run fails when a label shows a missing message key
+  (`!key!`) or a texture page made during the run is not disposed. These tests need no GPU, write no screenshots
+  and read no pixels; they check input routing, the commands a control posts, selection and filter rules, and
+  layout invariants (inside the window, no overlap, lists scroll).
 - `gpuBoardSmoke` runs the on-demand tests named `megamek.client.ui.clientGUI.boardview.gpu.*SmokeTest` and
   `megamek.client.ui.gdx.*SmokeTest`, and always reruns. Most open hidden windows; `GpuBoardWindowSmokeTest` opens
   the real, maximised native window.
@@ -1235,20 +1242,20 @@ checkout. `test` excludes `@Tag("on-demand")`, runs `checkstyleMain` first and s
 - Screenshots go to `megamek/build/gpu-board-review` (system property `megamek.gpu.screenshots`). Side-by-side
   comparisons with the hud-v3 screenshots read the folder named by `megamek.gpu.hudMock` (default
   `../../megamek_temp/docs/design/claude-ui-concepts/hud-v3`, relative to `megamek`) and are skipped without it.
-- Every capture through `UiTestStage` or `GpuHudTestStage` fails when a label shows a missing message key
-  (`!key!`).
+- The OpenGL smoke tests of the HUD that remain use `GlUiTestStage` and `GlHudTestStage`, whose `capture` fails when
+  a label shows a missing message key; both go with the last of those tests.
 - Lit 3D scenes take a random time of day per board source, so their screenshots differ from run to run.
 
 | Area | Tests |
 | --- | --- |
-| Routing and keys | `GpuHudInputTest` (dispatch, Esc chain, focus rule, held units, click routing; no GL), `GpuHudRoutingSmokeTest` (real `BoardInput` and `GpuHud`: every default bind in 14 scenarios, clicks and drags, text fields, dialogs before the first board), `GpuKeyboardSmokeTest`, `ClientGUIHotKeyTest` |
-| Modal bridge and Swing cut | `GpuModalBridgeTest`, `GpuDialogRoutingTest`, `GpuListPromptBridgeTest`, `GpuChatToastModalSmokeTest`, `GpuSwingCutTest`, `GpuSwingCutSmokeTest` (a scripted round with real Swing windows under the native window), `GpuVictoryHexFormTest`, `GpuStoryDialogTest`, `GpuHexPickTest` (the bot orders' hex pick), `GpuTurretFacingRoutingTest`, `GpuSwingDialogGateTest` (every prompt opener with the window presented and on the Legacy 2D client; the allowlist) |
+| Routing and keys | `GpuHudInputTest` (dispatch, Esc chain, focus rule, held units, click routing, every default bind in 14 scenarios, text fields), `GpuBoardKeysTest`, `ClientGUIHotKeyTest` |
+| Modal bridge and Swing cut | `GpuModalBridgeTest`, `GpuDialogRoutingTest`, `GpuListPromptBridgeTest`, `GpuChatModalTest` (dialogs also before the first board), `GpuSwingCutTest`, `GpuSwingCutSmokeTest` (a scripted round with real Swing windows under the native window), `GpuVictoryHexFormTest`, `GpuStoryDialogTest`, `GpuHexPickTest` (the bot orders' hex pick), `GpuTurretFacingRoutingTest`, `GpuSwingDialogGateTest` (every prompt opener with the window presented and on the Legacy 2D client; the allowlist) |
 | Live view | `GpuLiveBoardSpaceSmokeTest` (board labels, overlay, traces, minimap, 100 v 100), `GpuHudParitySmokeTest` (the live view of a real battle beside each of the 16 hud-v3 shots: every anchored panel within 2 units of the mock's frame; `parity-NN-sbs.png`) |
-| Layout and coverage | `GpuHudLayoutSmokeTest` (900 x 600, 1280 x 720, 1920 x 1080), `GpuMenuCoverageSmokeTest` (every menu item and every phase command of real phase displays reachable) |
+| Layout and coverage | `GpuHudLayoutTest` (900 x 600, 1280 x 720, 1920 x 1080), `GpuMenuCoverageTest` (every menu item and every phase command of real phase displays reachable) |
 | Board overlay | `GpuBoardOverlaySmokeTest` (beside the mock's shots; envelopes, route, hover preview, ghost, rebuilds) |
 | Services | `GpuHudServicesTest`, `GpuMovePlanTest`, `GpuFireOrdersTest`, `GpuFireDraftsTest`, `GpuOffBoardTargetsTest` (the off-board target rules pinned; the dock's command sends the same attack; the native choice and its Esc), `GpuPhysicalOptionsTest`, `GpuUnitRecordTest`, `GpuFirePreviewTest`, `GpuLosResultTest`, `GpuHudMessagesTest`, `GpuChatRoundLinesTest`, `GpuBattleStatusTest`, `GpuReportLogTest`, `GpuPlaybackHistoryTest`, `GpuBotCommandsTest` |
-| Components | one smoke test per component, e.g. `GpuPhaseHeaderSmokeTest`, `GpuForcesPanelSmokeTest`, `GpuCommandDockSmokeTest`, `GpuWeaponsPanelSmokeTest`, `GpuTargetCardsSmokeTest`, `GpuLogPanelSmokeTest`; `GpuCardPlacementTest`, `GpuContextMenuTest` |
-| Toolkit and skin | `UiGallerySmokeTest`, `UiListSmokeTest`, `UiTreeSmokeTest`, `DisplayScaleTest`, `GpuHudSkinSmokeTest`, `GpuPaperdollsTest`, `GpuPaperdollSmokeTest` |
+| Components | a unit test per component or group of components, e.g. `GpuPhaseHeaderTest`, `GpuForcesViewsTest`, `GpuCommandDockTest`, `GpuWeaponsPanelTest`, `GpuTargetCardsTest`, `GpuLogPanelTest`, `GpuToastsTest`; `GpuCardPlacementTest`, `GpuContextMenuTest` |
+| Toolkit and skin | `UiGallerySmokeTest`, `UiKitInputTest`, `UiListTest`, `UiTreeTest`, `DisplayScaleTest`, `GpuBoardSkinTest`, `GpuPaperdollsTest` |
 
 ## 12. Known limits
 

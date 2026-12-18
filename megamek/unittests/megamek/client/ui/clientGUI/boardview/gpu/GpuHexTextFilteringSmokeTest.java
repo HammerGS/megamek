@@ -17,7 +17,7 @@ import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.GdxTexture;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.gdx.GlUiTestStage;
 import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.UiFont;
@@ -35,7 +35,7 @@ class GpuHexTextFilteringSmokeTest {
     void angledLabelsKeepTheirCoverageAndIncrementalGlyphMipmaps() {
         var configuration = GpuBoardWindow.configuration(false);
         configuration.setWindowedMode(WIDTH, HEIGHT);
-        UiTestStage.onGl(configuration, () -> {
+        GlUiTestStage.onGl(configuration, () -> {
             GpuBoardSkin skin = new GpuBoardSkin();
             GdxBatch batch = new GdxBatch();
             try {
@@ -201,7 +201,7 @@ class GpuHexTextFilteringSmokeTest {
     }
 
     private static void capture(String name, Pixmap pixels) {
-        assertTrue(UiTestStage.OUTPUT.isDirectory() || UiTestStage.OUTPUT.mkdirs());
-        PixmapIO.writePNG(new FileHandle(new File(UiTestStage.OUTPUT, name + ".png")), pixels, -1, true);
+        assertTrue(GlUiTestStage.OUTPUT.isDirectory() || GlUiTestStage.OUTPUT.mkdirs());
+        PixmapIO.writePNG(new FileHandle(new File(GlUiTestStage.OUTPUT, name + ".png")), pixels, -1, true);
     }
 }

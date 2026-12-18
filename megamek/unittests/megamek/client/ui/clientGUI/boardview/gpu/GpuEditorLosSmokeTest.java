@@ -15,6 +15,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Vector2;
@@ -55,8 +56,8 @@ class GpuEditorLosSmokeTest {
                         click(view, from, false, Buttons.RIGHT);
                         settle(view, source);
                         var menu = GpuBoardTestUi.stage().getRoot().findActor("map-context-menu");
-                        assertTrue(GpuBoardTestUi.shown(menu));
-                        assertFalse(GpuBoardTestUi.texts(menu).contains("Top view"));
+                        assertTrue(UiTestStage.shown(menu));
+                        assertFalse(UiTestStage.texts(menu).contains("Top view"));
                         for (String mode : java.util.List.of("select", "paint", "erase")) {
                             assertNotNull(GpuBoardTestUi.stage().getRoot().findActor("editor-context-" + mode));
                         }
@@ -74,9 +75,9 @@ class GpuEditorLosSmokeTest {
                         assertEquals(5, result.distance());
                         assertEquals(result.ruler(), source.takeFrame().scene().tactical().ruler());
                         assertEquals(revision, source.editorState().revision(), "Measuring must not invoke the paint tool");
-                        assertTrue(GpuBoardTestUi.shown(GpuBoardTestUi.stage().getRoot().findActor("los-panel")));
+                        assertTrue(UiTestStage.shown(GpuBoardTestUi.stage().getRoot().findActor("los-panel")));
                         GpuBoardTestUi.click("los-start-height-caption"); settle(view, source);
-                        assertTrue(GpuBoardTestUi.shown(GpuBoardTestUi.stage().getRoot().findActor("los-start-height-popup")));
+                        assertTrue(UiTestStage.shown(GpuBoardTestUi.stage().getRoot().findActor("los-start-height-popup")));
                         Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE); settle(view, source);
                         assertTrue(source.takeFrame().panels().los().open(), "Escape dismisses the slider first");
                         GpuBoardTestUi.click("los-start-lock"); settle(view, source);
@@ -94,7 +95,7 @@ class GpuEditorLosSmokeTest {
                         GpuBoardTestUi.click("los-close"); settle(view, source);
                         click(view, from, false, Buttons.RIGHT); settle(view, source);
                         GpuBoardTestUi.click("editor-context-settings"); settle(view, source);
-                        assertTrue(GpuBoardTestUi.shown(GpuBoardTestUi.stage().getRoot().findActor("editor-settings")));
+                        assertTrue(UiTestStage.shown(GpuBoardTestUi.stage().getRoot().findActor("editor-settings")));
                         Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE); settle(view, source);
                         click(view, from, false); settle(view, source);
                         assertTrue(source.editorState().revision() > revision, "A normal click resumes painting");

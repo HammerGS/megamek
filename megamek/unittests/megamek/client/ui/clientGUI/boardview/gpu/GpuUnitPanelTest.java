@@ -18,13 +18,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
 
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
@@ -33,13 +31,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Files;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Graphics;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.ClientGUI;
@@ -50,7 +41,6 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
-import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Color;
@@ -62,6 +52,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.NinePatchDrawable;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.Vector2;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
@@ -78,7 +69,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The unit panel in the real HUD (unit panel design 14 U3), without a GL context, over records the board source
+ * The unit panel in the real HUD (unit panel design 14 U3) over records the board source
  * captured from real units: the sheet's slot at the three reference stages, the alert strip, the Atlas AS7-K's and the
  * Centurion CN11-OD's critical tables, the dolls of the card and the ARMOR tab, shields, the Esc chain and the blink
  * memory across units.
@@ -86,12 +77,7 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(180)
 class GpuUnitPanelTest {
     private static GpuUnitPanelFixture fixture;
-    private Application application;
-    private Files files;
-    private Graphics graphics;
-    private GL20 gl;
-    private GL20 gl20;
-    private Input input;
+    private GpuHudTestStage.Window window;
     private final GpuBoardSource source = mock(GpuBoardSource.class);
     private final GpuUnitRecord records = mock(GpuUnitRecord.class);
     private final GpuFireOrders orders = mock(GpuFireOrders.class);
@@ -113,35 +99,17 @@ class GpuUnitPanelTest {
 
     @BeforeEach
     void createHud() {
-        application = Gdx.app;
-        files = Gdx.files;
-        graphics = Gdx.graphics;
-        gl = Gdx.gl;
-        gl20 = Gdx.gl20;
-        input = Gdx.input;
-        // As GpuHudInputTest: The stage reads these statics and the HUD skin bakes its fonts against the mocked GL.
-        Gdx.app = mock(Application.class);
-        // The stage fires the mouse's enter and exit events in act() on a desktop only.
-        when(Gdx.app.getType()).thenReturn(Application.ApplicationType.Desktop);
-        Gdx.files = mock(Files.class);
-        // The HUD skin reads its enemy icon from the classpath.
-        when(Gdx.files.classpath(anyString())).thenAnswer(call -> new Lwjgl3Files().classpath(call.getArgument(0)));
-        Gdx.graphics = mock(Graphics.class, withSettings().stubOnly());
-        Gdx.gl = mock(GL20.class);
-        AtomicInteger textures = new AtomicInteger();
-        when(Gdx.gl.glGenTexture()).thenAnswer(call -> textures.incrementAndGet());
-        Gdx.gl20 = Gdx.gl;
-        Gdx.input = mock(Input.class);
+        window = new GpuHudTestStage.Window();
         when(source.record()).thenReturn(records);
         when(source.fire()).thenReturn(orders);
         theme = new GpuBoardSkin();
-        hud = new GpuHud(source, theme.skin, mock(Batch.class), new BoardCamera(), mock(GpuBoardTuning.class),
+        hud = new GpuHud(source, theme.skin, new TestBatch(window.host), new BoardCamera(), mock(GpuBoardTuning.class),
               new GpuPlaybackHistory(new UnitPlayback()));
         hud.resize(1920, 1080, 1.08f);
     }
 
     @AfterEach
-    void restoreGdx() {
+    void closeHud() {
         try {
             if (hud != null) {
                 hud.dispose();
@@ -150,12 +118,7 @@ class GpuUnitPanelTest {
                 theme.dispose();
             }
         } finally {
-            Gdx.app = application;
-            Gdx.files = files;
-            Gdx.graphics = graphics;
-            Gdx.gl = gl;
-            Gdx.gl20 = gl20;
-            Gdx.input = input;
+            window.close();
         }
     }
 
@@ -349,6 +312,21 @@ class GpuUnitPanelTest {
         assertFalse(hud.state.recordOpen);
     }
 
+    /** The card's Unit record opens the sheet, a tab's click shows that tab and the sheet's close button closes it. */
+    @Test
+    void theCardsUnitRecordOpensTheSheetATabsClickSwitchesItAndItsCloseButtonClosesIt() throws Exception {
+        show(ATLAS, SheetTab.SYSTEMS, false, GamePhase.FIRING);
+        click(find("unit-card-record"));
+        update(ATLAS, GamePhase.FIRING);
+        assertTrue(visible(find("record-sheet")), "the card's button opens the sheet");
+        click(find("record-tab-armor"));
+        update(ATLAS, GamePhase.FIRING);
+        assertEquals(SheetTab.ARMOR, hud.state.sheetTab);
+        click(find("record-sheet-close"));
+        update(ATLAS, GamePhase.FIRING);
+        assertFalse(visible(find("record-sheet")), "its close button closes it");
+    }
+
     /** Esc while a weapon row is dragged sends the row home first; the sheet stays, and the next Esc closes it. */
     @Test
     void escapeFirstSendsADraggedWeaponRowHome() throws Exception {
@@ -460,9 +438,9 @@ class GpuUnitPanelTest {
         show(ATLAS, SheetTab.WEAPONS, true, GamePhase.FIRING);
         click(find("record-weapon-0"));
         update(ATLAS, GamePhase.FIRING);
-        when(Gdx.input.isKeyPressed(Keys.ALT_LEFT)).thenReturn(true);
+        window.host.held.add(Keys.ALT_LEFT);
         assertTrue(hud.keyDown(Keys.DOWN, KeyEvent.VK_DOWN, KeyEvent.ALT_DOWN_MASK));
-        when(Gdx.input.isKeyPressed(Keys.ALT_LEFT)).thenReturn(false);
+        window.host.held.remove(Keys.ALT_LEFT);
         verify(records, never()).moveWeapon(anyInt(), anyInt(), anyInt());
         UiTestStage.settle(hud.stage);
         verify(records).moveWeapon(ATLAS, weapons.get(0).eqNum(), 1);

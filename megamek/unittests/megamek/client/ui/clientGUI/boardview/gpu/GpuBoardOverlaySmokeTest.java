@@ -95,7 +95,7 @@ class GpuBoardOverlaySmokeTest {
                 gui.setMoveMASCColor(saved);
             }
         });
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene);
             GpuBoardOverlay overlay = new GpuBoardOverlay();
             List<Pixmap> images = new ArrayList<>();
@@ -159,7 +159,7 @@ class GpuBoardOverlaySmokeTest {
                 return fixture.source.takeFrame().scene();
             });
         }
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene);
             GpuBoardOverlay overlay = new GpuBoardOverlay();
             GpuTextures<BoardScene.Pixels> textures = new GpuTextures<>();
@@ -283,7 +283,7 @@ class GpuBoardOverlaySmokeTest {
             }
             return false;
         }).map(BoardScene.Tile::coords).findFirst().orElseThrow();
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardOverlay overlay = new GpuBoardOverlay();
             try {
                 GpuMovePlan.Snapshot plan = move(ATLAS, List.of(),
@@ -330,7 +330,7 @@ class GpuBoardOverlaySmokeTest {
         GpuHudData routed = new GpuHudData(empty.phase(), empty.move(), empty.fire(), empty.physical(),
               empty.record(), empty.preview(), empty.chat(), empty.toasts(), empty.los(), empty.players(),
               empty.ownRecord(), empty.bots(), List.of(route));
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardOverlay overlay = new GpuBoardOverlay();
             try {
                 var field = GpuBoardOverlay.class.getDeclaredField("botRoutes");
@@ -390,7 +390,7 @@ class GpuBoardOverlaySmokeTest {
                     List.of(aimed, second), List.of(1, 2), false)),
               List.of(new GpuBotOrderMarks.Scoot(0xC04040, scoot, List.of(ATLAS), List.of(from))));
         GpuHudData empty = panels(GpuMovePlan.Snapshot.EMPTY, GpuFireOrders.Snapshot.EMPTY);
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardOverlay overlay = new GpuBoardOverlay();
             try {
                 var field = GpuBoardOverlay.class.getDeclaredField("botRoutes");
@@ -436,7 +436,7 @@ class GpuBoardOverlaySmokeTest {
     @Test
     void movementPreviewRemainsVisibleBehindSceneDepth() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene);
             GpuBoardOverlay overlay = new GpuBoardOverlay();
             List<Pixmap> images = new ArrayList<>();
@@ -487,7 +487,7 @@ class GpuBoardOverlaySmokeTest {
         BoardScene adjacent = scene.withUnits(scene.units().stream().map(unit -> unit.id() == TIMBER_WOLF
               ? moved(unit, unit(scene, ATLAS).location().coords().translated(0)) : unit).toList());
         BoardScene.UnitModel atlasModel = atlasModel();
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene, hud.theme.skin);
             GpuBoardSpaceHarness melee = new GpuBoardSpaceHarness(adjacent, hud.theme.skin);
             GpuBoardOverlay overlay = new GpuBoardOverlay();
@@ -556,7 +556,7 @@ class GpuBoardOverlaySmokeTest {
     @Test
     void routeHoverAndTerrainEdgesFollowTheirOwners() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene);
             GpuBoardOverlay overlay = new GpuBoardOverlay();
             try {
@@ -609,7 +609,7 @@ class GpuBoardOverlaySmokeTest {
     @Test
     void aJumpIsOneArcAndOnlyAPlottedRouteLeavesAGhost() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene, hud.theme.skin);
             GpuBoardOverlay overlay = new GpuBoardOverlay();
             List<Pixmap> images = new ArrayList<>();
@@ -686,7 +686,7 @@ class GpuBoardOverlaySmokeTest {
     @Test
     void aFlightForecastIsDottedUntilATurnOpensAndGatesItsTurns() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene, hud.theme.skin);
             GpuBoardOverlay overlay = new GpuBoardOverlay();
             List<Pixmap> images = new ArrayList<>();
@@ -734,7 +734,7 @@ class GpuBoardOverlaySmokeTest {
     @Test
     void rebuildsOnlyOnChangeAndDisposalFreesEveryMesh() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene);
             try {
                 board.view(false);
@@ -927,7 +927,7 @@ class GpuBoardOverlaySmokeTest {
      * Frames the shot, draws the board with the overlay and the moving unit's ghost (in the Tactical View the meeples
      * on their bases), in GpuBattleView's order, and compares it with the mock.
      */
-    private static void render(GpuHudTestStage hud, GpuBoardSpaceHarness board, GpuBoardOverlay overlay,
+    private static void render(GlHudTestStage hud, GpuBoardSpaceHarness board, GpuBoardOverlay overlay,
           Shot shot, int width, int height) {
         frame(board, shot.tactical(), shot.focus(), shot.hexPixels(), shot.x(), shot.y());
         overlay.update(frame(shot.scene(), shot.status(), shot.panels()), view(shot.tactical(), null, Entity.NONE),
@@ -953,7 +953,7 @@ class GpuBoardOverlaySmokeTest {
         }
     }
 
-    private static Pixmap draw(GpuHudTestStage hud, GpuBoardSpaceHarness board, GpuBoardOverlay overlay,
+    private static Pixmap draw(GlHudTestStage hud, GpuBoardSpaceHarness board, GpuBoardOverlay overlay,
           BoardScene scene, GpuBattleStatus.Snapshot status, GpuHudData panels, Coords hovered, String name) {
         return draw(hud, board, overlay, scene, status, panels, hovered, Entity.NONE, name);
     }
@@ -962,7 +962,7 @@ class GpuBoardOverlaySmokeTest {
      * Draws the board and the overlay of these snapshots (none for a null scene), its marks first where the harness
      * stands the units, and captures the back buffer.
      */
-    private static Pixmap draw(GpuHudTestStage hud, GpuBoardSpaceHarness board, GpuBoardOverlay overlay,
+    private static Pixmap draw(GlHudTestStage hud, GpuBoardSpaceHarness board, GpuBoardOverlay overlay,
           BoardScene scene, GpuBattleStatus.Snapshot status, GpuHudData panels, Coords hovered, int hoveredUnit,
           String name) {
         overlay.update(frame(scene, status, panels), view(board.tactical(), hovered, hoveredUnit), preferences(),
@@ -978,7 +978,7 @@ class GpuBoardOverlaySmokeTest {
      * Draws the board with the overlay of these snapshots as GpuBattleView orders it and, when {@code ghost}, the
      * ghost of the moving unit: of its sprite, or of its meeple in the Tactical View, before the overlay.
      */
-    private static Pixmap drawGhost(GpuHudTestStage hud, GpuBoardSpaceHarness board, GpuBoardOverlay overlay,
+    private static Pixmap drawGhost(GlHudTestStage hud, GpuBoardSpaceHarness board, GpuBoardOverlay overlay,
           GpuBattleStatus.Snapshot status, GpuHudData panels, boolean ghost, String name) {
         overlay.update(frame(board.scene, status, panels), view(board.tactical(), null, Entity.NONE),
               preferences(), state(status));

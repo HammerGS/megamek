@@ -29,6 +29,7 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Keys;
 import megamek.common.Hex;
 import megamek.common.board.Board;
@@ -118,7 +119,7 @@ class GpuBoardPrintSmokeTest {
             GpuBoardTestUi.present(view);
             GpuBoardTestUi.click("utility-menu");
             view.render();
-            assertTrue(GpuBoardTestUi.texts(GpuBoardTestUi.stage().getRoot().findActor("menu-panel"))
+            assertTrue(UiTestStage.texts(GpuBoardTestUi.stage().getRoot().findActor("menu-panel"))
                   .contains(Messages.getString("CommonMenuBar.PrintMenu")), "The native Menu offers Print");
             Gdx.input.getInputProcessor().keyDown(Keys.ESCAPE);
             Gdx.input.getInputProcessor().keyUp(Keys.ESCAPE);

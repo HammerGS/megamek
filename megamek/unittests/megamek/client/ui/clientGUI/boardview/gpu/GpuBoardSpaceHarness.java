@@ -33,7 +33,7 @@ import megamek.common.units.Entity;
  * unit's anchor as the view fills it: the head in 3D, the base ring's north point in the Tactical View. Not drawn: the
  * view's clouds, weather, unit outlines, fire control, GpuTactical overlays, markers other than the contact, animation
  * and hover. The scene is captured on Swing before the window opens; the harness itself lives on the GL thread, inside
- * {@link GpuHudTestStage#run}, whose stage can draw HUD labels over the board.
+ * {@link GlHudTestStage#run}, whose stage can draw HUD labels over the board.
  */
 final class GpuBoardSpaceHarness implements Disposable {
     static final String BOARD = "data/boards/Grasslands BattleMats/32x17 Grasslands A BattleMat.board";

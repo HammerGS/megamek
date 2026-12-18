@@ -48,7 +48,7 @@ class UiGallerySmokeTest {
      */
     @Test
     void charactersNoFaceHasDrawAsTheirLookalike() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             var font = ui.theme.skin.getFont("hud-small");
             for (char[] pair : new char[][] { { '⋯', '…' }, { '⟐', '◈' } }) {
                 var glyph = font.glyph(pair[0]);
@@ -63,7 +63,7 @@ class UiGallerySmokeTest {
 
     @Test
     void everyBaseComponentBesideTheMock() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             UiKit kit = ui.kit;
             addEnemyIcon(ui.theme);
             Table log = place(ui.window, log(kit), 20, 20);
@@ -88,10 +88,10 @@ class UiGallerySmokeTest {
             ui.draw();
             Pixmap gallery = ui.capture("ui-gallery");
             try {
-                UiTestStage.compare("ui-gallery-log", gallery, log, "08-weapon-playback.jpg", 1520, 318);
-                UiTestStage.compare("ui-gallery-utilities", gallery, utilities, "08-weapon-playback.jpg", 1535, 18);
-                UiTestStage.compare("ui-gallery-dock", gallery, dock, "08-weapon-playback.jpg", 670, 885);
-                UiTestStage.compare("ui-gallery-menu", gallery, menu, "13-context-menu.jpg", 784, 193);
+                GlUiTestStage.compare("ui-gallery-log", gallery, log, "08-weapon-playback.jpg", 1520, 318);
+                GlUiTestStage.compare("ui-gallery-utilities", gallery, utilities, "08-weapon-playback.jpg", 1535, 18);
+                GlUiTestStage.compare("ui-gallery-dock", gallery, dock, "08-weapon-playback.jpg", 670, 885);
+                GlUiTestStage.compare("ui-gallery-menu", gallery, menu, "13-context-menu.jpg", 784, 193);
             } finally {
                 gallery.dispose();
             }
@@ -100,7 +100,7 @@ class UiGallerySmokeTest {
 
     @Test
     void buttonsReportClicksWithoutTogglingAndSearchClears() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             UiKit kit = ui.kit;
             UiButton walk = kit.button("hud", null, "Walk", "3 MP");
             AtomicInteger clicks = new AtomicInteger();
@@ -140,7 +140,7 @@ class UiGallerySmokeTest {
 
     @Test
     void aCutCaptionShowsWholeInItsTooltipAndLeadsTheButtonsOwnTip() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             UiKit kit = ui.kit;
             kit.cutTips(ui.stage);
             UiButton cut = kit.button("hud", null, "Engage the nearest enemy unit", null);
@@ -194,7 +194,7 @@ class UiGallerySmokeTest {
 
     @Test
     void checkboxFlipsOnAClickWithOneChangeAndItsViewTicksItWithout() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             UiKit.Checkbox box = ui.kit.checkbox("An option", false);
             AtomicInteger changes = new AtomicInteger();
             box.addListener(changed(changes));
@@ -218,7 +218,7 @@ class UiGallerySmokeTest {
 
     @Test
     void menuKeysSkipDisabledItemsWrapAndEnterChoosesTheHighlight() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             List<String> chosen = new ArrayList<>();
             UiMenuList list = new UiMenuList(ui.kit);
             UiButton first = list.item("First", null, null, false, true, () -> chosen.add("First"));
@@ -266,7 +266,7 @@ class UiGallerySmokeTest {
 
     @Test
     void aHighlightAboveOrBelowTheViewOfAScrollingListComesFullyIntoView() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             UiMenuList list = new UiMenuList(ui.kit);
             List<UiButton> items = new ArrayList<>();
             for (int item = 0; item < 30; item++) {
@@ -299,7 +299,7 @@ class UiGallerySmokeTest {
      */
     @Test
     void aScrollingListHoldsTheWheelOnlyWhileThePointerIsOverIt() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             Table list = new Table();
             List<UiButton> rows = new ArrayList<>();
             for (int item = 0; item < 30; item++) {
@@ -342,7 +342,7 @@ class UiGallerySmokeTest {
      */
     @Test
     void aListInsideAScrollingPaneTakesTheWheelOverItsRows() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             Table list = new Table();
             for (int item = 0; item < 30; item++) {
                 list.add(row(ui.kit, "Row " + item)).growX().row();
@@ -377,7 +377,7 @@ class UiGallerySmokeTest {
 
     @Test
     void dialogPadsItsFrameAndHeaderAndItsCloseButtonRunsTheAction() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             AtomicInteger closed = new AtomicInteger();
             Table dialog = ui.kit.dialog("Controls", closed::incrementAndGet);
             Label body = ui.kit.label("Body", "hud-body", 13, UiTheme.TEXT);
@@ -404,7 +404,7 @@ class UiGallerySmokeTest {
 
     @Test
     void popoverStaysInsideOpensAboveItsAnchorAndClosesOnAPressOutside() {
-        UiTestStage.run(ui -> {
+        GlUiTestStage.run(ui -> {
             float width = ui.window.getWidth();
             float height = ui.window.getHeight();
             UiMenuList list = new UiMenuList(ui.kit);
@@ -710,7 +710,7 @@ class UiGallerySmokeTest {
      * A tooltip's box as the tooltip manager shows it on hover (UiKit.tip: hud-small text on the panel surface,
      * wrapped at 340 units); no smoke test hovers, so the gallery draws the box itself.
      */
-    private static Container<?> tooltip(UiTestStage ui) {
+    private static Container<?> tooltip(GlUiTestStage ui) {
         UiTip tip = ui.kit.tip(new Actor());
         tip.setText("Tooltip text in hud-small on the panel surface; a long text wraps at 340 units, as"
               + " the tooltip manager lays it out.");
@@ -791,7 +791,7 @@ class UiGallerySmokeTest {
     }
 
     /** Draws the list where its scroll goes, without the smooth scroll's frames in between. */
-    private static void showScrolled(UiTestStage ui, ScrollPane scroll) {
+    private static void showScrolled(GlUiTestStage ui, ScrollPane scroll) {
         ui.draw();
         scroll.updateVisualScroll();
         ui.draw();
@@ -814,7 +814,7 @@ class UiGallerySmokeTest {
     }
 
     /** Moves the mouse to a stage point without a button and draws a frame, which fires its enter and exit. */
-    private static void move(UiTestStage ui, Vector2 point) {
+    private static void move(GlUiTestStage ui, Vector2 point) {
         Vector2 screen = ui.stage.stageToScreenCoordinates(point.cpy());
         ui.stage.mouseMoved(Math.round(screen.x), Math.round(screen.y));
         ui.draw();

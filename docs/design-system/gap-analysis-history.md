@@ -404,8 +404,8 @@ The open items below were copied to the gap analysis and are tracked there; this
          new kit piece) over S, M and L bands, a readout tile per band, and an arc diagram (`UiArcDiagram`) of the
          expected damage by firing arc round the unit's sprite, after Swing's radar.
        The narrow slide-over and the keyboard still work (LEFT and RIGHT move through the tabs). Checks:
-       `RequisitionRowTest`, `RequisitionRecordTest` and `RequisitionFactionsTest`. The on-demand
-       `LobbyDossierTabsSmokeTest` clicks the tabs and the switch, and checks that tabs are built lazily, the
+       `RequisitionRowTest`, `RequisitionRecordTest` and `RequisitionFactionsTest`.
+       `LobbyRequisitionViewTest` clicks the tabs and the switch, and checks that tabs are built lazily, the
        debounce, that the tab stays, that the newest load wins, and the keys. The probe's
        `lobby+requisition+pick+tab=<overview|readout|tro|summary|ascard|factions|damage>` clicks through the Stage,
        photographed at 2560x1400 and narrow. Not checked live: the Force Generator's first load on a slow disk
@@ -443,8 +443,8 @@ The open items below were copied to the gap analysis and are tracked there; this
        quirk-exclude mode (a quirk chip switches to must-not-have instead), the equipment table's tech and unit-type
        filtering, and saved searches (since added, below). Kit: `UiRangeInput`, `UiPickList` and the select list's
        type-ahead. Checks: `RequisitionAdvancedSearchTest`, `AdvancedSearchParityTest` (the Swing panels and the lobby
-       model agree on representative criteria), and the on-demand `LobbyAdvancedSearchSmokeTest` and
-       `UiPickListSmokeTest`, which click the real actors. Probe `lobby+requisition+advanced` (`+as`, `+equip`) clicks
+       model agree on representative criteria), and `LobbyRequisitionViewTest` and
+       `UiKitInputTest`, which click the real actors. Probe `lobby+requisition+advanced` (`+as`, `+equip`) clicks
        Filters, Advanced search
        and the walk field through the Stage: 6,533 units, then 2,857 with walk ≥ 5, then 50 with Alpha Strike size 4
        or 481 with one PPC; photographed at 2560x1400 and 1100x800. Not checked live: every control on the Battlefield
@@ -466,7 +466,7 @@ The open items below were copied to the gap analysis and are tracked there; this
        criteria the view has no controls for (those left out above) loads without them and shows a warning icon
        beside Save / Load whose tooltip says so (its room is kept, so nothing moves); replacing the file it came
        from keeps them. Checks: `SavedAdvancedSearchesTest` (with two searches
-       saved by the Swing dialog) and `LobbyAdvancedSearchSmokeTest`'s saved-search walk.
+       saved by the Swing dialog) and `LobbyRequisitionViewTest`'s saved-search walk.
      - L12 ~~Chat fold and kept filters~~. The chat docked under the players gets a header (Chat, a count badge and,
        folded, the latest line cut with an ellipsis) and a fold chevron at the end of the input row, as the
        reference's `ChatDock` (6.5): folded, only the header and the input stay and the players list takes the
@@ -479,8 +479,8 @@ The open items below were copied to the gap analysis and are tracked there; this
        `W:…;B:…;L:…`, `Filters.kept()` and `withKept()`): saved on each user change, restored when Requisition
        opens (levels the game does not offer and unknown names are dropped), cleared by Reset and Clear filters;
        type, canon, record sheet, roles, era, source and the advanced search reset each game. Kit: `UiCountBadge`
-       (`UiKit.countBadge`). Checks: `ChatFoldTest`, `RequisitionCatalogTest` (round trip and bad input), and the
-       on-demand `LobbyFoldAndFiltersSmokeTest`, which clicks the fold and a weight chip. Probe `lobby+chat+fold`
+       (`UiKit.countBadge`). Checks: `ChatFoldTest`, `RequisitionCatalogTest` (round trip and bad input), and
+       `LobbyRequisitionViewTest`, which clicks the fold and a weight chip. Probe `lobby+chat+fold`
        clicks the fold through the Stage, then the player and both bots chat: 2 unread, the own line not counted;
        photographed at 2560x1400 and narrow. Not checked live: the kept filters across a real restart (unit tested
        only).
@@ -513,8 +513,8 @@ The open items below were copied to the gap analysis and are tracked there; this
          Ruler is left out. Still Swing: the loadout file choosers and the start screen's
          briefing camo (`StartBriefingPage`). The Swing dialogs stay for their other users. Checks:
          `CamoCatalogTest`, `CamoChoiceTest`, `PlayerSettingsFormTest`, `LobbyCommandsTest` (a picker answering
-         later), `LobbyPlayerControllerTest`, `LobbyDialogEntryPointsTest`, and the on-demand
-         `LobbyNativeDialogsSmokeTest` (the scrim blocks the lobby, Enter, Escape and Tab; a camo click and OK; a
+         later), `LobbyPlayerControllerTest`, `LobbyDialogEntryPointsTest`, and
+         `LobbyDialogsViewTest` (the scrim blocks the lobby, Enter, Escape and Tab; a camo click and OK; a
          start click, an empty number disabling OK, then OK sending). Probes `lobby+dialog=camo` and
          `lobby+dialog=playersettings` now open these and click through the Stage (a colour camo, then OK: the
          player's and the snapshot's camo change and the swatch shows it; start SE and offset 2, then OK: the game
@@ -546,8 +546,8 @@ The open items below were copied to the gap analysis and are tracked there; this
          lists every unit of the game). The Swing `BotConfigDialog` stays for the start screen, the in-game bot
          settings and MekHQ; its building description now comes from `BotSetupForm.buildingInfo`. Checks:
          `BotSetupFormTest`, `BotTargetPickerTest`, `LobbyPlayerControllerTest` (settings dropped once the bot
-         left), `LobbyDialogEntryPointsTest` (no `BotConfigDialog` or `doAlertDialog` in `GpuLobbyWindow`), and the
-         on-demand `LobbyNativeDialogsSmokeTest` (a stored preset, a slider click, the pirate switch, a typed name,
+         left), `LobbyDialogEntryPointsTest` (no `BotConfigDialog` or `doAlertDialog` in `GpuLobbyWindow`), and
+         `LobbyDialogsViewTest` (a stored preset, a slider click, the pirate switch, a typed name,
          a force tick and a typed hex, a message stacked over the setup, then OK handing all of it back). Probes
          `lobby+dialog=botconfig` and `lobby+dialog=addbot` (with `+targets` for the targets tab) click through
          the Stage: COWARDLY, the pirate switch, bravery to 10, a unit and a hex, then OK; the log shows the
@@ -581,8 +581,8 @@ The open items below were copied to the gap analysis and are tracked there; this
          the Swing dialogs stay for the start screen, the game, MekHQ and MegaMekLab (whose API did not change;
          `GameOptionsDialog` only gains a static `selectGameOptionsFile`). Checks: `PlanetaryConditionsFormTest`,
          `GameOptionsFormTest`, `LobbyPackageToolkitFreeTest`, `LobbyDialogEntryPointsTest` (no
-         `PlanetaryConditionsDialog`/`GameOptionsDialog` in `GpuLobbyWindow`), the Swing panel tests, and the
-         on-demand `LobbyNativeDialogsSmokeTest` (the weather and a vacuum chosen with the pointer and keys, the
+         `PlanetaryConditionsDialog`/`GameOptionsDialog` in `GpuLobbyWindow`), the Swing panel tests, and
+         `LobbyDialogsViewTest` (the weather and a vacuum chosen with the pointer and keys, the
          weather locked, 500 degrees disabling OK, then OK sending; a search, a page click, the double blind check
          box marking Changed, hiding the unofficial rules asking, then OK sending only that option). Probes click
          through the Stage: light two down and weather one down, then OK, and the snapshot's battlefield reads
@@ -628,7 +628,7 @@ The open items below were copied to the gap analysis and are tracked there; this
           several rarities show as wrapping token chips within at most 45% of the row, never over the name; the
           code column is as wide as the widest code, with an `lg` gap.
         Checks: `UiArcDiagramTest`, `UiStepChartTest`, `UiFormRowTest`, `RequisitionRecordTest` (range bands) and
-        `RequisitionFactionsTest` (hidden eras, ratings); the on-demand `LobbyDossierTabsSmokeTest` checks the tiles,
+        `RequisitionFactionsTest` (hidden eras, ratings); `LobbyRequisitionViewTest` checks the tiles,
         the arcs and their band switch, the factions reveal and chips, and the strip's single Add. The probe takes
         `search=<text>` (underscores for spaces) to pick a given unit. Not seen on screen: an era hidden between two
         shown (the units photographed had none), and a capture of the factions reveal mid-way (its data arrives at a
@@ -658,8 +658,8 @@ The open items below were copied to the gap analysis and are tracked there; this
        the Swing vote and appointed dialogs no longer open while the lobby shows. The model is toolkit-free
        (`LobbyGameMaster`, read from the game and the client's running poll into `LobbySnapshot.gameMaster`); the
        window sends `/gm`, `/allowGM`, `/denyGM` and `/cancelGM` (`LobbyCommands`) and refreshes on the client's
-       poll events. Checks: `LobbyGameMasterTest`, `LobbySnapshotTest` (a running vote), `LobbyCommandsTest`; the
-       on-demand `LobbyGameMasterSeatSmokeTest` clicks claim, the card opening by itself with Allow and Deny,
+       poll events. Checks: `LobbyGameMasterTest`, `LobbySnapshotTest` (a running vote), `LobbyCommandsTest`;
+       `LobbyViewActionsTest` clicks claim, the card opening by itself with Allow and Deny,
        Withdraw, Step down, the locked and held faces, and the flash against reduce motion. Live, through the
        stage with the probe's `lobby+gm` (and a windowless second human with `+second`): claiming alone takes the
        seat at once; with the second human, the claim becomes a vote they pass; their own ask opens the card by
@@ -685,7 +685,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          unit hit location log, the goal player count and the GUI name.
        - Token tooltips (`UiKit.tip(actor, true)`) now fit their text and wrap at the style's width, instead of
          always taking that whole width. A lobby that a Swing dialog blocks hides its tooltips.
-       Checks: the on-demand `LobbyTogglesSmokeTest` clicks the top bar's gear. Live, through the stage: the probe's
+       Live, through the stage: the probe's
        `+saveprefs` saves the settings on quit, as quitting MegaMek does; `lobby+dialog=settings` clicks the gear and gets Client
        Settings, centred and modal, with lobby input blocked until it closes.
      - ~~L15 Unit dialogs~~. Unit customization and the C3 network manager are native, as centre views that take
@@ -726,7 +726,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          `C3NetworkBoard` is the toolkit-free model the view draws.
        Checks: `UnitConfigFormTest`, `UnitEquipmentFormTest` (munitions, bombs, an untouched OK keeps a weapon's feed
        and a slave's C3 link, the ECM choice), `UnitAbilitiesFormTest`, `C3NetworkBoardTest` and the moved
-       `C3FormationPlannerTest`; the on-demand `UnitBaySmokeTest` (steppers, the zone grid, Next, OK with bad input,
+       `C3FormationPlannerTest`; `LobbyUnitBayViewTest` (steppers, the zone grid, Next, OK with bad input,
        stances and ability chips clicked through the stage). Live: the probe's
        `lobby+configure` (`+multi`, `+bayrules`, `+bayclick=...`) opens the bay and clicks through it, and an OK after
        Next customizes both units; `lobby+c3+c3plan+c3build` plans a ten-unit force into two lances and builds them
@@ -758,7 +758,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          2D preview and its deployment overlay are gone, as the 3D preview stays; positive advanced fields are
          capped at 999; saving random map settings applies them and closes the dialog. `LobbyDialogEntryPointsTest`
          learned `HelpDialog`, which takes its owner last.
-       Checks: `MapSetupFormTest`, `RandomMapFormTest`; the on-demand `LobbyMapSetupSmokeTest` (a slot and a board
+       Checks: `MapSetupFormTest`, `RandomMapFormTest`; `LobbyMapSetupViewTest` (a slot and a board
        clicked and placed, the map grown, space chosen, a surprise board, random map settings changed and sent, the
        warning's "Don't show again"). Live: the probe's `lobby+mapsetup` and `lobby+randommap`, with
        `+mapclick=...` to click named controls; the log shows the setup after each click and the server's map
@@ -794,7 +794,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          camo picker, the bot facing and role and auto-resolve are native now, and the readout has its Alpha Strike
          and Factions pages and stays live (see below).
        Checks: `VictoryConditionsFormTest`, `RandomArmyFormTest`, `RandomSkillsFormTest`, `RandomNamesFormTest`,
-       `TrainOrderFormTest`, `AssetFormTest` and `LobbyAsksTest`; the on-demand `LobbyDialogsL17SmokeTest` (victory
+       `TrainOrderFormTest`, `AssetFormTest` and `LobbyAsksTest`; `LobbyDialogsViewTest` (victory
        switch and count, roll, keep, discard and add, skills save, readout units, the prompts' suggestion, stepper and
        order buttons). Live: `lobby+victory`, `+randomarmy`, `+skills`, `+names`, `+readout`, `+princesshelp` and
        `+prompt=name`, with `+click=name,name` (see `LobbyToolsProbe`).
@@ -824,8 +824,8 @@ The open items below were copied to the gap analysis and are tracked there; this
        Still Swing: the SBF and Alpha Strike stats dialogs' export and Add Unit's advanced search (through their
        Swing dialogs). Checks: `LobbyFilesTest` (each route's folder, filter and default name, save and load
        round-trips, a cancel, a non-options XML refused, a file that is no loadout, a unit list that fails to load, the
-       sprite's extension); the on-demand
-       `LobbyFileChoosersSmokeTest` (with a fake chooser: the options view's Save and Load round-trip a game option,
+       sprite's extension);
+       `LobbyFileChoosersTest` (with a fake chooser: the options view's Save and Load round-trip a game option,
        the player settings' loadout Save and Load round-trip, a unit list saves and loads back, a cancelled sprite
        export writes nothing). Live, through the real Windows dialog: the probe's `lobby+gameoptions`,
        `+playersettings`, `+savelist`, `+loadlist` and `+sprite` with `+click=options-save` and similar; the log
@@ -843,9 +843,8 @@ The open items below were copied to the gap analysis and are tracked there; this
          mass and tonnage, the BV report's results), and the last column takes a shared width instead of wrapping its
          text (the "rn" at the end of Base Unit BV). Empty report rows are dropped.
        - The unit menu drops View BV Calculation and View Cost Calculation; the unit's View has both as tabs.
-       Checks: `LobbyForcesTest` (the weight text), `LobbyForcesPanelTest` (how many facts a width holds), the
-       on-demand `LobbyTogglesSmokeTest` (cards and compact rows show their ids; a wide compact row shows every
-       fact, a narrow one keeps the skills and drops the tag). Live: `lobby+compact` at 1920 and 1300 wide, and the
+       Checks: `LobbyForcesTest` (the weight text) and `LobbyForcesPanelTest` (how many facts a width holds).
+       Live: `lobby+compact` at 1920 and 1300 wide, and the
        new `lobby+readout=tro`, `=bv` and `=cost` pages for the readouts.
      - ~~Review polish 2~~. From the second live review:
        - Pilot tab: the name and callsign fields are the same length (both random buttons share one width), Random
@@ -862,8 +861,8 @@ The open items below were copied to the gap analysis and are tracked there; this
          width, instead of leaving them silently disabled. Without a board the old grid of buttons stays.
        - Nested cards (the unit bay's sections, the equipment bins and the options cards) use the plain frame; only
          the outer frame has corner ticks.
-       Checks: `UnitConfigFormTest` (the compass thirds, the zone hexes following offset and width), the on-demand
-       `UnitBaySmokeTest` (a click on the picture chooses the zone, the offset steps it in, the hint). Live: `lobby+configure+bayclick=bay-tab-deployment,bay-zone-<id>` and `lobby+c3`.
+       Checks: `UnitConfigFormTest` (the compass thirds, the zone hexes following offset and width),
+       `LobbyUnitBayViewTest` (a click on the picture chooses the zone, the offset steps it in, the hint). Live: `lobby+configure+bayclick=bay-tab-deployment,bay-zone-<id>` and `lobby+c3`.
      - ~~Review polish 3~~. From the third live review:
        - Start screen welcome: the Swing licensing dialog is now `StartWelcome`, a token card that unfolds from a
          line at its centre while the screen behind darkens (`UiDialog.unfold`), then reveals its bands: the
@@ -886,9 +885,9 @@ The open items below were copied to the gap analysis and are tracked there; this
        - Map setup: Preview 3D has a cube icon, and closing the preview returns to map setup instead of the lobby.
          On a 1080-high window the drawer no longer overflows under the command bar: it scrolls, and its board list
          keeps at least four rows.
-       Checks: `RequisitionCatalogTest` (the kept category), `UiArcDiagramTest` (the even gap), the on-demand
-       `StartWelcomeSmokeTest` (unfold timing, the blocked screen, links, checkbox, Enter, Quit and Escape),
-       `UnitBaySmokeTest`, `LobbyMapSetupSmokeTest` and `LobbyDossierTabsSmokeTest`.
+       Checks: `RequisitionCatalogTest` (the kept category), `UiArcDiagramTest` (the even gap),
+       `StartWelcomeTest` (unfold timing, the blocked screen, links, checkbox, Enter, Quit and Escape),
+       `LobbyUnitBayViewTest`, `LobbyMapSetupViewTest` and `LobbyRequisitionViewTest`.
        Live: `main+welcome`, `lobby+readout`, `lobby+c3`, `lobby+mapsetup` and the pilot tab.
      - ~~Random army table browser~~. The random army's table was one select listing all ~8,600 random assignment
        tables. It is now a browser on the dialog's left, beside the hand:
@@ -902,7 +901,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          ("Rolling on", with its path) above the count, Roll and the hand.
        The browsing is the toolkit-free `RatBrowser` in `megamek.client.lobby`, built from the generator's
        `RatTreeNode` tree.
-       Checks: `RatBrowserTest`, plus the on-demand `LobbyDialogsL17SmokeTest`, which opens a folder, picks a
+       Checks: `RatBrowserTest`, plus `LobbyDialogsViewTest`, which opens a folder, picks a
        table, goes back, searches, picks a result and ends the search.
        Live: `lobby+randomarmy`. The probe's click list now takes a `type:text` step that types into the focused
        field.
@@ -910,14 +909,14 @@ The open items below were copied to the gap analysis and are tracked there; this
        could still change the hand, so discarding mid-reroll threw in `RandomArmyForm.reroll()`. They are now
        disabled and ignored while busy. The map setup no longer attaches a new tooltip to Generate on every
        refresh.
-       Checks: `LobbyDialogsL17SmokeTest`, which holds a reroll on the Swing thread and clicks the locked
-       controls, and `LobbyMapSetupSmokeTest`, which refreshes 20 times and counts Generate's listeners.
+       Checks: `LobbyDialogsViewTest`, which holds a reroll on the Swing thread and clicks the locked
+       controls.
      - Drake's review: the Requisition's "For" picker moved from the source row to stand beside Add, with the
        recipient's camo or colour as a swatch. While the Requisition is open, the roster and the picker follow
        each other: clicking your own card or your bot's card makes it the recipient, the recipient's card is
        highlighted, and other players' cards are ignored. "Add a new team" became "Add opponent on a new team",
        because it adds a bot; the server can't hold an empty team, so there is no client-only placeholder.
-       Checks: `LobbyRecipientSmokeTest`. Live: `lobby+requisition+atlas+pick+pickbot` with `MM_LOBBY_BOTS=1`.
+       Checks: `LobbyRequisitionViewTest`. Live: `lobby+requisition+atlas+pick+pickbot` with `MM_LOBBY_BOTS=1`.
      - Illiani's bug, loaded save: after closing a game loaded from the start screen, the start screen took no
        input and couldn't be closed. The save's first phase changes asked their questions (turn sound, GIF
        recording) about a second before the board was presented. They fell back to app-modal Swing dialogs that
@@ -945,7 +944,7 @@ The open items below were copied to the gap analysis and are tracked there; this
            Locked chip and take no change (`GameOptionsForm.lock`). As before, no options are saved as last used.
            Save and load go through the system file dialog.
          - The planetary conditions are the lobby's native dialog.
-       Checks: `GameOptionsFormTest` (locked options), `LobbyNativeDialogsSmokeTest` (the yes/no card's box and
+       Checks: `GameOptionsFormTest` (locked options), `LobbyDialogsViewTest` (the yes/no card's box and
        Escape, a locked option that takes no click) and `GpuDialogRoutingTest`. Live: `briefing+rules`,
        `+conditions` and `+camo` (with `MM_START_SCENARIO` pointing at a scenario that leaves them open), and
        `main+notice`.
@@ -958,7 +957,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          only its children's hits by default, so a press between the labels went nowhere.
        - The camo picker's categories start folded; only the way to the current camo is open.
        Checks: `UiGallerySmokeTest.aListInsideAScrollingPaneTakesTheWheelOverItsRows` and
-       `LobbyTogglesSmokeTest.aRightClickAnywhereOnACardOpensItsMenu`. Live: `briefing+camo`, the wheel over the
+       `LobbyViewActionsTest.aRightClickAnywhereOnACardOpensItsMenu`. Live: `briefing+camo`, the wheel over the
        tree.
      - Drake's map setup round, after #36 (pushed straight to `UI`):
        - The board browser has thumbnail and list views, and each slot has its own rotate, theme and level
@@ -977,7 +976,7 @@ The open items below were copied to the gap analysis and are tracked there; this
        - `LobbyCommands.applyMapSetup` takes `(MapSettings, MapSetup)`. MekHQ doesn't call it; MekHQ and
          MegaMekLab still compile.
        Checks: `MapSettingsTest`, `MapSettingsDataTest`, `MapSetupFormTest`, `LobbyMapSetupControllerTest`,
-       `MinimapTerrainTest` and `LobbyMapSetupSmokeTest`.
+       `MinimapTerrainTest` and `LobbyMapSetupViewTest`.
      - Tester feedback round on `lobby-followups`:
        - Camo chooser (Illiani): the tiles shrink from 104 to 72 px, so a `dialog.lg` dialog shows six columns.
          The grid's height now follows the window (`LobbyNativeDialogs.camoGridHeight`, 240–560 px) instead of a
@@ -991,7 +990,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          weapons, mobile structures, advanced buildings and battlefield support assets
          (`RequisitionCatalog.Category.OTHER`). A test checks that every `UnitType` has a tab.
        Checks: `RequisitionCatalogTest`, `LobbyFilesTest`, `LobbyCommandsTest`,
-       `LobbyTogglesSmokeTest.theGameMenuInTheTopBarSavesTheGame` and `LobbyNativeDialogsSmokeTest`.
+       `LobbyViewActionsTest` and `LobbyDialogsViewTest`.
      - Second tester feedback round on `lobby-followups`:
        - Dialog footers: the buttons are centred on the card, as tokens.md says, while the leading side (a tool
          or check box) stays `xxl` clear of them. A wider leading side, such as the Welcome dialog's "Do not
@@ -1008,9 +1007,8 @@ The open items below were copied to the gap analysis and are tracked there; this
        - Add unit: the Type filter row offers only the types that hold a unit the game's rules allow
          (`RequisitionCatalog.types`, carried in `RequisitionSearch.Result`). A chosen type stays so it can be
          cleared.
-       Checks: `RequisitionCatalogTest.theTypeRowOffersOnlyTypesWithAnAllowedUnit`, `LobbyFilesTest`,
-       `LobbyTogglesSmokeTest` (the game menu saves and loads; a MekHQ lobby only saves) and
-       `LobbyNativeDialogsSmokeTest.theFooterButtonsStayCentredOnTheCardWithAToolBesideThem`.
+       Checks: `RequisitionCatalogTest.theTypeRowOffersOnlyTypesWithAnAllowedUnit`, `LobbyFilesTest` and
+       `LobbyDialogsViewTest` (the game menu saves and loads; a MekHQ lobby only saves).
      - Menu polish on `ui-work`, so the lobby has fewer nested menus and fewer Swing dialogs:
        - Leaving the lobby asks "Save before leaving?" in a native dialog (`LobbyNativeDialogs.saveFirst`)
          instead of the Swing "Save First?" question (`AbstractClientGUI.handleExit`). Save… opens the system
@@ -1128,7 +1126,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          - Checks: `UnitDamageFormTest.theDeploymentReachesTheUnitAndRepairAndRollsLeaveIt` and
            `readOnlyDamageWritesOnlyTheDeployment`, `LobbyAsksTest.readOnlyDamageIsRefusedBySwing`,
            `LobbyUnitMenuTest.theUnitStatusIconLeavesTheDeploySubmenuOut` and
-           `LobbyDamageSmokeTest.underAGameMasterTheDamageShowsAndTheDeploymentEdits`.
+           `LobbyDamageViewTest.aPlayerWhoMayNotEditTheDamageSetsOnlyTheDeployment`.
        - Unit Status and card polish. Each value row is its own Table (`LobbyDamageView.line`), because one Table
          mixing full-width bars with label/control rows squeezed the control column until toggles and hit boxes
          were clipped. Controls now end on one right edge: a label-less `UiChoice` has no trailing gap and a
@@ -1140,27 +1138,27 @@ The open items below were copied to the gap analysis and are tracked there; this
          - Warning chips keep their size in a `UiChipRow` (`UiKit.chipRow`). Those that don't fit fold into "+n",
            instead of squeezing until the icon and text spill out.
          - Checks: `LobbyUnitMenuTest.theRandomizeAndC3IconsLeaveTheirSubmenusOut`,
-           `LobbyUnitCardActionsSmokeTest.theRandomizeIconOffersNameCallsignAndSkills` and
-           `chipsThatDoNotFitFoldIntoACountWhole`, and `LobbyDamageSmokeTest` stepping the round.
-       Checks: `LobbyNativeDialogsSmokeTest.theSaveQuestionBeforeLeavingSavesLeavesOrStays`,
-       `LobbyTogglesSmokeTest.theMenuButtonInTheTopBarOpensTheSystemMenu`,
-       `gameOptionsInTheTopBarOpensTheGameOptionsNamedOrFolded`,
-       `theSystemMenuSavesLoadsOpensTheSettingsAndLeaves` and `aLobbyThatCannotLoadOffersOnlySaving`;
-       `LobbyPlayerCardSmokeTest` (the rail's icons, the team list and the deployment compass, clicked through the
-       stage; another player's card has no controls) and `LobbyRecipientSmokeTest`, whose card click now lands on
-       the name line; `LobbyMapSetupSmokeTest` (Board Editor) and
-       `LobbyBattlefieldTest.generatedRandomAndSurpriseSheetsAreRolled`; `LobbyUnitCardActionsSmokeTest` (the card's
+           `LobbyViewActionsTest.aUnitCardsIconsActOnItsUnitAndItsMenuLeavesThemOut` and
+           `chipsThatDoNotFitFoldIntoACountWhole`, and `LobbyDamageViewTest` stepping the round.
+       Checks: `LobbyDialogsViewTest.theQuestionsAnswerThroughTheirButtonsAndAWarningShowsOnceUntilDismissed` and
+       `theSystemMenuRunsEachItemOnceAndEscapeGoesBackThenResumes`,
+       `LobbyViewActionsTest.theTopBarsButtonsOpenTheMenuAndTheGameOptionsFoldedToo`;
+       `LobbyViewActionsTest` (the rail's icons, the team list and the deployment compass, clicked through the
+       stage; another player's card has no controls) and `LobbyRequisitionViewTest`, whose card click now lands on
+       the name line; `LobbyMapSetupViewTest` (Board Editor) and
+       `LobbyBattlefieldTest.generatedRandomAndSurpriseSheetsAreRolled`; `LobbyViewActionsTest` (the card's
        icons and the submenu's Back, Esc and Left, clicked through the stage);
-       `LobbyNativeDialogsSmokeTest.escapeClosesADialogWhoseTextFieldHasTheFocus` and
-       `theFirstFocusIsTheFirstButtonNotTheTitleBarClose`; `LobbyMapSetupSmokeTest.theRandomMapSettingsKeepTheirSizeAcrossTheTabs`;
+       `LobbyDialogsViewTest.theFirstFocusIsATextFieldElseOkElseTheFirstButtonAndEscapeCancelsFromTheField`;
+       `LobbyMapSetupViewTest.theRandomMapSettingsKeepTheirSizeAcrossTheTabsAndSendWhatWasClicked`;
        `LobbyUnitMenuTest.aCardsIconsLeaveTheirItemsOutOfItsMenu` and `aCardIconRunsTheMenusCommandOnItsUnit`, and
-       `LobbyUnitCardActionsSmokeTest` (every icon clicked, the main and secondary rows, the ⋮'s menu without them,
-       no damage icon when a Game Master keeps it); `escapeClosesADialogWhoseTextFieldHasTheFocus` (Esc with no
-       focus) and `theRandomMapSettingsKeepTheirSizeAcrossTheTabs` (Esc closes it, Theme inside the card);
+       `LobbyViewActionsTest` (every icon clicked, the main and secondary rows, the ⋮'s menu without them,
+       no damage icon when a Game Master keeps it);
+       `theFirstFocusIsATextFieldElseOkElseTheFirstButtonAndEscapeCancelsFromTheField` (Esc with no focus) and
+       `theRandomMapSettingsKeepTheirSizeAcrossTheTabsAndSendWhatWasClicked` (Esc closes it, Theme inside the card);
        `UnitDamageFormTest` (a Mek's, vehicle's, VTOL's and fighter's places and values, repair, the partial spec
        written to the unit, ammunition and weapon switches, the roller, and every kind of unit the Swing editor
        takes read unchanged and applied: a platoon's troopers, each battle armour trooper, a DropShip's systems and
-       bays, an emplacement, a building's power and gunners) and `LobbyDamageSmokeTest` (the doll's left arm
+       bays, an emplacement, a building's power and gunners) and `LobbyDamageViewTest` (the doll's left arm
        clicked, a bar dragged and a hit box, the chevrons, a roll lighting its tile, the rear armour and structure
        dolls clicked, Restore Unit, and OK writing the armour to the
        unit; a squad's location list and a platoon's troopers clicked through the stage).
@@ -1192,9 +1190,9 @@ The open items below were copied to the gap analysis and are tracked there; this
          cost) over the random army, as the Swing tables' View, View BV and View Cost did.
        - ~~Still Swing: the Force Generator~~ (phase 2, below).
        Checks: `ArmyGeneratorsTest`, `RandomArmyFormTest` (a dealer, a whole hand, counts of its own, the context)
-       and the on-demand `LobbyDialogsL17SmokeTest.theRandomArmyGeneratorsDealByTheirChoices` (the remembered
+       and `LobbyDialogsViewTest.theRandomArmyGeneratorsDealByTheirChoices` (the remembered
        mode, Battle Value's stepper and roll, the filter opened and closed, Balanced's roll, Faction's and Force's
-       loading state) and `theRandomArmyRollsKeepsAndAdds` (a card's readout, shown over the army).
+       loading state) and `theRandomArmyBrowsesRollsKeepsAndAdds` (a card's readout, shown over the army).
        Live: `lobby+randomarmy+click=army-mode-battleValue`.
      - ~~Random army Force Generator~~ (phase 2). A sixth mode tile, Force, rolls a whole command as its faction
        would field it; the Swing "Force generator…" footer button is gone. The model is `ForceGeneratorForm` in
@@ -1217,7 +1215,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          strings), carried units loaded, the context noted, the command cleared.
        Checks: `ForceGeneratorFormTest` (folding rolls by echelon, the formation template, the tree's children,
        leaving out, the markup dropped), `LobbyFilesTest.aGeneratedForceExportsAsAUnitListAndRemembersTheFolder`,
-       `ForceGeneratorSummaryRowKeyTest`, and the smoke test's Force loading state. Live:
+       `ForceGeneratorSummaryRowKeyTest`, and `LobbyDialogsViewTest`'s Force loading state. Live:
        `lobby+randomarmy+click=army-mode-force`, then `army-force-generate`.
      - The follow-up round after #34 (steps 0 and 0.5, L14–L18, review polish 1–3 and the random army browser
        above) is done. Still open, as the next lobby work:
@@ -1241,7 +1239,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          battlefield commands (`SwingLobbyServices.battlefieldCommand`, `runAutoResolve`) and the Swing
          `VictoryConditionsDialog` are removed; the Swing auto-resolve dialogs stay for MekHQ. The lobby now opens
          no Swing dialog except Client Settings (`CommonSettingsDialog`, below) and the startup-failure message.
-         Checks: `AutoResolveRunTest`, the smoke test's
+         Checks: `AutoResolveRunTest`, `LobbyDialogsViewTest`'s
          auto-resolve briefing. Live: `lobby+resolve` (with the odds; `+click=autoresolve-proceed,autoresolve-report`
          goes on through the battle and its report) and `lobby+resolve=quick` (without them).
        - Done: help documents and the battle report read a chapter at a time (`LobbyDocumentView` over the
@@ -1253,7 +1251,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          its edge and its rolls and damage as indented details; the victory is a banner. The bot readme nag is a
          game card ("Know the bot before you fight it": Read the guide / Not now) instead of three plain lines.
          Fixed on the way: the report's `acar.short_range` key and its `&ensp;` indents. Checks: `HelpDocumentTest`,
-         `MapSetupHelpTest` and the smoke test's document and nag. Live: `lobby+princesshelp` (with
+         `MapSetupHelpTest` and `LobbyDialogsViewTest`'s document and nag. Live: `lobby+princesshelp` (with
          `+click=document-chapter-1`), `lobby+maphelp`, the auto-resolve report above.
        - Done: the Game Master's board damage editor is native. In a running game, Edit damage on a unit opens the
          lobby's damage card over the battle (`GpuBoardWindow.editDamage`, `LobbyNativeDialogs.gameMasterDamage`)
@@ -1262,7 +1260,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          and Explode, Withdraw and Destroy (with eject crew), each confirmed. The toolkit-free `GameMasterUnitTools`
          builds the server commands. The Swing `UnitEditorDialog` stays only for MekHQ and MegaMekLab; the board no
          longer opens it, and its Game Master mode is removed, so these tools have one copy. Checks:
-         `GameMasterUnitToolsTest`, `BattleDamageCardSmokeTest`. The SBF and Alpha Strike stats dialogs are gone (the
+         `GameMasterUnitToolsTest`, `LobbyDamageViewTest`. The SBF and Alpha Strike stats dialogs are gone (the
          lobby's are native, see below); nothing on the board opened them.
        - Still Swing from the lobby: Client Settings (the gear in the top bar opens `CommonSettingsDialog`, about
          4,900 lines; its port is several PRs).
@@ -1308,7 +1306,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          `LobbyCommands.addUnits`). Added units show as plain chips, since a sent reinforcement is not taken back
          from the card. Its Load list and Random army sources open the unit file chooser and the native Force
          Generator. The Swing `MegaMekUnitSelectorDialog` is deleted. Covered by `LobbyCommandsTest`
-         and `LobbyRecipientSmokeTest`.
+         and `LobbyRequisitionViewTest`.
        - Done: Edit Bots is a native card over the battle (`LobbyEditBotsView`, from Game > Edit Bots). Each seat is
          a panel with its type chip and a segmented action bar: a ghost is kept or replaced with Princess (or CASPAR
          when it is on), defaulting to its saved bot; a local bot gets No action, Edit or Kick; a remote bot No
@@ -1332,14 +1330,14 @@ The open items below were copied to the gap analysis and are tracked there; this
            work for libGDX (see the open list).
          - All three left the allowlist; the Swing `NetworkInformationDialog` stays for the lounge. Covered by
            `NetworkInformationFormTest`, `NovaNetworkFormTest`, `GpuSwingDialogGateTest` and
-           `NetworkCardsSmokeTest`, and both cards were tried by hand in a game.
+           `NetworkCardsTest`, and both cards were tried by hand in a game.
        - Done: About is a native card (`GpuAbout`). It opens from the map editor's and the map preview's Menu, from
          Help > About in a battle and from the lobby's system menu, and shows the name, the version and the same
          legal notice as the start screen's welcome: the open source callout, the rules, wiki and Discord links and
          the trademark fine print. The welcome and About share that notice (`SuiteLegalNotice`). About left the
          kept message boxes in `GpuBoardWindow`; the Swing `MMAboutDialog` stays for the lounge and the Legacy 2D
          preview. Covered by `GpuSwingDialogGateTest`,
-         `StartWelcomeSmokeTest` and `GpuBoardWindowSmokeTest`, and it was tried by hand in the game.
+         `StartWelcomeTest` and `GpuBoardWindowSmokeTest`, and it was tried by hand in the game.
        - The "Save First?" question when leaving a battle is native since #39.
        - Done: the portrait chooser is native (`LobbyPortraitView`). It shares its search, category tree and
          thumbnail grid with the camo chooser (`LobbyIconBrowser` over `IconCatalog`), so the next icon chooser
@@ -1354,7 +1352,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          Place makes such a board the whole map at its own size, as the Swing dialog's OK did, and Add to stack
          refuses it. The lobby window's Swing branch is gone; the Swing
          `AdvancedSearchMapDialog` stays for the board window. Covered by `MapSetupFormTest`
-         and `LobbyMapSetupSmokeTest`. The library is not re-read after the board editor saves a board.
+         and `LobbyMapSetupViewTest`. The library is not re-read after the board editor saves a board.
        - Done: the map setup's help (the ? in Map setup) opens in the lobby's native document view, as Princess's
          help does (`GpuLobbyTools.helpDocument`). Its text is new, in `MapSetupHelp.html`,
          written for the libGDX map setup: the map type and size, the slots and the board drawer, stacks and
@@ -1367,7 +1365,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          forces menu shows "Printing in MegaMekLab…" (disabled) until MegaMekLab exits. When MegaMekLab cannot be
          found or run, a native notice says why and offers Open settings. With no path set, MegaMek looks for
          MegaMekLab.jar in its own folder, where the launcher installs the suite. Covered by `MegaMekLabPrintTest`
-         and `LobbyTogglesSmokeTest`.
+         and `LobbyViewActionsTest`.
        - Done: the unit menu opens no Swing. Its commands run in the toolkit-free `LobbyUnitActions` (which
          replaces `SwingLobbyUnitActions`), with the windows behind a `LobbyUnitActions.Host`:
          - Bot facing is one card with two compasses, while moving and when stopped, each with Auto at its middle
@@ -1388,7 +1386,7 @@ The open items below were copied to the gap analysis and are tracked there; this
          era availability, from the toolkit-free `UnitAvailability` that the Swing `AvailabilityPanel` now uses
          too), and an open readout of the lobby's units reads them again when the lobby changes, on the same unit
          and page. Checks: `LobbyUnitActionsTest`, `LobbyBotOrderFormsTest`, `UnitAvailabilityTest`,
-         `ReadoutPagesTest`, and the smoke tests' facing, lance role and stats cards.
+         `ReadoutPagesTest`, and `LobbyDialogsViewTest`'s facing and lance role cards.
        - Done: the Swing map setup is gone. `MapSetupDialog`, `MapListPopup` and `MapPreviewButton` are deleted, with
          the old 2D preview beside the 3D one; what the lobby still used from them (the 3D preview, its refresh and
          close, the board editor's saved-board settings) is in `LobbyBoardPreviews`. `SwingLobbyServices` is

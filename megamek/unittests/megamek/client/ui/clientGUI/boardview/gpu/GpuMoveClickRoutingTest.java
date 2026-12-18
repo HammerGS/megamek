@@ -20,7 +20,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
 
 import java.awt.event.InputEvent;
 import java.io.File;
@@ -28,15 +27,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Graphics;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.Client;
 import megamek.client.ui.Messages;
@@ -46,10 +38,10 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.widgets.Actor;
-import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.TestBatch;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.Player;
@@ -82,8 +74,7 @@ import org.mockito.ArgumentCaptor;
  * GpuBoardSource, GpuMovePlan and MovementDisplay. In the planning turn the end destination wins: a click on a hex in the
  * plan's envelope plans as in an empty hex, on a unit's model as on the ground; elsewhere a click selects or inspects,
  * repeated clicks on a stack take its units in turn, and the unit menus start with a Select or Inspect item for every
- * unit of the hex the real source's scene draws. No GL context: the HUD runs on mocked Gdx statics as GpuHudInputTest
- * does, and only the source's movement commands reach the real source.
+ * unit of the hex the real source's scene draws. Only the source's movement commands reach the real source.
  */
 @Timeout(300)
 class GpuMoveClickRoutingTest {
@@ -100,12 +91,7 @@ class GpuMoveClickRoutingTest {
     private static final int MOWANG = 41;
     private static File originalDataDir;
 
-    private Application application;
-    private com.badlogic.gdx.Files files;
-    private Graphics graphics;
-    private GL20 gl;
-    private GL20 gl20;
-    private Input input;
+    private GpuHudTestStage.Window window;
     private GpuBoardSkin theme;
     private GpuHud hud;
     private final GpuBoardSource hudSource = mock(GpuBoardSource.class);
@@ -127,21 +113,7 @@ class GpuMoveClickRoutingTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        application = Gdx.app;
-        files = Gdx.files;
-        graphics = Gdx.graphics;
-        gl = Gdx.gl;
-        gl20 = Gdx.gl20;
-        input = Gdx.input;
-        Gdx.app = mock(Application.class);
-        Gdx.files = mock(com.badlogic.gdx.Files.class);
-        when(Gdx.files.classpath(anyString())).thenAnswer(call -> new Lwjgl3Files().classpath(call.getArgument(0)));
-        Gdx.graphics = mock(Graphics.class, withSettings().stubOnly());
-        Gdx.gl = mock(GL20.class);
-        AtomicInteger textures = new AtomicInteger();
-        when(Gdx.gl.glGenTexture()).thenAnswer(call -> textures.incrementAndGet());
-        Gdx.gl20 = Gdx.gl;
-        Gdx.input = mock(Input.class);
+        window = new GpuHudTestStage.Window();
 
         moving = GpuMovementFixture.create();
         GpuBoardSource real = moving.board.source;
@@ -163,7 +135,7 @@ class GpuMoveClickRoutingTest {
         when(hudSource.physical()).thenReturn(mock(GpuPhysicalOptions.class));
         when(hudSource.record()).thenReturn(mock(GpuUnitRecord.class));
         theme = new GpuBoardSkin();
-        hud = new GpuHud(hudSource, theme.skin, mock(Batch.class), new BoardCamera(), mock(GpuBoardTuning.class),
+        hud = new GpuHud(hudSource, theme.skin, new TestBatch(window.host), new BoardCamera(), mock(GpuBoardTuning.class),
               new GpuPlaybackHistory(new UnitPlayback()));
         hud.resize(1920, 1080, 1);
 
@@ -190,12 +162,7 @@ class GpuMoveClickRoutingTest {
                 moving.close();
             }
         } finally {
-            Gdx.app = application;
-            Gdx.files = files;
-            Gdx.graphics = graphics;
-            Gdx.gl = gl;
-            Gdx.gl20 = gl20;
-            Gdx.input = input;
+            window.close();
         }
     }
 

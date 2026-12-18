@@ -12,10 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.Executor;
 
 import com.badlogic.gdx.math.Matrix4;
 import org.junit.jupiter.api.Test;
@@ -23,37 +20,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 class StageTest {
-    /** A window whose held keys and clipboard a test sets. */
-    static final class Window implements Host {
-        final Set<Integer> held = new HashSet<>();
-        String clipboard;
-
-        @Override public boolean keyPressed(int key) { return held.contains(key); }
-        @Override public String clipboard() { return clipboard; }
-        @Override public void clipboard(String text) { clipboard = text; }
-        @Override public void cursor(Cursor shape) { }
-        @Override public int width() { return 0; }
-        @Override public int height() { return 0; }
-        @Override public int pixelWidth() { return 0; }
-        @Override public int pixelHeight() { return 0; }
-        @Override public float contentScale() { return 1; }
-        @Override public float delta() { return 0; }
-        @Override public int framesPerSecond() { return 0; }
-        @Override public void frameCap(int framesPerSecond) { }
-        @Override public void resize(int width, int height) { }
-        @Override public void exit() { }
-        @Override public int pointerX() { return 0; }
-        @Override public int pointerY() { return 0; }
-        @Override public boolean buttonPressed(int button) { return false; }
-        @Override public boolean touched() { return false; }
-        @Override public void input(InputProcessor receiver) { }
-        @Override public InputProcessor input() { return null; }
-        @Override public Executor tasks() { return Runnable::run; }
-    }
-
     /** Pointer positions are given in stage units. */
     static Stage stage() {
-        return new Stage(mock(Batch.class), new Window()) {
+        return new Stage(mock(Batch.class), new TestWindow(0, 0)) {
             @Override
             public Vector2 screenToStageCoordinates(Vector2 point) {
                 return point;
@@ -271,7 +240,7 @@ class StageTest {
     @Test
     void theStageShowsItsUnitsAsACameraCentredOnItDid() {
         Batch batch = mock(Batch.class);
-        var stage = new Stage(batch, new Window());
+        var stage = new Stage(batch, new TestWindow(0, 0));
         stage.resize(2561, 1439, 1 / 1.5f);
         stage.draw();
         var shown = ArgumentCaptor.forClass(Affine.class);
@@ -289,7 +258,7 @@ class StageTest {
     void aNestedClipReachesTheBatchAsItsOverlapAndLeavingItRestoresTheOuterOne() {
         Batch batch = mock(Batch.class);
         when(batch.getTransform()).thenReturn(new Affine());
-        var stage = new Stage(batch, new Window());
+        var stage = new Stage(batch, new TestWindow(0, 0));
         // Two window pixels to a stage unit.
         stage.resize(400, 300, .5f);
         assertTrue(stage.clip(10, 20, 100, 50));

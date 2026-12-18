@@ -43,6 +43,7 @@ import megamek.client.Client;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuLiveBoardSpaceSmokeTest.Live;
+import megamek.client.ui.gdx.GlUiTestStage;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
 import megamek.client.ui.panels.phaseDisplay.ReportDisplay;
@@ -737,7 +738,7 @@ class GpuHudParitySmokeTest {
             for (int alpha = 3; alpha < pixels.limit(); alpha += 4) {
                 pixels.put(alpha, (byte) 255);
             }
-            File output = UiTestStage.OUTPUT;
+            File output = GlUiTestStage.OUTPUT;
             assertTrue(output.isDirectory() || output.mkdirs());
             PixmapIO.writePNG(new FileHandle(new File(output, "parity-" + id + ".png")), window, -1, true);
             sideBySide(window, new File(output, "parity-" + id + "-sbs.png"), mock);
@@ -750,7 +751,7 @@ class GpuHudParitySmokeTest {
         List<String> failures = new ArrayList<>();
         for (Region region : regions) {
             Actor actor = live.hud.stage.getRoot().findActor(region.actor());
-            if (actor == null || !GpuBoardTestUi.shown(actor)) {
+            if (actor == null || !UiTestStage.shown(actor)) {
                 report.append(String.format(Locale.ROOT, "%-24s mock %4d %4d %4d %4d | not shown%n", region.actor(),
                       region.x(), region.y(), region.width(), region.height()));
                 failures.add(region.actor() + " is not shown");
@@ -763,7 +764,7 @@ class GpuHudParitySmokeTest {
                   region.actor(), region.x(), region.y(), region.width(), region.height(), bounds.x, y, bounds.width,
                   bounds.height, bounds.x - region.x(), y - region.y(), bounds.width - region.width(),
                   bounds.height - region.height()));
-            report.append("    ").append(GpuBoardTestUi.texts(actor)).append('\n');
+            report.append("    ").append(UiTestStage.texts(actor)).append('\n');
             if (region.edge() == Edge.FREE) {
                 continue;
             }
@@ -772,14 +773,14 @@ class GpuHudParitySmokeTest {
         for (String name : List.of("utility-bar", "tuning-button", "chat-button", "hint-line", "tactical-chip",
               "target-cards", "toast-stack")) {
             Actor actor = live.hud.stage.getRoot().findActor(name);
-            if (actor != null && GpuBoardTestUi.shown(actor)) {
+            if (actor != null && UiTestStage.shown(actor)) {
                 var bounds = UiTestStage.bounds(actor);
                 report.append(String.format(Locale.ROOT, "%-24s ours %6.1f %6.1f %6.1f %6.1f%n    %s%n", name,
                       bounds.x, height - bounds.y - bounds.height, bounds.width, bounds.height,
-                      GpuBoardTestUi.texts(actor)));
+                      UiTestStage.texts(actor)));
             }
         }
-        Files.writeString(new File(UiTestStage.OUTPUT, "parity-" + id + ".txt").toPath(), report.toString(),
+        Files.writeString(new File(GlUiTestStage.OUTPUT, "parity-" + id + ".txt").toPath(), report.toString(),
               StandardCharsets.UTF_8);
         System.out.print(report);
         assertTrue(failures.isEmpty(), "Shot " + id + ": " + failures);
@@ -793,7 +794,7 @@ class GpuHudParitySmokeTest {
 
     /** Writes {@code file}: the window (rows bottom up) beside the mock's shot, when the mock is at hand. */
     private static void sideBySide(Pixmap window, File file, String mock) {
-        File shot = new File(UiTestStage.MOCK, mock);
+        File shot = new File(GlUiTestStage.MOCK, mock);
         if (!shot.isFile()) {
             System.out.println("No mock screenshot at " + shot.getAbsolutePath() + "; " + file.getName() + " skipped");
             return;

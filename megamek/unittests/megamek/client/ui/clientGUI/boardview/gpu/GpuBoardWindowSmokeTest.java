@@ -63,6 +63,7 @@ import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.dialogs.advancedSearchMap.AdvancedSearchMapDialog;
 import megamek.client.ui.enums.DialogResult;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.panels.StartingScenarioPanel;
 import megamek.client.ui.panels.WaitingForServerPanel;
@@ -991,7 +992,7 @@ class GpuBoardWindowSmokeTest {
 
     /** The texts of the HUD's phase header, on the GL thread. */
     private static List<String> phaseHeaderTexts() {
-        return GpuBoardTestUi.texts(GpuBoardTestUi.stage().getRoot().findActor("phase-header"));
+        return UiTestStage.texts(GpuBoardTestUi.stage().getRoot().findActor("phase-header"));
     }
 
     private static JOptionPane savePrompt(JFrame frame) {
@@ -1024,7 +1025,7 @@ class GpuBoardWindowSmokeTest {
                     return null;
                 });
                 // The report phase opens the HUD's log, the client's only report window.
-                await(() -> onGl(() -> GpuBoardTestUi.shown(GpuBoardTestUi.stage().getRoot().findActor("log-panel"))));
+                await(() -> onGl(() -> UiTestStage.shown(GpuBoardTestUi.stage().getRoot().findActor("log-panel"))));
             } finally {
                 GpuTestSupport.onSwing(() -> {
                     GpuBoardWindow.closeFor(ui.view());
@@ -1142,8 +1143,8 @@ class GpuBoardWindowSmokeTest {
                 captureMenu("menu-display.png");
                 onGl(() -> {
                     // Swing's GUI scale is Swing's alone, and the HUD moves the camera itself: the page leaves both out.
-                    List<String> texts = GpuBoardTestUi.texts(GpuBoardTestUi.stage().getRoot());
-                    assertTrue(GpuBoardTestUi.shown(GpuBoardTestUi.stage().getRoot().findActor(GpuGameMenu.BACK)),
+                    List<String> texts = UiTestStage.texts(GpuBoardTestUi.stage().getRoot());
+                    assertTrue(UiTestStage.shown(GpuBoardTestUi.stage().getRoot().findActor(GpuGameMenu.BACK)),
                           "Display is open");
                     for (String key : List.of("CommonMenuBar.viewIncGUIScale", "CommonMenuBar.viewDecGUIScale",
                           "CommonMenuBar.viewZoomIn")) {
@@ -1314,7 +1315,7 @@ class GpuBoardWindowSmokeTest {
     }
 
     private static void captureMenu(String name) throws Exception {
-        await(() -> onGl(() -> GpuBoardTestUi.shown(GpuBoardTestUi.stage().getRoot().findActor("menu-panel"))));
+        await(() -> onGl(() -> UiTestStage.shown(GpuBoardTestUi.stage().getRoot().findActor("menu-panel"))));
         onGl(() -> {
             File output = new File(System.getProperty("megamek.gpu.screenshots", "build/gpu-board-review"));
             assertTrue(output.isDirectory() || output.mkdirs());

@@ -209,7 +209,7 @@ class GpuEditorOrientationSmokeTest {
                                 case 10 -> {
                                     compass();
                                     cliffHover(edges("cliff_top"), 2);
-                                    GpuBoardTestUi.assertHorizontalBounds(GpuBoardTestUi.stage().getRoot().findActor("editor-inspector"),
+                                    GpuHudTestStage.assertHorizontalBounds(GpuBoardTestUi.stage().getRoot().findActor("editor-inspector"),
                                           GpuBoardTestUi.stage().getRoot().findActor("editor-inspector"));
                                     GpuBoardTestUi.capture(new File(output, "editor-hex-edges-orbit.png"));
                                     command(Action.COMPONENT, "", "road");

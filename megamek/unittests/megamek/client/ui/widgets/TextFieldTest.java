@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 
 class TextFieldTest {
     private final Stage stage = StageTest.stage();
-    private final StageTest.Window window = (StageTest.Window) stage.host();
+    private final TestWindow window = (TestWindow) stage.host();
 
     private TextField field(String value) {
         var style = new TextField.TextFieldStyle(LabelTest.font(), Color.WHITE, null, null, null);

@@ -22,6 +22,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.gdx.UiButton;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.common.Hex;
@@ -122,7 +123,7 @@ class GpuEditorPickHandleSmokeTest {
         GpuBoardTestUi.click("editor-component-bridge"); settle(view, source);
         assertEquals("bridge", source.editorState().component());
         assertTrue(((UiButton) root.findActor("editor-component-bridge")).isChecked());
-        assertTrue(GpuBoardTestUi.texts(details).contains("BRIDGE"), "A selected, present Bridge still has its controls");
+        assertTrue(UiTestStage.texts(details).contains("BRIDGE"), "A selected, present Bridge still has its controls");
         click(view, plain); settle(view, source);
         assertGroundSelected(source, plain);
         GpuBoardTestUi.capture(new File(OUTPUT, "editor-ground-selected.png"));
@@ -145,7 +146,7 @@ class GpuEditorPickHandleSmokeTest {
         BoardScene scene = (BoardScene) GpuTestSupport.field(view, "scene");
         click(view, BUILDING); settle(view, source);
         assertLayer(source, BUILDING, "building");
-        assertTrue(GpuBoardTestUi.texts(GpuBoardTestUi.stage().getRoot().findActor("editor-details")).contains("BUILDING"),
+        assertTrue(UiTestStage.texts(GpuBoardTestUi.stage().getRoot().findActor("editor-details")).contains("BUILDING"),
               "Edit shows the building");
         clickAt(screen(view, BoardGeometry.center(BRIDGE, 2))); settle(view, source);
         assertLayer(source, BRIDGE, "bridge");
@@ -181,13 +182,13 @@ class GpuEditorPickHandleSmokeTest {
         assertEquals(List.of(new BoardEditorSession.Selection(coords, "")), source.editorState().selection());
         assertEquals(component, source.editorState().component());
         UiButton row = GpuBoardTestUi.stage().getRoot().findActor("editor-component-" + component);
-        assertTrue(GpuBoardTestUi.shown(row) && row.isChecked(), component + " is highlighted in Layers");
+        assertTrue(UiTestStage.shown(row) && row.isChecked(), component + " is highlighted in Layers");
     }
 
     private static void assertInspectorHidden() {
         var stage = GpuBoardTestUi.stage();
         Group inspector = stage.getRoot().findActor("editor-inspector");
-        assertFalse(GpuBoardTestUi.shown(inspector), "Without a selection the whole inspector is hidden");
+        assertFalse(UiTestStage.shown(inspector), "Without a selection the whole inspector is hidden");
         var point = inspector.localToStageCoordinates(new megamek.client.ui.widgets.Vector2(inspector.getWidth() / 2, inspector.getHeight() / 2));
         var hit = stage.hit(point.x, point.y, true);
         assertTrue(hit == null || !hit.isDescendantOf(inspector), "The hidden inspector does not intercept board clicks");
@@ -197,10 +198,10 @@ class GpuEditorPickHandleSmokeTest {
         assertEquals(List.of(new BoardEditorSession.Selection(coords, "")), source.editorState().selection());
         assertEquals("ground", source.editorState().component());
         Group root = GpuBoardTestUi.stage().getRoot();
-        assertTrue(GpuBoardTestUi.shown(root.findActor("editor-inspector")), "A board hex selection shows the inspector");
+        assertTrue(UiTestStage.shown(root.findActor("editor-inspector")), "A board hex selection shows the inspector");
         UiButton ground = root.findActor("editor-component-ground");
-        assertTrue(GpuBoardTestUi.shown(ground) && ground.isChecked(), "Ground is highlighted in Layers");
-        assertTrue(GpuBoardTestUi.texts(root.findActor("editor-details")).contains("GROUND"), "Ground has its inspector controls");
+        assertTrue(UiTestStage.shown(ground) && ground.isChecked(), "Ground is highlighted in Layers");
+        assertTrue(UiTestStage.texts(root.findActor("editor-details")).contains("GROUND"), "Ground has its inspector controls");
     }
 
     /** (a) The decal is an installed object with its paint's flat box; a click on it selects it like an object. */
@@ -214,7 +215,7 @@ class GpuEditorPickHandleSmokeTest {
               "A click on the decal selects it");
         assertEquals("emblem", source.editorState().object(), "Edit shows the decal");
         UiButton row = GpuBoardTestUi.stage().getRoot().findActor("editor-content-emblem");
-        assertTrue(GpuBoardTestUi.shown(row) && row.isChecked(), "Its Layers row is the highlighted one");
+        assertTrue(UiTestStage.shown(row) && row.isChecked(), "Its Layers row is the highlighted one");
         assertNotNull(handle(view), "A selected decal has a rotation handle too");
         GpuBoardTestUi.capture(new File(OUTPUT, "editor-decal-selected.png"));
 

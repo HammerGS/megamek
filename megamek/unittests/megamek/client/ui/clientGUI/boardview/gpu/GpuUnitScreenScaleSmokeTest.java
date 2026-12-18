@@ -157,7 +157,7 @@ class GpuUnitScreenScaleSmokeTest {
     @Test
     void theBoardSpaceHarnessGrowsItsUnitsAsTheViewDoesAndPickingHitsTheGrownUnit() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();
-        GpuHudTestStage.run(hud -> {
+        GlHudTestStage.run(hud -> {
             GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene);
             UnitPicking picking = new UnitPicking();
             try {

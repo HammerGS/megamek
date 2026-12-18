@@ -11,7 +11,7 @@
     UiTheme consumes the measured masks and font selections supplied by HudFonts.
     libGDX is for the OpenGL fallback alone: its batch, textures, window and input (GdxBatch, GdxTexture, GdxHost, GdxInput), the
     two effects that run a shader of their own there (UiBackdropBlur, UiSignalFeed), and the smoke tests, which draw in its window.
-    Only the test harness UiTestStage opens a desktop (LWJGL3) window. GdxHost reads that window's content scale and handle,
+    Only the smoke tests' harness GlUiTestStage opens a desktop (LWJGL3) window. GdxHost reads that window's content scale and handle,
     and UiCursorCapture moves the desktop cursor through GLFW when its host has one. Callers pass in the fonts directory, the
     scale and all texts. Fully qualified names in code are not checked.
 -->
@@ -44,7 +44,7 @@
         <disallow pkg="com.badlogic.gdx.backends" />
         <allow pkg="com.badlogic.gdx" />
     </file>
-    <file name="UiTestStage">
+    <file name="GlUiTestStage">
         <allow pkg="com.badlogic.gdx" />
     </file>
     <file name="GdxHost">

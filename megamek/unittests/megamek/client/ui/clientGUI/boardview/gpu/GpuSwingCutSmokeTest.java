@@ -37,6 +37,7 @@ import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.clientGUI.unitDisplay.UnitDisplayState;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.common.board.BoardLocation;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -102,7 +103,7 @@ class GpuSwingCutSmokeTest {
                       GamePhase.END_REPORT)) {
                     enter(fixture, client, gui, phase);
                     assertTrue(preferences.getMinimapEnabled(), phase + ": the player's minimap choice is kept");
-                    assertTrue(onGl(() -> GpuBoardTestUi.shown(GpuBoardTestUi.stage().getRoot().findActor("minimap"))),
+                    assertTrue(onGl(() -> UiTestStage.shown(GpuBoardTestUi.stage().getRoot().findActor("minimap"))),
                           phase + ": the HUD's minimap shows");
                 }
 

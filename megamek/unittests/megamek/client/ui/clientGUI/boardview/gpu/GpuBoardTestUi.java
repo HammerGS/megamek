@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 
 import java.awt.event.InputEvent;
 import java.io.File;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -16,6 +15,7 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
@@ -25,7 +25,6 @@ import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputMultiplexer;
 import megamek.client.ui.widgets.InputProcessor;
 import megamek.client.ui.widgets.Keys;
-import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
@@ -167,19 +166,6 @@ final class GpuBoardTestUi {
         }
     }
 
-    static void assertHorizontalBounds(Group group, Actor bounds) {
-        for (Actor actor : group.getChildren()) {
-            if (!actor.isVisible()) { continue; }
-            Vector2 point = actor.localToAscendantCoordinates(bounds, new Vector2());
-            assertTrue(point.x >= -1 && point.x + actor.getWidth() <= bounds.getWidth() + 1,
-                  actor.getName() + " overflows its panel: x=" + point.x + ", width=" + actor.getWidth()
-                        + ", panel=" + bounds.getWidth());
-            if (actor instanceof Group child) {
-                assertHorizontalBounds(child, bounds);
-            }
-        }
-    }
-
     static void click(String name) {
         clickActor(stage().getRoot().findActor(name));
     }
@@ -190,14 +176,14 @@ final class GpuBoardTestUi {
      */
     static void category(String id) {
         Group root = stage().getRoot();
-        if (!shown(root.findActor("editor-category-" + id)) && root.findActor("editor-category") == null) {
+        if (!UiTestStage.shown(root.findActor("editor-category-" + id)) && root.findActor("editor-category") == null) {
             ((TextField) root.findActor("editor-search")).setText("");
         }
-        if (!shown(root.findActor("editor-category-" + id)) && root.findActor("editor-category") == null) {
+        if (!UiTestStage.shown(root.findActor("editor-category-" + id)) && root.findActor("editor-category") == null) {
             click("editor-back");
             stage().draw(); // lays the category page out for the real clicks below
         }
-        if (shown(root.findActor("editor-category-" + id))) { click("editor-category-" + id); return; }
+        if (UiTestStage.shown(root.findActor("editor-category-" + id))) { click("editor-category-" + id); return; }
         click("editor-category");
         click("editor-category-item-" + id);
     }
@@ -217,30 +203,6 @@ final class GpuBoardTestUi {
                 return;
             }
         }
-    }
-
-    /** Whether the actor is on a stage and shown: it and every group above it are visible. */
-    static boolean shown(Actor actor) {
-        for (Actor each = actor; each != null; each = each.getParent()) {
-            if (!each.isVisible()) {
-                return false;
-            }
-        }
-        return actor != null && actor.getStage() != null;
-    }
-
-    /** The texts of the visible, non-empty labels at or below {@code actor}, depth first; none for null. */
-    static List<String> texts(Actor actor) {
-        List<String> texts = new ArrayList<>();
-        if (actor != null && actor.isVisible()) {
-            if (actor instanceof Label label && label.getText().length() > 0) {
-                texts.add(label.getText().toString());
-            }
-            if (actor instanceof Group group) {
-                group.getChildren().forEach(child -> texts.addAll(texts(child)));
-            }
-        }
-        return texts;
     }
 
     static void clickText(String label) {
@@ -271,31 +233,13 @@ final class GpuBoardTestUi {
             clickActor(stage().getRoot().findActor("utility-view"));
         }
         // Controls can move below the fold of a scrolling panel. Scroll them into view before real input.
-        if (scrollIntoView(actor)) {
+        if (UiTestStage.scrollIntoView(actor)) {
             stage().draw();
         }
         Vector2 point = actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
         stage().stageToScreenCoordinates(point);
         Gdx.input.getInputProcessor().touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
         Gdx.input.getInputProcessor().touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
-    }
-
-    /**
-     * Scrolls the scrolling panels that hold {@code actor} until it is in view, as a player scrolls to a control below
-     * the fold; true when one of them moved. A scroll pane places its widget when it is drawn next.
-     */
-    static boolean scrollIntoView(Actor actor) {
-        boolean moved = false;
-        for (Actor parent = actor.getParent(); parent != null; parent = parent.getParent()) {
-            if (parent instanceof ScrollPane scroll) {
-                float x = scroll.getScrollX(), y = scroll.getScrollY();
-                Vector2 position = actor.localToAscendantCoordinates(scroll.getActor(), new Vector2());
-                scroll.scrollTo(position.x, position.y, actor.getWidth(), actor.getHeight(), false, true);
-                scroll.updateVisualScroll();
-                moved |= x != scroll.getScrollX() || y != scroll.getScrollY();
-            }
-        }
-        return moved;
     }
 
     static long capture(File file) {

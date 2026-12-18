@@ -19,6 +19,7 @@ import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.gdx.GlUiTestStage;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
@@ -55,13 +56,13 @@ class LobbyBoardPreviewSmokeTest {
         var configuration = GpuBoardWindow.configuration(false);
         configuration.setInitialVisible(false);
         configuration.setWindowedMode(960, 720);
-        UiTestStage.onGl(configuration, () -> {
+        GlUiTestStage.onGl(configuration, () -> {
             GpuGlsl.detect();
             UiTheme theme = new UiTheme(UiTestStage.FONTS);
             theme.worldFont("default-font", "Noto Sans/NotoSans-Regular.ttf", 15, 0);
             theme.worldFont(GpuBoardSkin.OUTLINE_FONT, "Noto Sans/NotoSans-Regular.ttf", 15,
                   15f * GpuBoardSkin.OUTLINE / GpuBoardSkin.FONT_RESOLUTION);
-            Stage stage = UiTestStage.stage();
+            Stage stage = GlUiTestStage.stage();
             stage.resize(960, 720, 1);
             LobbyBoardPreview preview = new LobbyBoardPreview(new UiKit(theme.skin), () -> { });
             stage.addActor(preview);
@@ -92,8 +93,8 @@ class LobbyBoardPreviewSmokeTest {
                 assertEquals(preview.getWidth(), image.getWidth(), .01f);
                 assertEquals(preview.getHeight(), image.getHeight(), .01f);
                 assertEquals(0, image.getY(), .01f, "title, controls and hints must overlay the full preview");
-                GpuBoardTestUi.assertHorizontalBounds(preview, preview);
-                UiTestStage.capture("map-embedded-inspection", 960, 720).dispose();
+                GpuHudTestStage.assertHorizontalBounds(preview, preview);
+                GlUiTestStage.capture("map-embedded-inspection", 960, 720).dispose();
                 BoardCamera camera = checkCameraInput(stage, preview, theme);
                 checkHexInspection(stage, preview, camera, inspection);
                 checkConditions(stage, preview, camera, inspection);
@@ -140,8 +141,8 @@ class LobbyBoardPreviewSmokeTest {
                 assertEquals("Another board", preview.<Label>findActor("map-inspection-title").getText().toString());
                 preview.setSize(720, 600);
                 awaitImage(stage, preview);
-                GpuBoardTestUi.assertHorizontalBounds(preview, preview);
-                UiTestStage.capture("map-embedded-inspection-small", 960, 720).dispose();
+                GpuHudTestStage.assertHorizontalBounds(preview, preview);
+                GlUiTestStage.capture("map-embedded-inspection-small", 960, 720).dispose();
                 checkLineOfSight(stage, preview, camera, replacementSource);
                 preview.dispose();
                 assertNull(((Image) preview.findActor("map-inspection-image")).getDrawable());
@@ -177,7 +178,7 @@ class LobbyBoardPreviewSmokeTest {
         assertEquals(from.distance(to), result.distance());
         assertNotNull(result.ruler(), "the shared model publishes the visible LOS ray");
         assertTrue(preview.findActor("los-panel").isVisible());
-        UiTestStage.capture("map-embedded-inspection-los", 960, 720).dispose();
+        GlUiTestStage.capture("map-embedded-inspection-los", 960, 720).dispose();
         click(stage, preview.findActor("los-close"));
         SwingUtilities.invokeAndWait(() -> { });
         awaitImage(stage, preview);
@@ -232,7 +233,7 @@ class LobbyBoardPreviewSmokeTest {
             assertFalse(((List<?>) GpuTestSupport.field(labels, "pages")).isEmpty()
                   && ((java.util.Map<?, ?>) GpuTestSupport.field(labels, "fresh")).isEmpty(), "enabled labels reach the GPU");
             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
-            UiTestStage.capture("map-embedded-inspection-display", 960, 720).dispose();
+            GlUiTestStage.capture("map-embedded-inspection-display", 960, 720).dispose();
             SwingUtilities.invokeAndWait(() -> {
                 preferences.setBoardRenderResolution(1);
                 preferences.setBoardAntiAliasing("OFF");
@@ -246,7 +247,7 @@ class LobbyBoardPreviewSmokeTest {
             assertEquals(false, GpuTestSupport.field(terrain, "installedTessellation"));
             tile = inspection.source().takeFrame().scene().tile(new Coords(0, 0));
             assertTrue(tile.text().isEmpty(), "disabling hex text refreshes the open preview's capture");
-            UiTestStage.capture("map-embedded-inspection-top-grid", 960, 720).dispose();
+            GlUiTestStage.capture("map-embedded-inspection-top-grid", 960, 720).dispose();
         } finally {
             SwingUtilities.invokeAndWait(() -> {
                 preferences.setBoardQuality(quality);
@@ -297,7 +298,7 @@ class LobbyBoardPreviewSmokeTest {
         assertEquals(tilt, camera.tilt(), .001f);
         assertEquals(zoom, camera.camera.zoom, .001f);
         assertTrue(focus.epsilonEquals(camera.focus, .001f), "conditions preserve the user's camera position");
-        UiTestStage.capture("map-embedded-inspection-weather", 960, 720).dispose();
+        GlUiTestStage.capture("map-embedded-inspection-weather", 960, 720).dispose();
         SwingUtilities.invokeAndWait(() -> {
             inspection.game().setPlanetaryConditions(new PlanetaryConditions());
             inspection.source().refresh();
@@ -449,7 +450,7 @@ class LobbyBoardPreviewSmokeTest {
             Vector2 hintRight = hint.localToAscendantCoordinates(preview, new Vector2(hint.getWidth(), 0));
             assertTrue(hintRight.x <= corner.x, "camera hints must not run under the hex card");
         }
-        UiTestStage.capture("map-embedded-hex-card", 960, 720).dispose();
+        GlUiTestStage.capture("map-embedded-hex-card", 960, 720).dispose();
         stage.mouseMoved(959, 719);
         stage.act(1 / 60f);
         SwingUtilities.invokeAndWait(inspection.source()::refresh);
@@ -519,7 +520,7 @@ class LobbyBoardPreviewSmokeTest {
             stage.draw();
             GpuLoadingPanel loading = preview.findActor("board-loading-panel");
             if (loading.isVisible() && !captured && !loading.<Label>findActor("board-loading-ready").getText().isEmpty()) {
-                UiTestStage.capture("map-embedded-inspection-loading", 960, 720).dispose();
+                GlUiTestStage.capture("map-embedded-inspection-loading", 960, 720).dispose();
                 captured = true;
             }
             if (image.getDrawable() != null && !loading.isVisible()) {
