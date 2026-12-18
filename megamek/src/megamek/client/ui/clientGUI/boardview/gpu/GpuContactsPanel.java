@@ -779,10 +779,11 @@ final class GpuContactsPanel implements GpuHud.Component {
             text.add(line1).height(15).row();
             text.add(line2).height(14).row();
             text.add(bars).height(11).row();
-            conditionsCell = text.add((GpuUnitConditions.Line) null).height(0);
             open.pad(0, 10, 0, 8);
             open.add(text).growX().minWidth(0);
-            open.add(sprite).width(42).padLeft(8);
+            open.add(sprite).width(42).padLeft(8).row();
+            // The condition line spans the row, under the sprite too, so its timing has room.
+            conditionsCell = open.add((GpuUnitConditions.Line) null).colspan(2).growX().minWidth(0).height(0);
 
             code.setEllipsis(true);
             Table codeLine = new Table();

@@ -1060,10 +1060,11 @@ final class GpuForcesPanel implements GpuHud.Component {
             text.add(line1).height(15).row();
             text.add(line2).height(14).row();
             text.add(line3).height(11).row();
-            conditionsCell = text.add((GpuUnitConditions.Line) null).height(0);
             open.pad(0, 8, 0, 10);
             open.add(sprite).width(42).padRight(8);
-            open.add(text).growX().minWidth(0);
+            open.add(text).growX().minWidth(0).row();
+            // The condition line spans the row, under the sprite too, so its timing has room.
+            conditionsCell = open.add((GpuUnitConditions.Line) null).colspan(2).growX().minWidth(0).height(0);
 
             // The sprite sits where the open row has it, so the list unfolds around it without moving it.
             code.setEllipsis(true);

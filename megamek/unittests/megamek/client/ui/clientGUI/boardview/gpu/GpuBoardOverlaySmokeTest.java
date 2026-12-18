@@ -434,6 +434,51 @@ class GpuBoardOverlaySmokeTest {
     }
 
     @Test
+    void aSelfDestructBlastTintsItsRingsAndNumbersTheirDamage() throws Exception {
+        BoardScene scene = GpuBoardSpaceHarness.scene();
+        GpuHudTestStage.run(hud -> {
+            GpuBoardSpaceHarness board = new GpuBoardSpaceHarness(scene);
+            GpuBoardOverlay overlay = new GpuBoardOverlay();
+            try {
+                board.units = false;
+                Coords origin = unit(scene, ATLAS).location().coords();
+                frame(board, false, origin, 70, 960, 700);
+                var mesh = GpuBoardOverlay.class.getDeclaredField("blastOverlay");
+                mesh.setAccessible(true);
+                GpuHudData empty = panels(GpuMovePlan.Snapshot.EMPTY, GpuFireOrders.Snapshot.EMPTY);
+                for (boolean secret : List.of(false, true)) {
+                    GpuUnitConditions.Condition selfDestruct = new GpuUnitConditions.Condition(
+                          GpuUnitConditions.Kind.SELF_DESTRUCT, secret, 4, 5, 72, GpuUnitConditions.blast(300), false);
+                    GpuBattleStatus.Snapshot mock = GpuHudFixtures.status();
+                    GpuBattleStatus.Snapshot status = new GpuBattleStatus.Snapshot(mock.round(), mock.phase(),
+                          false, mock.localPlayerId(), Entity.NONE, mock.turns(), -1,
+                          mock.units().stream().map(unit -> unit.id() != ATLAS ? unit : GpuHudFixtures.with(unit,
+                                // Done in another player's turn, so the Atlas is not the focus, which reveals an armed blast.
+                                Map.of("position", origin, "boardId", scene.boardId(), "pending", false,
+                                      "canActNow", false, "conditions", List.of(selfDestruct)))).toList(),
+                          mock.initiative(), mock.turnOrderHidden(), mock.links(), mock.arc(), mock.incoming());
+                    overlay.update(frame(scene, status, empty), view(false, null, Entity.NONE), preferences(),
+                          state(status));
+                    if (secret) {
+                        assertEquals(null, mesh.get(overlay), "an armed blast shows only while its unit is revealed");
+                        assertEquals(Map.of(), overlay.damageNumbers());
+                        overlay.update(frame(scene, status, empty), view(false, null, ATLAS), preferences(),
+                              state(status));
+                    }
+                    assertNotNull(mesh.get(overlay), "the blast draws");
+                    assertEquals(Map.of(origin.translated(3, 1), 30, origin.translated(3, 2), 15,
+                          origin.translated(3, 3), 7), overlay.damageNumbers(), "each ring's damage, south of it");
+                    board.draw(overlay::render);
+                    hud.captureBackBuffer("blast-" + (secret ? "secret" : "announced")).dispose();
+                }
+            } finally {
+                overlay.dispose();
+                board.dispose();
+            }
+        });
+    }
+
+    @Test
     void movementPreviewRemainsVisibleBehindSceneDepth() throws Exception {
         BoardScene scene = GpuBoardSpaceHarness.scene();
         GpuHudTestStage.run(hud -> {

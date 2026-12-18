@@ -164,9 +164,9 @@ final class GpuUnitConditions {
     }
 
     /**
-     * When the condition comes due, for the unit lists: "Explodes after weapons fire, round 4 (83%)" for the owner,
-     * "After weapons fire · 83% · blast 3 hexes" for another player, "Can start up from round 4", "Crew leaves in round
-     * 4's End Phase"; this round's forms say so. Empty for a forced shutdown.
+     * When the condition comes due, short enough for the unit lists: "Round 4, after fire · 83%" for the owner, "83% ·
+     * blast 3 hexes" for another player, "Starts up from round 4", "Leaves in round 4's End Phase"; this round's forms
+     * say so. The card explains a self-destruct in full. Empty for a forced shutdown.
      */
     static String timing(Condition condition, boolean own, int round) {
         boolean now = condition.round() <= round;
@@ -282,7 +282,7 @@ final class GpuUnitConditions {
 
     /**
      * The unit lists' condition line under the pilot: each condition's tag, then when the first that has one comes due,
-     * "SELF-DESTRUCT  Explodes after weapons fire, round 4 (83%)".
+     * "SELF-DESTRUCT  Round 4, after fire · 83%".
      */
     static final class Line extends Table {
         /** The line's height in a unit row. */
@@ -311,8 +311,9 @@ final class GpuUnitConditions {
             shown = conditions;
             shownTiming = when;
             tags.clearChildren();
-            for (Condition condition : conditions) {
-                tags.add(tag(ui, condition, 10)).padRight(4);
+            // The first condition's tag reads in full; the others are icons, leaving the timing its room.
+            for (int i = 0; i < conditions.size(); i++) {
+                tags.add(tag(ui, conditions.get(i), 10, i > 0)).padRight(4);
             }
             timing.setText(when);
         }
@@ -320,15 +321,23 @@ final class GpuUnitConditions {
 
     /** A condition's tag at text size {@code size}: its icon and word in its colour on a tint of it. */
     static Table tag(UiKit ui, Condition condition, float size) {
+        return tag(ui, condition, size, false);
+    }
+
+    /** A condition's tag; a {@code compact} one shows only its icon. */
+    static Table tag(UiKit ui, Condition condition, float size, boolean compact) {
         Color color = color(condition);
         Table box = new Table();
-        box.pad(0, 4, 0, 4);
+        box.pad(0, compact ? 2 : 4, 0, compact ? 2 : 4);
         box.setBackground(new TextureRegionDrawable(new TextureRegion(ui.skin.get("white",
               megamek.client.ui.widgets.Texture.class))).tint(UiTheme.alpha(color, TAG_FILL)));
-        box.add(ui.icon(icon(condition), size + 1, color)).padRight(3);
-        box.add(ui.label(UiTheme.upper(label(condition)), "hud-medium", size, color));
+        // An icon's minimum size is 0, so its cell holds it at its size where a row runs short.
+        box.add(ui.icon(icon(condition), size + 1, color)).size(size + 1).padRight(compact ? 0 : 3);
+        if (!compact) {
+            box.add(ui.label(UiTheme.upper(label(condition)), "hud-medium", size, color));
+        }
         if (condition.secret()) {
-            box.add(ui.icon("hidden", size + 1, color)).padLeft(3);
+            box.add(ui.icon("hidden", size + 1, color)).size(size + 1).padLeft(3);
         }
         return box;
     }

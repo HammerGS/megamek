@@ -103,6 +103,7 @@ class GpuUnitCardSmokeTest {
                                           ATLAS, tab, name + "-" + tab.name().toLowerCase(java.util.Locale.ROOT));
                                 }
                                 weaponDetail(harness, hud, frame, name);
+                                capture(harness, hud, withConditions(frame), ATLAS, null, name + "-conditions");
                                 if (index == 0) {
                                     onDemand(harness, hud, frame, name);
                                     linked(harness, hud, frame, name);
@@ -262,6 +263,24 @@ class GpuUnitCardSmokeTest {
         return new GpuBoardSource.Frame(frame.scene(), frame.timeline(), frame.context(), List.of(ranges),
               frame.tooltip(), frame.centerRequest(), frame.boardGeneration(), frame.actorName(),
               frame.scenarioAtmosphere(), frame.reports(), frame.status(), frame.panels());
+    }
+
+    /** The frame with the Atlas due to self-destruct, its pilot ejecting first, and shut down. */
+    private static GpuBoardSource.Frame withConditions(GpuBoardSource.Frame frame) {
+        GpuBattleStatus.Snapshot status = frame.status();
+        List<GpuUnitConditions.Condition> conditions = List.of(
+              new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SELF_DESTRUCT, false, status.round(), 5, 72,
+                    GpuUnitConditions.blast(300), true),
+              new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SHUTDOWN, false, status.round() + 1, 0, 0,
+                    List.of(), false));
+        GpuBattleStatus.Snapshot next = new GpuBattleStatus.Snapshot(status.round(), status.phase(), status.myTurn(),
+              status.localPlayerId(), status.actorId(), status.turns(), status.turnIndex(),
+              status.units().stream().map(unit -> unit.id() != ATLAS ? unit
+                    : GpuHudFixtures.with(unit, Map.of("conditions", conditions))).toList(),
+              status.initiative(), status.turnOrderHidden(), status.links(), status.arc(), status.incoming());
+        return new GpuBoardSource.Frame(frame.scene(), frame.timeline(), frame.context(), frame.globalCommands(),
+              frame.tooltip(), frame.hexDetails(), frame.centerRequest(), frame.boardGeneration(), frame.actorName(),
+              frame.scenarioAtmosphere(), frame.reports(), next, frame.panels(), frame.boardState());
     }
 
     /** The unit on the card, the sheet open on {@code tab} (null: closed), drawn and written to {name}.png. */

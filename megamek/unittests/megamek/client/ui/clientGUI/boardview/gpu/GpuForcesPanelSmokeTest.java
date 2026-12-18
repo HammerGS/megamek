@@ -148,6 +148,34 @@ class GpuForcesPanelSmokeTest {
     }
 
     @Test
+    void aRowTellsTheUnitsConditionsOnALineOfItsOwn() {
+        GpuHudTestStage.run(hud -> {
+            Panel panel = fresh(hud);
+            int atlas = GpuHudFixtures.ATLAS;
+            GpuUnitConditions.Condition selfDestruct = new GpuUnitConditions.Condition(
+                  GpuUnitConditions.Kind.SELF_DESTRUCT, true, MOCK.round() + 1, 5, 72,
+                  GpuUnitConditions.blast(300), false);
+            GpuUnitConditions.Condition shutdown = new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SHUTDOWN,
+                  MOCK.round() + 1);
+            panel.update(hud, frame(status(GamePhase.MOVEMENT, false, Entity.NONE, -1, MOCK.units())));
+            panel.place(hud, 20, 132, 300, 1080 - 20);
+            float plain = panel.<Actor>find("forces-unit-" + atlas).getHeight();
+            show(hud, panel, frame(status(GamePhase.MOVEMENT, false, Entity.NONE, -1, own(unit -> unit.id() != atlas
+                  ? unit : GpuHudFixtures.with(unit, Map.of("conditions", List.of(selfDestruct, shutdown)))))));
+            hud.assertLayout(panel.root);
+            hud.capture("forces-conditions").dispose();
+            List<String> texts = GpuBoardTestUi.texts(panel.find("forces-unit-" + atlas));
+            assertTrue(texts.contains(UiTheme.upper(Messages.getString("GpuBoard.hud.cond.selfDestruct"))), texts::toString);
+            assertFalse(texts.contains(UiTheme.upper(Messages.getString("GpuBoard.hud.cond.shutDown"))),
+                  "the second condition is an icon, leaving the timing its room");
+            assertTrue(texts.contains(Messages.getString("GpuBoard.hud.cond.explodes", MOCK.round() + 1, 72)),
+                  texts::toString);
+            assertEquals(plain + GpuUnitConditions.Line.HEIGHT,
+                  panel.<Actor>find("forces-unit-" + atlas).getHeight(), 1, "the row grows by the line");
+        });
+    }
+
+    @Test
     void listBesideTheMock() {
         GpuHudTestStage.run(hud -> {
             Panel panel = fresh(hud);

@@ -635,6 +635,24 @@ class GpuNameplatesSmokeTest {
                   new GpuStandUp.Roll(2, TargetRoll.AUTOMATIC_SUCCESS, List.of()), null, true, null)), heads, false,
                   Entity.NONE);
             assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND"), "A stand without a roll");
+
+            // A condition shows its tag on a plate otherwise shown as a pip; the second as its icon alone.
+            GpuUnitConditions.Condition selfDestruct = new GpuUnitConditions.Condition(
+                  GpuUnitConditions.Kind.SELF_DESTRUCT, false, 4, 5, 72, GpuUnitConditions.blast(300), false);
+            GpuUnitConditions.Condition shutdown = new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SHUTDOWN, 5);
+            List<UnitStatus> conditioned = roster.stream().map(unit -> switch (unit.id()) {
+                case PANTHER -> GpuHudFixtures.with(unit, Map.of("conditions", List.of(selfDestruct, shutdown)));
+                case TIMBER_WOLF -> GpuHudFixtures.with(unit, Map.of("conditions", List.of(shutdown)));
+                default -> unit;
+            }).toList();
+            plates.update(hud, status(moving, GamePhase.MOVEMENT, true, ATLAS, conditioned), none, heads, false,
+                  Entity.NONE);
+            assertNotNull(plates.tag(PANTHER), "A condition shows the tag");
+            assertNotNull(plates.tag(TIMBER_WOLF));
+            plates.assertOnHeads(heads);
+            opaque();
+            hud.drawStage();
+            hud.capture("nameplates-conditions").dispose();
             plates.dispose();
         });
     }
