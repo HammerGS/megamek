@@ -37,6 +37,7 @@ import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actor;
@@ -255,19 +256,13 @@ class GpuCommandDockSmokeTest {
     @Test
     void buttonsRunTheCommandsOfTheirVariant() {
         GpuHudTestStage.run(hud -> {
-            // Movement plan: modes, undo, confirm, hold and the waypoint reach the plan and the phase; the turns, in
-            // More, too.
+            // Movement plan: modes, undo, confirm, hold and the waypoint reach the plan and the phase.
             Shot plan = movement(atlasRoute(), ATLAS);
             Dock dock = dock(hud, plan);
             show(hud, dock, plan);
             clickAndShow(hud, dock, plan, "dock-mode-walk", "dock-undo", "dock-waypoint", "dock-main");
             assertNull(dock.find("dock-secondary"), "a plan off a flee hex has no second button");
-            click(hud, button(dock, "dock-more"));
-            show(hud, dock, plan);
-            click(hud, dock.drawer().findActor("dock-more-dock.turnLeft"));
-            show(hud, dock, plan);
             verify(moves).setMode(GpuMovePlan.Mode.WALK);
-            verify(moves).turn(-1);
             verify(moves).undo();
             verify(moves).pinDestination();
             assertEquals(List.of(DONE), ran);
@@ -373,8 +368,8 @@ class GpuCommandDockSmokeTest {
             Rectangle stance = GpuHudTestStage.bounds(button(dock, "dock-context"));
             assertEquals(slot.x, stance.x, "the slot does not move");
             assertEquals(slot.width, stance.width, "the slot keeps its width");
-            // Get Up and Hull Down unavailable: More holds only the turns.
-            assertEquals(TURNS, usable(dock));
+            // Get Up and Hull Down unavailable: More has nothing; the plan turns on the board and with its keys.
+            assertEquals(List.of(), usable(dock));
 
             // Weapons (H3, H7): the orders' count and the own units left to declare.
             ran.clear();
@@ -836,7 +831,8 @@ class GpuCommandDockSmokeTest {
             Group drawer = dock.drawer();
             assertTrue(drawer.isVisible());
             // The panel's movement controls, its context command and the unit record no longer appear in More.
-            assertEquals(List.of("MORE MOVEMENT", "TURN LEFT", "TURN RIGHT", "HULL DOWN"), texts(drawer));
+            assertEquals(List.of("MORE MOVEMENT", "STANCE AND COVER", "HULL DOWN"),
+                  texts(drawer));
             hud.capture("g6-more-drawer-movement").dispose();
             click(hud, drawer.findActor("dock-more-moveHullDown"));
             assertEquals(List.of("moveHullDown"), ran);
@@ -844,7 +840,7 @@ class GpuCommandDockSmokeTest {
             // With every stance in the slot or More, the fixture's own Hull Down off leaves More only the turns.
             Shot slotOnly = movement(atlasRoute(), ATLAS);
             show(hud, dock, slotOnly);
-            assertEquals(TURNS, usable(dock));
+            assertEquals(List.of(), usable(dock));
             ran.clear();
 
             // Without an adjacent enemy, More closes the action row and lists the physical phase's own commands.
@@ -857,6 +853,43 @@ class GpuCommandDockSmokeTest {
             hud.capture("g6-more-drawer-physical").dispose();
             click(hud, dock.drawer().findActor("dock-more-dodge"));
             assertEquals(List.of("dodge"), ran);
+        });
+    }
+
+    @Test
+    void moreAsksBeforeACommandMegaMekAsksAbout() {
+        GpuHudTestStage.run(hud -> {
+            Shot base = movement(atlasRoute(), ATLAS);
+            List<BoardScene.Command> commands = new ArrayList<>(base.commands());
+            commands.add(command("moveShutDown", "Shutdown", true));
+            Shot plan = withPlan(base, base.panels().move().withAsks(Map.of("moveShutDown",
+                  new GpuMovePlan.Ask("Ends the move and shuts the unit down.", "Shut down"))), commands);
+            Dock dock = dock(hud, plan);
+            show(hud, dock, plan);
+            click(hud, button(dock, "dock-more"));
+            show(hud, dock, plan);
+            Group drawer = dock.drawer();
+            assertEquals(List.of("MORE MOVEMENT", "UNIT", "SHUTDOWN"),
+                  texts(drawer));
+            // The command asks in the panel, under its section, instead of running.
+            click(hud, drawer.findActor("dock-more-moveShutDown"));
+            show(hud, dock, plan);
+            assertTrue(dock.dock().drawer().isOpen());
+            assertEquals(List.of(), ran);
+            assertEquals(List.of("Ends the move and shuts the unit down.", "CANCEL", "SHUT DOWN"),
+                  texts(drawer.findActor("dock-more-ask")));
+            hud.capture("g6-more-drawer-ask").dispose();
+            // Esc takes the question back and leaves the panel open; asked again, its button runs it as answered.
+            assertTrue(dock.dock().drawer().back());
+            show(hud, dock, plan);
+            assertTrue(dock.dock().drawer().isOpen());
+            assertNull(drawer.findActor("dock-more-ask"));
+            click(hud, drawer.findActor("dock-more-moveShutDown"));
+            show(hud, dock, plan);
+            click(hud, drawer.findActor("dock-more-ask-yes"));
+            assertFalse(dock.dock().drawer().isOpen());
+            verify(moves).confirmed(MoveCommand.MOVE_SHUTDOWN);
+            assertEquals(List.of(), ran);
         });
     }
 
@@ -1025,7 +1058,8 @@ class GpuCommandDockSmokeTest {
             ran.clear();
             click(hud, button(dock, "dock-more"));
             show(hud, dock, vtol);
-            assertEquals(List.of("MORE MOVEMENT", "TURN LEFT", "TURN RIGHT", "FLEE"), texts(dock.drawer()));
+            assertEquals(List.of("MORE MOVEMENT", "LEAVE THE BATTLE", "FLEE"),
+                  texts(dock.drawer()));
         });
     }
 
@@ -1133,7 +1167,8 @@ class GpuCommandDockSmokeTest {
             verify(moves).ram();
             click(hud, button(dock, "dock-more"));
             show(hud, dock, aero);
-            assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "FLY OFF"), texts(dock.drawer()));
+            assertEquals(List.of("MORE MOVEMENT", "MOVEMENT", "ACCELERATE NEXT", "LEAVE THE BATTLE", "FLY OFF"),
+                  texts(dock.drawer()));
             click(hud, button(dock, "dock-more"));
 
             // Maneuver opens the picker in the same panel: a card per maneuver, a closed one says why in coral; an open
@@ -1154,7 +1189,8 @@ class GpuCommandDockSmokeTest {
             click(hud, button(dock, "dock-more"));
             show(hud, dock, aero);
             assertFalse(dock.dock().drawer().isPicking(), "More shows its commands in the open panel");
-            assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "FLY OFF"), texts(dock.drawer()));
+            assertEquals(List.of("MORE MOVEMENT", "MOVEMENT", "ACCELERATE NEXT", "LEAVE THE BATTLE", "FLY OFF"),
+                  texts(dock.drawer()));
             click(hud, button(dock, "dock-maneuver"));
             show(hud, dock, aero);
             click(hud, dock.drawer().findActor("dock-maneuver-1"));
@@ -2437,12 +2473,6 @@ class GpuCommandDockSmokeTest {
         return names;
     }
 
-    /**
-     * The texts of the visible, non-empty labels under {@code actor}, button captions and details included, top to
-     * bottom: a table's in its cells' order (an open popover re-adds a header it hid at the end of its children).
-     */
-    private static final List<String> TURNS = List.of("dock.turnLeft", "dock.turnRight");
-
     /** The ids of More's usable entries. */
     private static List<String> usable(Dock dock) {
         GpuCommandDock.More more = dock.dock().more();
@@ -2457,6 +2487,10 @@ class GpuCommandDockSmokeTest {
               && item.enabled());
     }
 
+    /**
+     * The texts of the visible, non-empty labels under {@code actor}, button captions and details included, top to
+     * bottom: a table's in its cells' order (an open popover re-adds a header it hid at the end of its children).
+     */
     private static List<String> texts(Actor actor) {
         if (actor == null || !actor.isVisible()) {
             return List.of();

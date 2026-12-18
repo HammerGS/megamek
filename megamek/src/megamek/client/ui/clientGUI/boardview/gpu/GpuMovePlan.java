@@ -120,6 +120,31 @@ final class GpuMovePlan implements AutoCloseable {
         }
     }
 
+    /** A command's question before it runs: what it does to the unit, and the button that does it. */
+    record Ask(String line, String verb) { }
+
+    /**
+     * The questions MegaMek asks before the unit's commands that end its move or its part in the battle, by command
+     * id, worded for the unit: More asks them in place, then runs the command without MegaMek's dialog
+     * ({@link MovementDisplay#performConfirmed}).
+     */
+    static Map<String, Ask> asks(Entity entity) {
+        String eject = entity.isLargeCraft() ? "ejectCraft" : (entity instanceof Tank) ? "ejectVehicle"
+              : "ejectPilot";
+        return Map.of(MoveCommand.MOVE_SHUTDOWN.getCmd(), ask("shutdown", "shutdown"),
+              MoveCommand.MOVE_STARTUP.getCmd(), ask(entity.isPendingAbandon() ? "startupAbandon" : "startup",
+                    "startup"),
+              MoveCommand.MOVE_SELF_DESTRUCT.getCmd(), ask("selfDestruct", "selfDestruct"),
+              MoveCommand.MOVE_EJECT.getCmd(), ask(eject, eject),
+              MoveCommand.MOVE_ABANDON.getCmd(), ask("abandon", "abandon"),
+              MoveCommand.MOVE_FLEE.getCmd(), ask("flee", "flee"));
+    }
+
+    private static Ask ask(String line, String verb) {
+        return new Ask(Messages.getString("GpuBoard.hud.more.ask." + line),
+              Messages.getString("GpuBoard.hud.more.ask." + verb + ".verb"));
+    }
+
     /**
      * What the dock's movement controls depend on for the unit. {@code vehicle}: it moves as a vehicle (a tank or VTOL,
      * a QuadVee in vehicle mode), whose gaits TW calls cruising and flanking. {@code jumps}: it has jump MP at all, its
@@ -389,14 +414,28 @@ final class GpuMovePlan implements AutoCloseable {
      * walk-on unit on its entry hex (MegaMek's DEPLOY step), which {@link #withdrawWalkOn} takes back.
      * {@code traits} are what the dock's controls depend on for the unit ({@link Traits}). {@code rolls} are the
      * piloting and control rolls the planned path needs, by hex, which the board shows beside the route.
+     * {@code asks} are the questions MegaMek asks before the unit's commands that end its move or its part in the
+     * battle, by command id ({@link #asks}).
      */
     record Snapshot(boolean active, boolean planner, boolean external, int entityId, Mode mode, boolean explicit,
           String gearLabel, List<Step> route, List<Step> hover, List<Step> pins, Coords destination, int facing,
           int cost, int budget, EntityMovementType type, String typeLabel, boolean auto, int heat, int tmm,
           boolean legal, List<String> warnings, boolean canUndo, boolean canPin, boolean facingMatters,
           Map<Coords, Band> envelope, Set<Integer> mounts, int holdingRemaining, boolean cancellable,
-          boolean walkedOn, Traits traits, List<Roll> rolls) {
+          boolean walkedOn, Traits traits, List<Roll> rolls, Map<String, Ask> asks) {
         static final Snapshot EMPTY = idle(0);
+
+        /** A plan whose commands ask nothing first. */
+        Snapshot(boolean active, boolean planner, boolean external, int entityId, Mode mode, boolean explicit,
+              String gearLabel, List<Step> route, List<Step> hover, List<Step> pins, Coords destination, int facing,
+              int cost, int budget, EntityMovementType type, String typeLabel, boolean auto, int heat, int tmm,
+              boolean legal, List<String> warnings, boolean canUndo, boolean canPin, boolean facingMatters,
+              Map<Coords, Band> envelope, Set<Integer> mounts, int holdingRemaining, boolean cancellable,
+              boolean walkedOn, Traits traits, List<Roll> rolls) {
+            this(active, planner, external, entityId, mode, explicit, gearLabel, route, hover, pins, destination,
+                  facing, cost, budget, type, typeLabel, auto, heat, tmm, legal, warnings, canUndo, canPin,
+                  facingMatters, envelope, mounts, holdingRemaining, cancellable, walkedOn, traits, rolls, Map.of());
+        }
 
         /** A plan whose path needs no roll. */
         Snapshot(boolean active, boolean planner, boolean external, int entityId, Mode mode, boolean explicit,
@@ -448,6 +487,15 @@ final class GpuMovePlan implements AutoCloseable {
             envelope = Map.copyOf(envelope);
             mounts = Set.copyOf(mounts);
             rolls = List.copyOf(rolls);
+            asks = Map.copyOf(asks);
+        }
+
+        /** This plan with the questions its unit's commands ask first. */
+        Snapshot withAsks(Map<String, Ask> asks) {
+            return new Snapshot(active, planner, external, entityId, mode, explicit, gearLabel, route, hover, pins,
+                  destination, facing, cost, budget, type, typeLabel, auto, heat, tmm, legal, warnings, canUndo,
+                  canPin, facingMatters, envelope, mounts, holdingRemaining, cancellable, walkedOn, traits, rolls,
+                  asks);
         }
 
         /**
@@ -677,7 +725,7 @@ final class GpuMovePlan implements AutoCloseable {
               planner ? canUndo(md, path) : (flight != null) && (path.length() > base(path)),
               planner && pinnable(md, path), facingMatters(entity), reach, mounts,
               held, !planner && (path.length() > 0 || md.getGear() != MovementDisplay.GEAR_LAND
-              || md.isSelectingHex()), placesWalkOn(path), traits, rolls);
+              || md.isSelectingHex()), placesWalkOn(path), traits, rolls, asks(entity));
         if (!next.equals(published)) {
             published = next;
         }
@@ -1883,6 +1931,20 @@ final class GpuMovePlan implements AutoCloseable {
             md.plotPath(fleeing);
             md.ready();
             md.clear();
+        });
+    }
+
+    /**
+     * Runs MegaMek's {@code command}, whose question the player answered in More, without asking again; only while
+     * the plan's unit still acts in the local movement turn.
+     */
+    void confirmed(MoveCommand command) {
+        source.command(() -> {
+            MovementDisplay md = display;
+            Entity entity = acting(md);
+            if ((entity != null) && (entity.getId() == entityId)) {
+                md.performConfirmed(command);
+            }
         });
     }
 

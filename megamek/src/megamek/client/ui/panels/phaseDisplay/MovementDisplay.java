@@ -290,6 +290,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
     // buttons
     private Map<MoveCommand, MegaMekButton> buttons;
 
+    /** The command whose question the player has answered already, while its button is clicked for it. */
+    private MoveCommand confirmedCommand;
+
     // let's keep track of what we're moving, too
     // considering movement data
     private MovePath cmd;
@@ -938,6 +941,29 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     private MegaMekButton getBtn(MoveCommand command) {
         return buttons.get(command);
+    }
+
+    /**
+     * Clicks {@code command}'s button without the yes/no question its action asks first, as the player has confirmed
+     * it already (the battle view's More drawer asks in place). Does nothing while the button is disabled.
+     */
+    public void performConfirmed(MoveCommand command) {
+        MegaMekButton button = getBtn(command);
+        if ((button == null) || !button.isEnabled()) {
+            return;
+        }
+        confirmedCommand = command;
+        try {
+            button.doClick(0);
+        } finally {
+            confirmedCommand = null;
+        }
+    }
+
+    /** Whether {@code command} goes ahead: confirmed already ({@link #performConfirmed}), or the player says yes. */
+    private boolean confirm(MoveCommand command, String titleKey, String messageKey) {
+        return (confirmedCommand == command)
+              || clientgui.doYesNoDialog(Messages.getString(titleKey), Messages.getString(messageKey));
     }
 
     private boolean isEnabled(MoveCommand command) {
@@ -8379,9 +8405,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                     updateDonePanel();
                 }
             }
-        } else if (actionCmd.equals(MoveCommand.MOVE_FLEE.getCmd()) &&
-                   clientgui.doYesNoDialog(Messages.getString("MovementDisplay.EscapeDialog.title"),
-                                           Messages.getString("MovementDisplay.EscapeDialog.message"))) {
+        } else if (actionCmd.equals(MoveCommand.MOVE_FLEE.getCmd()) && confirm(MoveCommand.MOVE_FLEE,
+              "MovementDisplay.EscapeDialog.title", "MovementDisplay.EscapeDialog.message")) {
             addStepToMovePath(MoveStepType.FLEE);
             ready();
             clear();
@@ -8389,15 +8414,15 @@ public class MovementDisplay extends ActionPhaseDisplay {
             handleFlyOffOrClimbOut();
         } else if (actionCmd.equals(MoveCommand.MOVE_EJECT.getCmd())) {
             if (entity instanceof Tank) {
-                if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.AbandonDialog.title"),
-                                            Messages.getString("MovementDisplay.AbandonDialog.message"))) {
+                if (confirm(MoveCommand.MOVE_EJECT, "MovementDisplay.AbandonDialog.title",
+                      "MovementDisplay.AbandonDialog.message")) {
                     clear();
                     addStepToMovePath(MoveStepType.EJECT);
                     ready();
                 }
             } else if (entity.isLargeCraft()) {
-                if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.AbandonDialog.title"),
-                                            Messages.getString("MovementDisplay.AbandonDialog.message"))) {
+                if (confirm(MoveCommand.MOVE_EJECT, "MovementDisplay.AbandonDialog.title",
+                      "MovementDisplay.AbandonDialog.message")) {
                     clear();
                     // If we're abandoning while grounded, find a legal position to put an
                     // EjectedCrew unit
@@ -8409,8 +8434,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                     }
                     ready();
                 }
-            } else if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.AbandonDialog1.title"),
-                                               Messages.getString("MovementDisplay.AbandonDialog1.message"))) {
+            } else if (confirm(MoveCommand.MOVE_EJECT, "MovementDisplay.AbandonDialog1.title",
+                  "MovementDisplay.AbandonDialog1.message")) {
                 clear();
                 addStepToMovePath(MoveStepType.EJECT);
                 ready();
@@ -8418,9 +8443,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
         } else if (actionCmd.equals(MoveCommand.MOVE_ABANDON.getCmd())) {
             // Mek abandonment (two-phase per TacOps:AR p.165)
             if ((entity instanceof Mek mek) && mek.canAbandon()) {
-                if (clientgui.doYesNoDialog(
-                        Messages.getString("MovementDisplay.MekAbandonDialog.title"),
-                        Messages.getString("MovementDisplay.MekAbandonDialog.message"))) {
+                if (confirm(MoveCommand.MOVE_ABANDON, "MovementDisplay.MekAbandonDialog.title",
+                      "MovementDisplay.MekAbandonDialog.message")) {
                     clear();
                     addStepToMovePath(MoveStepType.ABANDON);
                     ready();
@@ -8773,8 +8797,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
         } else if (actionCmd.equals(MoveCommand.MOVE_BOOTLEGGER.getCmd())) {
             addStepToMovePath(MoveStepType.BOOTLEGGER);
         } else if (actionCmd.equals(MoveCommand.MOVE_SHUTDOWN.getCmd())) {
-            if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.ShutdownDialog.title"),
-                                        Messages.getString("MovementDisplay.ShutdownDialog.message"))) {
+            if (confirm(MoveCommand.MOVE_SHUTDOWN, "MovementDisplay.ShutdownDialog.title",
+                  "MovementDisplay.ShutdownDialog.message")) {
                 addStepToMovePath(MoveStepType.SHUTDOWN);
                 ready();
             }
@@ -8782,13 +8806,12 @@ public class MovementDisplay extends ActionPhaseDisplay {
             // Check if unit has pending abandonment - warn that startup will cancel it
             boolean proceedWithStartup;
             if (entity.isPendingAbandon()) {
-                proceedWithStartup = clientgui.doYesNoDialog(
-                        Messages.getString("MovementDisplay.StartupCancelAbandonDialog.title"),
-                        Messages.getString("MovementDisplay.StartupCancelAbandonDialog.message"));
+                proceedWithStartup = confirm(MoveCommand.MOVE_STARTUP,
+                      "MovementDisplay.StartupCancelAbandonDialog.title",
+                      "MovementDisplay.StartupCancelAbandonDialog.message");
             } else {
-                proceedWithStartup = clientgui.doYesNoDialog(
-                        Messages.getString("MovementDisplay.StartupDialog.title"),
-                        Messages.getString("MovementDisplay.StartupDialog.message"));
+                proceedWithStartup = confirm(MoveCommand.MOVE_STARTUP, "MovementDisplay.StartupDialog.title",
+                      "MovementDisplay.StartupDialog.message");
             }
             if (proceedWithStartup) {
                 clear();
@@ -8796,8 +8819,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                 ready();
             }
         } else if (actionCmd.equals(MoveCommand.MOVE_SELF_DESTRUCT.getCmd())) {
-            if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.SelfDestructDialog.title"),
-                                        Messages.getString("MovementDisplay.SelfDestructDialog.message"))) {
+            if (confirm(MoveCommand.MOVE_SELF_DESTRUCT, "MovementDisplay.SelfDestructDialog.title",
+                  "MovementDisplay.SelfDestructDialog.message")) {
                 addStepToMovePath(MoveStepType.SELF_DESTRUCT);
                 ready();
             }

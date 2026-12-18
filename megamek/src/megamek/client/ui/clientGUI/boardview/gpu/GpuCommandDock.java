@@ -6,6 +6,7 @@ import static megamek.client.ui.gdx.UiKit.onChange;
 import static megamek.client.ui.gdx.UiKit.text;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -102,16 +103,24 @@ final class GpuCommandDock implements GpuHud.Component {
      * The More popover's content (plan A.7 G14, A.8 H38, C.2), which G12 shows above the More button: a title and
      * subtitle, the dock's own items, and MegaMek's other phase commands after a separator (an unavailable one says so
      * in its detail). Movement instead groups all available actions before all unavailable actions and omits the
-     * subtitle.
+     * subtitle, in titled {@code sections} whose commands in {@code asks} ask before they run.
      */
     record More(String title, String subtitle, List<BoardScene.Command> items, List<BoardScene.Command> commands,
           List<GpuDeploySetup.Tile> setup, List<GpuFlightActions.Maneuver> maneuvers,
-          @Nullable GpuMoreDrawer.Form form) {
+          @Nullable GpuMoreDrawer.Form form, List<GpuMoreDrawer.Section> sections, Map<String, GpuMovePlan.Ask> asks) {
         More {
             items = List.copyOf(items);
             commands = List.copyOf(commands);
             setup = List.copyOf(setup);
             maneuvers = List.copyOf(maneuvers);
+            sections = List.copyOf(sections);
+            asks = Map.copyOf(asks);
+        }
+
+        More(String title, String subtitle, List<BoardScene.Command> items, List<BoardScene.Command> commands,
+              List<GpuDeploySetup.Tile> setup, List<GpuFlightActions.Maneuver> maneuvers,
+              @Nullable GpuMoreDrawer.Form form) {
+            this(title, subtitle, items, commands, setup, maneuvers, form, List.of(), Map.of());
         }
 
         More(String title, String subtitle, List<BoardScene.Command> items, List<BoardScene.Command> commands,
@@ -3452,12 +3461,17 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         List<BoardScene.Command> items = new ArrayList<>();
         More more = switch (variant) {
+            // The plan turns with its keys, the arrows by the unit and a drag, and a flight in its row: no Turn here.
             case PLAN, FLIGHT -> {
-                items.addAll(turnItems());
                 items.addAll(others(moveShown()).map(GpuCommandDock::entry).toList());
-                yield new More(text("GpuBoard.hud.dock.moreMovement"), null,
-                      items.stream().filter(BoardScene.Command::enabled).toList(),
-                      items.stream().filter(command -> !command.enabled()).toList());
+                // The commands MegaMek asks about run, once their question in the panel is answered, without its
+                // own dialog.
+                Map<String, GpuMovePlan.Ask> asks = inputs.frame().panels().move().asks();
+                List<BoardScene.Command> enabled = items.stream().filter(BoardScene.Command::enabled)
+                      .map(command -> asks.containsKey(command.id()) ? confirmed(command) : command).toList();
+                yield new More(text("GpuBoard.hud.dock.moreMovement"), null, enabled,
+                      items.stream().filter(command -> !command.enabled()).toList(), List.of(), List.of(), null,
+                      GpuMoveSections.group(enabled), asks);
             }
             case FIRE -> {
                 int actor = inputs.frame().panels().fire().actorId();
@@ -3495,6 +3509,18 @@ final class GpuCommandDock implements GpuHud.Component {
         };
         // Without a command or a setup choice to use now, the dock shows no More button.
         return GpuMoreDrawer.usable(more).isEmpty() && more.setup().isEmpty() ? null : more;
+    }
+
+    /** {@code command}, run as answered: MegaMek's own question about it is skipped. */
+    private BoardScene.Command confirmed(BoardScene.Command command) {
+        MoveCommand move = Arrays.stream(MoveCommand.values()).filter(value -> value.getCmd().equals(command.id()))
+              .findFirst().orElse(null);
+        if (move == null || source == null) {
+            return command;
+        }
+        return new BoardScene.Command(command.id(), command.label(), command.detail(), command.enabled(),
+              command.commit(), command.boardTool(), command.children(), () -> source.moves().confirmed(move),
+              command.shortcut(), command.selected(), command.unitAction());
     }
 
     /**

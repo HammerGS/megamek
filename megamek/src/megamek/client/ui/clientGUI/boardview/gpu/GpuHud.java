@@ -997,7 +997,7 @@ final class GpuHud implements GpuBoardHud {
               && !focus.isDescendantOf(dock.drawer().actor())
               && !focus.isDescendantOf(recordSheet.overlay())) {
             stage.setKeyboardFocus(null);
-        } else if (contextMenu.back() || waypoint.back() || dock.drawer().close()) {
+        } else if (contextMenu.back() || waypoint.back() || dock.drawer().back()) {
             return true;
         } else if (picking(inputs)) {
             // A pick runs beside an open sheet (the bot sheet's strategic hexes): Esc cancels it before the sheet.
