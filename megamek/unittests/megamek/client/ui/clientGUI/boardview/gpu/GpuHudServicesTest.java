@@ -237,6 +237,7 @@ class GpuHudServicesTest {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
             BoardClientState view = spy(fixture.view);
             doReturn(gui).when(view).getClientgui();
+            SwingUtilities.invokeAndWait(() -> preferences.setMinimapEnabled(true));
             CommonMenuBar menus = GpuTestSupport.onSwing(() -> {
                 CommonMenuBar bar = CommonMenuBar.getMenuBarForGame();
                 bar.setPhase(GamePhase.MOVEMENT);
@@ -248,9 +249,9 @@ class GpuHudServicesTest {
                 BoardScene.Command map = GpuBoardActions.menuItem(GpuTestSupport.onSwing(actions::globalCommands),
                       ClientGUI.VIEW_MINI_MAP);
                 assertEquals(KeyCommandBind.getDesc(KeyCommandBind.MINIMAP), map.shortcut());
-                assertEquals(Boolean.FALSE, map.selected());
-                SwingUtilities.invokeAndWait(() -> preferences.setMinimapEnabled(true));
-                assertEquals(Boolean.TRUE, GpuBoardActions.menuItem(GpuTestSupport.onSwing(actions::globalCommands),
+                assertEquals(Boolean.TRUE, map.selected(), "A new game's menu bar keeps the minimap shown");
+                SwingUtilities.invokeAndWait(() -> preferences.setMinimapEnabled(false));
+                assertEquals(Boolean.FALSE, GpuBoardActions.menuItem(GpuTestSupport.onSwing(actions::globalCommands),
                       ClientGUI.VIEW_MINI_MAP).selected());
                 BoardScene.Command viewMenu = GpuTestSupport.onSwing(actions::globalCommands).stream()
                       .filter(command -> command.children().stream().anyMatch(child -> child.id().equals(map.id())))
