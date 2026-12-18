@@ -13,7 +13,6 @@ import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
@@ -337,7 +336,7 @@ final class GpuEditorPreview implements Disposable {
                         material.set(new DepthTestAttribute(hidden ? GL20.GL_GREATER : GL20.GL_LEQUAL, false));
                         ((BlendingAttribute) material.get(BlendingAttribute.Type)).opacity = opacity(material) * (hidden ? HIDDEN : 1);
                     }
-                    batch.begin(camera);
+                    batch.begin(GdxCamera.of(camera));
                     batch.render(standIns, light);
                     batch.end();
                 }
@@ -375,7 +374,7 @@ final class GpuEditorPreview implements Disposable {
             Gdx.gl.glDepthMask(true);
             Gdx.gl.glClearColor(0, 0, 0, 0);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             ghosts.forEach(ghost -> batch.render(ghost, light));
             batch.end();
         } finally {

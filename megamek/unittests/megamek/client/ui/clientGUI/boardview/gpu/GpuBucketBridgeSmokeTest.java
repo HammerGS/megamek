@@ -205,7 +205,7 @@ class GpuBucketBridgeSmokeTest {
         for (int i = 0; i < chunks.sources.size(); i++) {
             if (visible < 0 || (visible & (1 << i)) != 0) { bridge.show(chunks.parts(bridge, i, selected.test(i))); }
         }
-        batch.begin(camera.camera);
+        batch.begin(GdxCamera.of(camera.camera));
         bridge.render(batch, null, true);
         batch.end();
     }

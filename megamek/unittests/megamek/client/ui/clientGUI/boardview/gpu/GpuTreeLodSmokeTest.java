@@ -481,7 +481,7 @@ class GpuTreeLodSmokeTest {
         ModelInstance instance = new ModelInstance(model);
         // All levels share the LOD0 coordinate frame, whose catalog height is 30.
         instance.transform.setToScaling(1, 1, 36 / 30f);
-        batch.begin(camera.camera);
+        batch.begin(GdxCamera.of(camera.camera));
         batch.render(instance, environment);
         batch.end();
         return pixels();

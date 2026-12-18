@@ -354,7 +354,7 @@ class GpuIceSmokeTest {
     }
 
     private static int[] read(BoardCamera camera, Coords coords, int size) {
-        Vector3 screen = camera.camera.project(BoardGeometry.center(coords, 0));
+        Vector3 screen = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(coords, 0));
         Pixmap image = ScreenUtils.getFrameBufferPixmap(Math.round(screen.x) - size / 2, Math.round(screen.y) - size / 2,
               size, size);
         try {

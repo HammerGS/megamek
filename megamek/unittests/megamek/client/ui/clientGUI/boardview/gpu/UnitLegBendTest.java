@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Set;
 
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
@@ -187,7 +186,7 @@ class UnitLegBendTest {
         final GpuUnitModel model;
         final GpuUnitInstance instance;
         final UnitAnimator animator = new UnitAnimator();
-        final OrthographicCamera camera = new OrthographicCamera();
+        final Camera camera = Camera.orthographic();
         final BoardScene.Unit unit;
 
         Fixture(boolean reverse) throws Exception {

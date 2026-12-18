@@ -32,7 +32,6 @@ import java.util.UUID;
 import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.Messages;
@@ -932,7 +931,7 @@ class GpuBoardLabelsSmokeTest {
         Camera camera = board.camera.camera;
         float density = Gdx.graphics.getBackBufferWidth() / (float) Gdx.graphics.getWidth();
         // Both views look north, so a world x span is a screen x span.
-        float perUnit = (camera.project(new Vector3(1, 0, 0)).x - camera.project(new Vector3(0, 0, 0)).x) * density;
+        float perUnit = (GpuTestSupport.windowPoint(camera, new Vector3(1, 0, 0)).x - GpuTestSupport.windowPoint(camera, new Vector3(0, 0, 0)).x) * density;
         float hex = BoardGeometry.WIDTH * perUnit;
         float icon = GpuUnitBases.RING * BoardGeometry.HEIGHT * perUnit;
         Map<Integer, Vector2> heads = heads(camera, anchors);

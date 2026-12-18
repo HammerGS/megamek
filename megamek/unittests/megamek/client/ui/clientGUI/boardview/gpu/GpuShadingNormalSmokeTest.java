@@ -13,7 +13,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -467,13 +466,13 @@ class GpuShadingNormalSmokeTest {
 
     private static float[] modelPixel(GpuSceneTestOutput output, ModelBatch batch, ModelInstance instance,
           Environment environment, Vector3 view, GpuTerrain preview, boolean opaqueAlpha) {
-        var camera = new OrthographicCamera(80, 80);
+        var camera = Camera.orthographic(80, 80);
         camera.position.set(view).scl(200); camera.direction.set(view).scl(-1); camera.up.set(0, 1, 0);
         camera.near = 1; camera.far = 500; camera.update();
         output.begin(0, 0, 0, 0);
         // Match existing TreeLod provider fixtures: a new terrain pass invalidates cached camera/light globals.
         if (preview != null) { GpuTreeLodSmokeTest.newShadingPass(preview); }
-        batch.begin(camera); batch.render(instance, environment); batch.end();
+        batch.begin(GdxCamera.of(camera)); batch.render(instance, environment); batch.end();
         float[] pixels = output.linearPixels();
         finite(pixels);
         int index = (64 * 128 + 64) * 4;
@@ -658,7 +657,7 @@ class GpuShadingNormalSmokeTest {
                       "R + T <= 1: a white leaf has no light left to transmit");
 
                 // First include the leaf itself as caster, then add an independent upstream opaque box.
-                var camera = shadow.getCamera();
+                var camera = shadow.near;
                 camera.position.set(light).scl(200); camera.direction.set(light).scl(-1);
                 // A light from above takes the slab (GpuShadowLight.SlabCamera): heights down through the plates.
                 camera.near = GpuShadowLight.slab(camera.direction) ? 100 : 1;
@@ -671,7 +670,7 @@ class GpuShadingNormalSmokeTest {
                     Gdx.gl.glDepthMask(true);
                     shadow.begin();
                     try {
-                        depth.begin(camera); depth.render(leafInstance);
+                        depth.begin(GdxCamera.of(camera)); depth.render(leafInstance);
                         if (blocked) { depth.render(occluder); }
                         depth.end();
                     } finally { shadow.end(); }
@@ -839,7 +838,7 @@ class GpuShadingNormalSmokeTest {
                         for (float tilt : new float[] { 30, 60, 85 }) {
                             if (extra && tilt != 60) { continue; }
                             float dpi = Gdx.graphics.getBackBufferHeight() / (float) Gdx.graphics.getHeight();
-                            var camera = new OrthographicCamera(128 / dpi, 128 / dpi);
+                            var camera = Camera.orthographic(128 / dpi, 128 / dpi);
                             camera.zoom = diameter * dpi / footprint;
                             double inclination = Math.toRadians(tilt), azimuth = Math.toRadians(31);
                             var eye = new Vector3((float) (Math.sin(inclination) * Math.cos(azimuth)),
@@ -848,7 +847,7 @@ class GpuShadingNormalSmokeTest {
                             camera.up.set(Vector3.Z); camera.lookAt(center);
                             camera.near = .01f; camera.far = diameter * 12; camera.update();
                             Runnable draw = () -> {
-                                batch.begin(camera);
+                                batch.begin(GdxCamera.of(camera));
                                 // Through the terrain's GPU-driven path, as its colour pass draws them.
                                 var indirect = GpuTestSupport.indirect(preview);
                                 GpuIndirectInstances.Instances list = objectParts
@@ -1189,7 +1188,7 @@ class GpuShadingNormalSmokeTest {
 
     /** Failure-only raw frame evidence; the original support/continuity tolerances remain unchanged. */
     private static void proxyFailure(GpuSceneTestOutput output, GpuTerrain preview, ModelBatch batch,
-          OrthographicCamera camera, Runnable draw, java.nio.file.Path destination, String id, int pixel,
+          Camera camera, Runnable draw, java.nio.file.Path destination, String id, int pixel,
           ProxyFrame full, ProxyFrame probe) throws Exception {
         var path = destination.resolve(id + "-failure.json");
         assertTrue(java.nio.file.Files.notExists(path), "Preserve previous proxy failure evidence");
@@ -1299,7 +1298,7 @@ class GpuShadingNormalSmokeTest {
     private record ProxyFrame(float[] rgba, float[] depth) { }
 
     private static ProxyFrame specimenFrame(GpuSceneTestOutput output, GpuTerrain preview,
-          com.badlogic.gdx.graphics.Camera camera, Runnable draw) {
+          Camera camera, Runnable draw) {
         GpuTreeLodSmokeTest.newShadingPass(preview); // Invalidate the actual provider's per-frame camera/light cache.
         output.begin(0, 0, 0, 0); draw.run();
         float[] rgba = output.linearPixels(); finite(rgba);

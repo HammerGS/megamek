@@ -117,7 +117,7 @@ class GpuElevationGradeSmokeTest {
     }
 
     private static double luminance(Pixmap image, BoardCamera camera, Vector3 point) {
-        var pixel = camera.camera.project(point.cpy());
+        var pixel = GpuTestSupport.windowPoint(camera.camera, point.cpy());
         int x = (int) (pixel.x * image.getWidth() / Gdx.graphics.getWidth());
         int y = (int) (pixel.y * image.getHeight() / Gdx.graphics.getHeight());
         double total = 0;

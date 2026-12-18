@@ -18,7 +18,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.Texture;
@@ -253,7 +252,7 @@ final class GpuCamouflageReview {
     }
 
     private static int[] frame(GpuSceneTestOutput output, ModelBatch batch, ModelInstance instance, float offset) {
-        var camera = new OrthographicCamera(110, 68.75f);
+        var camera = Camera.orthographic(110, 68.75f);
         camera.near = 1;
         camera.far = 1000;
         camera.position.set(50 + offset, 160, 120);
@@ -263,7 +262,7 @@ final class GpuCamouflageReview {
         output.begin(.15f, .19f, .23f, 1);
         var environment = new Environment();
         environment.set(ColorAttribute.createAmbientLight(1, 1, 1, 1));
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         batch.render(instance, environment);
         batch.end();
         output.display();

@@ -310,7 +310,7 @@ class GpuUnitVisibilitySmokeTest {
         ScreenUtils.clear(0.02f, 0.03f, 0.04f, 1, true);
         atmosphere.begin((int) camera.camera.viewportWidth, (int) camera.camera.viewportHeight, 0);
         terrain.render(camera.camera);
-        batch.begin(camera.camera);
+        batch.begin(GdxCamera.of(camera.camera));
         units.forEach(unit -> batch.render(unit, terrain.environment()));
         batch.end();
         terrain.renderTransparent(camera.camera);

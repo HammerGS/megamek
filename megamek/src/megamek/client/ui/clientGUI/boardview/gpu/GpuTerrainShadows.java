@@ -6,7 +6,6 @@ import java.util.Arrays;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -286,7 +285,7 @@ final class GpuTerrainShadows implements Disposable {
      */
     private void drawLayers(Camera view, List<ModelInstance> units, BoundingBox bounds, boolean changed, int[] poses,
           boolean[] moved) {
-        GpuShadowLight.SlabCamera near = (GpuShadowLight.SlabCamera) shadow.getCamera(), far = shadow.far;
+        GpuShadowLight.SlabCamera near = shadow.near, far = shadow.far;
         // The board-wide fit, every caster: either map takes it once its own side would hold the board.
         fitShadowToReceivers(bounds, wholeFit, bounds, shadow.direction);
         float side = nearSide(view);
@@ -466,7 +465,7 @@ final class GpuTerrainShadows implements Disposable {
 
     /** Whether a box casts only into the near map's middle, where lookups read the near map alone. */
     private boolean insideNear(BoundingBox box) {
-        int[] texels = shadowTexels(shadow.getCamera(), box);
+        int[] texels = shadowTexels(shadow.near, box);
         int margin = resolution / 8;
         return texels[0] >= margin && texels[1] >= margin && texels[2] <= resolution - margin
               && texels[3] <= resolution - margin;

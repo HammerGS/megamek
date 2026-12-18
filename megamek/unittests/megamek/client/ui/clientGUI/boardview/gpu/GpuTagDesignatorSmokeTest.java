@@ -16,7 +16,6 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -67,7 +66,7 @@ class GpuTagDesignatorSmokeTest {
                             // Framed on the target end, where the designator puts its spot.
                             Vector3 middle = from.cpy().lerp(to, .85f);
                             float hex = BoardGeometry.height();
-                            var camera = new PerspectiveCamera(40, SIZE, SIZE);
+                            var camera = Camera.perspective(40, SIZE, SIZE);
                             camera.position.set(middle.cpy().add(hex * 2.2f, 0, hex * 1.1f));
                             camera.up.set(Vector3.Z);
                             camera.lookAt(middle);
@@ -81,7 +80,7 @@ class GpuTagDesignatorSmokeTest {
                                 shot.seconds = Math.min(shot.duration, index / 15f);
                                 buffer.begin(.62f, .66f, .72f, 1);
                                 try {
-                                    batch.begin(camera);
+                                    batch.begin(GdxCamera.of(camera));
                                     batch.render(ground);
                                     batch.end();
                                     effects.update(List.of(shot), null, Map.of());

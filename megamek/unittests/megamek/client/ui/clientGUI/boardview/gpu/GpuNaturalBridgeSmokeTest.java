@@ -254,7 +254,7 @@ class GpuNaturalBridgeSmokeTest {
     }
 
     private static int sample(BoardCamera camera, Vector3 point) {
-        var screen = camera.camera.project(new Vector3(point));
+        var screen = GpuTestSupport.windowPoint(camera.camera, new Vector3(point));
         var pixels = Pixmap.createFromFrameBuffer(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
         // The mean of the 41 x 41 pixels round the point: one pixel can be a dark speck of rock or a road's repair patch.
         try {

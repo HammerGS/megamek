@@ -170,7 +170,7 @@ class GpuAttackEffectsSmokeTest {
                 atmosphere.begin(WIDTH, HEIGHT, 1, 0);
                 terrain.setEffectLights(i == 0 ? List.of() : effects.lights());
                 terrain.render(camera.camera);
-                batch.begin(camera.camera);
+                batch.begin(GdxCamera.of(camera.camera));
                 batch.render(units, terrain.environment());
                 batch.end();
                 terrain.renderTransparent(camera.camera);

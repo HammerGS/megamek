@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -374,7 +373,7 @@ final class GpuBoardOverlay implements Disposable {
         if (scene == null) {
             return;
         }
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         if (mineOverlay != null) {
             batch.render(mineOverlay);
         }
@@ -440,7 +439,7 @@ final class GpuBoardOverlay implements Disposable {
         plotted.place(ghost.transform, source.transform);
         ghostBlend.begin();
         try {
-            ghostBatch.begin(camera);
+            ghostBatch.begin(GdxCamera.of(camera));
             ghostBatch.render(ghost, ghostLight);
             ghostBatch.end();
         } finally { ghostBlend.end(); }
@@ -455,7 +454,7 @@ final class GpuBoardOverlay implements Disposable {
         if (placing == null && arriving.isEmpty()) { return; }
         ghostBlend.begin();
         try {
-            ghostBatch.begin(camera);
+            ghostBatch.begin(GdxCamera.of(camera));
             arriving.forEach((source, progress) -> {
                 var ghost = new ModelInstance(source);
                 for (Material material : ghost.materials) {

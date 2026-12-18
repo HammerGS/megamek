@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -197,7 +196,7 @@ class GpuShadowCacheSmokeTest {
         // pixels a texel round the focus (GpuTerrainShadows#NEAR_PIXELS), several screens of this view.
         camera.zoom(.25f);
         terrain.renderShadows(camera.camera, List.of());
-        var light = ((DirectionalShadowLight) terrain.environment().shadowMap).getCamera();
+        var light = ((GpuShadowLight) terrain.environment().shadowMap).near;
         int size = ((DirectionalShadowLight) terrain.environment().shadowMap).getFrameBuffer().getWidth();
         float width = light.viewportWidth, height = light.viewportHeight;
         Vector3 right = new Vector3(light.direction).crs(light.up).nor();
@@ -302,7 +301,7 @@ class GpuShadowCacheSmokeTest {
         var map = GpuShadowLight.depthBuffer(texels, texels);
         try {
             for (int layer = 0; layer < 2; layer++) {
-                Camera light = layer == 0 ? shadow.getCamera() : shadow.far;
+                Camera light = layer == 0 ? shadow.near : shadow.far;
                 map.begin();
                 try {
                     Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);

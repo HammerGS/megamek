@@ -10,7 +10,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.tileset.MekTileset;
@@ -81,7 +80,7 @@ class GpuPlaybackSmokeTest {
                         var start = new BoardScene.Waypoint(new Coords(2, 9), 0, 0);
                         var finish = new BoardScene.Waypoint(new Coords(2, 1), 0, 0);
                         var unit = new BoardScene.Unit(mek.getId(), -1, "Atlas", finish, null, false, null, 3, false, selection, 0);
-                        var camera = new OrthographicCamera(250, 180);
+                        var camera = Camera.orthographic(250, 180);
                         camera.up.set(Vector3.Z);
                         for (int facing : List.of(0, 1, 2, 3, 4, 5)) {
                             for (var type : List.of(EntityMovementType.MOVE_WALK, EntityMovementType.MOVE_RUN)) {

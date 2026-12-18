@@ -19,7 +19,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
@@ -104,7 +103,7 @@ class GpuCliffMaterialsSmokeTest {
                     Vector3 outward = along.cpy().crs(Vector3.Z);
                     Vector3 target = a.cpy().lerp(b, .5f);
                     target.z = 3 * BoardGeometry.LEVEL;
-                    OrthographicCamera camera = new OrthographicCamera(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+                    Camera camera = Camera.orthographic(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                     camera.zoom = .09f;
                     camera.near = 1;
                     camera.far = 3000;
@@ -214,7 +213,7 @@ class GpuCliffMaterialsSmokeTest {
         }
     }
 
-    private static int[] samples(GpuSceneTestOutput surface, GpuTerrain terrain, OrthographicCamera camera, Vector3 a,
+    private static int[] samples(GpuSceneTestOutput surface, GpuTerrain terrain, Camera camera, Vector3 a,
           Vector3 b) {
         surface.begin(.06f, .07f, .09f, 1);
         terrain.render(camera);
@@ -227,7 +226,7 @@ class GpuCliffMaterialsSmokeTest {
                 for (int x = 0; x <= 10; x++) {
                     Vector3 point = a.cpy().lerp(b, .2f + x * .06f);
                     point.z = BoardGeometry.LEVEL * (2 + y * .2f);
-                    Vector3 screen = camera.project(point);
+                    Vector3 screen = GpuTestSupport.windowPoint(camera, point);
                     int px = (int) (screen.x * image.getWidth() / Gdx.graphics.getWidth());
                     int py = (int) (screen.y * image.getHeight() / Gdx.graphics.getHeight());
                     samples[y * 11 + x] = image.getPixel(px, py);

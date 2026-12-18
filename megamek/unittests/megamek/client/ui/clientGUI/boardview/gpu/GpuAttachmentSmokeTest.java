@@ -17,7 +17,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
@@ -58,7 +57,7 @@ class GpuAttachmentSmokeTest {
         tileset.loadFromFile("mekset.txt");
         var armor = armor(9902);
         var friendlyArmor = armor(9904);
-        var camera = new OrthographicCamera(200, 150);
+        var camera = Camera.orthographic(200, 150);
         camera.position.set(150, 200, 100);
         camera.up.set(Vector3.Z);
         camera.lookAt(0, 0, 20);
@@ -171,7 +170,7 @@ class GpuAttachmentSmokeTest {
         assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
     }
 
-    private static void verifyReleaseAfterArrival(GpuUnitModels library, OrthographicCamera camera,
+    private static void verifyReleaseAfterArrival(GpuUnitModels library, Camera camera,
           BoardScene.Unit carrier, BoardScene.Unit passenger, BoardScene.Unit landed) {
         var hostModel = library.get(carrier.model(), carrier.id());
         var suitModel = library.get(passenger.model(), passenger.id());
@@ -198,7 +197,7 @@ class GpuAttachmentSmokeTest {
         }
     }
 
-    private static void verifySharedCarrier(GpuUnitModels library, ModelBatch batch, OrthographicCamera camera,
+    private static void verifySharedCarrier(GpuUnitModels library, ModelBatch batch, Camera camera,
           BoardScene.Unit carrier, BoardScene.Unit rider, BoardScene.Unit swarmer, BoardScene.Unit landed, String name) throws Exception {
         var hostModel = library.get(carrier.model(), carrier.id());
         var riderModel = library.get(rider.model(), rider.id());
@@ -277,7 +276,7 @@ class GpuAttachmentSmokeTest {
 
     /** A squad files from its formation into the carrier's rear door, and back out, without jumps. */
     private static void verifyBayWalk(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance squad,
-          GpuUnitInstance host, BoardScene.Unit unit, OrthographicCamera camera) {
+          GpuUnitInstance host, BoardScene.Unit unit, Camera camera) {
         var door = UnitAttachmentMotion.door(host.pose(), host.transform);
         var spot = new Vector3(0, 65, 0);
         reset(animator, model, squad, unit, camera, spot, 0);
@@ -341,7 +340,7 @@ class GpuAttachmentSmokeTest {
     }
 
     private static void reset(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance instance, BoardScene.Unit unit,
-          OrthographicCamera camera, Vector3 position, float clock) {
+          Camera camera, Vector3 position, float clock) {
         animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, clock, 0, true, 0);
         model.place(instance.pose(), camera.up, position, 0, unit);
     }

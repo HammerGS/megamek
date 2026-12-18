@@ -20,7 +20,6 @@ import java.util.function.Function;
 import java.util.function.IntPredicate;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
@@ -568,7 +567,7 @@ final class GpuTactical implements Disposable {
         if (pages.isEmpty() && !hexMasks.active() && !deploymentTint.active() && !electronicWarfare.active()) {
             return;
         }
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         deploymentTint.submit(batch, camera);
         electronicWarfare.submit(batch, camera, deltaSeconds, tacticalView, overlays.ecmFields() || allFields,
               overlays.ecmHatch(), allFields);
@@ -576,7 +575,7 @@ final class GpuTactical implements Disposable {
         renderPages(camera, presentation -> presentation == 0 || presentation == (tacticalView ? 2 : 1));
         batch.end();
         renderPlanes(camera, () -> {
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             renderPages(camera, presentation -> presentation == 3 || presentation == PLANES.presentation());
             batch.end();
         });

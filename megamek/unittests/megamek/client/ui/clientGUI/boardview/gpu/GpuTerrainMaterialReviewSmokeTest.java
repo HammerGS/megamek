@@ -168,12 +168,12 @@ class GpuTerrainMaterialReviewSmokeTest {
                     int width = Gdx.graphics.getBackBufferWidth(), height = Gdx.graphics.getBackBufferHeight();
                     float scaleX = (float) width / Gdx.graphics.getWidth();
                     float scaleY = (float) height / Gdx.graphics.getHeight();
-                    var start = camera.camera.project(focus.cpy());
+                    var start = GpuTestSupport.windowPoint(camera.camera, focus.cpy());
                     double maximum = 0;
                     for (int step = 0; step < 8; step++) {
                         camera.pan(1 / scaleX, 0);
                         compositor.render(terrain, camera, scene);
-                        var next = camera.camera.project(focus.cpy()).sub(start);
+                        var next = GpuTestSupport.windowPoint(camera.camera, focus.cpy()).sub(start);
                         int dx = Math.round(next.x * scaleX), dy = Math.round(next.y * scaleY);
                         assertEquals(dx, next.x * scaleX, .02f, "Review an integer physical-pixel pan");
                         assertEquals(dy, next.y * scaleY, .02f, "Review an integer physical-pixel pan");

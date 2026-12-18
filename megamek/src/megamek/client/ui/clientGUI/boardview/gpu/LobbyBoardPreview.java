@@ -377,9 +377,8 @@ final class LobbyBoardPreview extends Table implements Disposable {
         if (inset != null) {
             return inset.pick((int) px, (int) ((image.getHeight() - y) * camera.camera.viewportHeight / image.getHeight()));
         }
-        // Camera.unproject flips against the window height, even for a smaller, offscreen viewport.
-        float py = Gdx.graphics.getHeight() - y * camera.camera.viewportHeight / image.getHeight();
-        var ray = camera.camera.getPickRay(px, py, 0, 0, camera.camera.viewportWidth, camera.camera.viewportHeight);
+        var ray = camera.camera.pickRay(px, y * camera.camera.viewportHeight / image.getHeight(),
+              camera.camera.viewportWidth, camera.camera.viewportHeight);
         var hit = terrain.selectionHit(scene, ray);
         if (hit == null) { return null; }
         var floor = terrain.walkableHit(scene, ray);

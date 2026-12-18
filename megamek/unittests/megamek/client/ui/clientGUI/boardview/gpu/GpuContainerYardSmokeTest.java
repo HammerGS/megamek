@@ -388,7 +388,7 @@ class GpuContainerYardSmokeTest {
     }
 
     private static Vector3 screen(GpuBattleView view, Coords at) {
-        Vector3 result = view.boardCamera.camera.project(BoardGeometry.center(at, 0));
+        Vector3 result = GpuTestSupport.windowPoint(view.boardCamera.camera, BoardGeometry.center(at, 0));
         result.y = Gdx.graphics.getHeight() - result.y;
         return result;
     }

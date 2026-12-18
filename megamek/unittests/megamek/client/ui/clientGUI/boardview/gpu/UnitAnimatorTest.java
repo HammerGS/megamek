@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.Node;
@@ -59,7 +58,7 @@ class UnitAnimatorTest {
                     var instance = new ModelInstance(raw);
                     var joints = GpuUnitInstance.pose(instance);
                     var animator = new UnitAnimator();
-                    var camera = new OrthographicCamera();
+                    var camera = Camera.orthographic();
                     animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
                     model.place(joints, camera.up, motion.position(), motion.facing(), unit);
                     var exhaust = new Vector3();

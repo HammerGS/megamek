@@ -18,7 +18,6 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.common.board.Coords;
@@ -230,7 +229,7 @@ class GpuMaterialLodSmokeTest {
                   BoardAtmosphere.STANDARD_GROUND_LAYER_HEIGHT, 0, 0)));
             terrain.update(roughnessScene());
             var center = BoardGeometry.center(new Coords(3, 3), 1);
-            var camera = new OrthographicCamera();
+            var camera = Camera.orthographic();
             // Finer than the close view (GpuAssets.CLOSE_PIXEL), whose mips hold plain means as the height's do;
             // coarser ones widen the roughness by the normals' spread (GpuAssets.mipmaps).
             camera.viewportWidth = Gdx.graphics.getBackBufferWidth() * BoardRelief.metres(.05f);
@@ -330,7 +329,7 @@ class GpuMaterialLodSmokeTest {
     private static void checkMaterials(GpuShaderManager manager) {
         var terrain = new GpuTerrain();
         try (var surface = new GpuSceneTestOutput()) {
-            var camera = new OrthographicCamera();
+            var camera = Camera.orthographic();
             var center = BoardGeometry.center(new Coords(3, 3), 0);
             camera.position.set(center).add(0, 0, 5000);
             camera.direction.set(0, 0, -1);
@@ -424,7 +423,7 @@ class GpuMaterialLodSmokeTest {
 
     /** Mineral caps must visibly break up a clear plateau at close and normal map zoom, with quiet ground left. */
     private static void checkPlateauOutcrops(GpuSceneTestOutput surface, GpuShaderManager manager, GpuTerrain terrain,
-          OrthographicCamera camera, byte[] original, String family, float footprint, List<String> failures) {
+          Camera camera, byte[] original, String family, float footprint, List<String> failures) {
         double visible = visiblePatchFraction(surface, manager, terrain, camera, original, family);
         String description = family + " at " + footprint + " m/pixel";
         System.out.println(description + ": outcrops on " + visible + " of visible ground");
@@ -433,7 +432,7 @@ class GpuMaterialLodSmokeTest {
     }
 
     private static double visiblePatchFraction(GpuSceneTestOutput surface, GpuShaderManager manager, GpuTerrain terrain,
-          OrthographicCamera camera, byte[] original, String family) {
+          Camera camera, byte[] original, String family) {
         String material = GpuShaderSource.readDisk("ground-material.glsl");
         // Preserve cliffRoles' other outputs when isolating the four material weights.
         String natural = "vec4 roles = vec4(cover, soil,";
@@ -561,7 +560,7 @@ class GpuMaterialLodSmokeTest {
         return result;
     }
 
-    private static byte[] render(GpuSceneTestOutput surface, GpuTerrain terrain, OrthographicCamera camera) {
+    private static byte[] render(GpuSceneTestOutput surface, GpuTerrain terrain, Camera camera) {
         surface.draw(terrain, camera, false);
         return ScreenUtils.getFrameBufferPixels(false);
     }

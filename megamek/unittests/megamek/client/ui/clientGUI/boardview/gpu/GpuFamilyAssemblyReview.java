@@ -276,7 +276,7 @@ final class GpuFamilyAssemblyReview {
                     terrain.renderShadows(camera.camera, List.of(model.instance));
                     output.begin(.12f, .16f, .2f, 1);
                     terrain.render(camera.camera);
-                    batch.begin(camera.camera);
+                    batch.begin(GdxCamera.of(camera.camera));
                     batch.render(model.instance, terrain.environment());
                     batch.end();
                     output.display();

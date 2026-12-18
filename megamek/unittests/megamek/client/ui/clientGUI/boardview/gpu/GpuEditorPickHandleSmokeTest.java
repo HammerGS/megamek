@@ -466,7 +466,7 @@ class GpuEditorPickHandleSmokeTest {
 
     private static Ray ray(GpuBattleView view, Vector2 point) {
         var camera = view.boardCamera.camera;
-        return camera.getPickRay(Math.round(point.x), Math.round(point.y), 0, 0, camera.viewportWidth, camera.viewportHeight);
+        return GpuTestSupport.windowRay(camera, Math.round(point.x), Math.round(point.y), camera.viewportWidth, camera.viewportHeight);
     }
 
     private static void click(GpuBattleView view, Coords coords) {

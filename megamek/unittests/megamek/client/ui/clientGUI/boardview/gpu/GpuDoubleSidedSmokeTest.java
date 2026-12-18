@@ -11,7 +11,6 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -71,7 +70,7 @@ class GpuDoubleSidedSmokeTest {
 
     private static int green(GpuSceneTestOutput output, ModelBatch batch, ModelInstance instance, int viewSide, int lightSide) {
         // Fixture triangle is at Z=2, spanning X=1..2 and Y=-3..-2; sample safely inside its edges.
-        var camera = new OrthographicCamera(2, 2);
+        var camera = Camera.orthographic(2, 2);
         camera.position.set(1.25f, -2.75f, 2 + 2 * viewSide);
         camera.direction.set(0, 0, -viewSide);
         camera.up.set(0, 1, 0);
@@ -82,7 +81,7 @@ class GpuDoubleSidedSmokeTest {
         environment.set(ColorAttribute.createAmbientLight(0, 0, 0, 1));
         environment.add(new DirectionalLight().set(1, 1, 1, 0, 0, -lightSide));
         output.begin(0, 0, 0, 1);
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         batch.render(instance, environment);
         batch.end();
         output.display();

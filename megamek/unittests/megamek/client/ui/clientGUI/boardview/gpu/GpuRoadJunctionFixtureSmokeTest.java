@@ -73,7 +73,7 @@ class GpuRoadJunctionFixtureSmokeTest {
                                     for (int x = 0; x < 4; x++) {
                                         int mask = first + y * 8 + x;
                                         Coords at = RoadJunctionFixture.center(panel, mask);
-                                        Vector3 screen = camera.camera.project(BoardGeometry.center(at, 0));
+                                        Vector3 screen = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(at, 0));
                                         label(labels, "mask " + mask + "  " + at.getBoardNum(),
                                               Math.round(screen.x) - 76, image.getHeight() - Math.round(screen.y) + 170);
                                     }

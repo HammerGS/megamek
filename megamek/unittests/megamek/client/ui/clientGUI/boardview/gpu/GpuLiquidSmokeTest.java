@@ -186,7 +186,7 @@ class GpuLiquidSmokeTest {
                     for (int x = 0; x < 9; x++) {
                         Vector3 point = new Vector3(drop.a()).lerp(drop.b(), 0.2f + x * 0.075f);
                         point.z = drop.lowA() + (drop.a().z - drop.lowA()) * (0.2f + y * 0.075f);
-                        Vector3 screen = camera.camera.project(point);
+                        Vector3 screen = GpuTestSupport.windowPoint(camera.camera, point);
                         pixels[y * 9 + x] = image.getPixel(Math.round(screen.x), Math.round(screen.y));
                     }
                 }
@@ -267,7 +267,7 @@ class GpuLiquidSmokeTest {
             int[] positions = new int[49];
             for (int y = -3; y <= 3; y++) {
                 for (int x = -3; x <= 3; x++) {
-                    Vector3 screen = camera.camera.project(center.cpy().add(x * 2, y * 2, 0));
+                    Vector3 screen = GpuTestSupport.windowPoint(camera.camera, center.cpy().add(x * 2, y * 2, 0));
                     positions[(y + 3) * 7 + x + 3] = Math.round(screen.y * height / Gdx.graphics.getHeight()) * width
                           + Math.round(screen.x * width / Gdx.graphics.getWidth());
                 }

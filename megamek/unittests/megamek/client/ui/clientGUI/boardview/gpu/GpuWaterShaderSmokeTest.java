@@ -1101,7 +1101,7 @@ class GpuWaterShaderSmokeTest {
         int[] result = new int[side * side];
         for (int y = -radius; y <= radius; y++) {
             for (int x = -radius; x <= radius; x++) {
-                Vector3 screen = camera.camera.project(new Vector3(center).add(x, y, 0));
+                Vector3 screen = GpuTestSupport.windowPoint(camera.camera, new Vector3(center).add(x, y, 0));
                 result[(y + radius) * side + x + radius] = image.getPixel(Math.round(screen.x), Math.round(screen.y));
             }
         }

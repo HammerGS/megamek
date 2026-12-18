@@ -168,7 +168,7 @@ class GpuTerrainPagesSmokeTest {
         for (int i = 0; i < sources.size(); i++) {
             pages.add(sources.get(i).parts(), i / 4, visible < 0 || (visible & (1 << i)) != 0);
         }
-        batch.begin(camera.camera);
+        batch.begin(GdxCamera.of(camera.camera));
         // No wall clock: a settled page merges within the frame.
         pages.advance(Long.MAX_VALUE);
         pages.render(batch, null);

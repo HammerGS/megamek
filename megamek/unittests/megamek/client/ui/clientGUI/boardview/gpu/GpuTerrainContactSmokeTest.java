@@ -139,7 +139,7 @@ class GpuTerrainContactSmokeTest {
                                     float py = center.y + y * BoardGeometry.height() / 22;
                                     float z = BoardSurface.sampleHeight(surface.faces, px, py, Float.NaN);
                                     if (!Float.isFinite(z) || z > BoardGeometry.waterZ(tile) - BoardRelief.metres(.6f)) { continue; }
-                                    var pixel = camera.camera.project(new Vector3(px, py, z));
+                                    var pixel = GpuTestSupport.windowPoint(camera.camera, new Vector3(px, py, z));
                                     int sx = Math.round(pixel.x), sy = Math.round(pixel.y);
                                     if (sx < 0 || sy < 0 || sx >= before.getWidth() || sy >= before.getHeight()) { continue; }
                                     assertEquals(before.getPixel(sx, sy), after.getPixel(sx, sy),

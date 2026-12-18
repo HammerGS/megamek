@@ -350,7 +350,7 @@ class GpuResourcesSmokeTest {
             // leaves at most a tenth of the unit showing (today 31 of its 702 px), not none over the hex's centre.
             int shown = red(camera, point);
             frame.begin(.035f, .055f, .075f, 1);
-            units.begin(camera.camera);
+            units.begin(GdxCamera.of(camera.camera));
             units.render(unit, terrain.environment());
             units.end();
             frame.display();
@@ -524,7 +524,7 @@ class GpuResourcesSmokeTest {
           ModelInstance unit, boolean transparent) {
         frame.begin(.035f, .055f, .075f, 1);
         terrain.render(camera.camera);
-        batch.begin(camera.camera);
+        batch.begin(GdxCamera.of(camera.camera));
         batch.render(unit, terrain.environment());
         batch.end();
         if (transparent) { terrain.renderTransparent(camera.camera); }

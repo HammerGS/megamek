@@ -118,7 +118,7 @@ class GpuEditorRouteDrawSmokeTest {
                     var marker = applied; SwingUtilities.invokeLater(() -> marker.set(true));
                 }
                 private Vector3 screen(Vector3 world) {
-                    Vector3 result = boardCamera.camera.project(new Vector3(world));
+                    Vector3 result = GpuTestSupport.windowPoint(boardCamera.camera, new Vector3(world));
                     result.y = Gdx.graphics.getHeight() - result.y;
                     return result;
                 }
@@ -157,8 +157,8 @@ class GpuEditorRouteDrawSmokeTest {
                 private String length(int hexes) { return megamek.client.ui.Messages.getString("BoardEditor.previewPath", "", hexes); }
                 /** The hex under a screen point, as a press there picks it. */
                 private Coords under(Vector3 point) throws Exception {
-                    var hit = terrain().selectionHit(source.takeFrame().scene(), boardCamera.camera.getPickRay(point.x, point.y, 0, 0,
-                          boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
+                    var hit = terrain().selectionHit(source.takeFrame().scene(), GpuTestSupport.windowRay(boardCamera.camera,
+                          point.x, point.y, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
                     return hit == null ? null : hit.coords();
                 }
 

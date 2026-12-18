@@ -13,7 +13,6 @@ import java.util.UUID;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
@@ -206,7 +205,7 @@ final class GpuPlaybackReview {
     private static void measureVehicles(GpuUnitModel model, BoardScene.Unit unit) {
         var instance = new GpuUnitInstance(model.instance.model);
         var animator = new UnitAnimator();
-        var camera = new OrthographicCamera();
+        var camera = Camera.orthographic();
         var motion = new UnitMotion(new BoardScene.Waypoint(new Coords(2, 5), 0, 0));
         var previousPosition = new HashMap<String, Vector3>();
         var previousAngle = new HashMap<String, Float>();
@@ -275,7 +274,7 @@ final class GpuPlaybackReview {
             var motion = new UnitMotion(start);
             motion.append(List.of(start, unit.location()), EntityMovementType.MOVE_WALK, 0, false, 6,
                   rig.trooper() ? model.rigs().size() : 0);
-            var camera = new OrthographicCamera();
+            var camera = Camera.orthographic();
             // Strides and foot lift follow the body's size, which unit, family and level tuning all change: sample
             // every body height of the route 40 times, and count a foot as still relative to that height.
             model.place(instance.pose(), camera.up, motion.position(), 0, unit);
@@ -438,7 +437,7 @@ final class GpuPlaybackReview {
     }
 
     static final class ReviewRenderer implements AutoCloseable {
-        final OrthographicCamera camera = new OrthographicCamera(180, 135);
+        final Camera camera = Camera.orthographic(180, 135);
         final Vector3 viewOffset = new Vector3(95, -150, 105);
         final ModelBatch batch = new ModelBatch(GpuUnitShader.provider());
         final ShaderProgram lineShader = GpuGlsl.compile("Playback review lines", "",
@@ -483,7 +482,7 @@ final class GpuPlaybackReview {
                 }
             }
             lines.end();
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             models.forEach(model -> batch.render(model, light));
             batch.end();
             if (effects != null) { effects.render(camera); }

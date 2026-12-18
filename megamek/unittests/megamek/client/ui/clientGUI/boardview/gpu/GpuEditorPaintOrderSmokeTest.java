@@ -58,7 +58,7 @@ class GpuEditorPaintOrderSmokeTest {
                     var field = GpuBattleView.class.getDeclaredField("terrain"); field.setAccessible(true); return (GpuTerrain) field.get(this);
                 }
                 private void pixel(boolean red) {
-                    var point = boardCamera.camera.project(BoardGeometry.center(owner, 1));
+                    var point = GpuTestSupport.windowPoint(boardCamera.camera, BoardGeometry.center(owner, 1));
                     Pixmap pixels = Pixmap.createFromFrameBuffer((int) point.x - 2, (int) point.y - 2, 5, 5);
                     long r = 0, g = 0;
                     for (int x = 0; x < 5; x++) {

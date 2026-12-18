@@ -17,11 +17,8 @@ import javax.imageio.ImageIO;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -65,10 +62,10 @@ class GpuProjectileSmokeTest {
                     wall = new ModelBuilder().createBox(100, 100, 1,
                           new Material(ColorAttribute.createDiffuse(.1f, .2f, .3f, 1)), VertexAttributes.Usage.Position);
                     var occluder = new ModelInstance(wall);
-                    var top = new OrthographicCamera(20, 20);
+                    var top = Camera.orthographic(20, 20);
                     top.position.set(0, 0, 30);
                     top.up.set(Vector3.Y);
-                    var free = new PerspectiveCamera(45, SIZE, SIZE);
+                    var free = Camera.perspective(45, SIZE, SIZE);
                     free.position.set(15, -20, 16);
                     free.up.set(Vector3.Z);
                     Camera[] cameras = { top, free };
@@ -143,7 +140,7 @@ class GpuProjectileSmokeTest {
         var effects = new GpuAttackEffects();
         var attacker = UnitPlaybackFixture.unit(1, 2);
         var victim = UnitPlaybackFixture.unit(2, 0);
-        var camera = new OrthographicCamera(32, 32);
+        var camera = Camera.orthographic(32, 32);
         var center = UnitAttack.center(null, victim.location(), new Vector3());
         camera.position.set(center).add(14, -22, 28);
         camera.up.set(Vector3.Z);
@@ -341,7 +338,7 @@ class GpuProjectileSmokeTest {
         buffer.begin();
         try {
             ScreenUtils.clear(Color.BLACK, true);
-            if (wall != null) { batch.begin(camera); batch.render(wall); batch.end(); }
+            if (wall != null) { batch.begin(GdxCamera.of(camera)); batch.render(wall); batch.end(); }
             effects.begin();
             enqueue.run();
             effects.render(camera, 0);

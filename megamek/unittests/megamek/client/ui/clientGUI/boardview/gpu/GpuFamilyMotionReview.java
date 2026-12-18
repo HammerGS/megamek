@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector3;
@@ -23,7 +22,7 @@ final class GpuFamilyMotionReview {
     static void verify(GpuUnitModels library, ModelBatch batch) {
         int id = 9800;
         var scene = ramp();
-        var camera = new OrthographicCamera();
+        var camera = Camera.orthographic();
         var gallery = new ArrayList<ModelInstance>();
         var terrain = terrain(scene);
         try (var renderer = new GpuPlaybackReview.ReviewRenderer()) {

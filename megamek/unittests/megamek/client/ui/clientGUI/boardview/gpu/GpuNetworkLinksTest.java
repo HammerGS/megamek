@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.enums.GamePhase;
@@ -36,7 +35,7 @@ class GpuNetworkLinksTest {
               new GpuBattleStatus.Link(1, 7, GpuBattleStatus.Link.Kind.TAG));
         var status = new GpuBattleStatus.Snapshot(1, GamePhase.MOVEMENT, false, 0, Entity.NONE, List.of(), -1, List.of(),
               List.of(), false, links, GpuBattleStatus.Arc.NONE, List.of());
-        var camera = new OrthographicCamera(1000, 800);
+        var camera = Camera.orthographic(1000, 800);
         camera.zoom = WIDTH / 120;
         camera.position.set(WIDTH * 8, 0, 1000);
         camera.direction.set(0, 0, -1);

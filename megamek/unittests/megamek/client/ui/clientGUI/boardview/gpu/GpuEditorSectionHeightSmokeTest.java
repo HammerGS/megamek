@@ -14,7 +14,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -204,14 +203,13 @@ class GpuEditorSectionHeightSmokeTest {
     private static Vector2 componentPoint(GpuHexSection section, GpuTerrain terrain, Coords coords,
           String component, float level) throws ReflectiveOperationException {
         var field = GpuHexSection.class.getDeclaredField("camera"); field.setAccessible(true);
-        var camera = (OrthographicCamera) field.get(section);
+        var camera = (Camera) field.get(section);
         float target = section.y(level);
         for (int dy = 0; dy <= 12; dy++) {
             for (int sign : new int[] { -1, 1 }) {
                 float y = target + sign * dy;
                 for (float x = 36; x < section.getWidth() - 36; x += 3) {
-                    var hit = terrain.editorSectionHit(coords, camera.getPickRay(x, Gdx.graphics.getHeight() - y,
-                          0, 0, section.getWidth(), section.getHeight()));
+                    var hit = terrain.editorSectionHit(coords, camera.pickRay(x, y, section.getWidth(), section.getHeight()));
                     if (hit != null && hit.object().isEmpty() && hit.component().equals(component)) { return new Vector2(x, y); }
                 }
             }

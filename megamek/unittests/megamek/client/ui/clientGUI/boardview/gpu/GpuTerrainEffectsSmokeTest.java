@@ -518,7 +518,7 @@ class GpuTerrainEffectsSmokeTest {
         ScreenUtils.clear(BACKGROUND.r, BACKGROUND.g, BACKGROUND.b, 1, true);
         atmosphere.begin((int) camera.viewportWidth, (int) camera.viewportHeight, 0);
         terrain.render(camera);
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         units.forEach(unit -> batch.render(unit, terrain.environment()));
         batch.end();
         terrain.renderTransparent(camera);
@@ -545,7 +545,7 @@ class GpuTerrainEffectsSmokeTest {
             target.scene().begin();
             Gdx.gl.glDepthMask(true);
         }
-        if (wall != null) { batch.begin(camera); batch.render(wall); batch.end(); }
+        if (wall != null) { batch.begin(GdxCamera.of(camera)); batch.render(wall); batch.end(); }
         depth.begin();
         effects.render(camera, depth, Color.WHITE, LIGHT);
         target.display();

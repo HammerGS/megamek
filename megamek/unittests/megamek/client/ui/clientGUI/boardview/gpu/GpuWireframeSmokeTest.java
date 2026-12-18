@@ -24,7 +24,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -340,7 +339,7 @@ class GpuWireframeSmokeTest {
               new TextureRegion(texture));
         var thermal = new GpuThermalUnits();
         try (var output = new GpuSceneTestOutput(64, 64)) {
-            var camera = new OrthographicCamera(2, 2);
+            var camera = Camera.orthographic(2, 2);
             camera.position.set(0, 0, 2);
             camera.lookAt(0, 0, 0);
             camera.near = .1f;

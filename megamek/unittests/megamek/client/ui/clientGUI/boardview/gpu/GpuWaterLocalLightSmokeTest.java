@@ -195,7 +195,7 @@ class GpuWaterLocalLightSmokeTest {
 
     /** Mean red, green and blue sum over a 7 by 7 pixel window at a world point. */
     private static double brightness(int[] pixels, BoardCamera camera, Vector3 point) {
-        Vector3 screen = camera.camera.project(point.cpy());
+        Vector3 screen = GpuTestSupport.windowPoint(camera.camera, point.cpy());
         int cx = Math.round(screen.x), cy = Math.round(screen.y);
         assertTrue(cx >= 3 && cy >= 3 && cx < WIDTH - 3 && cy < HEIGHT - 3, "Sample on screen: " + screen);
         long sum = 0;

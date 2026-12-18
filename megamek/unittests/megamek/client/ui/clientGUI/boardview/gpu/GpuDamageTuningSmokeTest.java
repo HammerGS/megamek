@@ -26,7 +26,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -66,7 +65,7 @@ class GpuDamageTuningSmokeTest {
                     var preview = UnitDamageDisplay.preview(BoardScene.LocationDamage.NONE, true, 1);
                     UnitDamageDisplay.show(GpuUnitInstance.pose(instance), preview);
                     damage.applyTexture(instance, preview, 42);
-                    var camera = new OrthographicCamera(64, 64);
+                    var camera = Camera.orthographic(64, 64);
                     camera.position.set(0, 0, 100);
                     camera.lookAt(0, 0, 0);
                     camera.near = 1;
@@ -127,9 +126,9 @@ class GpuDamageTuningSmokeTest {
         return builder.end();
     }
 
-    private static int[] pixels(ModelBatch batch, GpuSceneTestOutput buffer, OrthographicCamera camera, ModelInstance instance) {
+    private static int[] pixels(ModelBatch batch, GpuSceneTestOutput buffer, Camera camera, ModelInstance instance) {
         buffer.begin(1, 0, 1, 1);
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         batch.render(instance);
         batch.end();
         buffer.display();

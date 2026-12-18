@@ -89,7 +89,7 @@ class GpuEditorEraseSmokeTest {
 
     private static void erase(GpuBattleView view, GpuMapSource source, BoardEditorSession session,
           float level, String label) throws Exception {
-        Vector3 point = view.boardCamera.camera.project(BoardGeometry.center(BUILDING, level));
+        Vector3 point = GpuTestSupport.windowPoint(view.boardCamera.camera, BoardGeometry.center(BUILDING, level));
         int x = Math.round(point.x), y = Gdx.graphics.getHeight() - Math.round(point.y);
         var input = Gdx.input.getInputProcessor();
         input.mouseMoved(x, y); settle(view, source);

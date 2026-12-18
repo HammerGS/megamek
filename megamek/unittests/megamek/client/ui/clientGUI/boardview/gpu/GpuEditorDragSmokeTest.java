@@ -56,7 +56,7 @@ class GpuEditorDragSmokeTest {
                     var field = GpuBattleView.class.getDeclaredField("terrain"); field.setAccessible(true); return (GpuTerrain) field.get(this);
                 }
                 private Vector3 screen(Vector3 world) {
-                    Vector3 result = boardCamera.camera.project(new Vector3(world)); result.y = Gdx.graphics.getHeight() - result.y;
+                    Vector3 result = GpuTestSupport.windowPoint(boardCamera.camera, new Vector3(world)); result.y = Gdx.graphics.getHeight() - result.y;
                     return result;
                 }
                 private void press(Vector3 point) {

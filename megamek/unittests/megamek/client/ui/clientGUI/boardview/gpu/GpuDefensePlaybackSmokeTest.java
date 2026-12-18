@@ -188,7 +188,7 @@ class GpuDefensePlaybackSmokeTest {
         renderer.camera.up.set(renderer.topView ? Vector3.Y : Vector3.Z);
         renderer.camera.lookAt(center);
         renderer.camera.update();
-        renderer.batch.begin(renderer.camera);
+        renderer.batch.begin(GdxCamera.of(renderer.camera));
         renderer.batch.render(model, renderer.light);
         renderer.batch.end();
         Gdx.gl.glEnable(GL20.GL_BLEND);

@@ -10,10 +10,8 @@ import java.util.function.Consumer;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -339,7 +337,7 @@ class GpuModelMaterialSmokeTest {
         output.scene().begin();
         Gdx.gl.glDepthMask(true);
         ScreenUtils.clear(0, 0, 0, 1, true);
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         batch.render(object, environment);
         batch.end();
         output.display();
@@ -370,8 +368,8 @@ class GpuModelMaterialSmokeTest {
         finally { pixels.dispose(); }
     }
 
-    private static OrthographicCamera camera(boolean iso) {
-        var camera = new OrthographicCamera(SIZE, SIZE);
+    private static Camera camera(boolean iso) {
+        var camera = Camera.orthographic(SIZE, SIZE);
         camera.near = 1;
         camera.far = 500;
         camera.position.set(0, iso ? -120 : 0, 200);

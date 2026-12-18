@@ -95,7 +95,7 @@ class GpuHoverRingSmokeTest {
                     try {
                         Gdx.gl.glDepthMask(true);
                         ScreenUtils.clear(0, 0, 0, 1, true);
-                        batch.begin(camera.camera);
+                        batch.begin(GdxCamera.of(camera.camera));
                         batch.render(slope);
                         batch.end();
                         FloatBuffer before = depth();

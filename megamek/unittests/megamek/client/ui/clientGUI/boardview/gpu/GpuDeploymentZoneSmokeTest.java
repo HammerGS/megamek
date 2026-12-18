@@ -15,11 +15,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -82,11 +80,11 @@ class GpuDeploymentZoneSmokeTest {
                     view.orbit(20, tilt);
                     view.fit(fixture.scene());
                     Camera camera = view.camera;
-                    Runnable base = () -> { batch.begin(camera); batch.render(fixture.base()); batch.end(); };
+                    Runnable base = () -> { batch.begin(GdxCamera.of(camera)); batch.render(fixture.base()); batch.end(); };
                     frame(base);
                     byte[] plain = frame(base);
                     byte[] tinted = frame(() -> {
-                        base.run(); batch.begin(camera); tint.submit(batch, camera); batch.end();
+                        base.run(); batch.begin(GdxCamera.of(camera)); tint.submit(batch, camera); batch.end();
                     });
                     // The Tactical View, the flat top view, lays the zone's walls flat; the 3D view keeps them upright.
                     byte[] deployed = frame(() -> { base.run(); tactical.render(camera, 0, tilt == 0); });
@@ -181,14 +179,14 @@ class GpuDeploymentZoneSmokeTest {
         try {
             tactical.update(scene);
             for (float angle : new float[] { -.4f, 0, .4f }) {
-                var camera = new OrthographicCamera(100 * scale, 70 * scale);
+                var camera = Camera.orthographic(100 * scale, 70 * scale);
                 camera.position.set(42 + 100 * angle, 100, 7).scl(scale);
                 camera.up.set(0, 0, 1);
                 camera.lookAt(42 * scale, 0, 7 * scale);
                 camera.near = .1f;
                 camera.far = 500 * scale;
                 camera.update();
-                Runnable draw = () -> { batch.begin(camera); batch.render(base); batch.end(); };
+                Runnable draw = () -> { batch.begin(GdxCamera.of(camera)); batch.render(base); batch.end(); };
                 byte[] plain = frame(draw);
                 byte[] marked = frame(() -> { draw.run(); tactical.render(camera, 0); });
                 int checked = 0;

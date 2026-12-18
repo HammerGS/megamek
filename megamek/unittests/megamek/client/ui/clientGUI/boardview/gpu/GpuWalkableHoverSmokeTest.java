@@ -119,8 +119,9 @@ class GpuWalkableHoverSmokeTest {
                                 if (target.name().equals("object")) {
                                     var at = boardCamera.camera.project(target.point().cpy(), 0, 0,
                                           boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
-                                    var ray = boardCamera.camera.getPickRay(Math.round(at.x), Math.round(Gdx.graphics.getHeight() - at.y), 0, 0,
-                                          boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+                                    var ray = GpuTestSupport.windowRay(boardCamera.camera, Math.round(at.x),
+                                          Math.round(Gdx.graphics.getHeight() - at.y), boardCamera.camera.viewportWidth,
+                                          boardCamera.camera.viewportHeight);
                                     var hit = terrain.decorationHit(scene, ray);
                                     assertNotNull(hit, "The pointer is on the floating object");
                                     assertEquals("lifted", hit.id());

@@ -120,7 +120,7 @@ class GpuGroundTransitionSmokeTest {
     }
 
     private static Vector3 sample(Pixmap image, BoardCamera camera, int x) {
-        Vector3 center = camera.camera.project(BoardGeometry.center(new Coords(x, 1), 0));
+        Vector3 center = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(new Coords(x, 1), 0));
         Vector3 sum = new Vector3();
         for (int dy = -10; dy <= 10; dy++) for (int dx = -10; dx <= 10; dx++) {
             int pixel = image.getPixel(Math.round(center.x) + dx, Math.round(center.y) + dy);

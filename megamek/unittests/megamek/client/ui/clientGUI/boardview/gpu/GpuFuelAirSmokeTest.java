@@ -13,7 +13,6 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -54,7 +53,7 @@ class GpuFuelAirSmokeTest {
                     var ground = new ModelInstance(groundModel);
                     ground.transform.setToTranslation(0, 0, -.5f);
                     float hex = BoardGeometry.height();
-                    var camera = new PerspectiveCamera(40, SIZE, SIZE);
+                    var camera = Camera.perspective(40, SIZE, SIZE);
                     camera.position.set(0, -hex * 7, hex * 3.2f);
                     camera.up.set(Vector3.Z);
                     camera.lookAt(0, 0, hex * .7f);
@@ -116,7 +115,7 @@ class GpuFuelAirSmokeTest {
     }
 
     /** Three Arrow IV fuel-air rounds landing a hex apart: their volumes at every moment, and the drawing time. */
-    private static void budget(GpuSceneTestOutput buffer, ModelBatch batch, ModelInstance ground, PerspectiveCamera camera,
+    private static void budget(GpuSceneTestOutput buffer, ModelBatch batch, ModelInstance ground, Camera camera,
           GpuExplosionEffects volumes, GpuArtilleryBlast blast, float size, float hex) {
         Vector3[] centres = { new Vector3(-hex, 0, 0), new Vector3(0, hex * .8f, 0), new Vector3(hex, 0, 0) };
         int most = 0;
@@ -147,7 +146,7 @@ class GpuFuelAirSmokeTest {
         int width = 1920, height = 1080;
         GpuSceneTestOutput large = new GpuSceneTestOutput(width, height);
         try {
-            var camera = new PerspectiveCamera(40, width, height);
+            var camera = Camera.perspective(40, width, height);
             camera.position.set(0, -hex * 7, hex * 3.2f);
             camera.up.set(Vector3.Z);
             camera.lookAt(0, 0, hex * .7f);
@@ -161,7 +160,7 @@ class GpuFuelAirSmokeTest {
                 int drawn = 0;
                 for (int repeat = 0; repeat < 3; repeat++) {
                     large.begin(.62f, .66f, .72f, 1);
-                    batch.begin(camera);
+                    batch.begin(GdxCamera.of(camera));
                     batch.render(ground);
                     batch.end();
                     volumes.begin();
@@ -183,10 +182,10 @@ class GpuFuelAirSmokeTest {
     }
 
     private static BufferedImage frame(GpuSceneTestOutput buffer, ModelBatch batch, ModelInstance ground,
-          PerspectiveCamera camera, GpuExplosionEffects volumes, Runnable enqueue) {
+          Camera camera, GpuExplosionEffects volumes, Runnable enqueue) {
         buffer.begin(.62f, .66f, .72f, 1);
         try {
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             batch.render(ground);
             batch.end();
             volumes.begin();

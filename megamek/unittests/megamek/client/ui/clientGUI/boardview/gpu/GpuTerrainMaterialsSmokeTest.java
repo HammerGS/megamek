@@ -178,7 +178,7 @@ class GpuTerrainMaterialsSmokeTest {
         terrain.renderTransparent(camera.camera);
         outputFrame.display();
         if (name != null) { GpuBoardTestUi.capture(new File(output, "terrain-materials-" + name + ".png")); }
-        Vector3 screen = camera.camera.project(new Vector3(point));
+        Vector3 screen = GpuTestSupport.windowPoint(camera.camera, new Vector3(point));
         if (radiance) {
             int count = (2 * WINDOW + 1) * (2 * WINDOW + 1);
             var pixels = BufferUtils.newFloatBuffer(count * 4);

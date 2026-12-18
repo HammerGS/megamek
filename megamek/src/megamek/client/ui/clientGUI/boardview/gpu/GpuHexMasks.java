@@ -10,7 +10,6 @@ import java.util.Set;
 import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -177,7 +176,7 @@ final class GpuHexMasks implements Disposable {
         public void init() { }
 
         @Override
-        public void begin(Camera camera, RenderContext context) {
+        public void begin(com.badlogic.gdx.graphics.Camera camera, RenderContext context) {
             this.context = context;
             ShaderProgram program = shared.program();
             program.bind();

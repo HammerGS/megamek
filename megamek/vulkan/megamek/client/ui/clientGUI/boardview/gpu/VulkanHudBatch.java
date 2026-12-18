@@ -3,7 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Objects;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.math.Affine2;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.gdx.UiTip;

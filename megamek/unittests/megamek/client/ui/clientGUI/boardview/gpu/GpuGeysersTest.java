@@ -14,7 +14,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.GdxNativesLoader;
@@ -105,7 +104,7 @@ class GpuGeysersTest {
         assertTrue(impact.inlet().z > impact.origin().z);
         assertTrue(impact.origin().z < BoardGeometry.waterZ(fall.tile));
 
-        var camera = new OrthographicCamera(60, 60);
+        var camera = Camera.orthographic(60, 60);
         camera.position.set(impact.origin()).add(0, 0, 50);
         camera.update();
         var geysers = new GpuGeysers();
@@ -154,7 +153,7 @@ class GpuGeysersTest {
         };
         var emitter = new GpuGeysers.Emitter(new Vector3(), BoardRelief.metres(.25f), .35f, false, true,
               new Vector3(0, -3, 40), edge);
-        var camera = new OrthographicCamera(60, 60);
+        var camera = Camera.orthographic(60, 60);
         camera.position.set(0, 0, 50);
         camera.update();
         var geysers = new GpuGeysers();
@@ -189,7 +188,7 @@ class GpuGeysersTest {
               new GpuWaterfall.Landing(new Vector3(1, 0, 0), 1, 1, 1.8f)
         };
         var source = new GpuGeysers.Emitter(new Vector3(), 1, .31f, false, true, new Vector3(0, -3, 60), strip);
-        var camera = new OrthographicCamera(60, 60);
+        var camera = Camera.orthographic(60, 60);
         camera.position.set(0, 0, 50);
         camera.update();
         var geysers = new GpuGeysers();
@@ -265,7 +264,7 @@ class GpuGeysersTest {
     @Test
     void boilingContactUsesWindHistoryAndDisappearsInVacuum() {
         GdxNativesLoader.load();
-        var camera = new OrthographicCamera(200, 200);
+        var camera = Camera.orthographic(200, 200);
         camera.position.set(0, 0, 50);
         camera.update();
         var geysers = new GpuGeysers();
@@ -294,7 +293,7 @@ class GpuGeysersTest {
     @Test
     void changingWindDoesNotMoveExistingSteamJetOrSprayAtTheInstantOfTheTurn() {
         GdxNativesLoader.load();
-        var camera = new OrthographicCamera(200, 200);
+        var camera = Camera.orthographic(200, 200);
         camera.position.set(0, 0, 50);
         camera.update();
         var geysers = new GpuGeysers();

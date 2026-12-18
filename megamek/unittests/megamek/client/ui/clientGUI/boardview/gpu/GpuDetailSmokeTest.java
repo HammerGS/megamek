@@ -176,7 +176,7 @@ class GpuDetailSmokeTest {
                     camera.camera.zoom = zoom;
                     camera.update();
                     instance.equipmentDetail(camera.camera, false);
-                    batch.begin(camera.camera);
+                    batch.begin(GdxCamera.of(camera.camera));
                     batch.render(instance);
                     batch.end();
                 }
@@ -199,7 +199,7 @@ class GpuDetailSmokeTest {
                     assertSame(model, library.get(selection, id), "Zoom must never rebuild an assembly");
                     if (far && !model.equipment().isEmpty()) { assertTrue(instance.hiddenEquipment() > 0, file); }
                     if (!far) { assertEquals(0, instance.hiddenEquipment(), file); }
-                    batch.begin(camera.camera);
+                    batch.begin(GdxCamera.of(camera.camera));
                     batch.render(instance);
                     batch.end();
                 }
@@ -315,7 +315,7 @@ class GpuDetailSmokeTest {
                 model.place(instance.pose(), camera.camera.up, BoardGeometry.center(new Coords(7, 7), 2), 60, 2, false);
                 atmosphere.begin(width, height, 0);
                 terrain.render(camera.camera);
-                colors.begin(camera.camera);
+                colors.begin(GdxCamera.of(camera.camera));
                 colors.render(units, terrain.environment());
                 colors.end();
                 float[] captured = depth(width, height, 0);

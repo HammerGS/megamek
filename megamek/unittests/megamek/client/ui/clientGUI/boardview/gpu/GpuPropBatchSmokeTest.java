@@ -18,7 +18,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
@@ -295,7 +294,7 @@ class GpuPropBatchSmokeTest {
     private static void draw(ModelBatch batch, Camera camera, Environment environment, List<Source> sources,
           List<Source> visible, GpuPropBatch aggregate) {
         ScreenUtils.clear(.04f, .06f, .08f, 1, true);
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         if (aggregate == null) {
             for (Source source : visible) { batch.render(source, environment); }
         } else {

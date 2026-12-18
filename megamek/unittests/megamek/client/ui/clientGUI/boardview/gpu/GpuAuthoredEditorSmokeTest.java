@@ -55,7 +55,7 @@ class GpuAuthoredEditorSmokeTest {
                         if (step >= 3) {
                             var at = new Coords(step == 3 ? 13 : 28, 18);
                             if (aimed != step) { boardCamera.center(BoardGeometry.center(at, 0)); aimed = step; }
-                            var pointer = boardCamera.camera.project(BoardGeometry.center(at, 0));
+                            var pointer = GpuTestSupport.windowPoint(boardCamera.camera, BoardGeometry.center(at, 0));
                             Gdx.input.getInputProcessor().mouseMoved(Math.round(pointer.x), Gdx.graphics.getHeight() - Math.round(pointer.y));
                         }
                         assertTrue(System.nanoTime() < deadline, () -> "Editor step " + step + ": " + GpuBoardTestUi.loadingState(this) + ", tool " + source.editorState().tool() + ", preview " + source.editorPreview().at() + " " + source.editorPreview().label());

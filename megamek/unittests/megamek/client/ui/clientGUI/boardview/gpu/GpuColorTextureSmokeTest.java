@@ -106,7 +106,7 @@ class GpuColorTextureSmokeTest {
                   com.badlogic.gdx.graphics.VertexAttributes.Usage.Position
                         | com.badlogic.gdx.graphics.VertexAttributes.Usage.Normal);
             var instance = new com.badlogic.gdx.graphics.g3d.ModelInstance(model);
-            var camera = new com.badlogic.gdx.graphics.OrthographicCamera(2, 2);
+            var camera = Camera.orthographic(2, 2);
             camera.position.set(0, 0, 3); camera.near = .1f; camera.far = 10;
             camera.lookAt(0, 0, 0); camera.update();
             var fallbackField = GpuLinearOverlay.class.getDeclaredField("fallback");
@@ -124,7 +124,7 @@ class GpuColorTextureSmokeTest {
                 var windowBlend = new GpuLinearOverlay();
                 try {
                     windowBlend.begin();
-                    try { linear.begin(camera); linear.render(instance); linear.end(); }
+                    try { linear.begin(GdxCamera.of(camera)); linear.render(instance); linear.end(); }
                     finally { windowBlend.end(); }
                     int[] windowPixel = overlayPixel();
                     for (int channel = 0; channel < 3; channel++) {
@@ -158,7 +158,7 @@ class GpuColorTextureSmokeTest {
                                   GL20.GL_COLOR_ATTACHMENT0, GL30.GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING, query);
                             assertEquals(GL30.GL_SRGB, query.get(0), "The actual blend attachment must encode sRGB");
                             assertTrue(Gdx.gl.glIsEnabled(GpuLinearOverlay.FRAMEBUFFER_SRGB));
-                            linear.begin(camera); linear.render(instance); linear.end();
+                            linear.begin(GdxCamera.of(camera)); linear.render(instance); linear.end();
                         } finally { overlay.end(); }
                         assertFalse(Gdx.gl.glIsEnabled(GpuLinearOverlay.FRAMEBUFFER_SRGB), "HUD conversion state restored");
                         assertEquals(target.getFramebufferHandle(), GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING));
@@ -173,14 +173,14 @@ class GpuColorTextureSmokeTest {
                         Object cached = fallbackField.get(overlay);
                         // A second source blends against decoded destination RGB, not against its encoded bytes.
                         overlay.begin();
-                        try { linear.begin(camera); linear.render(instance); linear.end(); }
+                        try { linear.begin(GdxCamera.of(camera)); linear.render(instance); linear.end(); }
                         finally { overlay.end(); }
                         assertSame(cached, fallbackField.get(overlay), "Fallback allocation is reused");
                         int[] second = overlayPixel();
                         for (int channel = 0; channel < 3; channel++) { assertEquals(225, second[channel], 1); }
                         assertEquals(121, second[3], 1);
                         // HUD and legacy tactical colors retain their encoded-space presentation afterward.
-                        encoded.begin(camera); encoded.render(instance); encoded.end();
+                        encoded.begin(GdxCamera.of(camera)); encoded.render(instance); encoded.end();
                         int[] hud = overlayPixel();
                         for (int channel = 0; channel < 3; channel++) { assertEquals(240, hud[channel], 1); }
 
@@ -189,7 +189,7 @@ class GpuColorTextureSmokeTest {
                               .createDiffuse(.25f, .5f, .75f, 1));
                         Gdx.gl.glClearColor(.2f, .35f, .6f, 1); Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
                         overlay.begin();
-                        try { linear.begin(camera); linear.render(instance); linear.end(); }
+                        try { linear.begin(GdxCamera.of(camera)); linear.render(instance); linear.end(); }
                         finally { overlay.end(); }
                         int[] colored = overlayPixel();
                         // Independently evaluated standard sRGB inverse/forward around a half-alpha linear mix.
@@ -203,14 +203,14 @@ class GpuColorTextureSmokeTest {
                         instance.materials.first().set(new com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute
                               (GL20.GL_LEQUAL, false));
                         overlay.begin();
-                        try { linear.begin(camera); linear.render(instance); linear.end(); }
+                        try { linear.begin(GdxCamera.of(camera)); linear.render(instance); linear.end(); }
                         finally { overlay.end(); }
                         int[] occluded = overlayPixel();
                         for (int channel = 0; channel < 4; channel++) { assertEquals(colored[channel], occluded[channel]); }
                         instance.materials.first().set(new com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute
                               (GL20.GL_GREATER, false));
                         overlay.begin();
-                        try { linear.begin(camera); linear.render(instance); linear.end(); }
+                        try { linear.begin(GdxCamera.of(camera)); linear.render(instance); linear.end(); }
                         finally { overlay.end(); }
                         assertTrue(overlayPixel()[0] > occluded[0] + 50, "Hidden stand-in pass uses the same opaque depth");
                         instance.materials.first().set(new com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute

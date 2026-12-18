@@ -107,7 +107,7 @@ class GpuDirtMaterialsSmokeTest {
             Vector3 point = face.a().cpy().add(face.b()).add(face.c()).scl(1f / 3);
             float height = point.z / BoardGeometry.level();
             if (height < low || height > high) { continue; }
-            camera.camera.project(point);
+            GpuTestSupport.windowPoint(camera.camera, point);
             int x = Math.round(point.x), y = Math.round(point.y);
             if (x < 1 || x >= image.getWidth() - 1 || y < 1 || y >= image.getHeight() - 1) { continue; }
             for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {

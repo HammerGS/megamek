@@ -20,11 +20,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -341,7 +338,7 @@ class GpuAtmosphereSmokeTest {
         ScreenUtils.clear(0, 0, 0, 1, true);
         atmosphere.begin((int) camera.camera.viewportWidth, (int) camera.camera.viewportHeight, delta);
         terrain.render(camera.camera);
-        batch.begin(camera.camera);
+        batch.begin(GdxCamera.of(camera.camera));
         batch.render(units, terrain.environment());
         batch.end();
         if (weather) { atmosphere.renderWeather(camera.camera, scene); }
@@ -1305,7 +1302,7 @@ class GpuAtmosphereSmokeTest {
                     shader.setUniformf("u_backdropExposure", palette.backdropExposure());
                     shader.setUniformf("u_backdropSky", sky[0], sky[1], sky[2]);
                     shader.setUniformf("u_backdropHorizon", horizon[0], horizon[1], horizon[2]);
-                    for (Camera camera : new Camera[] { new OrthographicCamera(2, 2), new PerspectiveCamera(60, 2, 2) }) {
+                    for (Camera camera : new Camera[] { Camera.orthographic(2, 2), Camera.perspective(60, 2, 2) }) {
                         camera.near = .1f; camera.far = 100;
                         for (float elevation : new float[] { -1, 0, .25f, 1 }) {
                             camera.direction.set((float) Math.sqrt(1 - elevation * elevation), 0, elevation);
@@ -1316,7 +1313,7 @@ class GpuAtmosphereSmokeTest {
                                   camera.projection.val[Matrix4.M23], camera.projection.val[Matrix4.M32],
                                   camera.projection.val[Matrix4.M33]);
                             quad.render(shader, GL20.GL_TRIANGLES);
-                            boolean parallel = camera instanceof OrthographicCamera;
+                            boolean parallel = !camera.perspective;
                             // The authored backdrop must match in all rows for both projection types. The
                             // incident-sky center perspective ray has the explicit world elevation set above.
                             boolean authored = palette.backdropExposure() > 0;

@@ -20,7 +20,6 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -234,7 +233,7 @@ class GpuInfantryMeepleSmokeTest {
     private static Map<String, Float> hoverFrame(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance placed,
           BoardScene.Unit unit, float clock, float verticalScale) {
         animator.apply(model, placed.pose(), unit, UnitMotion.Sample.STILL, clock, 0, true, 0);
-        model.place(placed.pose(), new OrthographicCamera().up, new Vector3(0, 0, 90), 0, unit);
+        model.place(placed.pose(), Camera.orthographic().up, new Vector3(0, 0, 90), 0, unit);
         placed.transform.scale(1, 1, verticalScale);
         var tile = BoardScenes.newTile(new Coords(0, 0), 0, -1, false, 0, BoardScene.Surface.GRASS, List.of(),
               List.of());
@@ -261,7 +260,7 @@ class GpuInfantryMeepleSmokeTest {
         var environment = new Environment();
         environment.set(ColorAttribute.createAmbientLight(.6f, .6f, .6f, 1));
         environment.add(new DirectionalLight().set(.8f, .8f, .8f, -.4f, -.7f, -1));
-        var camera = new OrthographicCamera(120, 120f * Gdx.graphics.getHeight() / Gdx.graphics.getWidth());
+        var camera = Camera.orthographic(120, 120f * Gdx.graphics.getHeight() / Gdx.graphics.getWidth());
         camera.near = 1;
         camera.far = 1000;
         camera.position.set(12, 200, 43);
@@ -270,7 +269,7 @@ class GpuInfantryMeepleSmokeTest {
         camera.update();
         try (var surface = new GpuSceneTestOutput(Gdx.graphics.getWidth(), Gdx.graphics.getHeight())) {
             surface.begin(.12f, .14f, .17f, 1);
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             for (var instance : instances) { batch.render(instance, environment); }
             batch.end();
             surface.display();

@@ -85,7 +85,7 @@ class GpuAtmosphericTaintSmokeTest {
                     Pixmap pixels = Pixmap.createFromFrameBuffer(0, 0, Gdx.graphics.getBackBufferWidth(),
                           Gdx.graphics.getBackBufferHeight());
                     try {
-                        var ground = camera.camera.project(BoardGeometry.center(new Coords(4, 4), 0));
+                        var ground = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(new Coords(4, 4), 0));
                         int x = Math.round(ground.x * pixels.getWidth() / camera.camera.viewportWidth);
                         int y = Math.round(ground.y * pixels.getHeight() / camera.camera.viewportHeight);
                         long skyColor = patch(pixels, 5, pixels.getHeight() - 6);

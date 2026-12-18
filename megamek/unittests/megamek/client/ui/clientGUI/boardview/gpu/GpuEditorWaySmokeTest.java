@@ -178,7 +178,7 @@ class GpuEditorWaySmokeTest {
             if (at != null) {
                 var tile = source.takeFrame().scene().tile(at);
                 var bridge = BoardBridge.feature(tile);
-                var point = view.boardCamera.camera.project(BoardGeometry.center(at,
+                var point = GpuTestSupport.windowPoint(view.boardCamera.camera, BoardGeometry.center(at,
                       tile.elevation() + (bridge == null ? 0 : bridge.elevation())));
                 Gdx.input.getInputProcessor().mouseMoved(Math.round(point.x), Gdx.graphics.getHeight() - Math.round(point.y));
             }

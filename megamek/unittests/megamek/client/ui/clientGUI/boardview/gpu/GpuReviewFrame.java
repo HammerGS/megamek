@@ -114,7 +114,7 @@ final class GpuReviewFrame implements Disposable {
         terrain.render(camera.camera, null,
               () -> ambientOcclusion.render(camera.camera, terrain, atmosphere.depthTexture()));
         if (!objects.isEmpty()) {
-            batch.begin(camera.camera);
+            batch.begin(GdxCamera.of(camera.camera));
             batch.render(objects, terrain.environment());
             batch.end();
         }

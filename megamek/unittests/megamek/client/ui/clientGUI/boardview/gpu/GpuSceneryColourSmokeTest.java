@@ -717,7 +717,7 @@ class GpuSceneryColourSmokeTest {
     /** The editor's side view of the hex's object (isolated, as the side view reveals one) on a magenta backdrop. */
     private static void section(GpuTerrain terrain, Coords coords, com.badlogic.gdx.math.collision.BoundingBox bounds,
           String name) throws ReflectiveOperationException {
-        var camera = new com.badlogic.gdx.graphics.OrthographicCamera();
+        var camera = Camera.orthographic();
         float size = 1.4f * Math.max(bounds.getWidth(), bounds.getDepth());
         camera.viewportWidth = size * Gdx.graphics.getWidth() / Gdx.graphics.getHeight();
         camera.viewportHeight = size;

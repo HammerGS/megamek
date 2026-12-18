@@ -18,7 +18,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -73,7 +72,7 @@ class GpuCamouflageMappingSmokeTest {
                                       + ", scale=" + settings[1] + ", side=" + side);
                                 if (side == 1 && settings[0] == 0) {
                                     instance.transform.setToRotation(Vector3.Z, 30);
-                                    camera.rotateAround(Vector3.Zero, Vector3.Z, 30);
+                                    turn(camera, 30);
                                     camera.update();
                                     compare(legacy2D, pixels(batch, buffer, camera, instance), "unit facing");
                                     instance.transform.idt();
@@ -86,7 +85,7 @@ class GpuCamouflageMappingSmokeTest {
                             }
                             instance.calculateTransforms();
                             var camera = camera(1, size);
-                            camera.rotateAround(Vector3.Zero, Vector3.Z, 90);
+                            turn(camera, 90);
                             camera.update();
                             compare(legacy2D, pixels(batch, buffer, camera, instance), "rigid animation");
                         }
@@ -202,8 +201,8 @@ class GpuCamouflageMappingSmokeTest {
         return (BufferedImage) icon.getBase();
     }
 
-    private static OrthographicCamera camera(int side, float size) {
-        var camera = new OrthographicCamera((side == 2 ? 72 : 84) * size, 72 * size);
+    private static Camera camera(int side, float size) {
+        var camera = Camera.orthographic((side == 2 ? 72 : 84) * size, 72 * size);
         camera.near = 1;
         camera.far = 1000;
         camera.up.set(side == 0 ? Vector3.Y : Vector3.Z);
@@ -213,12 +212,19 @@ class GpuCamouflageMappingSmokeTest {
         return camera;
     }
 
-    private static int[] pixels(ModelBatch batch, FrameBuffer buffer, OrthographicCamera camera, ModelInstance instance) {
+    /** Turns the camera about the vertical through the origin, as the unit under it turns. */
+    private static void turn(Camera camera, float degrees) {
+        camera.position.rotate(Vector3.Z, degrees);
+        camera.direction.rotate(Vector3.Z, degrees);
+        camera.up.rotate(Vector3.Z, degrees);
+    }
+
+    private static int[] pixels(ModelBatch batch, FrameBuffer buffer, Camera camera, ModelInstance instance) {
         buffer.begin();
         try {
             Gdx.gl.glClearColor(1, 0, 1, 1);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             batch.render(instance);
             batch.end();
             var capture = Pixmap.createFromFrameBuffer(0, 0, 84, 72);

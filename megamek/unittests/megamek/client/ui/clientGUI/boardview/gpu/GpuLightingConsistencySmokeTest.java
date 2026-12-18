@@ -21,7 +21,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -202,14 +201,14 @@ class GpuLightingConsistencySmokeTest {
                             emission.set(0, 0, 0, 1);
                             spill.setFungus(List.of());
                             spill.update(dry);
-                            batch.begin(camera); batch.render(instance, environment); batch.end();
+                            batch.begin(GdxCamera.of(camera)); batch.render(instance, environment); batch.end();
                             opacity.opacity = .5f;
                         }
                         emission.set(emissive ? emitted[0] : 0, emissive ? emitted[1] : 0,
                               emissive ? emitted[2] : 0, 1);
                         spill.setFungus(local ? List.of(emitter) : List.of());
                         spill.update(dry);
-                        batch.begin(camera); batch.render(instance, environment); batch.end();
+                        batch.begin(GdxCamera.of(camera)); batch.render(instance, environment); batch.end();
                         samples[pass] = centerCanonical();
                         float depth = centerDepth();
                         assertEquals(1, samples[pass][3], .0005, "Alpha-over an opaque model remains opaque");
@@ -401,7 +400,7 @@ class GpuLightingConsistencySmokeTest {
                 assertEquals(geometry, previewField(terrain, "meshGeneration"), "Lighting changes do not rebuild geometry");
                 drawChangedSection(terrain, stage, section, snapshot);
                 assertEquals(pass + 1, section.renders, "One actual section draw per lighting change");
-                var sectionCamera = (OrthographicCamera) previewField(section, "camera");
+                var sectionCamera = (Camera) previewField(section, "camera");
                 if (cameraMatrix == null) { cameraMatrix = sectionCamera.combined.val.clone(); }
                 else { assertArrayEquals(cameraMatrix, sectionCamera.combined.val, "Section camera remains unchanged"); }
                 assertPreviewGain((GpuSceneDisplay) previewField(section, "display"), expected);
@@ -467,7 +466,7 @@ class GpuLightingConsistencySmokeTest {
             assertEquals(gain, terrain.lightAdaptation(), .000001f, "Sky radiance can change without the ambient meter");
             drawChangedSection(terrain, stage, section, snapshot);
             assertEquals(geometry, previewField(terrain, "meshGeneration"));
-            assertArrayEquals(cameraMatrix, ((OrthographicCamera) previewField(section, "camera")).combined.val);
+            assertArrayEquals(cameraMatrix, ((Camera) previewField(section, "camera")).combined.val);
             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
         } finally {
             section.dispose();
@@ -752,7 +751,7 @@ class GpuLightingConsistencySmokeTest {
                     atmosphere.updateLight(camera);
                     atmosphere.configureClouds(terrain, scene);
                     atmosphere.begin(WIDTH, HEIGHT, 0);
-                    batch.begin(camera);
+                    batch.begin(GdxCamera.of(camera));
                     batch.render(instance, environment);
                     batch.end();
                     atmosphere.end(camera, terrain, scene, 0);
@@ -797,10 +796,10 @@ class GpuLightingConsistencySmokeTest {
                     atmosphere.updateLight(camera);
                     atmosphere.configureClouds(terrain, scene);
                     atmosphere.begin(WIDTH, HEIGHT, 0);
-                    batch.begin(camera);
+                    batch.begin(GdxCamera.of(camera));
                     batch.render(back, environment);
                     batch.end();
-                    batch.begin(camera);
+                    batch.begin(GdxCamera.of(camera));
                     batch.render(front, environment);
                     batch.end();
                     assertEquals(radiance, centerRadiance(), .003,
@@ -881,7 +880,7 @@ class GpuLightingConsistencySmokeTest {
                 atmosphere.updateLight(camera);
                 atmosphere.configureClouds(terrain, scene);
                 atmosphere.begin(WIDTH, HEIGHT, 0);
-                batch.begin(camera);
+                batch.begin(GdxCamera.of(camera));
                 batch.render(instance, environment);
                 batch.end();
                 var pixel = BufferUtils.newFloatBuffer(4);
@@ -939,7 +938,7 @@ class GpuLightingConsistencySmokeTest {
                         target.begin();
                         Gdx.gl.glClearColor(0, 0, 0, 0);
                         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-                        batch.begin(camera(false));
+                        batch.begin(GdxCamera.of(camera(false)));
                         batch.render(new ModelInstance(model));
                         batch.end();
                         double fraction = (40 + .5) / 80;
@@ -1003,7 +1002,7 @@ class GpuLightingConsistencySmokeTest {
                         Gdx.gl.glClearColor(.2f, .2f, .2f, 0);
                         Gdx.gl.glDepthMask(true);
                         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-                        batch.begin(camera(false));
+                        batch.begin(GdxCamera.of(camera(false)));
                         batch.render(new ModelInstance(model));
                         batch.end();
                         // Paint is the movement destination's blue ghost; Erase is the same ghost in red.
@@ -1063,7 +1062,7 @@ class GpuLightingConsistencySmokeTest {
                         target.begin();
                         Gdx.gl.glClearColor(0, 0, 0, 0);
                         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-                        batch.begin(camera(false));
+                        batch.begin(GdxCamera.of(camera(false)));
                         batch.render(new ModelInstance(model));
                         batch.end();
                         double alpha = 128.0 / 255;
@@ -1206,7 +1205,7 @@ class GpuLightingConsistencySmokeTest {
     }
 
     private static int radianceFrame(GpuAtmosphere atmosphere, GpuTerrain terrain, BoardScene scene,
-          OrthographicCamera camera, Mesh quad, ShaderProgram source, float radiance) {
+          Camera camera, Mesh quad, ShaderProgram source, float radiance) {
         atmosphere.updateLight(camera);
         atmosphere.configureClouds(terrain, scene);
         atmosphere.begin(WIDTH, HEIGHT, 0);
@@ -1238,8 +1237,8 @@ class GpuLightingConsistencySmokeTest {
         finally { image.dispose(); }
     }
 
-    private static OrthographicCamera camera(boolean isometric) {
-        var camera = new OrthographicCamera(WIDTH, HEIGHT);
+    private static Camera camera(boolean isometric) {
+        var camera = Camera.orthographic(WIDTH, HEIGHT);
         camera.near = 1;
         camera.far = 500;
         camera.position.set(isometric ? 120 : 0, isometric ? -160 : 0, 200);

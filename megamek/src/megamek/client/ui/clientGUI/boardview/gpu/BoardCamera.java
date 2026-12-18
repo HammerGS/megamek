@@ -8,9 +8,6 @@ import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
@@ -180,12 +177,9 @@ final class BoardCamera {
     }
 
     private static float worldUnitsPerPixel(Camera camera, float x, float y, float z) {
-        if (camera instanceof OrthographicCamera orthographic) { return orthographic.zoom; }
-        if (camera instanceof BoardProjectionCamera board && !board.perspective) { return board.zoom; }
-        float fieldOfView = camera instanceof BoardProjectionCamera board ? board.fieldOfView
-              : camera instanceof PerspectiveCamera perspective ? perspective.fieldOfView : DEFAULT_FIELD_OF_VIEW;
+        if (!camera.perspective) { return camera.zoom; }
         float depth = camera.direction.dot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
-        return 2 * Math.max(camera.near, depth) * (float) Math.tan(Math.toRadians(fieldOfView / 2))
+        return 2 * Math.max(camera.near, depth) * (float) Math.tan(Math.toRadians(camera.fieldOfView / 2))
               / Math.max(1, camera.viewportHeight);
     }
 

@@ -13,7 +13,6 @@ import java.util.stream.Collectors;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector2;
@@ -171,7 +170,7 @@ final class GpuBoardSpaceHarness implements Disposable {
         atmosphere.begin(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), 0);
         terrain.render(camera.camera);
         if (based) { bases.renderBases(camera.camera); }
-        unitBatch.begin(camera.camera);
+        unitBatch.begin(GdxCamera.of(camera.camera));
         for (BoardScene.Unit unit : anchors.keySet()) {
             if (unit.sensorContact()) {
                 unitBatch.render(instances.get(unit));
@@ -188,7 +187,7 @@ final class GpuBoardSpaceHarness implements Disposable {
 
     /** A world point's back-buffer pixel, y up as the captured rows. */
     Vector2 screen(Vector3 world) {
-        Vector3 projected = camera.camera.project(new Vector3(world));
+        Vector3 projected = GpuTestSupport.windowPoint(camera.camera, new Vector3(world));
         float density = Gdx.graphics.getBackBufferWidth() / (float) Gdx.graphics.getWidth();
         return new Vector2(projected.x * density, projected.y * density);
     }

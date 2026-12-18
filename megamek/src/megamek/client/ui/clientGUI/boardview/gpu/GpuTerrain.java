@@ -31,7 +31,6 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GLTexture;
@@ -582,7 +581,7 @@ final class GpuTerrain implements Disposable {
                 }
 
                 @Override
-                public void begin(Camera camera, RenderContext context) {
+                public void begin(com.badlogic.gdx.graphics.Camera camera, RenderContext context) {
                     super.begin(camera, context);
                     // Blended road layers repeatedly switch programs. Their camera, weather and light inputs
                     // stay constant for this render call; uniforms remain resident when another program binds.
@@ -845,7 +844,7 @@ final class GpuTerrain implements Disposable {
                 }
 
                 private void setDetailUniforms() {
-                    ShadingDetail detail = detailAt(camera, detailPosition);
+                    ShadingDetail detail = detailAt(GdxCamera.source(camera), detailPosition);
                     set(rippleDetailUniform, detail.ripple());
                     set(rainDetailUniform, detail.rain());
                 }
@@ -1118,7 +1117,7 @@ final class GpuTerrain implements Disposable {
 
         @Override
         public void units(Camera light, List<ModelInstance> units) {
-            depthBatch.begin(light);
+            depthBatch.begin(GdxCamera.of(light));
             try { renderDepthUnits(light, units, depthBatch); }
             finally { depthBatch.end(); }
         }
@@ -8411,7 +8410,7 @@ final class GpuTerrain implements Disposable {
             // per-hex texture too.
             biomes.update(coverScene);
             List<ModelInstance> objects = new ArrayList<>();
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             try {
                 batch.render((out, pool) -> {
                     for (TileRange range : tile.ranges) {
@@ -9167,7 +9166,7 @@ final class GpuTerrain implements Disposable {
             surfaceScars.prepare(this::scarSources, this::scarSources, scarSurfaceRevision);
             groundDamage.upload();
         }
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         syncHidden();
         indirect.begin(GpuIndirectInstances.Pass.COLOUR);
         indirect.begin(GpuIndirectInstances.Pass.TREE_COLOUR);
@@ -9252,7 +9251,7 @@ final class GpuTerrain implements Disposable {
             if (prepassed) { Gdx.gl.glDepthFunc(GL20.GL_LEQUAL); }
             prepassed = false;
         }
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         pageDeadline = System.nanoTime() + remainingPageNanos;
         if (terrain && combatScars) {
             surfaceScars.render(camera, batch, environment, coverScene.height(), this::scarShown, pageDeadline);
@@ -9338,7 +9337,7 @@ final class GpuTerrain implements Disposable {
             for (int twinIndex = 0; twinIndex < prepassDrawn.size; twinIndex++) {
                 Shader twin = prepassDrawn.get(twinIndex);
                 Array<Renderable> group = prepassGroups.get(twinIndex);
-                twin.begin(camera, context);
+                twin.begin(GdxCamera.of(camera), context);
                 try {
                     for (int i = 0; i < group.size; i++) {
                         twin.render(group.get(i));
@@ -9412,7 +9411,7 @@ final class GpuTerrain implements Disposable {
             coverCandidates = List.copyOf(tiles);
         }
         List<BoardScene.Tile> candidates = coverCandidates;
-        coverBatch.begin(camera);
+        coverBatch.begin(GdxCamera.of(camera));
         if (coverVisible) {
             for (ModelInstance instance : groundCover.visible()) {
                 coverBatch.render(instance, environment);
@@ -9457,17 +9456,17 @@ final class GpuTerrain implements Disposable {
         if (hasWater) {
             // The water goes on beyond the board: a view through it that leaves the board meets a board-edge section's
             // far side, which covers the sky there before the translucent features and the water blend over it.
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             waterPages.renderBeyond(batch, environment);
             batch.end();
         }
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         for (int index = 0; index < chunks.size(); index++) {
             if (inView.get(index)) { translucent(chunks.get(index)); }
         }
         batch.end();
         if (!hasWater) {
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             waterPages.render(batch, environment, false);
             batch.end();
             waterPages.dispose();
@@ -9480,11 +9479,11 @@ final class GpuTerrain implements Disposable {
         // and overlays.
         int scene = waterDepth.begin();
         try {
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             waterPages.render(batch, environment, true);
             batch.end();
         } finally { Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, scene); }
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         waterPages.render(batch, environment, false);
         batch.end();
         renderOverWater(camera);
@@ -9504,7 +9503,7 @@ final class GpuTerrain implements Disposable {
         // The faded texels, gathered once: each side of the glass draws them, and with none the glass draws alone.
         gatherFades(camera);
         cutoutFade.renderWithGlass(batch, camera, environment, panes, fadesGathered.isEmpty() ? null : () -> {
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             for (Renderable fade : fadesGathered) { batch.render(fade); }
             cutoutFade.flush(batch, camera, fadeBounds, fadeArea);
         });
@@ -9517,7 +9516,7 @@ final class GpuTerrain implements Disposable {
      */
     private void gatherFades(Camera camera) {
         boolean terrain = !installedColumns;
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         indirect.begin(GpuIndirectInstances.Pass.FADE);
         fadeBounds.inf();
         GpuCutoutFade.none(fadeArea);
@@ -10268,7 +10267,8 @@ final class GpuTerrain implements Disposable {
      */
     private void renderIndirect(GpuIndirectInstances.Pass pass, ModelBatch target, Environment environment) {
         boolean shadow = pass == GpuIndirectInstances.Pass.SHADOW || pass == GpuIndirectInstances.Pass.TREE_SHADOW;
-        Camera camera = pass.standing() && (shadow || !seesWhole(target.getCamera())) ? target.getCamera() : null;
+        Camera view = GdxCamera.source(target.getCamera());
+        Camera camera = pass.standing() && (shadow || !seesWhole(view)) ? view : null;
         for (Renderable part : indirect.renderables(pass, camera)) {
             part.shader = null;
             part.environment = environment;
@@ -10405,7 +10405,7 @@ final class GpuTerrain implements Disposable {
 
     private void renderDepth(Camera camera, List<ModelInstance> units, ModelBatch pass, boolean shadows,
           boolean wireframe) {
-        pass.begin(camera);
+        pass.begin(GdxCamera.of(camera));
         try {
             GpuIndirectInstances.Pass indirectPass = shadows ? GpuIndirectInstances.Pass.SHADOW
                   : GpuIndirectInstances.Pass.DEPTH;

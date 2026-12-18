@@ -31,7 +31,6 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.TextureArray;
@@ -92,7 +91,7 @@ class GpuMagmaSmokeTest {
                         owners.add(new GpuAssets());
                     }
                     Configuration.setDataDir(data);
-                    var camera = new OrthographicCamera(100, 100);
+                    var camera = Camera.orthographic(100, 100);
                     camera.position.set(0, 0, 100);
                     camera.near = .01f;
                     camera.far = 200;
@@ -110,7 +109,7 @@ class GpuMagmaSmokeTest {
                             part.material = GpuMagmaShader.material(owners.get(index), mode, null);
                             // Camera/time/weather stay fixed; mode, maps and scale are actual per-draw setters.
                             output.begin(0, 0, 0, 0);
-                            batch.begin(camera); batch.render(part); batch.end();
+                            batch.begin(GdxCamera.of(camera)); batch.render(part); batch.end();
                             var depth = BufferUtils.newFloatBuffer(1);
                             Gdx.gl.glReadPixels(64, 64, 1, 1, GL20.GL_DEPTH_COMPONENT, GL20.GL_FLOAT, depth);
                             assertTrue(depth.get(0) > 0 && depth.get(0) < 1, "The actual surface writes hardware depth");
@@ -131,7 +130,7 @@ class GpuMagmaSmokeTest {
                                 assertArrayEquals(firstTwo, pixels, "Provider/coverage changes retain the same constant source");
                             }
                             output.begin(0, 0, 0, 0);
-                            batch.begin(camera); batch.render(part); batch.end();
+                            batch.begin(GdxCamera.of(camera)); batch.render(part); batch.end();
                             assertArrayEquals(pixels, output.linearPixels(), "Drawing cannot advance the material clock");
                         }
                     }
@@ -184,7 +183,7 @@ class GpuMagmaSmokeTest {
             biomesField.setAccessible(true);
             ((GpuBiomeSurface) biomesField.get(terrain)).update(null);
             float span = BoardRelief.metres(30);
-            var camera = new OrthographicCamera(span, span);
+            var camera = Camera.orthographic(span, span);
             camera.position.set(0, 0, span * 2);
             camera.near = .01f;
             camera.far = span * 4;
@@ -306,7 +305,7 @@ class GpuMagmaSmokeTest {
                     camera.lookAt(0, 0, 0);
                     camera.update();
                     output.begin(0, 0, 0, 0);
-                    batch.begin(camera);
+                    batch.begin(GdxCamera.of(camera));
                     batch.render(parts.get(index));
                     batch.end();
                     // Mixed palettes with one ordinary material share its program regardless of slot order.
@@ -412,7 +411,7 @@ class GpuMagmaSmokeTest {
     }
 
     /** Marked actual providers retain the generic material, including per-slot map and scale overrides. */
-    private static void checkFamilyPalette(ModelBatch batch, OrthographicCamera camera, GpuSceneTestOutput output,
+    private static void checkFamilyPalette(ModelBatch batch, Camera camera, GpuSceneTestOutput output,
           List<Renderable> genericParts, Map<Integer, Renderable> familyParts, int index, float[] expected) {
         var genericPart = genericParts.get(index);
         var familyPart = familyParts.get(index);
@@ -444,7 +443,7 @@ class GpuMagmaSmokeTest {
         for (float value : depth) { if (value > 0 && value < 1) { covered++; } }
         assertTrue(covered > 1000, label + ": generic control must draw the actual patch");
         output.begin(0, 0, 0, 0);
-        batch.begin(camera); batch.render(familyPart); batch.end();
+        batch.begin(GdxCamera.of(camera)); batch.render(familyPart); batch.end();
         FloatBuffer pixels = readFiniteScene(output, label);
         float[] actual = new float[pixels.capacity()];
         for (int i = 0; i < actual.length; i++) {
@@ -1559,8 +1558,8 @@ class GpuMagmaSmokeTest {
         BoardCamera result = motionCamera(scene, points, azimuth, 62, "full-fall", report);
         var grid = streams.get(streams.size() / 2).columns();
         Vector3[] middle = grid[grid.length / 2];
-        Vector3 lip = result.camera.project(middle[1].cpy());
-        Vector3 foot = result.camera.project(middle[middle.length - 1].cpy());
+        Vector3 lip = GpuTestSupport.windowPoint(result.camera, middle[1].cpy());
+        Vector3 foot = GpuTestSupport.windowPoint(result.camera, middle[middle.length - 1].cpy());
         assertTrue(Math.abs(lip.y - foot.y) >= Gdx.graphics.getHeight() * .18f,
               "The complete falling sheet must remain large enough to inspect, not a distant overview");
         report.append("Fall: ").append(upper).append(" -> ").append(lower)
@@ -1630,7 +1629,7 @@ class GpuMagmaSmokeTest {
               (maxY - minY) / Gdx.graphics.getHeight()) / .84f;
         result.center(focus.mulAdd(right, (minX + maxX) / 2).mulAdd(up, (minY + maxY) / 2));
         for (Vector3 point : points) {
-            Vector3 screen = result.camera.project(point.cpy());
+            Vector3 screen = GpuTestSupport.windowPoint(result.camera, point.cpy());
             assertTrue(screen.x >= 0 && screen.x < Gdx.graphics.getWidth()
                         && screen.y >= 0 && screen.y < Gdx.graphics.getHeight() && screen.z >= 0 && screen.z <= 1,
                   label + " framing clipped a required geometry anchor: " + screen);
@@ -2052,7 +2051,7 @@ class GpuMagmaSmokeTest {
           BoardScene scene, File output, String label) {
         int[] display = sample(surface, terrain, camera, scene, LAVA);
         GpuReviewFrame.save(new File(output, "magma-continuity-" + label + ".png"));
-        Vector3 screen = camera.camera.project(BoardGeometry.center(LAVA, 0)
+        Vector3 screen = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(LAVA, 0)
               .add(0, 0, BoardGeometry.surfaceZ(scene.tile(LAVA))));
         var buffer = BufferUtils.newFloatBuffer(48 * 48 * 4);
         surface.scene().begin();
@@ -2130,7 +2129,7 @@ class GpuMagmaSmokeTest {
     }
 
     private static int[] read(BoardCamera camera, BoardScene scene, Coords tile) {
-        Vector3 screen = camera.camera.project(BoardGeometry.center(tile, 0).add(0, 0, BoardGeometry.surfaceZ(scene.tile(tile))));
+        Vector3 screen = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(tile, 0).add(0, 0, BoardGeometry.surfaceZ(scene.tile(tile))));
         Pixmap image = ScreenUtils.getFrameBufferPixmap(Math.round(screen.x) - 24, Math.round(screen.y) - 24, 48, 48);
         try {
             int[] result = new int[48 * 48];

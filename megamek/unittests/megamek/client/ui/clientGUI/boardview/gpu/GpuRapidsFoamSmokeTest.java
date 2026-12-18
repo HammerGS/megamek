@@ -119,7 +119,7 @@ class GpuRapidsFoamSmokeTest {
                     Vector3 center = BoardGeometry.center(new Coords(column, row), 0);
                     for (int y = -20; y <= 20; y += 2) {
                         for (int x = -20; x <= 20; x += 2) {
-                            Vector3 point = camera.camera.project(new Vector3(center)
+                            Vector3 point = GpuTestSupport.windowPoint(camera.camera, new Vector3(center)
                                   .add(x, y, -BoardGeometry.HEX_SCALE));
                             pixels[index++] = image.getPixel(Math.round(point.x), Math.round(point.y));
                         }

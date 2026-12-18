@@ -1079,7 +1079,7 @@ class GpuHexTextSmokeTest {
                   2 * BoardGeometry.LEVEL + BoardRelief.headroom(scene.tile(LABELED)) + 2 * BoardGeometry.HEX_SCALE);
             atmosphere.begin((int) camera.camera.viewportWidth, (int) camera.camera.viewportHeight, 0);
             terrain.render(camera.camera);
-            units.begin(camera.camera);
+            units.begin(GdxCamera.of(camera.camera));
             units.render(unit);
             units.end();
             atmosphere.end(camera.camera, terrain, scene, BOTTOM);
@@ -1149,7 +1149,7 @@ class GpuHexTextSmokeTest {
                             ScreenUtils.clear(0, 0, 0, 1, true);
                             atmosphere.begin((int) camera.camera.viewportWidth, (int) camera.camera.viewportHeight, 0);
                             terrain.render(camera.camera);
-                            objects.begin(camera.camera);
+                            objects.begin(GdxCamera.of(camera.camera));
                             objects.render(object);
                             objects.end();
                             atmosphere.end(camera.camera, terrain, scene, BOTTOM);

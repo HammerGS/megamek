@@ -15,7 +15,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.g3d.Environment;
@@ -463,11 +462,11 @@ class GpuBuildingTurretSmokeTest {
                 Gdx.gl.glViewport((i % cols) * cw, (rows - 1 - i / cols) * ch, cw, ch);
                 var instance = pilots(pilots, model, state, .09f);
                 float width = i < cols ? 34 : 12;
-                var camera = new OrthographicCamera(width, width * ch / (float) cw);
+                var camera = Camera.orthographic(width, width * ch / (float) cw);
                 camera.near = 1; camera.far = 1000;
                 camera.position.set(nozzles).add(40, 70, 30); camera.up.set(Vector3.Z);
                 camera.lookAt(nozzles); camera.update();
-                batch.begin(camera); batch.render(instance, env); batch.end();
+                batch.begin(GdxCamera.of(camera)); batch.render(instance, env); batch.end();
                 pilots.render(camera);
             }
             Gdx.gl.glViewport(0, 0, w, h); surface.display();
@@ -587,7 +586,7 @@ class GpuBuildingTurretSmokeTest {
         var animator = new UnitAnimator();
         animator.apply(model, placed.pose(), unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
         var ground = BoardGeometry.center(unit.location().coords(), 0);
-        model.place(placed.pose(), new OrthographicCamera().up, ground, 0, 1, false);
+        model.place(placed.pose(), Camera.orthographic().up, ground, 0, 1, false);
         int casemates = 0;
         for (var node : placed.nodes) {
             if (!node.id.startsWith("wall-")) { continue; }
@@ -636,7 +635,7 @@ class GpuBuildingTurretSmokeTest {
         env.set(ColorAttribute.createAmbientLight(.7f, .7f, .7f, 1));
         env.add(new DirectionalLight().set(.8f, .8f, .8f, -.4f, -.7f, -1));
         float width = top ? 78 : 52;
-        var camera = new OrthographicCamera(width, width * ch / (float) cw);
+        var camera = Camera.orthographic(width, width * ch / (float) cw);
         camera.near = 1; camera.far = 1000;
         try (var surface = new GpuSceneTestOutput(w, h)) {
             surface.begin(.16f, .18f, .20f, 1);
@@ -659,7 +658,7 @@ class GpuBuildingTurretSmokeTest {
                     camera.lookAt(0, 0, 16);
                 } else { camera.lookAt(0, 5, top ? 0 : 8); }
                 camera.update();
-                batch.begin(camera); batch.render(views.get(i).instance(), env); batch.end();
+                batch.begin(GdxCamera.of(camera)); batch.render(views.get(i).instance(), env); batch.end();
             }
             Gdx.gl.glViewport(0, 0, w, h); surface.display();
             var theme = new UiTheme(new File("data", "fonts"));

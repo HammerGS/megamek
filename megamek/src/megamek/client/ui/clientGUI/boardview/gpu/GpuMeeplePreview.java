@@ -8,7 +8,6 @@ import java.util.Map;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -159,7 +158,7 @@ public final class GpuMeeplePreview implements Disposable {
         try {
             Gdx.gl.glDepthMask(true);
             ScreenUtils.clear(0, 0, 0, 0, true);
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             try {
                 batch.render(hex, light);
                 if (token != null) {
@@ -182,8 +181,8 @@ public final class GpuMeeplePreview implements Disposable {
         return picture;
     }
 
-    private PerspectiveCamera camera(int width, int height) {
-        var camera = new PerspectiveCamera(FIELD_OF_VIEW, width, height);
+    private Camera camera(int width, int height) {
+        var camera = Camera.perspective(FIELD_OF_VIEW, width, height);
         float radius = BoardGeometry.width() * .5f;
         float tall = BASE_LEVELS * BoardGeometry.level();
         if (token != null) {

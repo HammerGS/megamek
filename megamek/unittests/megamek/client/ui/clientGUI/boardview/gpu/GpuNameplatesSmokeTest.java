@@ -21,7 +21,6 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Vector3;
@@ -845,7 +844,7 @@ class GpuNameplatesSmokeTest {
                     Vector3 anchor = entry.getValue();
                     if (new Vector3(anchor).sub(camera.position).dot(camera.direction) < camera.near) {
                         behind++;
-                        Vector3 mirror = camera.project(new Vector3(anchor));
+                        Vector3 mirror = GpuTestSupport.windowPoint(camera, new Vector3(anchor));
                         assertTrue(mirror.x > 0 && mirror.x < camera.viewportWidth && mirror.y > 0
                               && mirror.y < camera.viewportHeight, "Without the rule unit " + id + " would show");
                         assertNull(heads.get(id), "No head behind the camera for " + id);

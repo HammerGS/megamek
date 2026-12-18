@@ -66,7 +66,7 @@ class GpuDecalBatchingSmokeTest {
                         super.render();
                         assertTrue(System.nanoTime() < deadline, "The board must load");
                         if (GpuBoardTestUi.loading(this) || frames() < 90) { return; }
-                        var point = boardCamera.camera.project(BoardGeometry.center(owner, 0));
+                        var point = GpuTestSupport.windowPoint(boardCamera.camera, BoardGeometry.center(owner, 0));
                         Pixmap pixels = Pixmap.createFromFrameBuffer((int) point.x - 2, (int) point.y - 2, 5, 5);
                         long red = 0, green = 0;
                         for (int x = 0; x < 5; x++) {

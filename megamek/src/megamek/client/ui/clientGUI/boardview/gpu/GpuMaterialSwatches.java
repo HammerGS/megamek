@@ -7,7 +7,6 @@ import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -47,7 +46,7 @@ final class GpuMaterialSwatches implements Disposable {
     private final BoardAtmosphere.Lighting lighting = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
     private final GpuEnvironmentLighting environmentLighting = new GpuEnvironmentLighting();
     private final Environment light = new Environment();
-    private final OrthographicCamera camera = new OrthographicCamera();
+    private final Camera camera = Camera.orthographic();
     private final FrameBuffer scene = GpuHeatGlow.buffer(SIZE, SIZE, true);
     private final FrameBuffer displayed = GpuAtmosphere.buffer(SIZE, SIZE, true);
     private final GpuSceneDisplay display = new GpuSceneDisplay();
@@ -103,7 +102,7 @@ final class GpuMaterialSwatches implements Disposable {
         // A catalogue of materials, whatever board is open: the base set's programs (High's).
         GpuEnvironmentLighting.applySwitches(light, BoardSwitches.BASE);
         try {
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             try { batch.render(instance, light); } finally { batch.end(); }
             display.render(scene, displayed, exposure);
             return GpuShaderPreview.image(SIZE, SIZE);

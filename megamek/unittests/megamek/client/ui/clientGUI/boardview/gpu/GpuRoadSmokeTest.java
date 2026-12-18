@@ -135,7 +135,7 @@ class GpuRoadSmokeTest {
                 Vector3 at = new Vector3(center).mulAdd(along, 24 * BoardGeometry.hexScale())
                       .mulAdd(across, (offset + 3) * BoardGeometry.hexScale());
                 at.z = surface.height(at.x, at.y);
-                Vector3 point = camera.camera.project(at);
+                Vector3 point = GpuTestSupport.windowPoint(camera.camera, at);
                 if (point.x < 3 || point.y < 3 || point.x >= Gdx.graphics.getBackBufferWidth() - 3
                       || point.y >= Gdx.graphics.getBackBufferHeight() - 3) { continue; }
                 Vector3 color = pixelColor(pixels, point);
@@ -572,11 +572,11 @@ class GpuRoadSmokeTest {
         float edge = BoardGeometry.center(BoardScenes.CENTER.translated(3), 0).dst(center) / (2 * scale);
         for (float onto : new float[] { .2f, .35f, .5f }) {
             Vector3 at = new Vector3(center).mulAdd(along, (edge + onto * GpuRoads.runOn()) * scale).add(0, 0, .1f);
-            between.add(pixelColor(pixels, camera.camera.project(new Vector3(at))));
+            between.add(pixelColor(pixels, GpuTestSupport.windowPoint(camera.camera, new Vector3(at))));
             for (int side : new int[] { -1, 1 }) {
                 var wheel = new Vector3(at).add(-along.y * side * BoardRoad.RUT_OFFSET * scale,
                       along.x * side * BoardRoad.RUT_OFFSET * scale, 0);
-                (side < 0 ? left : right).add(pixelColor(pixels, camera.camera.project(wheel)));
+                (side < 0 ? left : right).add(pixelColor(pixels, GpuTestSupport.windowPoint(camera.camera, wheel)));
             }
         }
         for (var trace : List.of(left, right)) {
@@ -615,8 +615,8 @@ class GpuRoadSmokeTest {
             Vector3 along = BoardGeometry.center(BoardScenes.CENTER.translated(direction), 0).sub(center).nor();
             Vector3 across = new Vector3(-along.y, along.x, 0);
             for (float distance : new float[] { 32, 55 }) {
-                Vector3 point = camera.camera.project(new Vector3(center).mulAdd(along, distance * scale)
-                      .mulAdd(across, 4 * scale));
+                Vector3 point = GpuTestSupport.windowPoint(camera.camera,
+                      new Vector3(center).mulAdd(along, distance * scale).mulAdd(across, 4 * scale));
                 Vector3 road = pixelColor(pixels, point), grass = pixelColor(bare, point);
                 assertTrue(road.dst(grass) > 20, "Asphalt must remain visible on approach " + direction + " at "
                       + distance + ": road " + road + ", bare grass " + grass);

@@ -16,7 +16,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.BufferUtils;
@@ -45,7 +44,7 @@ class GpuParticleShaderSmokeTest {
     }
 
     private static void checkParticles(GpuShaderManager manager) {
-        var camera = new OrthographicCamera(40, 40);
+        var camera = Camera.orthographic(40, 40);
         camera.position.set(0, 0, 100);
         camera.lookAt(Vector3.Zero);
         camera.near = 1;
@@ -86,7 +85,7 @@ class GpuParticleShaderSmokeTest {
     }
 
     /** A real scene target must mix decoded colours and retain additive radiance above display white. */
-    private static void checkLinearBlending(OrthographicCamera camera) {
+    private static void checkLinearBlending(Camera camera) {
         var target = GpuHeatGlow.buffer(1, 1);
         var batch = new GpuEffectBatch(2);
         var sparks = new GpuEffectBatch(1, "projectiles");
@@ -141,7 +140,7 @@ class GpuParticleShaderSmokeTest {
         }
     }
 
-    private static byte[][] frames(GpuSceneTestOutput outputFrame, GpuEffectBatch batch, OrthographicCamera camera) {
+    private static byte[][] frames(GpuSceneTestOutput outputFrame, GpuEffectBatch batch, Camera camera) {
         byte[][] result = new byte[3][];
         for (int kind = 0; kind < result.length; kind++) {
             outputFrame.begin(0, 0, 0, 1);

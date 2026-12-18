@@ -487,7 +487,7 @@ class GpuShadowSmokeTest {
     }
 
     private static int sample(Pixmap image, BoardCamera camera, Vector3 point) {
-        Vector3 screen = camera.camera.project(point.cpy());
+        Vector3 screen = GpuTestSupport.windowPoint(camera.camera, point.cpy());
         int x = (int) (screen.x * image.getWidth() / Gdx.graphics.getWidth());
         int y = (int) (screen.y * image.getHeight() / Gdx.graphics.getHeight());
         assertTrue(x >= 0 && y >= 0 && x < image.getWidth() && y < image.getHeight(), "Probe must be on screen");

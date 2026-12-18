@@ -114,7 +114,7 @@ class GpuRainSurfaceSmokeTest {
                         Pixmap distantDry = frame(outputFrame, terrain, camera, 0);
                         Pixmap distantWet = frame(outputFrame, terrain, camera, 1);
                         try {
-                            Vector3 water = camera.camera.project(BoardGeometry.center(new Coords(5, 4), 0));
+                            Vector3 water = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(new Coords(5, 4), 0));
                             assertEquals(distantDry.getPixel((int) water.x, (int) water.y),
                                   distantWet.getPixel((int) water.x, (int) water.y),
                                   "Distant water skips both rain reflection and ripples");
@@ -395,7 +395,7 @@ class GpuRainSurfaceSmokeTest {
         Vector3 center = BoardGeometry.center(new Coords(6, 4), 0);
         for (int y = 0; y < 128; y++) {
             for (int x = 0; x < 128; x++) {
-                Vector3 screen = camera.camera.project(center.cpy().add((x - 64) * 2, (y - 64) * 2, 0));
+                Vector3 screen = GpuTestSupport.windowPoint(camera.camera, center.cpy().add((x - 64) * 2, (y - 64) * 2, 0));
                 result[y * 128 + x] = pixels.getPixel(Math.round(screen.x), Math.round(screen.y));
             }
         }
@@ -451,7 +451,7 @@ class GpuRainSurfaceSmokeTest {
         int changed = 0;
         for (int y = -24; y <= 24; y++) {
             for (int x = -24; x <= 24; x++) {
-                Vector3 screen = camera.camera.project(BoardGeometry.center(target, 0).add(x, y, 0));
+                Vector3 screen = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(target, 0).add(x, y, 0));
                 int px = (int) screen.x, py = (int) screen.y;
                 if (px < 0 || py < 0 || px >= dry.getWidth() || py >= dry.getHeight()) { continue; }
                 int a = dry.getPixel(px, py), b = wet.getPixel(px, py);

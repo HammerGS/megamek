@@ -66,7 +66,7 @@ class GpuUnitInstanceSmokeTest {
                                     Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
                                     profiler.enable();
                                     profiler.reset();
-                                    depth.begin(renderer.camera);
+                                    depth.begin(GdxCamera.of(renderer.camera));
                                     depth.render(normal);
                                     depth.end();
                                     totalOriginal += profiler.getDrawCalls();
@@ -74,7 +74,7 @@ class GpuUnitInstanceSmokeTest {
                                     Gdx.gl.glDepthMask(true);
                                     Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
                                     profiler.reset();
-                                    depth.begin(renderer.camera);
+                                    depth.begin(GdxCamera.of(renderer.camera));
                                     GpuUnitInstance.renderDepth(depth, merged);
                                     depth.end();
                                     totalMerged += profiler.getDrawCalls();

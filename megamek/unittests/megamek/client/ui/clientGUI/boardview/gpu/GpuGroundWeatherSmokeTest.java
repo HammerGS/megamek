@@ -106,7 +106,7 @@ class GpuGroundWeatherSmokeTest {
             BoardScene scene = scene(0, -1, surface);
             terrain.update(scene);
             camera.fit(scene);
-            Vector3 point = camera.camera.project(BoardGeometry.center(new Coords(4, 4), 0));
+            Vector3 point = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(new Coords(4, 4), 0));
             Pixmap clear = frame(atmosphere, terrain, camera, scene, BoardAtmosphere.DEFAULTS, 0);
             Pixmap dusty = frame(atmosphere, terrain, camera, scene, maximum, 0);
             try {
@@ -266,8 +266,8 @@ class GpuGroundWeatherSmokeTest {
         terrain.update(ridge);
         camera.fit(ridge);
         var sand = new BoardAtmosphere.Effects(0, 0, 0, 1, 0, 0.4f, 60);
-        Vector3 low = camera.camera.project(BoardGeometry.center(new Coords(1, 4), 0));
-        Vector3 high = camera.camera.project(BoardGeometry.center(new Coords(4, 4), 8));
+        Vector3 low = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(new Coords(1, 4), 0));
+        Vector3 high = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(new Coords(4, 4), 8));
         Pixmap clear = frame(atmosphere, terrain, camera, ridge, BoardAtmosphere.DEFAULTS, 0);
         try {
             for (boolean dusty : new boolean[] { true, false }) {
@@ -331,8 +331,8 @@ class GpuGroundWeatherSmokeTest {
                     camera.camera.zoom = 2 * BoardGeometry.width() / camera.camera.viewportWidth;
                     camera.camera.update();
                 }
-                Vector3 sample = camera.camera.project(sheltered ? BoardGeometry.center(new Coords(4, 4), -4)
-                      : BoardGeometry.center(new Coords(6, 5), 0));
+                Vector3 sample = GpuTestSupport.windowPoint(camera.camera, sheltered
+                      ? BoardGeometry.center(new Coords(4, 4), -4) : BoardGeometry.center(new Coords(6, 5), 0));
                 Pixmap clear = frame(atmosphere, terrain, camera, basin, BoardAtmosphere.DEFAULTS, 0);
                 try {
                     // Hold terrain and camera fixed while moving the weather snapshot across the 24/32 border cutoff.

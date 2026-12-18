@@ -11,7 +11,6 @@ import java.util.List;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.g3d.Environment;
@@ -67,7 +66,7 @@ final class GpuJumpJetReview {
         EquipmentType.initializeTypes();
         mek.addEquipment(EquipmentType.get("Jump Jet"), Mek.LOC_LEFT_TORSO);
         mek.addEquipment(EquipmentType.get("Jump Jet"), Mek.LOC_RIGHT_TORSO);
-        var camera = new OrthographicCamera(200, 200 * .625f);
+        var camera = Camera.orthographic(200, 200 * .625f);
         var center = BoardGeometry.center(START.coords(), 0).lerp(BoardGeometry.center(END.coords(), 0), .5f);
         camera.position.set(center).add(75, -170, 155);
         camera.up.set(Vector3.Z);
@@ -208,13 +207,13 @@ final class GpuJumpJetReview {
               entity.height() + 1, false, model, 0xFFFFFF);
     }
 
-    private static void render(GpuSceneTestOutput output, ModelBatch batch, OrthographicCamera camera,
+    private static void render(GpuSceneTestOutput output, ModelBatch batch, Camera camera,
           ModelInstance instance, GpuJumpJets jets, String name, boolean verifyBlue) {
         var environment = new Environment();
         environment.set(ColorAttribute.createAmbientLight(.7f, .7f, .7f, 1));
         environment.add(new DirectionalLight().set(.8f, .8f, .8f, -.4f, -.7f, -1));
         output.begin(.11f, .14f, .18f, 1);
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         batch.render(instance, environment);
         batch.end();
         output.display();
@@ -239,7 +238,7 @@ final class GpuJumpJetReview {
                 Gdx.gl.glClearDepthf(1);
                 Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
             }
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             batch.render(instance, environment);
             batch.end();
         }

@@ -104,7 +104,7 @@ class GpuFoliagePickingSmokeTest {
         Vector3 pointer = canopyPointer(view, scene, terrain, ui, height, requireOtherHex);
         assertNotNull(pointer, "The test must hit real foliage in front of " + (requireOtherHex ? "another hex" : "the ground"));
         int x = (int) pointer.x, y = (int) pointer.y;
-        var ray = camera.getPickRay(x, y, 0, 0, camera.viewportWidth, camera.viewportHeight);
+        var ray = GpuTestSupport.windowRay(camera, x, y, camera.viewportWidth, camera.viewportHeight);
         var ground = BoardGeometry.hit(scene, ray, scene.tiles(), BoardGeometry.floor(scene), terrain::tacticalSurface);
         assertNotNull(ground);
         var impact = terrain.hit(scene, ray);
@@ -157,7 +157,7 @@ class GpuFoliagePickingSmokeTest {
                       camera.viewportWidth, camera.viewportHeight);
                 int x = Math.round(screen.x), y = Gdx.graphics.getHeight() - Math.round(screen.y);
                 if (ui.hit(x, y)) { continue; }
-                var ray = camera.getPickRay(x, y, 0, 0, camera.viewportWidth, camera.viewportHeight);
+                var ray = GpuTestSupport.windowRay(camera, x, y, camera.viewportWidth, camera.viewportHeight);
                 var impact = terrain.hit(scene, ray);
                 var ground = BoardGeometry.hit(scene, ray, scene.tiles(), BoardGeometry.floor(scene), terrain::tacticalSurface);
                 if (impact != null && ground != null && impact.coords().equals(WOODS)

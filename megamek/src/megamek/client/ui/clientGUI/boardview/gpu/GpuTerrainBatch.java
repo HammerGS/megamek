@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g3d.Attributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -57,7 +56,7 @@ final class GpuTerrainBatch implements RenderableSorter {
     void clear() { materialIds.clear(); materialValues.clear(); ordered.clear(); groups.clear(); original.clear(); }
 
     @Override
-    public void sort(Camera camera, Array<Renderable> parts) {
+    public void sort(com.badlogic.gdx.graphics.Camera camera, Array<Renderable> parts) {
         original.sort(camera, parts);
         for (Group group : groups) { group.clear(); }
         if (!enabled) { return; }
@@ -65,7 +64,8 @@ final class GpuTerrainBatch implements RenderableSorter {
             if (part.material.has(GpuGroundCover.Wind.TYPE)) { return; }
         }
         ordered.clear();
-        GpuTerrain.ShadingDetail flat = camera.projection.val[Matrix4.M33] != 0 ? GpuTerrain.detail(camera, null) : null;
+        Camera view = GdxCamera.source(camera);
+        GpuTerrain.ShadingDetail flat = view.projection.val[Matrix4.M33] != 0 ? GpuTerrain.detail(view, null) : null;
         int from = 0;
         int usedGroups = 0;
         while (from < parts.size) {
@@ -87,7 +87,7 @@ final class GpuTerrainBatch implements RenderableSorter {
                 ordered.add(group.combined);
                 for (int i = from; i < to; i++) {
                     Renderable part = parts.get(i);
-                    GpuTerrain.ShadingDetail detail = flat == null ? GpuTerrain.detail(camera, part) : flat;
+                    GpuTerrain.ShadingDetail detail = flat == null ? GpuTerrain.detail(view, part) : flat;
                     int material = materialId(part.material);
                     group.parts.add(part);
                     group.materials.add(material);
@@ -154,7 +154,7 @@ final class GpuTerrainBatch implements RenderableSorter {
         public boolean canRender(Renderable part) { return part.shader == this; }
 
         @Override
-        public void begin(Camera camera, RenderContext context) { shader.begin(camera, context); }
+        public void begin(com.badlogic.gdx.graphics.Camera camera, RenderContext context) { shader.begin(camera, context); }
 
         @Override
         public void render(Renderable ignored) {

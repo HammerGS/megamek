@@ -314,7 +314,7 @@ class GpuFieldOfViewSmokeTest {
                             for (int height = 2; height <= 8; height++) {
                                 Vector3 point = new Vector3(side.a()).lerp(side.b(), along / 10f);
                                 point.z = BoardGeometry.LEVEL * LEVELS * height / 10f;
-                                samples.add(camera.camera.project(point));
+                                samples.add(GpuTestSupport.windowPoint(camera.camera, point));
                             }
                         }
                     }
@@ -510,7 +510,7 @@ class GpuFieldOfViewSmokeTest {
     private static int sample(Pixmap pixels, BoardCamera camera, int column) {
         Vector3 point = BoardGeometry.center(new Coords(column, 3), 0)
               .add(BoardGeometry.WIDTH * 0.1f, BoardGeometry.HEIGHT * 0.08f, 0);
-        camera.camera.project(point);
+        GpuTestSupport.windowPoint(camera.camera, point);
         int x = Math.round(point.x * pixels.getWidth() / Gdx.graphics.getWidth());
         int y = Math.round(point.y * pixels.getHeight() / Gdx.graphics.getHeight());
         assertTrue(x >= 0 && y >= 0 && x < pixels.getWidth() && y < pixels.getHeight());

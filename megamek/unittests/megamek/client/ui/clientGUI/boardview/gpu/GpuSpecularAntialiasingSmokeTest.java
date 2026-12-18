@@ -387,8 +387,9 @@ class GpuSpecularAntialiasingSmokeTest {
           File capture) {
         int width = Gdx.graphics.getBackBufferWidth(), height = Gdx.graphics.getBackBufferHeight();
         Vector3 start = new Vector3(camera.focus);
-        Vector3 pixel = camera.camera.unproject(new Vector3(width / 2f + 1, height / 2f, 0), 0, 0, width, height)
-              .sub(camera.camera.unproject(new Vector3(width / 2f, height / 2f, 0), 0, 0, width, height));
+        var view = camera.camera;
+        Vector3 pixel = new Vector3(GpuTestSupport.windowRay(view, width / 2f + 1, height / 2f, width, height).origin)
+              .sub(GpuTestSupport.windowRay(view, width / 2f, height / 2f, width, height).origin);
         float[] previous = null;
         double sum = 0;
         for (int step = 0; step <= STEPS; step++) {

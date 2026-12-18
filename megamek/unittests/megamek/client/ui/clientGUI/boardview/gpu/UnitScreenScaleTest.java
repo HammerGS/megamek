@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.GdxNativesLoader;
@@ -67,7 +66,7 @@ class UnitScreenScaleTest {
         float size = family.UNIT_SCALE;
         float height = family.HEIGHT_SCALE;
         var model = new GpuUnitModel(new Model(), null, true, List.of(), new Vector3(100, 100, 54), List.of(), family);
-        var camera = new OrthographicCamera();
+        var camera = Camera.orthographic();
         var coords = new Coords(2, 2);
         try {
             // A family's own height knob changes its proportions; the growth must not.
@@ -160,7 +159,7 @@ class UnitScreenScaleTest {
               1, false, null, 0, footprint);
     }
 
-    private static Vector3 place(GpuUnitModel model, BoardScene.Unit unit, OrthographicCamera camera) {
+    private static Vector3 place(GpuUnitModel model, BoardScene.Unit unit, Camera camera) {
         return model.place(model.restPose(), camera.up, BoardGeometry.center(unit.location().coords(), 2), 0, unit);
     }
 }

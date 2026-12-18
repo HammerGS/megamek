@@ -20,7 +20,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.g3d.Environment;
@@ -266,7 +265,7 @@ class GpuModularUnitModelsSmokeTest {
             BoardGeometry.tune(original);
         }
         animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
-        model.place(instance.pose(), new OrthographicCamera().up, Vector3.Zero, 0, unit);
+        model.place(instance.pose(), Camera.orthographic().up, Vector3.Zero, 0, unit);
         return instance;
     }
 
@@ -318,7 +317,7 @@ class GpuModularUnitModelsSmokeTest {
     /** The six review angles, laid out three across: front, back, left / right, above, three-quarter. */
     private static final String[] FULL_VIEWS = { "front", "back", "left", "right", "above", "three-quarter" };
 
-    private static void place(OrthographicCamera camera, String view, float focus) {
+    private static void place(Camera camera, String view, float focus) {
         switch (view) {
             case "front" -> camera.position.set(0, 300, focus);
             case "back" -> camera.position.set(0, -300, focus);
@@ -348,7 +347,7 @@ class GpuModularUnitModelsSmokeTest {
             int rows = (FULL_VIEWS.length + columns - 1) / columns;
             int cellWidth = Gdx.graphics.getWidth() / columns;
             int cellHeight = Gdx.graphics.getHeight() / rows;
-            var camera = new OrthographicCamera(width, width * cellHeight / (float) cellWidth);
+            var camera = Camera.orthographic(width, width * cellHeight / (float) cellWidth);
             camera.near = 1;
             camera.far = 1000;
             surface.begin(.24f, .16f, .13f, 1);
@@ -361,7 +360,7 @@ class GpuModularUnitModelsSmokeTest {
                       (rows - 1 - index / columns) * cellHeight, cellWidth, cellHeight);
                 place(camera, FULL_VIEWS[index], focus);
                 camera.update();
-                batch.begin(camera);
+                batch.begin(GdxCamera.of(camera));
                 for (var instance : instances) {
                     batch.render(instance, environment);
                 }
@@ -400,7 +399,7 @@ class GpuModularUnitModelsSmokeTest {
         var environment = new Environment();
         environment.set(ColorAttribute.createAmbientLight(.7f, .7f, .7f, 1));
         environment.add(new DirectionalLight().set(.8f, .8f, .8f, -.4f, -.7f, -1));
-        var camera = new OrthographicCamera(width, width * .625f);
+        var camera = Camera.orthographic(width, width * .625f);
         camera.near = 1;
         camera.far = 1000;
         File output = new File(System.getProperty("megamek.gpu.screenshots"));
@@ -412,7 +411,7 @@ class GpuModularUnitModelsSmokeTest {
                 camera.lookAt(0, 5, top ? 0 : focus);
                 camera.update();
                 surface.begin(.24f, .16f, .13f, 1);
-                batch.begin(camera);
+                batch.begin(GdxCamera.of(camera));
                 for (var instance : instances) {
                     batch.render(instance, environment);
                 }

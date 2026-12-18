@@ -232,7 +232,7 @@ class GpuRiverbankSmokeTest {
             Vector3 outward = new Vector3(b).sub(a).crs(Vector3.Z).nor();
             int hash = 1;
             for (float along : new float[] { .25f, .5f, .75f }) {
-                Vector3 point = camera.camera.project(new Vector3(a).lerp(b, along).mulAdd(outward, -2));
+                Vector3 point = GpuTestSupport.windowPoint(camera.camera, new Vector3(a).lerp(b, along).mulAdd(outward, -2));
                 int px = Math.round(point.x * pixels.getWidth() / Gdx.graphics.getWidth());
                 int py = Math.round(point.y * pixels.getHeight() / Gdx.graphics.getHeight());
                 assertTrue(px >= 1 && px + 1 < pixels.getWidth() && py >= 1 && py + 1 < pixels.getHeight(),

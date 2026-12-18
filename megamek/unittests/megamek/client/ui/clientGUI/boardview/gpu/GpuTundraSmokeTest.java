@@ -194,7 +194,7 @@ class GpuTundraSmokeTest {
                                             && center(f).z < BoardGeometry.level() * .8f)
                                       .max(java.util.Comparator.comparingDouble(f -> f.b().cpy().sub(f.a())
                                             .crs(f.c().cpy().sub(f.a())).len2())).orElseThrow());
-                                var shown = camera.camera.project(bank.cpy());
+                                var shown = GpuTestSupport.windowPoint(camera.camera, bank.cpy());
                                 if (shown.x >= 24 && shown.y >= 24 && shown.x < Gdx.graphics.getBackBufferWidth() - 24
                                       && shown.y < Gdx.graphics.getBackBufferHeight() - 24) { points.add(bank); }
                             }
@@ -243,7 +243,7 @@ class GpuTundraSmokeTest {
     }
 
     private static byte[] pixels(BoardCamera camera) {
-        var point = camera.camera.project(BoardGeometry.center(new Coords(5, 3), 0));
+        var point = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(new Coords(5, 3), 0));
         return ScreenUtils.getFrameBufferPixels(Math.round(point.x) - 24, Math.round(point.y) - 24, 48, 48, false);
     }
 
@@ -256,7 +256,7 @@ class GpuTundraSmokeTest {
     }
 
     private static float[] sample(BoardCamera camera, Vector3 world) {
-        var point = camera.camera.project(world.cpy());
+        var point = GpuTestSupport.windowPoint(camera.camera, world.cpy());
         var image = Pixmap.createFromFrameBuffer(Math.round(point.x) - 24, Math.round(point.y) - 24, 48, 48);
         float[] mean = new float[3];
         try {

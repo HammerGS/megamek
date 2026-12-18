@@ -17,7 +17,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Environment;
@@ -80,7 +79,7 @@ class GpuStarShellsSmokeTest {
                         instance.transform.setToTranslation(at.x, at.y, hex * .2f);
                         scene.add(instance);
                     }
-                    var camera = new PerspectiveCamera(45, SIZE, SIZE);
+                    var camera = Camera.perspective(45, SIZE, SIZE);
                     camera.position.set(centre.x + hex * 1.5f, centre.y - hex * 9, hex * 6);
                     camera.up.set(Vector3.Z);
                     camera.lookAt(centre.x + hex * 1.5f, centre.y, 0);
@@ -115,7 +114,7 @@ class GpuStarShellsSmokeTest {
                         pair.dispose();
                     }
                     // Close on the parachute, from the side and a little below, to review the canopy.
-                    var close = new PerspectiveCamera(35, SIZE, SIZE);
+                    var close = Camera.perspective(35, SIZE, SIZE);
                     Vector3 hang = centre.cpy().add(0, 0, hex * GpuStarShells.HANG_HEXES + hex * .12f);
                     close.position.set(hang.x + hex * .5f, hang.y - hex * .9f, hang.z + hex * .25f);
                     close.up.set(Vector3.Z);
@@ -153,7 +152,7 @@ class GpuStarShellsSmokeTest {
     }
 
     /** The block three hexes out is lit and the one five hexes out is not. */
-    private static void assertLit(BufferedImage lit, BufferedImage unlit, PerspectiveCamera camera, Coords flare,
+    private static void assertLit(BufferedImage lit, BufferedImage unlit, Camera camera, Coords flare,
           float hex) {
         float inside = brightening(lit, unlit, camera, new Coords(flare.getX() + 3, flare.getY()), hex);
         float outside = brightening(lit, unlit, camera, new Coords(flare.getX() + 5, flare.getY()), hex);
@@ -162,7 +161,7 @@ class GpuStarShellsSmokeTest {
         assertTrue(outside < 1.05f, "Beyond it the light does not reach: " + outside);
     }
 
-    private static float brightening(BufferedImage lit, BufferedImage unlit, PerspectiveCamera camera, Coords hex,
+    private static float brightening(BufferedImage lit, BufferedImage unlit, Camera camera, Coords hex,
           float size) {
         Vector3 at = BoardGeometry.center(hex, 0).add(0, 0, size * .25f);
         camera.project(at, 0, 0, SIZE, SIZE);
@@ -176,9 +175,9 @@ class GpuStarShellsSmokeTest {
 
     /** The same light must multiply stored radiance, add canonical light, and leave coverage unchanged. */
     private static void verifySceneLight(GpuSceneTestOutput output, ModelBatch batch, ModelInstance ground,
-          PerspectiveCamera camera, GpuStarShells shells, GpuEffectDepth depth, Vector3 centre) {
+          Camera camera, GpuStarShells shells, GpuEffectDepth depth, Vector3 centre) {
         output.begin(0, 0, 0, 1);
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         batch.render(ground);
         batch.end();
         Vector3 at = camera.project(centre.cpy(), 0, 0, SIZE, SIZE);
@@ -206,7 +205,7 @@ class GpuStarShellsSmokeTest {
     }
 
     private static BufferedImage frame(GpuSceneTestOutput buffer, ModelBatch batch, List<ModelInstance> scene,
-          PerspectiveCamera camera, GpuStarShells starShells, GpuEffectDepth depth, float daylight, boolean lit,
+          Camera camera, GpuStarShells starShells, GpuEffectDepth depth, float daylight, boolean lit,
           float ambient) {
         buffer.begin(.02f * (1 + 20 * daylight), .025f * (1 + 20 * daylight),
               .04f * (1 + 15 * daylight), 1);
@@ -214,7 +213,7 @@ class GpuStarShellsSmokeTest {
             var environment = new Environment();
             environment.set(new ColorAttribute(ColorAttribute.AmbientLight, ambient, ambient, ambient * 1.2f, 1));
             environment.add(new DirectionalLight().set(ambient, ambient, ambient, -.3f, .4f, -1));
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             batch.render(scene, environment);
             batch.end();
             depth.x = 0;

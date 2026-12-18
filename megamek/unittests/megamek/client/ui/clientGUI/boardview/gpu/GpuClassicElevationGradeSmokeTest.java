@@ -14,7 +14,6 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
@@ -38,7 +37,7 @@ class GpuClassicElevationGradeSmokeTest {
                 var terrain = new GpuTerrain();
                 try (var output = new GpuSceneTestOutput(SIZE, SIZE)) {
                     terrain.setColumns(true);
-                    var camera = new OrthographicCamera(BoardGeometry.width() * 4, BoardGeometry.width() * 4);
+                    var camera = Camera.orthographic(BoardGeometry.width() * 4, BoardGeometry.width() * 4);
                     camera.near = 1;
                     camera.far = 10000;
                     // Level zero first: its ungraded artwork is the reference the graded levels lift or darken.
@@ -79,7 +78,7 @@ class GpuClassicElevationGradeSmokeTest {
         if (failure.get() != null) { throw new AssertionError("Classic elevation grading", failure.get()); }
     }
 
-    private static float[] frame(GpuTerrain terrain, GpuSceneTestOutput output, OrthographicCamera camera) {
+    private static float[] frame(GpuTerrain terrain, GpuSceneTestOutput output, Camera camera) {
         output.draw(terrain, camera, false);
         return output.linearPixels();
     }

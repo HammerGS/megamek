@@ -17,7 +17,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -157,7 +156,7 @@ class GpuArrowIVSmokeTest {
                 effects.advance(1 / 15f);
                 buffer.begin(.62f, .66f, .72f, 1);
                 try {
-                    batch.begin(camera);
+                    batch.begin(GdxCamera.of(camera));
                     batch.render(ground);
                     batch.end();
                     shot.seconds = Math.min(seconds, shot.duration);
@@ -183,8 +182,8 @@ class GpuArrowIVSmokeTest {
         return (progress - atZero) / (atOne - atZero);
     }
 
-    private static PerspectiveCamera camera(Vector3 position, Vector3 lookAt) {
-        var camera = new PerspectiveCamera(40, SIZE, SIZE);
+    private static Camera camera(Vector3 position, Vector3 lookAt) {
+        var camera = Camera.perspective(40, SIZE, SIZE);
         camera.position.set(position);
         camera.up.set(Vector3.Z);
         camera.lookAt(lookAt);
@@ -195,7 +194,7 @@ class GpuArrowIVSmokeTest {
     }
 
     private static BufferedImage frame(GpuSceneTestOutput buffer, GpuAttackEffects effects, UnitAttack shot,
-          PerspectiveCamera camera, float seconds) {
+          Camera camera, float seconds) {
         return frame(buffer, effects, shot, camera, seconds, DAY);
     }
 
@@ -215,7 +214,7 @@ class GpuArrowIVSmokeTest {
     }
 
     private static BufferedImage frame(GpuSceneTestOutput buffer, GpuAttackEffects effects, UnitAttack shot,
-          PerspectiveCamera camera, float seconds, Color sky) {
+          Camera camera, float seconds, Color sky) {
         buffer.begin(sky.r, sky.g, sky.b, sky.a);
         try {
             shot.seconds = seconds;

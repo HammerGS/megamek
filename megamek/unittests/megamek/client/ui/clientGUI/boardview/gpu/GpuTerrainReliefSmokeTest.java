@@ -153,7 +153,7 @@ class GpuTerrainReliefSmokeTest {
         frame(outputFrame, terrain, camera);
         Pixmap windy = Pixmap.createFromFrameBuffer(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         try {
-            Vector3 center = camera.camera.project(BoardGeometry.center(new Coords(4, 4), 3));
+            Vector3 center = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(new Coords(4, 4), 3));
             int changed = 0;
             for (int y = -24; y <= 24; y++) {
                 for (int x = -24; x <= 24; x++) {
@@ -182,7 +182,7 @@ class GpuTerrainReliefSmokeTest {
         frame(outputFrame, terrain, camera);
         Pixmap pixels = Pixmap.createFromFrameBuffer(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         try {
-            Vector3 center = camera.camera.project(BoardGeometry.center(new Coords(4, 4), 3));
+            Vector3 center = GpuTestSupport.windowPoint(camera.camera, BoardGeometry.center(new Coords(4, 4), 3));
             int[] result = new int[49 * 49];
             for (int y = -24; y <= 24; y++) {
                 for (int x = -24; x <= 24; x++) {

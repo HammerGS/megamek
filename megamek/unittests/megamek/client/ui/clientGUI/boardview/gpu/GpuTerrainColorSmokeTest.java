@@ -18,7 +18,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.BufferUtils;
 import megamek.common.board.Coords;
@@ -91,7 +90,7 @@ class GpuTerrainColorSmokeTest {
             assertTrue(directory.isDirectory() || directory.mkdirs());
             BoardScene scene = scene();
             // The compositor's viewport is logical; scene storage and readback use physical framebuffer pixels.
-            var camera = new OrthographicCamera(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            var camera = Camera.orthographic(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
             camera.zoom = 80f / camera.viewportWidth;
             Vector3 center = BoardGeometry.center(new Coords(2, 2), 0);
             camera.position.set(center.x, center.y, 200);

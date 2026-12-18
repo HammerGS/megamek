@@ -238,7 +238,7 @@ class GpuUnitScreenScaleSmokeTest {
         var camera = view.boardCamera.camera;
         for (int y = (int) Math.ceil(grown.y); y <= grown.y + grown.height; y++) {
             for (int x = (int) Math.ceil(grown.x); x <= grown.x + grown.width; x++) {
-                if (!excluded.contains(x, y) && Float.isFinite(picking.distance(pose, camera.getPickRay(x, y, 0, 0,
+                if (!excluded.contains(x, y) && Float.isFinite(picking.distance(pose, GpuTestSupport.windowRay(camera, x, y,
                       camera.viewportWidth, camera.viewportHeight)))) {
                     return new Vector3(x, y, 0);
                 }

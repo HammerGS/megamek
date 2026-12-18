@@ -14,12 +14,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
@@ -93,8 +90,8 @@ class GpuTerrainDepthSmokeTest {
             assertTrue(ranges.first().meshPart.halfExtents.x > before.first().meshPart.halfExtents.x,
                   "A combined range keeps the union of its original bounds");
 
-            Camera ortho = new OrthographicCamera(18, 12);
-            Camera perspective = new PerspectiveCamera(50, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            Camera ortho = Camera.orthographic(18, 12);
+            Camera perspective = Camera.perspective(50, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
             for (Camera camera : List.of(ortho, perspective)) {
                 camera.position.set(2, 2, 20);
                 camera.lookAt(2, 2, 0);
@@ -170,7 +167,7 @@ class GpuTerrainDepthSmokeTest {
     private static byte[] frame(ModelBatch pass, Camera camera, RenderableProvider provider, boolean shadows) {
         Gdx.gl.glDepthMask(true);
         ScreenUtils.clear(1, 1, 1, 1, true);
-        pass.begin(camera);
+        pass.begin(GdxCamera.of(camera));
         try { pass.render(provider); }
         finally { pass.end(); }
         int width = Gdx.graphics.getBackBufferWidth(), height = Gdx.graphics.getBackBufferHeight();

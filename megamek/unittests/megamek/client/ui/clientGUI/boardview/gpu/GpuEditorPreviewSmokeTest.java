@@ -133,7 +133,7 @@ class GpuEditorPreviewSmokeTest {
                     return screen(BoardGeometry.center(coords, level).add(x * BoardGeometry.width(), y * BoardGeometry.height(), 0));
                 }
                 private Vector3 screen(Vector3 world) {
-                    Vector3 result = boardCamera.camera.project(new Vector3(world));
+                    Vector3 result = GpuTestSupport.windowPoint(boardCamera.camera, new Vector3(world));
                     result.y = Gdx.graphics.getHeight() - result.y;
                     return result;
                 }

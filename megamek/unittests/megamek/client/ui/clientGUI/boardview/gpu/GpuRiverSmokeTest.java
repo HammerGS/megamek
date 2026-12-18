@@ -81,7 +81,7 @@ class GpuRiverSmokeTest {
                             Vector3 a = BoardGeometry.corner(new Coords(7, 33), -0.5f, 4);
                             Vector3 b = BoardGeometry.corner(new Coords(7, 33), -0.5f, 5);
                             for (int sample = 1; sample < 100; sample++) {
-                                Vector3 screen = camera.camera.project(new Vector3(a).lerp(b, sample / 100f));
+                                Vector3 screen = GpuTestSupport.windowPoint(camera.camera, new Vector3(a).lerp(b, sample / 100f));
                                 assertNotEquals(background, pixels.getPixel((int) screen.x, (int) screen.y),
                                       "The exposed riverbank wall must not have holes: sample " + sample);
                             }
@@ -258,7 +258,7 @@ class GpuRiverSmokeTest {
                 for (int row = 2; row + 3 < sheet[column].length; row++) {
                     Vector3 point = new Vector3(sheet[column][row]).add(sheet[column + 1][row])
                           .add(sheet[column][row + 1]).scl(1 / 3f);
-                    Vector3 screen = camera.camera.project(point);
+                    Vector3 screen = GpuTestSupport.windowPoint(camera.camera, point);
                     int x = Math.round(screen.x * pixels.getWidth() / Gdx.graphics.getWidth());
                     int y = Math.round(screen.y * pixels.getHeight() / Gdx.graphics.getHeight());
                     assertTrue(x >= 0 && x < pixels.getWidth() && y >= 0 && y < pixels.getHeight(),

@@ -13,7 +13,6 @@ import java.util.zip.ZipFile;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.g3d.Environment;
@@ -68,7 +67,7 @@ final class GpuVariantSheetReview {
         // shrinking to a speck in the corner of its cell. The weight lineup is where sizes are compared.
         var bounds = variants.getFirst().instance().calculateBoundingBox(new com.badlogic.gdx.math.collision.BoundingBox());
         float frame = Math.min(FRAME, Math.max(bounds.getHeight(), bounds.getWidth()) * 2.3f);
-        var camera = new OrthographicCamera(frame, frame);
+        var camera = Camera.orthographic(frame, frame);
         camera.near = 1;
         camera.far = 1000;
         camera.position.set(170, 210, 115);
@@ -84,7 +83,7 @@ final class GpuVariantSheetReview {
                 int top = HEADER + (index / COLUMNS) * (CELL + CAPTION);
                 Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
                 Gdx.gl.glViewport(left, height - top - CELL, CELL, CELL);
-                batch.begin(camera);
+                batch.begin(GdxCamera.of(camera));
                 batch.render(variants.get(index).instance(), environment);
                 batch.end();
             }

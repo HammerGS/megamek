@@ -18,10 +18,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.Renderable;
@@ -222,7 +220,7 @@ class GpuHexSurfaceSmokeTest {
         assertTrue(shader.isCompiled(), shader.getLog());
         GLProfiler profiler = new GLProfiler(Gdx.graphics);
         try {
-            OrthographicCamera camera = new OrthographicCamera(840, 315);
+            Camera camera = Camera.orthographic(840, 315);
             camera.position.set(420, -108, 1000);
             camera.lookAt(420, -108, 0);
             camera.near = 1;
@@ -259,7 +257,7 @@ class GpuHexSurfaceSmokeTest {
         Material material = new Material();
         Shader shader = new Shader() {
             @Override public void init() { }
-            @Override public void begin(Camera camera, RenderContext context) { }
+            @Override public void begin(com.badlogic.gdx.graphics.Camera camera, RenderContext context) { }
             @Override public void end() { }
             @Override public void dispose() { }
             @Override public boolean canRender(Renderable renderable) { return true; }
@@ -274,7 +272,7 @@ class GpuHexSurfaceSmokeTest {
         Object first = new Object(), second = new Object();
         ModelBatch batch = new ModelBatch();
         try {
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             carrier.submit(batch, camera, shader, material, first);
             carrier.submit(batch, camera, shader, material, second);
             assertTrue(drawn.isEmpty(), "Both layer states remain queued until the shared batch flushes");

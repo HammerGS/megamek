@@ -18,7 +18,6 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.Texture;
@@ -201,7 +200,7 @@ class GpuTerrainSubmissionSmokeTest {
             Field field = GpuTerrain.class.getDeclaredField("batch");
             field.setAccessible(true);
             ModelBatch batch = (ModelBatch) field.get(terrain);
-            var camera = new OrthographicCamera(2, 2);
+            var camera = Camera.orthographic(2, 2);
             camera.near = .1f;
             camera.far = 4;
             camera.position.set(0, 0, 2);
@@ -265,7 +264,7 @@ class GpuTerrainSubmissionSmokeTest {
         }
     }
 
-    private static DefaultShader checkTerrainFactorDraw(ModelBatch batch, OrthographicCamera camera,
+    private static DefaultShader checkTerrainFactorDraw(ModelBatch batch, Camera camera,
           FrameBuffer target, Renderable part, float factor, float expected, String name) {
         part.shader = null;
         var shader = (DefaultShader) batch.getShaderProvider().getShader(part);
@@ -274,7 +273,7 @@ class GpuTerrainSubmissionSmokeTest {
             Gdx.gl.glClearColor(0, 0, 0, 0);
             Gdx.gl.glDepthMask(true);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             batch.render(part);
             batch.end();
             var uniform = BufferUtils.newFloatBuffer(4);
@@ -319,7 +318,7 @@ class GpuTerrainSubmissionSmokeTest {
         terrain.renderShadows(camera.camera, occupants);
         target.begin(.2f, .26f, .31f, 1);
         terrain.render(camera.camera);
-        units.begin(camera.camera);
+        units.begin(GdxCamera.of(camera.camera));
         units.render(occupants, terrain.environment());
         units.end();
         terrain.renderTransparent(camera.camera);

@@ -455,9 +455,9 @@ class GpuMarkersSmokeTest {
             Pixmap off = draw(ridge, terrain, markers, sensor, atmosphere, visibility, batch, camera, 0, captures);
             Pixmap on = draw(ridge, terrain, markers, sensor, atmosphere, visibility, batch, camera, 0.8f, captures);
             capture("markers-occluded.png");
-            Vector3 sensorScreen = camera.camera.project(UnitBounds.world(sensor).getCenter(new Vector3()));
-            Vector3 warningScreen = camera.camera.project(UnitBounds.world(markers.instances().iterator().next())
-                  .getCenter(new Vector3()));
+            Vector3 sensorScreen = GpuTestSupport.windowPoint(camera.camera, UnitBounds.world(sensor).getCenter(new Vector3()));
+            Vector3 warningScreen = GpuTestSupport.windowPoint(camera.camera,
+                  UnitBounds.world(markers.instances().iterator().next()).getCenter(new Vector3()));
             long sensorDifference = difference(off, on, sensorScreen);
             long warningDifference = difference(off, on, warningScreen);
             assertTrue(GpuMarkers.outlineEnabled(BoardMarker.Kind.SENSOR_CONTACT)
@@ -495,7 +495,7 @@ class GpuMarkersSmokeTest {
         ScreenUtils.clear(0.03f, 0.05f, 0.07f, 1, true);
         atmosphere.begin((int) camera.camera.viewportWidth, (int) camera.camera.viewportHeight, 0);
         terrain.render(camera.camera);
-        batch.begin(camera.camera);
+        batch.begin(GdxCamera.of(camera.camera));
         objects.forEach(batch::render);
         batch.end();
         terrain.renderTransparent(camera.camera);

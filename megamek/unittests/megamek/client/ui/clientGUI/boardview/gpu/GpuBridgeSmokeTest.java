@@ -226,9 +226,9 @@ class GpuBridgeSmokeTest {
                       || paint.contains(along.x * (distance + 1), along.y * (distance + 1)) != dash) { continue; }
                 var point = new Vector3(center).mulAdd(along, distance * scale);
                 point.z = BoardBridge.top(shape, point.x, point.y) + .025f * scale;
-                float contrast = brightness(pixels, camera.camera.project(new Vector3(point)))
-                      - (brightness(pixels, camera.camera.project(new Vector3(point).mulAdd(across, 2 * scale)))
-                      + brightness(pixels, camera.camera.project(new Vector3(point).mulAdd(across, -2 * scale)))) / 2;
+                float contrast = brightness(pixels, GpuTestSupport.windowPoint(camera.camera, new Vector3(point)))
+                      - (brightness(pixels, GpuTestSupport.windowPoint(camera.camera, new Vector3(point).mulAdd(across, 2 * scale)))
+                      + brightness(pixels, GpuTestSupport.windowPoint(camera.camera, new Vector3(point).mulAdd(across, -2 * scale)))) / 2;
                 if (dash) { marked++; paintContrast += contrast; }
                 else { gaps++; gapContrast += contrast; }
             }
@@ -339,7 +339,7 @@ class GpuBridgeSmokeTest {
                 for (float lane : lanes) {
                     var point = new Vector3(center).mulAdd(along, distance * BoardGeometry.hexScale())
                           .mulAdd(across, lane * BoardGeometry.hexScale());
-                    var screen = camera.camera.project(point);
+                    var screen = GpuTestSupport.windowPoint(camera.camera, point);
                     result[index++] = pixels.getPixel(Math.round(screen.x), Math.round(screen.y));
                 }
             }
@@ -1169,7 +1169,7 @@ class GpuBridgeSmokeTest {
         try {
             float[][] result = new float[points.length][3];
             for (int i = 0; i < points.length; i++) {
-                var screen = camera.camera.project(new Vector3(points[i]));
+                var screen = GpuTestSupport.windowPoint(camera.camera, new Vector3(points[i]));
                 int count = 0;
                 for (int dx = -6; dx <= 6; dx++) {
                     for (int dy = -6; dy <= 6; dy++) {

@@ -14,11 +14,8 @@ import javax.imageio.ImageIO;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -54,14 +51,14 @@ class GpuExplosionSmokeTest {
                           "models/effects/missile-body.glb")).getFirst();
                     assertEquals(4, UnitModelDescriptor.triangleCount(missile));
                     buffer = new GpuSceneTestOutput(SIZE, SIZE);
-                    var top = new OrthographicCamera(24, 24);
+                    var top = Camera.orthographic(24, 24);
                     top.position.set(0, 0, 30);
                     top.up.set(Vector3.Y);
                     top.lookAt(Vector3.Zero);
                     top.near = .1f;
                     top.far = 100;
                     top.update();
-                    var free = new PerspectiveCamera(45, SIZE, SIZE);
+                    var free = Camera.perspective(45, SIZE, SIZE);
                     free.position.set(16, -20, 12);
                     free.up.set(Vector3.Z);
                     free.lookAt(Vector3.Zero);
@@ -183,7 +180,7 @@ class GpuExplosionSmokeTest {
           ModelInstance wall, ModelBatch batch, Color background, Runnable enqueue) {
         buffer.begin(background.r, background.g, background.b, background.a);
         try {
-            if (wall != null) { batch.begin(camera); batch.render(wall); batch.end(); }
+            if (wall != null) { batch.begin(GdxCamera.of(camera)); batch.render(wall); batch.end(); }
             effects.begin();
             enqueue.run();
             effects.render(camera);
@@ -198,7 +195,7 @@ class GpuExplosionSmokeTest {
         var unit = UnitPlaybackFixture.unit(1, 0);
         var attack = new UnitAttack(UnitPlaybackFixture.attack(unit, unit, ResolvedAttack.Kind.DEATH, true));
         var center = UnitAttack.center(null, unit.location(), new Vector3());
-        var camera = new OrthographicCamera(56, 56);
+        var camera = Camera.orthographic(56, 56);
         camera.position.set(center).add(0, 0, 60);
         camera.up.set(Vector3.Y);
         camera.lookAt(center);
@@ -245,10 +242,10 @@ class GpuExplosionSmokeTest {
 
     private static void verifyWind(GpuSceneTestOutput buffer, GpuExplosionEffects effects, ModelBatch batch,
           File output) throws java.io.IOException {
-        var top = new OrthographicCamera(40, 40);
+        var top = Camera.orthographic(40, 40);
         top.position.set(0, 0, 30);
         top.up.set(Vector3.Y);
-        var free = new PerspectiveCamera(45, SIZE, SIZE);
+        var free = Camera.perspective(45, SIZE, SIZE);
         free.position.set(24, -30, 18);
         free.up.set(Vector3.Z);
         Camera[] cameras = { top, free };

@@ -39,6 +39,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.OrientedBoundingBox;
+import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Pool;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -1429,12 +1430,17 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
               : GpuUnitModel.sprite(sprite.pixels(), region);
     }
 
+    /** The board camera's ray through a point of the window: x right and y down from its top left corner. */
+    private Ray pointerRay(float x, float y) {
+        var camera = boardCamera.camera;
+        return camera.pickRay(x, Gdx.graphics.getHeight() - y, camera.viewportWidth, camera.viewportHeight);
+    }
+
     /** The scene with the game's units not on the board (BoardSource.reserveUnits) on the hex in the middle of the view. */
     private BoardScene withReserve(BoardScene shown) {
         List<BoardScene.Unit> reserve = source.reserveUnits();
         if (reserve.isEmpty()) { return shown; }
-        Coords middle = terrain.pick(shown, boardCamera.camera.getPickRay(boardCamera.camera.viewportWidth / 2,
-              boardCamera.camera.viewportHeight / 2, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
+        Coords middle = terrain.pick(shown, pointerRay(boardCamera.camera.viewportWidth / 2, boardCamera.camera.viewportHeight / 2));
         BoardScene.Tile tile = shown.tile(middle == null ? new Coords(shown.width() / 2, shown.height() / 2) : middle);
         if (tile == null) { return shown; }
         var place = new BoardScene.Waypoint(tile.coords(), tile.elevation(), 0);
@@ -2483,7 +2489,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
         boolean tactical = boardCamera.tactical();
         // The Tactical View's icons show their own colours, whatever falls on them.
         Environment light = tactical ? null : terrain.environment();
-        unitBatch.begin(boardCamera.camera);
+        unitBatch.begin(GdxCamera.of(boardCamera.camera));
         List<ModelInstance> depthless = new ArrayList<>();
         for (BoardScene.Unit unit : unitAnchors.keySet()) {
             ModelInstance instance = unitInstances.get(unit.id() + ":" + unit.part());
@@ -2514,7 +2520,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
         // What writes no depth, a unit fading out or an icon, covers what lies behind it: after the units, the farthest first.
         var eye = boardCamera.camera.position;
         depthless.sort(Comparator.comparingDouble(instance -> -unitBounds.get(instance).getCenter(new Vector3()).dst2(eye)));
-        unitBatch.begin(boardCamera.camera);
+        unitBatch.begin(GdxCamera.of(boardCamera.camera));
         for (var instance : depthless) {
             unitBatch.render(instance, light);
             unitBatch.flush();
@@ -2712,8 +2718,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
         private final GpuEditorGestures gestures = new GpuEditorGestures();
         private void editorPointer(int x, int y, boolean drag) {
             if (scene == null || terrain == null) { return; }
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             var state = source.editorState();
             boolean additive = (gestureModifiers & InputEvent.SHIFT_DOWN_MASK) != 0;
             if (!drag || additive) {
@@ -2792,7 +2797,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
          */
         private void editorHover(int x, int y, boolean overHud) {
             var state = source.editorState();
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             var hit = overHud || scene == null || terrain == null || state == null
                   || state.tool() != megamek.client.ui.boardeditor.BoardEditorSession.Tool.PAINT
                   && state.tool() != megamek.client.ui.boardeditor.BoardEditorSession.Tool.ERASE ? null : editorHit(ray, state);
@@ -2845,7 +2850,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
 
         /** The pointer's angle (radians) about the handle's pivot, on the horizontal plane of the handle; NaN off it. */
         private double handleAngle(GpuEditorRotation handle, int x, int y) {
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             return handle.angle(ray);
         }
 
@@ -2866,7 +2871,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
         private megamek.client.ui.boardeditor.BoardEditorSession.Selection pressedItem(int x, int y,
               megamek.client.ui.boardeditor.BoardEditorSession.Snapshot state) {
             if (scene == null || terrain == null) { return null; }
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             var object = objectPress(ray, state);
             if (object != null) { return new megamek.client.ui.boardeditor.BoardEditorSession.Selection(object.coords(), object.id()); }
             var ground = terrain.editorPick(scene, ray);
@@ -2879,16 +2884,14 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
 
         /** The point of the surface a unit can stand on under the pointer, or null off the board. */
         private Vector3 boardPoint(int x, int y) {
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             var floor = terrain == null ? null : terrain.walkableHit(scene, ray);
             return floor == null ? null : ray.getEndPoint(new Vector3(), (float) Math.sqrt(floor.distance()));
         }
 
         /** The nearest rendered unit under the pointer, including units outlined through scenery. */
         private BoardScene.Unit pickUnit(float x, float y) {
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             float nearest = Float.POSITIVE_INFINITY;
             BoardScene.Unit picked = null;
             for (BoardScene.Unit unit : scene.units()) {
@@ -2910,15 +2913,13 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
             if (ghost == null) {
                 return null;
             }
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             return unitPicking.distance(GpuUnitInstance.pose(ghost), ray) < Float.POSITIVE_INFINITY ? overlay.ghostHex() : null;
         }
 
         private void aim(GpuBoardFacing facing, int x, int y) {
             if (ui.hit(x, y)) { return; }
-            facing.drag(boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight), this::turnPivot, () -> pick(x, y));
+            facing.drag(pointerRay(x, y), this::turnPivot, () -> pick(x, y));
         }
 
         /** Where the model a drag on {@code from} turns stands: the route's ghost there, else the selected unit. */
@@ -2951,8 +2952,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
                     }
                 }
             }
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             var ground = terrain.selectionHit(scene, ray);
             float nearest = ground == null ? Float.POSITIVE_INFINITY : ground.distance();
             Coords coords = ground == null ? null : ground.coords();
@@ -3120,15 +3120,13 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
                 } else if (marquee) { editorPointer(startX, startY, false); }
                 else if (!dragged && editorHexGrab != null) {
                     // A click on a placed object standing on a selected hex selects the object; only a drag moves hexes.
-                    var object = terrain == null ? null : terrain.decorationHit(scene, boardCamera.camera.getPickRay(startX, startY,
-                          0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
+                    var object = terrain == null ? null : terrain.decorationHit(scene, pointerRay(startX, startY));
                     if (object != null) { source.editorPointer(object.coords(), 0, 0, false, object.id(), false, gestureBoardGeneration); }
                 } else if (!dragged && editorGrab != null && terrain != null) {
                     // A click on the selected authored building selects its hex under the pointer (the hover ring's), on
                     // that hex's Building layer, where it can be destroyed alone; a click on that hex selects the whole
                     // building again, which a drag moves.
-                    var under = terrain.selectionHit(scene, boardCamera.camera.getPickRay(startX, startY, 0, 0,
-                          boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
+                    var under = terrain.selectionHit(scene, pointerRay(startX, startY));
                     var tile = under == null ? null : scene.tile(under.coords());
                     var member = tile == null ? null : tile.cover().reference();
                     if (member != null && member.id().equals(editorGrab.id())) {
@@ -3300,7 +3298,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
             // An object under the pointer in the editor's inspected hex is highlighted in its side view and Layers.
             if (ui instanceof GpuMapHud map && source.editorState() != null) {
                 var hit = hovered != null && hovered.equals(source.editorState().selected()) ? terrain.decorationHit(scene,
-                      boardCamera.camera.getPickRay(x, y, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight)) : null;
+                      pointerRay(x, y)) : null;
                 map.editorBoardHover(hit != null && hit.coords().equals(hovered) ? hit.id() : "");
             }
             // Desktop pointers: a hand over units a click selects or inspects and over the editor's rotation handle, a

@@ -67,7 +67,7 @@ class GpuAuthoredPerformanceSmokeTest {
                         if (phase > 0) {
                             maximum = Math.max(maximum, elapsed);
                             if (elapsed > 100) { System.out.printf("AUTHORED stall asset=%s phase=%d frame=%.1fms%n", assets.get(index), phase, elapsed); }
-                            var pointer = boardCamera.camera.project(BoardGeometry.center(positions.get(index), 0));
+                            var pointer = GpuTestSupport.windowPoint(boardCamera.camera, BoardGeometry.center(positions.get(index), 0));
                             Gdx.input.getInputProcessor().mouseMoved(Math.round(pointer.x), Gdx.graphics.getHeight() - Math.round(pointer.y));
                         }
                         assertTrue(System.nanoTime() < deadline, "Authored placement stalled at " + index + "/" + phase);

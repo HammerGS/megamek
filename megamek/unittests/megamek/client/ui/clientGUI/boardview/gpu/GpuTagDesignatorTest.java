@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.UUID;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.common.ResolvedAttack;
@@ -33,7 +32,7 @@ class GpuTagDesignatorTest {
     /** A held designation queues its line and its spot, which each renderer draws in its own beam pass. */
     @Test
     void aHeldDesignationQueuesItsLineAndItsSpot() {
-        var camera = new OrthographicCamera(800, 600);
+        var camera = Camera.orthographic(800, 600);
         camera.direction.set(0, 0, -1);
         camera.up.set(0, 1, 0);
         var designation = new BoardScene.Designation(1, new BoardScene.Waypoint(new Coords(2, 2), 0, 0), 2,

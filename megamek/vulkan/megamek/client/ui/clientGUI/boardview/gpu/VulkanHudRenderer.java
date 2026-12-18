@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Camera;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.widgets.Stage;
 import org.lwjgl.vulkan.VkCommandBuffer;

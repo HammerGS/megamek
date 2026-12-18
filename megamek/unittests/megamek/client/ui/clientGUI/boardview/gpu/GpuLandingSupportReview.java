@@ -355,7 +355,7 @@ final class GpuLandingSupportReview {
         terrain.renderShadows(camera.camera, List.of(placed));
         output.begin(.12f, .16f, .2f, 1);
         terrain.render(camera.camera);
-        batch.begin(camera.camera);
+        batch.begin(GdxCamera.of(camera.camera));
         batch.render(placed, terrain.environment());
         batch.end();
         output.display();

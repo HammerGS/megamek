@@ -17,7 +17,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.shaders.BaseShader;
 import com.badlogic.gdx.graphics.g3d.utils.BaseShaderProvider;
@@ -133,7 +132,7 @@ class GpuTerrainGradeSmokeTest {
         assertTrue(installed.success(), installed.message());
         var terrain = new GpuTerrain();
         try (var output = new GpuSceneTestOutput()) {
-            var camera = new OrthographicCamera();
+            var camera = Camera.orthographic();
             camera.direction.set(0, 0, -1);
             camera.up.set(0, 1, 0);
             camera.near = 1;
@@ -164,7 +163,7 @@ class GpuTerrainGradeSmokeTest {
 
     /** The completed pigment before grading, the graded pigment and the coverage tags of one terrain build. */
     private static float[][] gradeFrames(GpuTerrain terrain, GpuSceneTestOutput output,
-          OrthographicCamera camera) throws Exception {
+          Camera camera) throws Exception {
         float[] completed = read(terrain, output, camera, 0);
         float[] styled = read(terrain, output, camera, 1);
         float[] coverage = read(terrain, output, camera, 2);
@@ -173,7 +172,7 @@ class GpuTerrainGradeSmokeTest {
         return new float[][] { completed, styled, coverage };
     }
 
-    private static float[] read(GpuTerrain terrain, GpuSceneTestOutput output, OrthographicCamera camera,
+    private static float[] read(GpuTerrain terrain, GpuSceneTestOutput output, Camera camera,
           int mode) throws Exception {
         setProbe(terrain, mode);
         output.draw(terrain, camera, false);

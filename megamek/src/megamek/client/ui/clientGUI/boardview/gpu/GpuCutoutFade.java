@@ -5,7 +5,6 @@ import java.nio.IntBuffer;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Mesh;
@@ -129,7 +128,7 @@ final class GpuCutoutFade implements Disposable {
     void split(Runnable glass) { this.glass = glass; }
 
     private static void draw(ModelBatch batch, Camera camera, Environment environment, List<ModelInstance> panes) {
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         for (ModelInstance pane : panes) { batch.render(pane, environment); }
         batch.end();
     }
@@ -143,7 +142,7 @@ final class GpuCutoutFade implements Disposable {
     /** The faded texels of objects a view draws one by one, within these bounds, over its finished scene. */
     void render(ModelBatch batch, Camera camera, Environment environment, List<ModelInstance> instances, BoundingBox bounds) {
         boolean any = false;
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         for (Renderable part : GpuTerrainDepth.snapshot(instances)) {
             if (!fades(part.material)) { continue; }
             part.material = fadeMaterial(part.material);

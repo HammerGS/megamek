@@ -16,7 +16,6 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.Attribute;
@@ -163,7 +162,7 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
     void stage(String stage) { this.stage = stage; }
 
     @Override
-    public void sort(Camera camera, Array<Renderable> renderables) {
+    public void sort(com.badlogic.gdx.graphics.Camera camera, Array<Renderable> renderables) {
         if (timing != null) { timing.restore(renderables); }
         original.sort(camera, renderables);
         // Capture installed ownership after this frame's scene update, without asking providers to submit again.
@@ -411,7 +410,7 @@ final class GpuDrawCallAudit implements RenderableSorter, AutoCloseable {
         @Override public void init() { }
         @Override public boolean canRender(Renderable part) { return inner.canRender(part); }
         @Override public int compareTo(Shader other) { return inner.compareTo(other instanceof Timed timed ? timed.inner : other); }
-        @Override public void begin(Camera camera, RenderContext context) { inner.begin(camera, context); }
+        @Override public void begin(com.badlogic.gdx.graphics.Camera camera, RenderContext context) { inner.begin(camera, context); }
         @Override public void render(Renderable part) { owner.draw(inner, part); }
         @Override public void end() { inner.end(); }
         @Override public void dispose() { /* The terrain's provider owns the borrowed shader. */ }

@@ -89,7 +89,7 @@ class GpuRoofHoverSmokeTest {
                 if (point.z < roofZ - .02f) { continue; }
                 camera.project(point, 0, 0, camera.viewportWidth, camera.viewportHeight);
                 int x = Math.round(point.x), y = Gdx.graphics.getHeight() - Math.round(point.y);
-                ray = camera.getPickRay(x, y, 0, 0, camera.viewportWidth, camera.viewportHeight);
+                ray = GpuTestSupport.windowRay(camera, x, y, camera.viewportWidth, camera.viewportHeight);
                 var hit = terrain.selectionHit(scene, ray);
                 if (hit == null || !CENTER.equals(hit.coords())) { continue; }
                 float z = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance())).z;

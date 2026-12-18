@@ -15,8 +15,6 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -63,7 +61,7 @@ class GpuArtilleryBlastSmokeTest {
                     var ground = new ModelInstance(groundModel);
                     ground.transform.setToTranslation(0, 0, -.5f);
                     float size = GpuArtilleryBlast.size(null);
-                    var camera = new PerspectiveCamera(40, SIZE, SIZE);
+                    var camera = Camera.perspective(40, SIZE, SIZE);
                     // Wide enough to show a Long Tom's debris landing two hexes out.
                     camera.position.set(0, -size * 11, size * 2.4f);
                     camera.up.set(Vector3.Z);
@@ -139,18 +137,18 @@ class GpuArtilleryBlastSmokeTest {
           GpuExplosionEffects volumes, GpuArtilleryBlast blast, float size, File folder) throws java.io.IOException {
         float[] moments = { .05f, .2f, .4f, .6f, .8f, 1.1f, 1.6f, 2.6f };
         float hex = BoardGeometry.height();
-        var oblique = new PerspectiveCamera(40, SIZE, SIZE);
+        var oblique = Camera.perspective(40, SIZE, SIZE);
         oblique.position.set(0, -hex * 4.2f, hex * 2.2f);
         oblique.lookAt(0, 0, hex * .5f);
-        var above = new PerspectiveCamera(40, SIZE, SIZE);
+        var above = Camera.perspective(40, SIZE, SIZE);
         above.position.set(0, -.01f, hex * 6.5f);
         above.lookAt(0, 0, 0);
-        PerspectiveCamera[] cameras = { oblique, above };
+        Camera[] cameras = { oblique, above };
         var sheet = new BufferedImage(SIZE * moments.length, SIZE * cameras.length, BufferedImage.TYPE_INT_RGB);
         var graphics = sheet.createGraphics();
         try {
             for (int row = 0; row < cameras.length; row++) {
-                PerspectiveCamera camera = cameras[row];
+                Camera camera = cameras[row];
                 camera.up.set(Vector3.Z);
                 camera.near = 1;
                 camera.far = size * 40;
@@ -172,7 +170,7 @@ class GpuArtilleryBlastSmokeTest {
         writeAnimation(buffer, batch, ground, volumes, blast, size, oblique, GpuArtilleryBlast.Style.CLUSTER, 1,
               new File(folder, "artillery-cluster-frames"));
         // Wide enough for a Long Tom's debris landing two rings out.
-        var wide = new PerspectiveCamera(40, SIZE, SIZE);
+        var wide = Camera.perspective(40, SIZE, SIZE);
         wide.position.set(0, -hex * 6.5f, hex * 2.6f);
         wide.up.set(Vector3.Z);
         wide.lookAt(0, 0, hex * .4f);
@@ -182,7 +180,7 @@ class GpuArtilleryBlastSmokeTest {
         writeAnimation(buffer, batch, ground, volumes, blast, size, wide, GpuArtilleryBlast.Style.CROWN, 2,
               new File(folder, "artillery-longtom-frames"));
         // Close on the single hex a minefield round seeds.
-        var close = new PerspectiveCamera(40, SIZE, SIZE);
+        var close = Camera.perspective(40, SIZE, SIZE);
         close.position.set(0, -hex * 2.4f, hex * 1.5f);
         close.up.set(Vector3.Z);
         close.lookAt(0, 0, hex * .3f);
@@ -198,7 +196,7 @@ class GpuArtilleryBlastSmokeTest {
 
     /** Numbered frames at 15 a second over the blast's life, for stitching into an animation to review. */
     private static void writeAnimation(GpuSceneTestOutput buffer, ModelBatch batch, ModelInstance ground,
-          GpuExplosionEffects volumes, GpuArtilleryBlast blast, float size, PerspectiveCamera camera,
+          GpuExplosionEffects volumes, GpuArtilleryBlast blast, float size, Camera camera,
           GpuArtilleryBlast.Style style, int hexRadius, File folder) throws java.io.IOException {
         assertTrue(folder.isDirectory() || folder.mkdirs());
         int frames = Math.round(GpuArtilleryBlast.SECONDS * 15);
@@ -211,10 +209,10 @@ class GpuArtilleryBlastSmokeTest {
     }
 
     private static BufferedImage frame(GpuSceneTestOutput buffer, ModelBatch batch, ModelInstance ground,
-          PerspectiveCamera camera, GpuExplosionEffects volumes, Runnable enqueue) {
+          Camera camera, GpuExplosionEffects volumes, Runnable enqueue) {
         buffer.begin(.62f, .63f, .65f, 1);
         try {
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             batch.render(ground);
             batch.end();
             volumes.begin();
@@ -228,7 +226,7 @@ class GpuArtilleryBlastSmokeTest {
 
     /** A shallow blast still has its full horizontal extent when its centre has left the view. */
     private static void verifyFlatVolumeAtFrustumEdge(GpuSceneTestOutput output, GpuExplosionEffects volumes) {
-        var camera = new OrthographicCamera(200, 200);
+        var camera = Camera.orthographic(200, 200);
         camera.position.set(0, 0, 400);
         camera.up.set(Vector3.Y);
         camera.lookAt(Vector3.Zero);

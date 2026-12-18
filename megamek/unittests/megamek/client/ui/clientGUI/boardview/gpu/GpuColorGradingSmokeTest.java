@@ -17,7 +17,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.BufferUtils;
@@ -193,7 +192,7 @@ class GpuColorGradingSmokeTest {
         final BoardScene scene = new BoardScene(0, 1, 1, List.of(BoardScenes.newTile(new Coords(0, 0), 0, -1,
               false, 0, BoardScene.Surface.GRASS, List.of(), List.of())),
               List.of(), List.of(), -1, "", List.of());
-        final OrthographicCamera camera = new OrthographicCamera(2, 2);
+        final Camera camera = Camera.orthographic(2, 2);
         final FrameBuffer target = GpuAtmosphere.buffer(3, 3, true);
 
         Probe() {

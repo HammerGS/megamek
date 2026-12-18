@@ -670,8 +670,8 @@ class GpuTacticalViewSmokeTest {
         });
         Pixmap marked = frame(view, true);
         capture("tactical-view-marker.png");
-        Vector3 coin = view.boardCamera.camera.project(((GpuMarkers) field(view, "markers")).locatedInstances().values()
-              .iterator().next().transform.getTranslation(new Vector3()));
+        Vector3 coin = GpuTestSupport.windowPoint(view.boardCamera.camera, ((GpuMarkers) field(view, "markers"))
+              .locatedInstances().values().iterator().next().transform.getTranslation(new Vector3()));
         int shown = difference(plain, marked, new Vector3(coin.x, Gdx.graphics.getHeight() - coin.y, 0));
         plain.dispose();
         marked.dispose();

@@ -7,7 +7,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.Camera;
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -16,6 +16,8 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.profiling.GLProfiler;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.Array;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
@@ -54,6 +56,16 @@ final class GpuTestSupport {
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(name, e);
         }
+    }
+
+    /** A world point on the window, in place: the camera's viewport is the whole window, y up from its lower edge. */
+    static Vector3 windowPoint(Camera camera, Vector3 point) {
+        return camera.project(point, 0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+    }
+
+    /** The camera's ray through a point of a viewport of this size, y down from the window's top edge. */
+    static Ray windowRay(Camera camera, float x, float y, float width, float height) {
+        return camera.pickRay(x, Gdx.graphics.getHeight() - y, width, height);
     }
 
     /** The terrain's GPU-driven path (GpuIndirectInstances): its passes draw every instanced part and tree with it. */
@@ -95,7 +107,7 @@ final class GpuTestSupport {
           ModelBatch batch, Camera camera, Environment environment) {
         GpuIndirectInstances indirect = indirect(terrain);
         var list = trees.list(indirect, null, stand, level, false);
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         for (Renderable part : draws(indirect, GpuIndirectInstances.Pass.TREE_COLOUR, list, camera, environment)) {
             batch.render(part);
         }

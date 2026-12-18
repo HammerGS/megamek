@@ -461,7 +461,7 @@ class GpuBiomeSmokeTest {
                         for (float along : new float[] { .2f, .5f, .8f }) {
                             var point = new Vector3(bottom).lerp(middle, along);
                             if (point.z < .1f * metre || point.z > 2 * metre) { continue; }
-                            camera.camera.project(point);
+                            GpuTestSupport.windowPoint(camera.camera, point);
                             int x = Math.round(point.x), y = Math.round(point.y);
                             if (x < 0 || y < 0 || x >= before.getWidth() || y >= before.getHeight()) { continue; }
                             int a = before.getPixel(x, y), b = after.getPixel(x, y);

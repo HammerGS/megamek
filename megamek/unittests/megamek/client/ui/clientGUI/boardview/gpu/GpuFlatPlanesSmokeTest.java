@@ -73,7 +73,7 @@ class GpuFlatPlanesSmokeTest {
                 try {
                     for (var triangle : BoardPlaneConnectionsTest.connections(scene, markings.fills())) {
                         Vector3 middle = new Vector3(triangle.a()).add(triangle.b()).add(triangle.c()).scl(1f / 3);
-                        camera.camera.project(middle);
+                        GpuTestSupport.windowPoint(camera.camera, middle);
                         if (sample(before, middle) != sample(after, middle)) { changed++; }
                     }
                     capture("range-plane-connectors-" + angle);

@@ -5,7 +5,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.Attributes;
 import com.badlogic.gdx.graphics.g3d.Renderable;
@@ -32,6 +31,8 @@ final class GpuShadowLight extends DirectionalShadowLight {
     private final ShaderProgram levelProgram;
     private final Mesh levelQuad = GpuAtmosphere.screenQuad();
     private final int levelFramebuffer = Gdx.gl.glGenFramebuffer();
+    /** The near map's camera: the texture's lower half. */
+    final SlabCamera near = new SlabCamera();
     /** The outer map's camera: the texture's upper half. */
     final SlabCamera far = new SlabCamera();
     /** The outer map's projection into the texture's upper half, for fog, which reads the texture whole. */
@@ -43,13 +44,12 @@ final class GpuShadowLight extends DirectionalShadowLight {
      */
     GpuShadowLight(int texels, float viewportWidth, float viewportHeight, float near, float far) {
         super(texels, 2 * texels, viewportWidth, viewportHeight, near, far);
-        cam = new SlabCamera();
-        ((SlabCamera) cam).texels = texels;
+        this.near.texels = texels;
         this.far.texels = texels;
-        cam.viewportWidth = viewportWidth;
-        cam.viewportHeight = viewportHeight;
-        cam.near = near;
-        cam.far = far;
+        this.near.viewportWidth = viewportWidth;
+        this.near.viewportHeight = viewportHeight;
+        this.near.near = near;
+        this.near.far = far;
         fbo.dispose();
         fbo = levelled(depthBuffer(texels, 2 * texels));
         // The binder applies this descriptor too; setting only Texture's filter would be overwritten by libGDX. Every
@@ -64,9 +64,13 @@ final class GpuShadowLight extends DirectionalShadowLight {
     void resize(int texels) {
         fbo.dispose();
         fbo = levelled(depthBuffer(texels, 2 * texels));
-        ((SlabCamera) cam).texels = texels;
+        near.texels = texels;
         far.texels = texels;
     }
+
+    /** The near map's projection: what libGDX's shadow uniform and the lit programs read as the light's own. */
+    @Override
+    public Matrix4 getProjViewTrans() { return near.combined; }
 
     /** The outer map moved: its projection into the texture's upper half follows. */
     void farMoved() {
@@ -202,7 +206,7 @@ final class GpuShadowLight extends DirectionalShadowLight {
         shader.register("u_shadowTexels", new BaseShader.GlobalSetter() {
             @Override
             public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
-                target.set(id, (float) (target.camera instanceof SlabCamera slab ? slab.texels
+                target.set(id, (float) (GdxCamera.source(target.camera) instanceof SlabCamera slab ? slab.texels
                       : GpuTerrainShadows.MIN_RESOLUTION));
             }
         });
@@ -261,12 +265,14 @@ final class GpuShadowLight extends DirectionalShadowLight {
      * spans the slab's height rather than the board's whole extent along the light. Across the map it is the light's own
      * orthographic projection. A light that does not take the slab (slab) is a plain orthographic camera.
      */
-    static final class SlabCamera extends OrthographicCamera {
+    static final class SlabCamera extends Camera {
         /** Texels across the map this camera fits (GpuTerrainShadows.resolution). */
         int texels = GpuTerrainShadows.MIN_RESOLUTION;
 
+        SlabCamera() { near = 0; }
+
         @Override
-        public void update(boolean updateFrustum) {
+        void update(boolean updateFrustum) {
             if (!slab(direction)) {
                 super.update(updateFrustum);
                 return;

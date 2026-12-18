@@ -12,7 +12,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
@@ -96,7 +95,7 @@ class GpuHeatGlowSmokeTest {
                     """));
         var atmosphere = new GpuAtmosphere();
         var terrain = new GpuTerrain();
-        var camera = new OrthographicCamera(256, 128);
+        var camera = Camera.orthographic(256, 128);
         camera.position.set(0, 0, 100);
         camera.near = 1;
         camera.far = 201;
@@ -222,7 +221,7 @@ class GpuHeatGlowSmokeTest {
         GpuFieldOfView field = new GpuFieldOfView();
         FrameBuffer input = GpuHeatGlow.buffer(256, 128);
         Texture depth = GpuAtmosphere.attachDepthTexture(input);
-        OrthographicCamera camera = new OrthographicCamera(256, 128);
+        Camera camera = Camera.orthographic(256, 128);
         var center = BoardGeometry.center(new Coords(0, 0), 0);
         camera.position.set(center.x, center.y, 100);
         camera.zoom = .1f;
@@ -315,7 +314,7 @@ class GpuHeatGlowSmokeTest {
     }
 
     private static Pixmap frame(GpuAtmosphere atmosphere, GpuTerrain terrain, BoardScene scene,
-          OrthographicCamera camera, Mesh quad, ShaderProgram source, float hour, int hot, boolean occluded) {
+          Camera camera, Mesh quad, ShaderProgram source, float hour, int hot, boolean occluded) {
         atmosphere.configure(new BoardAtmosphere.Settings(hour, 0, 0, 2.5f, 0, 0));
         atmosphere.setOptions(new GpuAtmosphere.Options(0, false, 0, 0, 0));
         atmosphere.updateLight(camera);
@@ -351,7 +350,7 @@ class GpuHeatGlowSmokeTest {
         }
     }
 
-    private static double glowEnergy(GpuHeatGlow glow, FrameBuffer input, Texture depth, OrthographicCamera camera,
+    private static double glowEnergy(GpuHeatGlow glow, FrameBuffer input, Texture depth, Camera camera,
           GpuFieldOfView field, Mesh quad, ShaderProgram copy) {
         glow.render(input.getColorBufferTexture(), depth, null, camera, field);
         GpuAtmosphere.screenState();

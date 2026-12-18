@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -549,7 +548,7 @@ final class GpuUnitBases implements Disposable {
 
     private void render(Camera camera, boolean bases) {
         if (placed.isEmpty() || !models) { return; }
-        batch().begin(camera);
+        batch().begin(GdxCamera.of(camera));
         for (Shown entry : placed) {
             ModelInstance instance = bases ? entry.baseInstance : entry.badgeInstance;
             if (instance.nodes.notEmpty() && entry.visible(camera)) {

@@ -22,12 +22,9 @@ import java.util.function.Function;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -289,7 +286,7 @@ class GpuTacticalIncrementalSmokeTest {
                     Camera camera = camera(perspective, flat);
                     reference.getNode("flat-walls").parts.forEach(part -> part.enabled = flat);
                     reference.getNode("upright-walls").parts.forEach(part -> part.enabled = !flat);
-                    Runnable original = () -> { batch.begin(camera); batch.render(reference); batch.end(); };
+                    Runnable original = () -> { batch.begin(GdxCamera.of(camera)); batch.render(reference); batch.end(); };
                     frame(original);
                     frame(() -> tactical.render(camera, 0, flat));
                     assertArrayEquals(frame(original), frame(() -> tactical.render(camera, 0, flat)),
@@ -306,7 +303,7 @@ class GpuTacticalIncrementalSmokeTest {
 
     private static void compareNarrow(ModelInstance reference, ModelBatch batch, GpuTactical tactical,
           boolean requireReduction) {
-        Camera camera = new OrthographicCamera(35, 25);
+        Camera camera = Camera.orthographic(35, 25);
         Vector3 target = BoardGeometry.center(new Coords(3, 0), 0);
         camera.position.set(target).add(0, 0, 200);
         camera.lookAt(target);
@@ -318,7 +315,7 @@ class GpuTacticalIncrementalSmokeTest {
         profiler.enable();
         try {
             profiler.reset();
-            byte[] original = frame(() -> { batch.begin(camera); batch.render(reference); batch.end(); });
+            byte[] original = frame(() -> { batch.begin(GdxCamera.of(camera)); batch.render(reference); batch.end(); });
             int previousDraws = profiler.getDrawCalls();
             profiler.reset();
             byte[] culled = frame(() -> tactical.render(camera, 0, true));
@@ -333,7 +330,7 @@ class GpuTacticalIncrementalSmokeTest {
     }
 
     private static Camera camera(boolean perspective, boolean flat) {
-        Camera camera = perspective ? new PerspectiveCamera(45, 700, 500) : new OrthographicCamera(330, 236);
+        Camera camera = perspective ? Camera.perspective(45, 700, 500) : Camera.orthographic(330, 236);
         camera.position.set(110, flat ? -35 : -240, flat ? 380 : 300);
         camera.up.set(0, 1, 0);
         camera.lookAt(110, -35, 0);

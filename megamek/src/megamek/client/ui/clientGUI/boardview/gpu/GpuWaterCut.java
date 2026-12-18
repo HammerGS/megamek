@@ -6,9 +6,7 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -40,7 +38,7 @@ final class GpuWaterCut implements Disposable {
 
     private FrameBuffer atlas;
     private Texture empty;
-    private final OrthographicCamera camera = new OrthographicCamera();
+    private final Camera camera = Camera.orthographic();
     private final List<ModelInstance> drawn = new ArrayList<>();
     /** The waders the atlas was last drawn from, and the values that placed and posed them (#unchanged). */
     private final Array<ModelInstance> drawnFrom = new Array<>();

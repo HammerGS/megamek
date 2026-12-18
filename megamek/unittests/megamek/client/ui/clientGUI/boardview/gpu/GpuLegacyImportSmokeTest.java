@@ -898,7 +898,7 @@ class GpuLegacyImportSmokeTest {
     private static Vector2 top(GpuBattleView view, GpuTerrain terrain, String id) {
         var object = terrain.editorObjects(TABLES).stream().filter(o -> o.id().equals(id)).findFirst().orElseThrow();
         var centre = object.bounds().getCenter(new Vector3());
-        Vector3 point = view.boardCamera.camera.project(new Vector3(centre.x, centre.y, object.bounds().max.z - .05f));
+        Vector3 point = GpuTestSupport.windowPoint(view.boardCamera.camera, new Vector3(centre.x, centre.y, object.bounds().max.z - .05f));
         return new Vector2(point.x, Gdx.graphics.getHeight() - point.y);
     }
 

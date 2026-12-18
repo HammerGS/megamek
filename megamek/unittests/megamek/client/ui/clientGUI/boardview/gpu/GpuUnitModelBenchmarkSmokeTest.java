@@ -18,7 +18,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.VertexAttributes.Usage;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -69,7 +68,7 @@ class GpuUnitModelBenchmarkSmokeTest {
                           .append("units,modulesPerUnit,drawCalls,shaderSwitches,medianMs,p95Ms,p99Ms\n");
                     for (int count : new int[] { 64, 256, 512 }) {
                         int columns = (int) Math.ceil(Math.sqrt(count));
-                        OrthographicCamera camera = new OrthographicCamera(columns * 100,
+                        Camera camera = Camera.orthographic(columns * 100,
                               columns * 100f * Gdx.graphics.getHeight() / Gdx.graphics.getWidth());
                         camera.position.set(0, -500, 650);
                         camera.up.set(Vector3.Z);
@@ -142,10 +141,10 @@ class GpuUnitModelBenchmarkSmokeTest {
         return instances;
     }
 
-    private static void frame(ModelBatch batch, OrthographicCamera camera, Environment environment,
+    private static void frame(ModelBatch batch, Camera camera, Environment environment,
           List<ModelInstance> instances) {
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         for (ModelInstance instance : instances) {
             batch.render(instance, environment);
         }

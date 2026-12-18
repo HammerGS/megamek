@@ -302,7 +302,7 @@ class GpuFrozenWaterfallSmokeTest {
         try {
             int[] result = new int[points.size()];
             for (int i = 0; i < points.size(); i++) {
-                Vector3 point = camera.camera.project(new Vector3(points.get(i)));
+                Vector3 point = GpuTestSupport.windowPoint(camera.camera, new Vector3(points.get(i)));
                 int x = Math.round(point.x * image.getWidth() / Gdx.graphics.getWidth());
                 int y = Math.round(point.y * image.getHeight() / Gdx.graphics.getHeight());
                 assertTrue(x >= 0 && x < image.getWidth() && y >= 0 && y < image.getHeight(),
@@ -382,7 +382,7 @@ class GpuFrozenWaterfallSmokeTest {
             if (ice[index] != iceAfter[index]) { iceChanges++; }
             if (mixed[index] == mixedAfter[index]) { continue; }
             mixedChanges++;
-            Vector3 point = camera.camera.project(new Vector3(points.get(index)));
+            Vector3 point = GpuTestSupport.windowPoint(camera.camera, new Vector3(points.get(index)));
             int x = Math.round(point.x * Gdx.graphics.getBackBufferWidth() / Gdx.graphics.getWidth());
             int y = Math.round(point.y * Gdx.graphics.getBackBufferHeight() / Gdx.graphics.getHeight());
             System.out.printf("Frozen stationarity %s probe=%d world=%s framebuffer=(%d,%d) mixed=%08x->%08x ice=%08x->%08x%n",

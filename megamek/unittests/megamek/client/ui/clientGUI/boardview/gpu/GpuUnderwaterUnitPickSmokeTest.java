@@ -109,8 +109,7 @@ class GpuUnderwaterUnitPickSmokeTest {
         Vector3 centre = bounds.getCenter(new Vector3());
         var camera = view.boardCamera.camera;
         Vector3 point = camera.project(new Vector3(centre), 0, 0, camera.viewportWidth, camera.viewportHeight);
-        var ray = camera.getPickRay(Math.round(point.x), Gdx.graphics.getHeight() - Math.round(point.y), 0, 0,
-              camera.viewportWidth, camera.viewportHeight);
+        var ray = camera.pickRay(Math.round(point.x), Math.round(point.y), camera.viewportWidth, camera.viewportHeight);
         var ground = terrain.selectionHit(scene, ray);
         assertNotNull(ground);
         assertEquals(surface, ray.getEndPoint(new Vector3(), (float) Math.sqrt(ground.distance())).z, .05f * BoardGeometry.level(),

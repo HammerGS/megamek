@@ -18,7 +18,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -265,7 +264,7 @@ class GpuAuthoredSculptSmokeTest {
     }
 
     private record Specimen(String name, GpuTerrain terrain, ModelBatch batch, Mesh mesh, Renderable part,
-                            OrthographicCamera camera) { }
+                            Camera camera) { }
 
     /** Check the provider's actual uploaded identities, not just two reads through the same possibly wrong uniform. */
     private static void checkBindings(Specimen specimen) throws Exception {
@@ -339,7 +338,7 @@ class GpuAuthoredSculptSmokeTest {
             var batch = GpuTerrain.class.getDeclaredField("batch"); batch.setAccessible(true);
             Vector3 center = bounds.getCenter(new Vector3()), dimensions = bounds.getDimensions(new Vector3());
             float span = dimensions.len() * 1.35f;
-            var camera = new OrthographicCamera(span, span);
+            var camera = Camera.orthographic(span, span);
             camera.position.set(center).add(new Vector3(1, -1.4f, 1.7f).nor().scl(span * 2));
             camera.up.set(Vector3.Z); camera.lookAt(center); camera.near = .01f; camera.far = span * 5; camera.update();
             // Project actual target vertices, not the fitting box: an accidental world-origin extent would otherwise
@@ -370,7 +369,7 @@ class GpuAuthoredSculptSmokeTest {
             program.bind(); program.setUniformi(CONTROL, mode);
         }
         output.begin(.08f, .09f, .11f, 0);
-        specimen.batch().begin(specimen.camera());
+        specimen.batch().begin(GdxCamera.of(specimen.camera()));
         specimen.batch().render(specimen.part());
         specimen.batch().end();
         var buffer = BufferUtils.newFloatBuffer(SIZE * SIZE);

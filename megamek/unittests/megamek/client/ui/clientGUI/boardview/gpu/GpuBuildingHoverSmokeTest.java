@@ -223,7 +223,7 @@ class GpuBuildingHoverSmokeTest {
             for (int y = Gdx.graphics.getHeight() - Math.round(center.y) + 100;
                   y > Gdx.graphics.getHeight() - Math.round(center.y) - 150; y -= 10) {
                 if (ui.hit(x, y)) { continue; }
-                var ray = camera.getPickRay(x, y, 0, 0, camera.viewportWidth, camera.viewportHeight);
+                var ray = GpuTestSupport.windowRay(camera, x, y, camera.viewportWidth, camera.viewportHeight);
                 var hit = terrain.selectionHit(scene, ray);
                 if (hit == null || !BUILDING.equals(hit.coords())) { continue; }
                 float z = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance())).z;

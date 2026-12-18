@@ -130,7 +130,7 @@ class GpuLavaLightingSmokeTest {
     private static int[] draw(GpuSceneTestOutput surface, ModelBatch batch, ModelInstance object,
           Environment environment, BoardCamera camera) {
         surface.begin(0, 0, 0, 1);
-        batch.begin(camera.camera);
+        batch.begin(GdxCamera.of(camera.camera));
         batch.render(object, environment);
         batch.end();
         surface.display();

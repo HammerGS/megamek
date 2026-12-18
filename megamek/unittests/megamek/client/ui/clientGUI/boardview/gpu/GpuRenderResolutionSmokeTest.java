@@ -17,7 +17,6 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -342,7 +341,7 @@ class GpuRenderResolutionSmokeTest {
         final BoardScene scene = new BoardScene(0, 1, 1, List.of(BoardScenes.newTile(new Coords(0, 0), 0, -1,
               false, 0, BoardScene.Surface.GRASS, List.of(), List.of())),
               List.of(), List.of(), -1, "", List.of());
-        final OrthographicCamera camera = new OrthographicCamera();
+        final Camera camera = Camera.orthographic();
 
         Probe() {
             atmosphere.setOptions(new GpuAtmosphere.Options(0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1));
@@ -352,8 +351,11 @@ class GpuRenderResolutionSmokeTest {
 
         /** As the board's camera, this one's viewport is the window: the composite's display size. */
         void fitWindow() {
-            camera.setToOrtho(false, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
-            camera.position.z = 2;
+            camera.up.set(0, 1, 0);
+            camera.direction.set(0, 0, -1);
+            camera.viewportWidth = Gdx.graphics.getWidth();
+            camera.viewportHeight = Gdx.graphics.getHeight();
+            camera.position.set(camera.zoom * camera.viewportWidth / 2, camera.zoom * camera.viewportHeight / 2, 2);
             camera.near = .1f;
             camera.far = 10;
             camera.update();
