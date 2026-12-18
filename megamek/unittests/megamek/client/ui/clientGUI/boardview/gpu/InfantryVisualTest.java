@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -51,6 +52,38 @@ class InfantryVisualTest {
         // The ordinary articulated formation is unaffected by meeple-only icon overrides.
         assertEquals(InfantryVisual.parts(infantry(state.movement(), 28, null, 0), descriptor("infantry")),
               InfantryVisual.parts(state, descriptor("infantry")));
+    }
+
+    /**
+     * Every authored silhouette loads as a meeple rig with its root and paint, six to a formation within the triangle
+     * budget; the mounted figures stand on the reference trooper's footprint, and the MekWarrior at its height.
+     */
+    @Test
+    void everyMeepleSilhouetteLoadsWithinTheBudgetOnTheReferenceTroopersFootprint() {
+        var models = GpuUnitModels.cpu();
+        try {
+            var reference = models.modular(MEEPLES + "infantry-trooper.json");
+            var bounds = reference.descriptor().bounds();
+            // CHECKSTYLE IGNORE ForbiddenWords FOR 3 LINES - literal asset filenames
+            for (String name : List.of("branth-rider", "camel-horse-rider", "odessan-raxx-rider", "elephant-rider",
+                  "field-gun", "orca-rider", "vtol-trooper", "mechwarrior", "motorcycle-rider",
+                  "battle-armor-trooper")) {
+                var asset = models.modular(MEEPLES + name + ".json");
+                assertNotNull(asset, name);
+                assertEquals("meeple-v1", asset.descriptor().rig(), name);
+                assertNotNull(asset.model().getNode("root"), name);
+                assertNotNull(asset.model().getMaterial("paint"), name);
+                assertTrue(asset.triangles() > 0 && asset.triangles() * 6 <= UnitModelDescriptor.MAX_TRIANGLES, name);
+                if (name.equals("battle-armor-trooper")) { continue; }
+                assertEquals(bounds.min().get(1), asset.descriptor().bounds().min().get(1), .0001f, name);
+                assertEquals(bounds.max().get(1), asset.descriptor().bounds().max().get(1), .0001f, name);
+            }
+            // CHECKSTYLE IGNORE ForbiddenWords FOR 1 LINES - literal asset filename
+            assertEquals(bounds.max().get(2), models.modular(MEEPLES + "mechwarrior.json").descriptor().bounds().max()
+                  .get(2), .0001f, "A MekWarrior stands as tall as a trooper");
+        } finally {
+            models.dispose();
+        }
     }
 
     @Test

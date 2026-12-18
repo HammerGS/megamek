@@ -16,6 +16,7 @@ import java.util.Set;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
@@ -62,11 +63,14 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         view.ui().update(view.board(), false, false, card, 1.5f, RulerModel.Snapshot.NONE);
         int large = check.coverage(check.draw(), 1.5f);
         if (large <= normal) { throw new AssertionError("Increasing UI scale did not enlarge the card"); }
+        // Every glyph of this title is new to the atlas the earlier frames uploaded. Only a fresh upload inks it.
+        view.ui().update(view.board(), false, false, "ΩΨЖЯĦŊ", 1, RulerModel.Snapshot.NONE);
+        check.coverage(check.draw(), 1);
         view.ui().update(view.board(), false, false, "", 1, RulerModel.Snapshot.NONE);
         if (!clean.equals(check.draw())) { throw new AssertionError("Dismissing the card changed the board"); }
         check.blend();
-        System.out.printf("Verified hex card at 1x and 1.5x (%d and %d pixels), stable picks and sRGB blending%n",
-              normal, large);
+        System.out.printf("Verified hex card at 1x and 1.5x (%d and %d pixels), glyphs added after the atlas upload, "
+              + "stable picks and sRGB blending%n", normal, large);
     }
 
     private void hover(Path output) throws IOException {
@@ -123,10 +127,65 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         if (!white.equals(draw().slice(0, bytes))) { throw new AssertionError("Stale editor preview"); }
         view.ui().hover(board, pick);
         if (!normal.equals(draw().slice(0, bytes))) { throw new AssertionError("Brush survived tool change"); }
+        int buried = buried(board);
         view.ui().hover(board, GpuBoardClicks.Pick.NONE);
         if (!clean.equals(draw())) { throw new AssertionError("Hover survived pointer exit"); }
-        System.out.printf("Verified hover (%d pixels), raised floor (%d changed pixels) and brush outlines%n",
-              changed, shifted);
+        System.out.printf("Verified hover (%d pixels), raised floor (%d changed pixels), brush outlines and all six "
+              + "edges of a ring with %d of 18 samples behind the scene%n", changed, shifted, buried);
+    }
+
+    /** Hover a hex whose ring the scene partly hides. Its hidden stretches still draw, faded, on every edge. */
+    private int buried(VulkanBoardRenderer board) {
+        var scene = board.scene();
+        int w = view.target().width(), h = view.target().height();
+        for (var tile : scene.tiles()) {
+            var at = tile.coords();
+            var center = BoardGeometry.center(at, 0);
+            float z = BoardTacticalGeometry.floatingZ(scene, at);
+            var samples = new ArrayList<Vector3>();
+            for (int edge = 0; edge < 6; edge++) {
+                var a = BoardGeometry.inset(BoardGeometry.corner(at, 0, edge), center, GpuBattleView.HOVER_HEX_INSET);
+                var b = BoardGeometry.inset(BoardGeometry.corner(at, 0, (edge + 1) % 6), center,
+                      GpuBattleView.HOVER_HEX_INSET);
+                for (float t : new float[] { .25f, .5f, .75f }) {
+                    var point = a.cpy().lerp(b, t);
+                    point.z = z;
+                    samples.add(pixel(point));
+                }
+            }
+            if (samples.stream().anyMatch(p -> p.x < 3 || p.y < 3 || p.x >= w - 3 || p.y >= h - 3)) { continue; }
+            int hidden = (int) samples.stream().filter(this::behind).count();
+            if (hidden < 3 || hidden > samples.size() - 3) { continue; }
+            view.ui().hover(board, new GpuBoardClicks.Pick(at, Entity.NONE, Float.NaN, true));
+            var pixels = draw();
+            for (var p : samples) {
+                if (!changedNear(pixels, p, 2)) { throw new AssertionError("Hover ring lost an edge at " + at); }
+            }
+            return hidden;
+        }
+        throw new AssertionError("No hover ring crosses the scene's depth");
+    }
+
+    /** A world point's output pixel, rows from the top, with its reversed depth. */
+    private Vector3 pixel(Vector3 world) {
+        var p = world.cpy().prj(new Matrix4(view.board().projection()));
+        return p.set((1 + p.x) * view.target().width() / 2, (1 - p.y) * view.target().height() / 2, p.z);
+    }
+
+    /** Whether the clean scene is nearer than the point at its pixel. */
+    private boolean behind(Vector3 pixel) {
+        int w = view.target().width(), bytes = w * view.target().height() * 4;
+        return clean.getFloat(2 * bytes + 4 * ((int) pixel.y * w + (int) pixel.x)) > pixel.z * 1.001f;
+    }
+
+    private boolean changedNear(ByteBuffer pixels, Vector3 pixel, int reach) {
+        int w = view.target().width();
+        for (int y = (int) pixel.y - reach; y <= (int) pixel.y + reach; y++) {
+            for (int x = (int) pixel.x - reach; x <= (int) pixel.x + reach; x++) {
+                if (pixels.getInt(4 * (y * w + x)) != clean.getInt(4 * (y * w + x))) { return true; }
+            }
+        }
+        return false;
     }
 
     private void loading() throws IOException {
@@ -533,6 +592,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             minefield(clear, state, timeline.playback.minefields, to.coords());
             flight(clear, state, shot.attacker());
             field(clear, state, shot.attacker());
+            physical(clear, state, shot.attacker());
 
             marks(declared, state);
             int arrows = tinted(draw(), GpuColor.gdx(UiTheme.MINT), 3);
@@ -683,6 +743,46 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         System.out.println("Verified tactical status badges, ECM outlines and jamming hatch with unchanged picks");
     }
 
+    /** A physical attack rings the six hexes around the attacker and nothing further out. */
+    private void physical(BoardSource.Frame frame, GpuHudState state, BoardScene.Unit attacker) throws IOException {
+        var p = frame.panels();
+        var options = new GpuPhysicalOptions.Snapshot(true, attacker.id(), Entity.NONE, List.of(), List.of());
+        marks(withPanels(frame, new GpuHudData(p.phase(), p.move(), p.fire(), options, p.record(), p.preview(),
+              p.chat(), p.toasts(), p.los(), p.players(), p.ownRecord(), p.bots(), p.botRoutes(), p.botGround())),
+              state);
+        var pixels = draw();
+        int w = view.target().width(), h = view.target().height(), bytes = w * h * 4;
+        // Place each changed pixel by the ground behind it. Picking IDs give a slope to the hex that owns its face.
+        var ground = new Matrix4(view.board().projection()).inv();
+        var hex = attacker.location().coords();
+        var ringed = new int[6];
+        int elsewhere = 0;
+        for (int i = 0; i < bytes; i += 4) {
+            if (pixels.getInt(i) == clean.getInt(i)) { continue; }
+            int x = i / 4 % w, y = i / 4 / w;
+            var at = new Vector3(2 * (x + .5f) / w - 1, 1 - 2 * (y + .5f) / h, clean.getFloat(2 * bytes + i)).prj(ground);
+            int side = 0;
+            while (side < 6 && !BoardGeometry.contains(hex.translated(side), at.x, at.y)) { side++; }
+            if (side < 6) { ringed[side]++; } else { elsewhere++; }
+        }
+        var scene = frame.scene();
+        int fewest = Integer.MAX_VALUE, around = 0;
+        for (int side = 0; side < 6; side++) {
+            if (scene.tile(hex.translated(side)) == null) { continue; }
+            fewest = Math.min(fewest, ringed[side]);
+            around += ringed[side];
+        }
+        // An edge pixel blended across a hex border may land on the hex beyond.
+        if (fewest < 16 || elsewhere * 100 > around) {
+            throw new AssertionError("Physical rings: " + fewest + " pixels on the faintest neighbour, " + elsewhere
+                  + " on other hexes");
+        }
+        marks(frame, state);
+        if (!clean.equals(draw())) { throw new AssertionError("Stale physical attack rings"); }
+        System.out.printf("Verified physical attack rings on the six neighbours (%d pixels, at least %d each, %d "
+              + "beyond)%n", around, fewest, elsewhere);
+    }
+
     /** A route and a planned mission are independent overlays. Both must disappear on the next clear snapshot. */
     private void botOrders(BoardSource.Frame frame, GpuHudState state, BoardScene.Combat shot) throws IOException {
         var units = view.units();
@@ -790,11 +890,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var scene = frame.scene();
         var at = unit.location().coords().translated(0);
         var band = GpuMovePlan.Band.WALK;
-        var step = new GpuMovePlan.Step(at, scene.boardId(), scene.tile(at).elevation(), 0, band, false);
-        var move = new GpuMovePlan.Snapshot(true, true, false, unit.id(), GpuMovePlan.Mode.AUTO, false, "",
-              List.of(step), List.of(), List.of(), at, 2, 1, 1, EntityMovementType.MOVE_WALK, "", true, 0, 0, true,
-              List.of(), true, true, true, Map.of(), Set.of(), 0, false);
-        var route = planned(frame, move);
+        var route = planned(frame, walk(scene, unit, at, band));
         var colors = Map.of(band, Color.rgb888(Color.GREEN));
         marks(route, state);
         var ui = view.ui();
@@ -815,10 +911,46 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         if (pulse.surge() < .9f || start.equals(peak.slice(0, bytes))) {
             throw new AssertionError("No ghost surge on arrival");
         }
+        // A route ending where the scene hides the ground still draws its destination over the cover.
+        var cover = covered(scene, unit);
+        var hidden = planned(frame, walk(scene, unit, cover, band));
+        marks(hidden, state);
+        ui.route(hidden, GpuEditorPreview.Data.NONE, colors);
+        view.units().route(null);
+        var end = pixel(GpuMoveRoute.on(scene, new BoardSurface.Cache(), scene.tile(cover),
+              BoardGeometry.center(cover, 0), GpuMoveRoute.LIFT));
+        if (!changedNear(draw(), end, 1)) { throw new AssertionError("Covered destination " + cover + " hid its route"); }
         marks(frame, state);
         view.units().route(ui.route(frame, GpuEditorPreview.Data.NONE, colors));
         if (ui.plottedPulse() != null || !clean.equals(draw())) { throw new AssertionError("Stale plotted route"); }
-        System.out.println("Verified plotted route pulse, facing override, ghost surge and clearing");
+        System.out.println("Verified plotted route pulse, facing override, ghost surge, a destination drawn over the "
+              + "scene that covers it, and clearing");
+    }
+
+    /** A plotted walk to {@code to} whose plan turns its end to facing 2. */
+    private static GpuMovePlan.Snapshot walk(BoardScene scene, BoardScene.Unit unit, Coords to, GpuMovePlan.Band band) {
+        var step = new GpuMovePlan.Step(to, scene.boardId(), scene.tile(to).elevation(), 0, band, false);
+        return new GpuMovePlan.Snapshot(true, true, false, unit.id(), GpuMovePlan.Mode.AUTO, false, "",
+              List.of(step), List.of(), List.of(), to, 2, 1, 1, EntityMovementType.MOVE_WALK, "", true, 0, 0, true,
+              List.of(), true, true, true, Map.of(), Set.of(), 0, false);
+    }
+
+    /** A ground hex other than the unit's own whose route dot, and the pixels around it, lie behind the scene. */
+    private Coords covered(BoardScene scene, BoardScene.Unit unit) {
+        int w = view.target().width(), h = view.target().height();
+        var surfaces = new BoardSurface.Cache();
+        for (var tile : scene.tiles()) {
+            var at = tile.coords();
+            if (at.equals(unit.location().coords())) { continue; }
+            var dot = pixel(GpuMoveRoute.on(scene, surfaces, tile, BoardGeometry.center(at, 0), GpuMoveRoute.LIFT));
+            if (dot.x < 3 || dot.y < 3 || dot.x >= w - 3 || dot.y >= h - 3) { continue; }
+            boolean hidden = true;
+            for (int dy = -2; dy <= 2 && hidden; dy++) {
+                for (int dx = -2; dx <= 2 && hidden; dx++) { hidden = behind(dot.cpy().add(dx, dy, 0)); }
+            }
+            if (hidden) { return at; }
+        }
+        throw new AssertionError("No route destination lies behind the scene");
     }
 
     /** The battle loop's marks update, with no pointer and the default Overlays settings. */

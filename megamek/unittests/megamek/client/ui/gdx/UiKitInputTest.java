@@ -20,7 +20,10 @@ import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Vector2;
@@ -109,6 +112,124 @@ class UiKitInputTest {
                 assertEquals(3, changes.get());
                 bar.remove();
             }
+        });
+    }
+
+    // ------------------------------------------------------------------ buttons, checkboxes and search fields
+
+    /**
+     * One change per click, and none for a view's own change: a button never presses or releases itself, a checkbox
+     * flips, and the search field's clear button, shown only over text, empties it.
+     */
+    @Test
+    void aClickFiresOneChangeAButtonNeverPressesItselfAndClearEmptiesTheSearch() {
+        UiTestStage.run(ui -> {
+            UiButton walk = place(ui, ui.kit.button("hud", null, "Walk", "3 MP"));
+            AtomicInteger clicks = count(walk);
+            ui.click(walk);
+            assertFalse(walk.isChecked(), "a click never presses the button; its view does");
+            walk.pressed(true);
+            ui.click(walk);
+            assertTrue(walk.isChecked(), "nor releases a pressed one");
+            walk.pressed(false);
+            assertEquals(2, clicks.get(), "one change per click");
+            walk.remove();
+
+            UiKit.Checkbox box = place(ui, ui.kit.checkbox("An option", false));
+            AtomicInteger ticks = count(box);
+            ui.click(box);
+            assertTrue(box.isTicked(), "a click ticks the checkbox");
+            ui.click(box.getChildren().getFirst());
+            assertFalse(box.isTicked(), "a click on the box itself clears it");
+            box.ticked(true);
+            assertEquals(2, ticks.get());
+            box.remove();
+
+            UiKit.SearchField search = ui.kit.search("Search units...");
+            Table row = new Table();
+            row.add(search).width(280);
+            place(ui, row);
+            AtomicInteger edits = count(search.field);
+            assertFalse(search.clear.isVisible(), "no clear button over an empty field");
+            search.field.setText("atlas");
+            ui.draw();
+            assertTrue(search.clear.isVisible());
+            int typed = edits.get();
+            ui.click(search.clear);
+            assertEquals("", search.field.getText());
+            assertEquals(typed + 1, edits.get(), "clearing reaches the view as one change");
+            assertFalse(search.clear.isVisible());
+        });
+    }
+
+    /** A caption its button cuts short shows whole in a tooltip, ahead of the button's own tip; one that fits none. */
+    @Test
+    void aCutCaptionShowsWholeInItsTooltipAheadOfTheButtonsOwnTip() {
+        UiTestStage.run(ui -> {
+            ui.kit.cutTips(ui.stage);
+            UiButton cut = ui.kit.button("hud", null, "Engage the nearest enemy unit", null);
+            UiButton tipped = ui.kit.button("hud", null, "Withdraw to the northern edge", null);
+            UiButton whole = ui.kit.button("hud", null, "Hold", null);
+            Table root = new Table();
+            for (UiButton button : List.of(cut, tipped, whole)) {
+                button.getLabel().setEllipsis(true);
+                button.getCell(button.getLabel()).minWidth(0);
+                root.add(button).width(90).padRight(20);
+            }
+            ui.kit.tip(tipped).setText("Ctrl+W");
+            place(ui, root);
+            assertEquals("ENGAGE THE NEAREST ENEMY UNIT", hoverTip(ui, cut), "a cut caption gets its whole text");
+            assertEquals("WITHDRAW TO THE NORTHERN EDGE\nCtrl+W", hoverTip(ui, tipped),
+                  "the whole caption leads the button's own tip");
+            assertEquals("", hoverTip(ui, whole), "a caption that fits gets no tooltip");
+            tipped.getLabel().setText("Go");
+            ui.draw();
+            assertEquals("Ctrl+W", hoverTip(ui, tipped), "the tip has its own text again once nothing is cut");
+        });
+    }
+
+    /**
+     * A scrolling list holds the wheel only while the pointer is over it, so that elsewhere the wheel reaches the
+     * view's own use of it, such as a board's zoom; inside a scrolling pane a list takes it over its rows, and a list
+     * with nothing to scroll leaves it to the pane round it.
+     */
+    @Test
+    void aScrollingListHoldsTheWheelOnlyWhileThePointerIsOverItsRows() {
+        UiTestStage.run(ui -> {
+            Table rows = new Table();
+            for (int item = 0; item < 30; item++) {
+                rows.add(ui.kit.button("hud-row", null, "Row " + item, null)).growX().row();
+            }
+            ScrollPane list = ui.kit.scrollList(rows, true);
+            Table single = new Table();
+            single.add(ui.kit.button("hud-row", null, "Only row", null)).growX();
+            ScrollPane still = ui.kit.scrollList(single, true);
+            Table body = new Table();
+            body.add(list).size(240, 200).row();
+            body.add(still).size(240, 80).row();
+            body.add().height(400);
+            ScrollPane pane = ui.kit.scrollList(body, true, false);
+            Table frame = new Table();
+            frame.add(pane).size(300, 360);
+            place(ui, frame);
+            Rectangle area = bounds(list), other = bounds(still), around = bounds(pane);
+
+            hover(ui, area.x + area.width / 3, area.y + area.height - 12);
+            assertSame(list, ui.stage.getScrollFocus(), "a row of the list takes the wheel");
+            assertTrue(ui.stage.scrolled(0, 1) && list.getScrollY() > 0, "the wheel scrolls the list");
+            Vector2 row = hover(ui, area.x + area.width / 3, area.y + 12);
+            assertSame(list, ui.stage.getScrollFocus(), "another row keeps it");
+            press(ui, row.x, row.y);
+            release(ui, row.x, row.y);
+            ui.draw();
+            assertSame(list, ui.stage.getScrollFocus(), "so does a press on a row");
+            hover(ui, other.x + other.width / 3, other.y + other.height - 12);
+            assertSame(pane, ui.stage.getScrollFocus(), "a list that cannot scroll leaves the wheel to the pane");
+            hover(ui, around.x + around.width + 200, around.y + around.height / 2);
+            assertNull(ui.stage.getScrollFocus(), "leaving the lists gives the wheel back");
+            float scrolled = list.getScrollY();
+            assertFalse(ui.stage.scrolled(0, 1), "so no widget takes the wheel there");
+            assertEquals(scrolled, list.getScrollY());
         });
     }
 
@@ -598,6 +719,27 @@ class UiKitInputTest {
         ui.stage.setKeyboardFocus(field);
         field.setText(text);
         ui.stage.setKeyboardFocus(null);
+    }
+
+    /** Moves the pointer to a stage point and draws a frame, which fires its enter and exit; returns its pixel. */
+    private static Vector2 hover(UiTestStage ui, float x, float y) {
+        Vector2 pixel = ui.stage.stageToScreenCoordinates(new Vector2(x, y));
+        ui.stage.mouseMoved(Math.round(pixel.x), Math.round(pixel.y));
+        ui.draw();
+        return pixel;
+    }
+
+    /** The tooltip text the actor shows once the pointer comes onto it from the bare window; "" for none. */
+    private static String hoverTip(UiTestStage ui, Actor actor) {
+        hover(ui, 0, 0);
+        ui.move(actor);
+        String text = "";
+        for (var listener : actor.getListeners()) {
+            if (listener instanceof UiTip tip) {
+                text = tip.shown();
+            }
+        }
+        return text;
     }
 
     /** A click on the bare window, away from every control. */

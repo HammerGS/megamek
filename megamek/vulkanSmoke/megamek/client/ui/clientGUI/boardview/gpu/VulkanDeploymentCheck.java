@@ -2,6 +2,8 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
@@ -25,7 +27,7 @@ import megamek.common.units.Entity;
 
 /** Exercise a real deployment turn on the same local client and renderer as the movement check. */
 final class VulkanDeploymentCheck {
-    private enum Step { OUTSIDE, PREVIEW, AIM, PLACE, CLEAR, REPLACE, FACE, TURN, SUBMIT, DONE }
+    private enum Step { OUTSIDE, PREVIEW, AIM, PLACE, CLEAR, REPLACE, FACE, TURN, SHIFT, SUBMIT, DONE }
     private enum Release { ESCAPE, RIGHT_CLICK, PLACE }
 
     private Step step = Step.OUTSIDE;
@@ -173,7 +175,7 @@ final class VulkanDeploymentCheck {
                     step = Step.REPLACE;
                 }
             }
-            case FACE, TURN, SUBMIT -> {
+            case FACE, TURN, SHIFT, SUBMIT -> {
                 if (current.facing() != facing) { break; }
                 VulkanUiCheck.onSwing(() -> {
                     if (sends != 0 || unit.getFacing() != facing || !second.equals(unit.getPosition())) {
@@ -187,6 +189,9 @@ final class VulkanDeploymentCheck {
                     step = Step.TURN;
                 } else if (step == Step.TURN) {
                     VulkanClientCheck.capture(session, "client-deploy");
+                    shiftClick(session, current.facing());
+                    step = Step.SHIFT;
+                } else if (step == Step.SHIFT) {
                     cancelConfirm(session);
                     step = Step.SUBMIT;
                 } else {
@@ -212,6 +217,28 @@ final class VulkanDeploymentCheck {
         end.set((end.x + .5f) / size.ratioX(), (end.y + .5f) / size.ratioY());
         input.move(end.x, end.y);
         VulkanClientCheck.endDrag(session, end);
+    }
+
+    /**
+     * Shift held at the press turns the placed unit toward the clicked hex though it comes up before the button. With
+     * the release's modifiers the click would place the unit there or do nothing.
+     */
+    private void shiftClick(VulkanBoardSession session, int previous) {
+        for (var to : second.allAdjacent()) {
+            var point = VulkanClientCheck.hexPoint(session, to, true);
+            if (second.direction(to) != previous && point != null) {
+                facing = second.direction(to);
+                var size = session.window().metrics();
+                double x = (point.x + .5) / size.ratioX(), y = (point.y + .5) / size.ratioY();
+                var input = session.input();
+                input.key(session.window(), GLFW_KEY_LEFT_SHIFT, GLFW_PRESS, GLFW_MOD_SHIFT);
+                input.button(x, y, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, GLFW_MOD_SHIFT);
+                input.key(session.window(), GLFW_KEY_LEFT_SHIFT, GLFW_RELEASE, 0);
+                input.button(x, y, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+                return;
+            }
+        }
+        throw new AssertionError("No exposed neighbour of " + second);
     }
 
     private void aim(VulkanBoardSession session, Coords origin, int previous) {

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.imageio.ImageIO;
 
+import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
@@ -68,6 +69,7 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                       var check = new VulkanWakeCheck(view, buffer, path);
                       check.check(scene, unit);
+                      check.submerged(camera, scene, unit);
                       if (unit.model() == null) { check.reflection(camera, scene, unit); }
                   }
                   return false;
@@ -281,6 +283,39 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         if (centerY(frame(0), hull, tiles) != initial) { throw new AssertionError("Swell failed to resume"); }
         System.out.printf("Verified %.2f px floating motion, bed support, separate clocks, picks and effects toggle%n",
               max - min);
+    }
+
+    /** Units take a click before the terrain does, so the wader's legs under the surface remain a target. */
+    private void submerged(BoardCamera camera, BoardScene scene, BoardScene.Unit unit) {
+        var board = view.board();
+        // Keep the swell's wind and clock, so the calm-sea reflection that follows settles exactly as before.
+        present(scene, new UnitPlayback());
+        frame(0);
+        var pose = view.units().posed(unit.id()).pose();
+        float surface = BoardGeometry.waterZ(scene.tile(START)) - BoardRelief.metres(.5f);
+        var geometry = new UnitPicking();
+        var point = new Vector3();
+        int below = 0;
+        for (int y = 0; y < HEIGHT; y += 3) {
+            for (int x = 0; x < WIDTH; x += 3) {
+                var ray = VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT);
+                float distance = geometry.distance(pose, ray);
+                if (!Float.isFinite(distance) || ray.getEndPoint(point, (float) Math.sqrt(distance)).z >= surface) {
+                    continue;
+                }
+                // The terrain pick stops at the water's surface, in front of the unit.
+                var water = board.pick(x, y, WIDTH, HEIGHT);
+                var pick = board.selection(x, y, WIDTH, HEIGHT);
+                if (water == null || water.face() != null || water.distance() >= distance
+                      || pick.entityId() != unit.id() || !START.equals(pick.coords())) {
+                    throw new AssertionError("The water took a click on the submerged unit at " + x + "," + y + ": "
+                          + pick + " behind " + water);
+                }
+                below++;
+            }
+        }
+        if (below == 0) { throw new AssertionError("No click reached the unit below the water surface"); }
+        System.out.printf("Verified %d clicks through the water surface on the submerged part of the unit%n", below);
     }
 
     private double centerY(ByteBuffer pixels, BoardScene.Unit unit, int tiles) {

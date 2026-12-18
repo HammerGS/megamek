@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 import com.badlogic.gdx.math.Vector3;
+import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import org.megamek.render.InstancePass;
@@ -91,21 +92,73 @@ final class VulkanPlantingCheck {
         tiles.set(index, tiles.get(index).withStanding(List.copyOf(plants)));
         var changed = scene.withTiles(List.copyOf(tiles));
         var revision = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
-        var actual = new ArrayList<Vector3>();
+        var actual = plants(revision, scene, at);
+        if (expected.isEmpty() || !expected.equals(actual)) { throw new AssertionError("Colony moved after damage"); }
+        raised();
+    }
+
+    /**
+     * The editor has no planting history and keeps the unchanged slices of the previous build. Raising a planted hex
+     * must lift its plants onto the new ground and leave the plants of a kept slice where they stood.
+     */
+    private static void raised() {
+        var edited = new Coords(2, 2);
+        var kept = new Coords(TerrainLod.CHUNK_SIZE + 1, 2);
+        var tree = List.of(new BoardScene.Feature("vegetation/tree-broad", 3, 4, 30, 1, 2, 0,
+              BoardScene.FeatureKind.TREE));
+        var cache = new VulkanScene.EditCache();
+        BoardCamera camera = null;
+        List<Vector3> low = null, beside = null;
+        for (int level : new int[] { 1, 3 }) {
+            var board = Board.createEmptyBoard(TerrainLod.CHUNK_SIZE + 2, 5);
+            board.setHex(edited, new Hex(level));
+            var plain = GpuEditorTerrainPreviews.scene(board);
+            var tiles = new ArrayList<>(plain.tiles());
+            for (var at : List.of(edited, kept)) {
+                int index = at.getX() * plain.height() + at.getY();
+                tiles.set(index, tiles.get(index).withStanding(tree));
+            }
+            var scene = plain.withTiles(List.copyOf(tiles));
+            if (camera == null) { camera = VulkanMapPreview.camera(scene, null, 1); }
+            var revision = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build(cache);
+            var raised = plants(revision, scene, edited);
+            var still = plants(revision, scene, kept);
+            if (low == null) {
+                low = raised;
+                beside = still;
+                continue;
+            }
+            boolean lifted = !raised.isEmpty() && raised.size() == low.size();
+            for (int i = 0; lifted && i < raised.size(); i++) {
+                var from = low.get(i);
+                var to = raised.get(i);
+                lifted = from.x == to.x && from.y == to.y
+                      && Math.abs(to.z - from.z - 2 * BoardGeometry.level()) < BoardGeometry.level() / 4;
+            }
+            if (cache.reused() == 0 || !lifted || beside.isEmpty() || !beside.equals(still)) {
+                throw new AssertionError("Raising " + edited + " moved its plants from " + low + " to " + raised
+                      + " and the kept slice's from " + beside + " to " + still);
+            }
+        }
+        System.out.println("Verified editor-raised plants on their new ground and a kept slice's plants unmoved");
+    }
+
+    /** Caster runs contain one near instance per visible plant of a hex, independent of the current zoom. */
+    private static List<Vector3> plants(VulkanScene.Revision revision, BoardScene scene, Coords at) {
+        var result = new ArrayList<Vector3>();
         var batch = revision.batch();
         var data = batch.instances();
         int owner = VulkanScene.id(scene, at);
-        // Caster runs contain one near instance per visible plant, independent of the current zoom.
         for (int i = revision.trees().firstCaster() * InstancePass.JOB_WORDS; i < batch.jobs().length;
               i += InstancePass.JOB_WORDS) {
             for (int p = 0; p < batch.jobs()[i + 2]; p++) {
                 int k = (batch.jobs()[i] + p) * InstancePass.INSTANCE_FLOATS;
                 if (data[k + 13] == owner) {
-                    actual.add(new Vector3(data[k], data[k + 1], data[k + 2]));
+                    result.add(new Vector3(data[k], data[k + 1], data[k + 2]));
                 }
             }
         }
-        if (expected.isEmpty() || !expected.equals(actual)) { throw new AssertionError("Colony moved after damage"); }
+        return result;
     }
 
     private static BoardScene.Tile tile(int x) {

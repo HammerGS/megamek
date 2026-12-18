@@ -48,7 +48,7 @@ final class GpuHudFixtures {
     /** The enemy Archer, shown only as a sensor contact (shot 12: "Unidentified", hex 1004). */
     static final int CONTACT = 9;
 
-    /** One unit of the mock's roster; GpuParityBattle builds the real units of the parity battle from it. */
+    /** One unit of the mock's roster. */
     record Roster(int id, GpuBattleStatus.Side side, String chassis, String model, String sprite, int tons,
           String weightClass, int weightClassIndex, String formation, String pilot, int gunnery, int piloting,
           double armor, int heat, int sinks, int walk, int run, int jump, Coords position, int facing) { }

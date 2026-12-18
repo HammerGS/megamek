@@ -7,7 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.math.Intersector;
@@ -20,6 +24,7 @@ import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementMode;
+import megamek.common.units.ProneCause;
 import org.junit.jupiter.api.Test;
 
 class InfantryFootprintTest {
@@ -209,6 +214,77 @@ class InfantryFootprintTest {
               position.y + BoardGeometry.centerY(hex)));
         assertEquals(3, position.z);
         assertEquals(8, troop.getWidth());
+    }
+
+    /**
+     * Troopers resting on ultra rough step off its rocks into the gaps between them, as every board view poses them,
+     * and keep those spots frame after frame; their transports stay where they are, and without the Rough the
+     * formation takes its plain layout again.
+     */
+    @Test
+    void troopersRestingOnRoughStepOffItsRocksWhileTheirTransportsStay() {
+        GdxNativesLoader.load();
+        Coords at = new Coords(2, 2);
+        BoardScene plain = BoardScenes.replace(BoardScenes.isolatedRough(BoardScene.Surface.SAND, 0),
+              BoardScenes.detailTile(at, BoardScene.Surface.SAND, 0, -1, 0, List.of()));
+        BoardScene rough = BoardScenes.replace(plain, BoardScenes.detailTile(at, BoardScene.Surface.SAND, 0, -1, 0,
+              BoardFeatures.capture(BoardScenes.roughHex(BoardScene.Surface.SAND, 2), at, Map.of())));
+        var structure = new UnitModelState.Structure(EntityMovementMode.TRACKED, List.of(), List.of(), 28, false,
+              null, null, UnitFamilyScale.INFANTRY);
+        var selection = new BoardScene.UnitModel("units/modular/infantry.json", null, "platoon", 6, 0,
+              BoardScene.LocationDamage.NONE, new UnitModelState(structure,
+                    new UnitModelState.Appearance(Set.of(), false, null),
+                    new UnitModelState.Pose(ProneCause.NONE, 0, 0)));
+        var unit = new BoardScene.Unit(1, -1, "Platoon", new BoardScene.Waypoint(at, 0, 0), null, false, null, 1, false,
+              selection, 0);
+        var models = GpuUnitModels.cpu();
+        try {
+            var model = models.get(selection, unit.id());
+            var placed = new GpuUnitInstance(model);
+            var shown = new AtomicReference<>(plain);
+            var surfaces = new BoardSurface.Cache();
+            var animator = new UnitAnimator(surfaces, shown::get);
+            var level = stand(animator, model, placed, unit, shown.get());
+            shown.set(rough);
+            var avoiding = stand(animator, model, placed, unit, shown.get());
+            assertEquals(avoiding, stand(animator, model, placed, unit, shown.get()), "Another frame keeps the spots");
+            var rocks = surfaces.get(rough, rough.tile(at)).rough;
+            int onRocks = 0;
+            for (var rig : model.rigs()) {
+                Vector3 from = level.get(rig.container()), to = avoiding.get(rig.container());
+                if (!rig.trooper()) {
+                    assertEquals(from, to, "Rough never moves a transport");
+                    continue;
+                }
+                if (onRock(rocks, from)) { onRocks++; }
+                assertFalse(onRock(rocks, to), rig.container() + " stands clear of the rocks");
+            }
+            assertTrue(onRocks > 0, "The plain layout puts a trooper on a rock");
+            shown.set(plain);
+            assertEquals(level, stand(animator, model, placed, unit, shown.get()),
+                  "Without the Rough, the plain layout");
+        } finally {
+            models.dispose();
+        }
+    }
+
+    /** The members' places once the animator has posed and placed the unit on the scene's ground. */
+    private static Map<String, Vector3> stand(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance placed,
+          BoardScene.Unit unit, BoardScene scene) {
+        animator.apply(model, placed.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+        model.place(placed.pose(), Vector3.Z, BoardGeometry.center(unit.location().coords(), 0), 0, unit);
+        animator.groundSupports(scene, unit, UnitMotion.Sample.STILL);
+        Map<String, Vector3> places = new LinkedHashMap<>();
+        for (var rig : model.rigs()) {
+            places.put(rig.container(), new Vector3(placed.pose().joint(rig.container()).translation)
+                  .mul(placed.pose().transform));
+        }
+        return places;
+    }
+
+    /** Whether a rock rises at the point, above the ground the unit stands on. */
+    private static boolean onRock(List<BoardSurface.Face> rocks, Vector3 point) {
+        return BoardSurface.sampleHeight(rocks, point.x, point.y, Float.NEGATIVE_INFINITY) > BoardGeometry.HEX_SCALE;
     }
 
     /** Four troops beside two tracked transports: the formation the runtime assembles for six display slots. */

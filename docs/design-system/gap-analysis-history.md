@@ -956,7 +956,7 @@ The open items below were copied to the gap analysis and are tracked there; this
        - A right click (and a click) anywhere on a unit's card, or a player's card, reaches it. A `Table` takes
          only its children's hits by default, so a press between the labels went nowhere.
        - The camo picker's categories start folded; only the way to the current camo is open.
-       Checks: `UiGallerySmokeTest.aListInsideAScrollingPaneTakesTheWheelOverItsRows` and
+       Checks: `UiKitInputTest.aScrollingListHoldsTheWheelOnlyWhileThePointerIsOverItsRows` and
        `LobbyViewActionsTest.aRightClickAnywhereOnACardOpensItsMenu`. Live: `briefing+camo`, the wheel over the
        tree.
      - Drake's map setup round, after #36 (pushed straight to `UI`):
@@ -1336,8 +1336,8 @@ The open items below were copied to the gap analysis and are tracked there; this
          legal notice as the start screen's welcome: the open source callout, the rules, wiki and Discord links and
          the trademark fine print. The welcome and About share that notice (`SuiteLegalNotice`). About left the
          kept message boxes in `GpuBoardWindow`; the Swing `MMAboutDialog` stays for the lounge and the Legacy 2D
-         preview. Covered by `GpuSwingDialogGateTest`,
-         `StartWelcomeTest` and `GpuBoardWindowSmokeTest`, and it was tried by hand in the game.
+         preview. Covered by `GpuSwingDialogGateTest`
+         and `StartWelcomeTest`, and it was tried by hand in the game.
        - The "Save First?" question when leaving a battle is native since #39.
        - Done: the portrait chooser is native (`LobbyPortraitView`). It shares its search, category tree and
          thumbnail grid with the camo chooser (`LobbyIconBrowser` over `IconCatalog`), so the next icon chooser

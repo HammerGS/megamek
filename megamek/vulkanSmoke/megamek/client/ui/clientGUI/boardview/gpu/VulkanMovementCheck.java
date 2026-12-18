@@ -26,11 +26,11 @@ import megamek.common.units.EntityMovementType;
 final class VulkanMovementCheck {
     private enum Step {
         PRONE, RISK, TIP, RESET, OVERLAYS, ENABLE, DAMAGE, DISABLE, HIDE, START, WALK, PLAN, MAP, TURN, FACE,
-        CLEAR, REPLAN, DONE
+        ARROW, CLEAR, REPLAN, DONE
     }
 
     private Coords destination;
-    private int actor, frames, facing;
+    private int actor, frames, facing, turn;
     private boolean openedMap;
     private Entity unit;
     private Step step = Step.PRONE;
@@ -204,10 +204,12 @@ final class VulkanMovementCheck {
                     step = Step.TURN;
                 } else if (step == Step.TURN) {
                     if (openedMap && VulkanClientCheck.visibleButton(session, "minimap-canvas") != null) { break; }
-                    facing = (plan.facing() + 1) % 6;
+                    turn = 1;
+                    facing = (plan.facing() + turn) % 6;
                     Coords aim = destination.translated(facing);
                     if (VulkanClientCheck.hexPoint(session, aim, false) == null) {
-                        facing = (plan.facing() + 5) % 6;
+                        turn = 5;
+                        facing = (plan.facing() + turn) % 6;
                         aim = destination.translated(facing);
                     }
                     VulkanClientCheck.endDrag(session, VulkanClientCheck.beginDrag(session, destination, aim));
@@ -226,6 +228,21 @@ final class VulkanMovementCheck {
                         throw new AssertionError("Dragging the route end did not turn in place");
                     }
                 });
+                // The board's Move chip turns on the same way. A reversed turn could cancel the drag's.
+                facing = (facing + turn) % 6;
+                VulkanClientCheck.button(session, turn == 1 ? "move-confirm-turn-right" : "move-confirm-turn-left");
+                step = Step.ARROW;
+            }
+            case ARROW -> {
+                if (plan.facing() != facing) { break; }
+                VulkanUiCheck.onSwing(() -> {
+                    MovePath path = display.getPlannedMovement();
+                    if (path.getFinalFacing() != facing || !destination.equals(path.getFinalCoords())
+                          || !path.isMoveLegal()) {
+                        throw new AssertionError("The Move chip's turn arrow did not turn the route's end");
+                    }
+                });
+                System.out.println("Verified the board Move chip's turn arrow turning the planned route's end");
                 VulkanClientCheck.button(session, "dock-clear-route");
                 step = Step.CLEAR;
             }

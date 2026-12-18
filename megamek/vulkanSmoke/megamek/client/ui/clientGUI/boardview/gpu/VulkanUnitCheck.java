@@ -15,6 +15,7 @@ import java.util.UUID;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
+import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.equipment.EquipmentType;
@@ -100,6 +101,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             check.relight(units);
             check.placement(fixture, deployment, units, clean);
             check.replace(view, clean, after, playback);
+            check.markers(view, after, playback, fixture);
 
             board.eid(true);
             var thermal = check.frame(timeline, id, to, path.resolve(name + "-units-thermal.png"));
@@ -1042,6 +1044,74 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             throw new AssertionError("Restoring identified artwork changed a pixel, ID or depth");
         }
         System.out.println("Verified artwork replacement, expanded capacity and old shadow removal");
+    }
+
+    /** Coins stand over their hex above its unit, pick as their hex, follow a drag and leave nothing when removed. */
+    private void markers(VulkanBoardSession view, BoardScene scene, UnitPlayback playback, VulkanUnitFixture fixture) {
+        var unit = scene.units().stream().filter(u -> u.id() == fixture.id()).findFirst().orElseThrow();
+        var hex = unit.location().coords();
+        var open = fixture.movement().path().getFirst().coords();
+        var objective = BoardMarker.Kind.OBJECTIVE;
+        var flag = new GpuBots.Waypoint(1, List.of(unit.id()), unit.id(), "Lance", 0, "Hold", open, scene.boardId(),
+              null, false);
+        var s = scene;
+        var marked = new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(), s.plannedPath(),
+              s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
+              List.of(new BoardMarker(BoardMarker.Kind.COLLAPSE_WARNING, hex, s.tile(hex).elevation()),
+                    new BoardMarker(objective, open, s.tile(open).elevation(), objective.rgb(), "Lance Hold")),
+              s.tactical(), s.rangeLabels(), s.fieldOfView(), s.electronicWarfare(), s.designations(), s.starShells(),
+              s.ground());
+        var plain = copyFrame();
+        var roof = BoardGeometry.center(hex, 0);
+        roof.z = UnitBounds.world(view.units().posed(unit.id())).max.z;
+        roof.prj(camera.camera.combined);
+        if (!board.units(marked, playback)) {
+            view.replaceUnits(marked);
+            if (!board.units(marked, playback)) { throw new AssertionError("Marker coins did not fit"); }
+        }
+        var coins = copyFrame();
+        int w = target.width(), h = target.height(), size = w * h;
+        int occupied = VulkanScene.id(scene, hex), empty = VulkanScene.id(scene, open), above = 0, clicked = 0;
+        for (int p = 0; p < size; p++) {
+            int now = coins.getInt(4 * (size + p));
+            if (now == plain.getInt(4 * (size + p))) { continue; }
+            int x = p % w, y = p / w;
+            if (now == occupied && y + .5f < (1 - roof.y) * .5f * h) {
+                above++;
+                continue;
+            }
+            var pick = board.selection(x, y, w, h);
+            if (now != empty || !open.equals(pick.coords()) || pick.onTerrain() || pick.entityId() != Entity.NONE) {
+                throw new AssertionError("Coin pixel " + x + "," + y + " with ID " + now + " sank into its unit or"
+                      + " picked " + pick);
+            }
+            clicked++;
+        }
+        if (above < 64 || clicked < 64) { throw new AssertionError("Coin pixels " + above + " and " + clicked); }
+
+        // A dragged flag stands on the pointer's point, here beyond its hex, until it drops back into its hex.
+        var home = BoardGeometry.center(open, s.tile(open).elevation());
+        var point = home.cpy().lerp(BoardGeometry.center(hex, s.tile(open).elevation()), -.6f);
+        board.carry(flag, point);
+        var middle = GpuMarkers.center(point, GpuMarkers.markerSize(camera.camera, 1, false),
+              BoardGeometry.level() * GpuMarkers.CLEARANCE_LEVELS).prj(camera.camera.combined);
+        int cx = (int) ((1 + middle.x) * .5f * w), cy = (int) ((1 - middle.y) * .5f * h), carried = 0;
+        var dragged = copyFrame();
+        for (int y = cy - 2; y <= cy + 2; y++) {
+            for (int x = cx - 2; x <= cx + 2; x++) {
+                int at = 4 * (size + x + y * w);
+                if (dragged.getInt(at) == empty && coins.getInt(at) != empty) { carried++; }
+            }
+        }
+        board.carry(null, null);
+        if (carried == 0 || coins.mismatch(copyFrame()) >= 0) {
+            throw new AssertionError("The flag did not follow the drag or return to " + open + " when dropped");
+        }
+        if (!board.units(scene, playback) || plain.mismatch(copyFrame()) >= 0) {
+            throw new AssertionError("Removed coins left color, ID or depth changes");
+        }
+        System.out.printf("Verified %d coin pixels above their unit, %d picking their empty hex, a dragged flag"
+              + " and removal%n", above, clicked);
     }
 
     private void contactOnly(ByteBuffer clean, BoardScene scene, UnitPlayback playback) {

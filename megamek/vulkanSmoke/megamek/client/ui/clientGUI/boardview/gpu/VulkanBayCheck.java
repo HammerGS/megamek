@@ -13,6 +13,7 @@ import javax.swing.JPanel;
 
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.common.Player;
 import megamek.common.battleArmor.BattleArmor;
@@ -22,6 +23,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementMode;
+import megamek.common.units.EntityMovementType;
 import megamek.common.units.Tank;
 import org.megamek.render.vulkan.VulkanBuffer;
 
@@ -87,6 +89,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
                 if (mode != UnitDisplayMode.MEK_MEEPLES) {
                     VulkanLossCheck.verify(view, readback, camera, parked, tank,
                           path.resolve(name + "-death-" + mode.name() + ".png"));
+                    VulkanLossCheck.crewLoss(view, readback, parked, tank);
                 }
                 if (mode == UnitDisplayMode.ALL_MEEPLES) {
                     VulkanLossCheck.verify(view, readback, camera, parked, unit(scene),
@@ -233,6 +236,82 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
             if (!hit) { throw new AssertionError("No pickable rider pixels"); }
             if (hostile) { save(pixels, output); }
         }
+        carried(view, readback, tank, rider);
+    }
+
+    /** Suits ride along as their carrier turns and drives, and a swarm neither overlaps nor moves its riders. */
+    private void carried(VulkanBoardSession view, VulkanBuffer readback, BoardScene.Unit tank, BoardScene.Unit rider) {
+        var scene = parked.scene();
+        var idle = parked.withTimeline(List.of());
+        var at = tank.location();
+        var turned = tank.at(new BoardScene.Waypoint(at.coords(), at.elevation(), (at.facing() + 2) % 6));
+        var spot = unit(scene).location();
+        var there = new BoardScene.Waypoint(spot.coords(), spot.elevation(), at.facing());
+        var drive = new BoardScene.Movement(tank.id(), scene.boardId(), List.of(at, there),
+              EntityMovementType.MOVE_WALK, 0);
+        for (boolean hostile : List.of(false, true)) {
+            var bound = rider.withAttachment(new BoardScene.Attachment(tank.id(), hostile));
+            var on = idle.withScene(scene.withUnits(List.of(bound, tank)));
+            present(view, readback, new VulkanPlayback(), on, 0);
+            var rest = grip(view, tank.id());
+            present(view, readback, new VulkanPlayback(), idle.withScene(scene.withUnits(List.of(bound, turned))), 0);
+            var spun = grip(view, tank.id());
+            var timeline = new VulkanPlayback();
+            present(view, readback, timeline, on, 0);
+            var arrived = idle.withScene(scene.withUnits(List.of(bound.at(there), tank.at(there))));
+            present(view, readback, timeline, arrived.withTimeline(List.of(drive)), 0);
+            var motion = timeline.playback.motions.get(tank.id());
+            if (motion == null) { throw new AssertionError("The carrier did not drive"); }
+            present(view, readback, timeline, arrived, .5 * motion.remainingSeconds() / timeline.history.speed().rate);
+            if (!motion.isMoving()) { throw new AssertionError("The carrier was not on its way"); }
+            var driving = grip(view, tank.id());
+            for (var moved : List.of(spun, driving)) {
+                // Riding sways a model's hull slightly; a suit left behind drifts as far as its carrier went.
+                if (!(moved[1].dst(rest[1]) > 1 && moved[0].dst(rest[0]) < .05f * moved[1].dst(rest[1]))) {
+                    throw new AssertionError((hostile ? "Swarmers" : "Riders") + " lost their carrier: grip "
+                          + rest[0] + " -> " + moved[0] + " while moving " + moved[1].dst(rest[1]));
+                }
+            }
+        }
+
+        var friendly = rider.withAttachment(new BoardScene.Attachment(tank.id(), false));
+        present(view, readback, new VulkanPlayback(), idle.withScene(scene.withUnits(List.of(friendly, tank))), 0);
+        var alone = troopers(view.units().posed(squad));
+        var swarm = rider.withAttachment(new BoardScene.Attachment(tank.id(), true));
+        var other = new BoardScene.Unit(squad + 100, swarm.part(), swarm.name(), swarm.location(), swarm.image(),
+              false, swarm.annotations(), swarm.height(), swarm.airborne(), swarm.model(), swarm.outlineRgb(),
+              swarm.footprint(), swarm.attachment(), swarm.heat());
+        present(view, readback, new VulkanPlayback(),
+              idle.withScene(scene.withUnits(List.of(friendly, other, tank))), 0);
+        var riders = troopers(view.units().posed(squad));
+        var swarmers = troopers(view.units().posed(other.id()));
+        for (int i = 0; i < alone.size(); i++) {
+            if (!alone.get(i).getCenter(new Vector3()).epsilonEquals(riders.get(i).getCenter(new Vector3()), .01f)) {
+                throw new AssertionError("A swarm moved friendly rider " + i);
+            }
+        }
+        for (var suit : swarmers) {
+            for (var nearby : riders) {
+                if (suit.intersects(nearby)) { throw new AssertionError("Swarmer " + suit + " overlaps " + nearby); }
+            }
+        }
+        System.out.printf("Verified riders and swarmers on a turning and driving carrier, and a swarm beside %d"
+              + " unmoved riders%n", riders.size());
+    }
+
+    /** The squad's first suit in its carrier's frame, then in the world. */
+    private Vector3[] grip(VulkanBoardSession view, int carrier) {
+        var suit = view.units().posed(squad);
+        var hull = view.units().posed(carrier);
+        var world = suit.getNode(suit.visual().rigs().getFirst().container()).globalTransform.getTranslation(new Vector3())
+              .mul(suit.transform);
+        return new Vector3[] { world.cpy().mul(hull.transform.cpy().inv()), world };
+    }
+
+    /** Each suit's posed world bounds. */
+    private static List<BoundingBox> troopers(GpuUnitInstance squad) {
+        return squad.visual().rigs().stream()
+              .map(rig -> UnitBounds.subtree(squad.getNode(rig.container())).mul(squad.transform)).toList();
     }
 
     private static void verifyHalfway(Shown rest, Shown now, Vector2 way) {

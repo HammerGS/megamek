@@ -98,7 +98,7 @@ cache stores nothing once it is full. A damaged entry, or one the driver rejects
 deleted and compiles again; a driver without binary formats compiles at every launch.
 Opening a board window, and every 512 MB written, deletes entries unused for 30 days, then
 the least recently used beyond 2 GB. `-Dmegamek.gpu.programCacheDir=` keeps the entries
-elsewhere; the Gradle `test`, `gpuBoardSmoke`, `gpuBoardBenchmark` and `gpuBoardLargeMapTest`
+elsewhere; the Gradle `test` and `gpuBoardLargeMapTest`
 tasks use `build/gpu-program-cache`, so test runs never evict the player's entries.
 `-Dmegamek.gpu.programCache=false` compiles from source, for compiler timings. On Iris Xe the calibration board's 30 terrain programs compile in 168 s and
 load from the cache in 0.3 s; a warm load of the board takes 6–10 s, and its 44

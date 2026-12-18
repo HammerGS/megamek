@@ -916,58 +916,6 @@ tasks.register('gpuBoardLargeMapTest', Test) {
     systemProperty 'megamek.gpu.shaderWarmup', 'false'
 }
 
-// Explicit opt-in: requires an actual desktop OpenGL context, unlike the regular geometry/source tests.
-tasks.register('gpuBoardSmoke', Test) {
-    description = 'Renders the GPU battle view with shipped artwork and saves top/isometric screenshots'
-    group = 'verification'
-    dependsOn testClasses, stageDataFiles
-    testClassesDirs = sourceSets.test.output.classesDirs
-    classpath = sourceSets.test.runtimeClasspath
-    // The benchmarks print timings and assert only that GL reports no error; gpuBoardBenchmark runs them.
-    useJUnitPlatform {
-        includeTags 'on-demand'
-        excludeTags 'gpu-benchmark'
-    }
-    filter {
-        includeTestsMatching 'megamek.client.ui.clientGUI.boardview.gpu.*SmokeTest'
-        includeTestsMatching 'megamek.client.ui.gdx.*SmokeTest'
-    }
-    jvmArgs = mmJvmOptions
-    // Native frame timings must not include bytecode coverage overhead; regular tests supply coverage.
-    jacoco.enabled = false
-    systemProperty 'java.awt.headless', 'false'
-    systemProperty 'megamek.gpu.screenshots', layout.buildDirectory.dir('gpu-board-review').get().asFile.absolutePath
-    systemProperty 'megamek.gpu.programCacheDir', layout.buildDirectory.dir('gpu-program-cache').get().asFile.absolutePath
-    // Tests time and capture their own links: no shader warm-up process beside them (GpuShaderWarmup).
-    systemProperty 'megamek.gpu.shaderWarmup', 'false'
-    systemProperties System.properties.findAll { it.key.toString().startsWith('megamek.gpu.') }
-    outputs.upToDateWhen { false }
-}
-
-// Explicit opt-in: the GPU benchmarks among the smoke classes, which report timings (ground cover, forests, biome
-// zooms, board performance) rather than check what is drawn. Their knobs are the megamek.gpu.* system properties.
-tasks.register('gpuBoardBenchmark', Test) {
-    description = 'Runs the GPU board benchmarks, which print timing reports instead of checking the rendering'
-    group = 'verification'
-    dependsOn testClasses, stageDataFiles
-    testClassesDirs = sourceSets.test.output.classesDirs
-    classpath = sourceSets.test.runtimeClasspath
-    useJUnitPlatform { includeTags 'gpu-benchmark' }
-    filter {
-        includeTestsMatching 'megamek.client.ui.clientGUI.boardview.gpu.*SmokeTest'
-    }
-    jvmArgs = mmJvmOptions
-    jacoco.enabled = false
-    systemProperty 'java.awt.headless', 'false'
-    systemProperty 'megamek.gpu.screenshots', layout.buildDirectory.dir('gpu-board-review').get().asFile.absolutePath
-    systemProperty 'megamek.gpu.programCacheDir', layout.buildDirectory.dir('gpu-program-cache').get().asFile.absolutePath
-    // Tests time and capture their own links: no shader warm-up process beside them (GpuShaderWarmup).
-    systemProperty 'megamek.gpu.shaderWarmup', 'false'
-    systemProperties System.properties.findAll { it.key.toString().startsWith('megamek.gpu.') }
-    testLogging { showStandardStreams = true }
-    outputs.upToDateWhen { false }
-}
-
 // Explicit opt-in: times CPU terrain chunk preparation on a region of a real board and digests its output, so a
 // loading speed-up can be compared against the geometry and materials it must not change.
 tasks.register('gpuTerrainLoadBenchmark', Test) {

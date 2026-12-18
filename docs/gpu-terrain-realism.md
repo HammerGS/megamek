@@ -210,10 +210,9 @@ Budgets are acceptance rules, not claims of measured speedups:
   does not establish large-board memory safety.
 - A performance claim needs warm, repeated CPU/GPU frame times with percentiles,
   build/edit latency, heap/VRAM and per-pass submissions on a named adapter and
-  resolution. `GpuStageTimings` records asynchronous GPU timestamps; keep GL-call
-  counting and coverage out of timed samples, and measure loading, shader linking
-  and camera-refinement stalls separately. First-run build timing includes cache
-  and initialization effects. A 60 FPS target means 16.7 ms per complete frame.
+  resolution. Keep GL-call counting and coverage out of timed samples, and
+  measure loading, shader linking and camera-refinement stalls separately.
+  First-run build timing includes cache and initialization effects. A 60 FPS target means 16.7 ms per complete frame.
 - Keep programs within 16 samplers for portability.
 
 Shared geometry changes use `BoardSculptTest`, `BoardReliefTest`,

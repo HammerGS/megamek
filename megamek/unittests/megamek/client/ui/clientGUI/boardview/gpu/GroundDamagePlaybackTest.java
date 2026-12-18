@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -220,6 +221,122 @@ class GroundDamagePlaybackTest {
         effects.update(List.of(hit), null, Map.of());
         effects.groundImpacts(List.of(), marks::add);
         assertTrue(marks.isEmpty());
+    }
+
+    /**
+     * A scar paints only the mask tiles around it, with the same texels at the far end of a long board as near its
+     * start, and the tiles meeting under it hold the same samples where they overlap, so no seam cuts it. A contact
+     * above the ground, as on a prop, goes to the surface it struck and leaves the soil below unmarked.
+     */
+    @Test
+    void aScarPaintsOnlyItsOwnTilesAlikeAnywhereAndAContactAboveTheGroundNone() {
+        var small = new GpuGroundDamage();
+        var large = new GpuGroundDamage();
+        try {
+            BoardScene smallScene = flat(50, 50), longScene = flat(50, 700);
+            small.update(smallScene, 64);
+            large.update(longScene, 64);
+            assertEquals(0, large.tileCount(), "Untouched ground has no mask tiles");
+            assertEquals(small.tileWorldSize(), large.tileWorldSize(), "Board size never lowers texels per metre");
+            // Both points lie on the shared corner of four tiles, the second near the far end of the long board.
+            var near = new Vector3(BoardRelief.metres(320), -BoardRelief.metres(320), 0);
+            var far = new Vector3(near.x, -BoardRelief.metres(16_320), 0);
+            var mark = impact("ISAC20", null);
+            paint(small, smallScene, mark, near, "scar");
+            paint(large, longScene, mark, far, "scar");
+            var nearTiles = tiles(small);
+            var farTiles = tiles(large);
+            assertEquals(nearTiles.size(), farTiles.size());
+            assertTrue(farTiles.size() <= 9, "One scar touches only its own tiles: " + farTiles.keySet());
+            int rows = Math.round(-(far.y - near.y) / small.tileWorldSize()), changed = 0, texels = 0;
+            for (var entry : nearTiles.entrySet()) {
+                int[] a = entry.getValue();
+                int[] b = farTiles.get(List.of(entry.getKey().get(0), entry.getKey().get(1) + rows));
+                assertNotNull(b, "The far scar paints the same tiles");
+                for (int i = 0; i < a.length; i++, texels++) {
+                    for (int shift = 0; shift < 32; shift += 8) {
+                        if (Math.abs((a[i] >>> shift & 255) - (b[i] >>> shift & 255)) > 3) { changed++; break; }
+                    }
+                }
+            }
+            assertTrue(changed < texels / 100,
+                  "The far scar keeps the near one's detail: " + changed + " of " + texels);
+
+            int corner = Math.round(near.x / small.tileWorldSize()), size = GpuGroundDamage.TILE_SIZE;
+            int inner = GpuGroundDamage.TILE_INTERIOR, border = GpuGroundDamage.TILE_BORDER;
+            for (int dy = 0; dy < 2; dy++) {
+                int[] left = nearTiles.get(List.of(corner - 1, corner - 1 + dy));
+                int[] right = nearTiles.get(List.of(corner, corner - 1 + dy));
+                for (int y = 0; y < size; y++) {
+                    for (int x = inner; x < size; x++) {
+                        assertEquals(left[y * size + x], right[y * size + x - inner],
+                              "Tiles overlap with equal samples");
+                    }
+                }
+                int y = dy == 0 ? inner + border : border;
+                assertTrue((left[y * size + inner + border] >>> 24) > 100, "The scar covers the join");
+            }
+
+            int marks = small.marks();
+            var vertical = new ArrayList<GpuGroundDamage.Impact>();
+            var prop = new GpuGroundDamage.Impact(mark.attack(), "prop", near.cpy().add(-BoardRelief.metres(20), 0,
+                  BoardRelief.metres(5)), near.cpy().add(0, 0, BoardRelief.metres(2)), mark.effect(), mark.shot());
+            small.impact(smallScene, prop, GroundDamagePlaybackTest::level, vertical::add);
+            assertFalse(small.pending(), "A contact above the ground leaves the soil below unmarked");
+            assertEquals(marks, small.marks());
+            assertEquals(List.of(prop), vertical, "It goes to the surface it struck");
+        } finally {
+            small.dispose();
+            large.dispose();
+        }
+    }
+
+    private static void paint(GpuGroundDamage damage, BoardScene scene, GpuGroundDamage.Impact mark, Vector3 point,
+          String key) {
+        damage.impact(scene, new GpuGroundDamage.Impact(mark.attack(), key, point.cpy().add(-BoardRelief.metres(20), 0,
+              BoardRelief.metres(5)), point, mark.effect(), mark.shot()), GroundDamagePlaybackTest::level);
+        while (damage.pending()) { damage.paint(); }
+    }
+
+    /** The painted mask tiles by column and row, found through the directory as a renderer reads them. */
+    private static Map<List<Integer>, int[]> tiles(GpuGroundDamage damage) {
+        Map<Integer, int[]> layers = new java.util.HashMap<>();
+        damage.write(true, (layer, bytes) -> {
+            int[] texels = new int[bytes.remaining() / 4];
+            bytes.asIntBuffer().get(texels);
+            layers.put(layer, texels);
+        });
+        int page = GpuGroundDamage.TILE_SIZE * GpuGroundDamage.TILE_SIZE;
+        Map<List<Integer>, int[]> tiles = new java.util.HashMap<>();
+        for (int key = 0; key < damage.tileColumns() * damage.tileRows(); key++) {
+            int entry = layers.get(key / page)[key % page];
+            int layer = entry >>> 24 | (entry >>> 16 & 255) << 8;
+            if (layer != 0) {
+                tiles.put(List.of(key % damage.tileColumns(), key / damage.tileColumns()), layers.get(layer));
+            }
+        }
+        return tiles;
+    }
+
+    /** Level ground over a hex: six top faces round its centre. */
+    private static BoardTacticalGeometry.Surface level(Coords at) {
+        var faces = new ArrayList<BoardSurface.Face>();
+        for (int i = 0; i < 6; i++) {
+            faces.add(new BoardSurface.Face(BoardGeometry.center(at, 0), BoardGeometry.corner(at, 0, i),
+                  BoardGeometry.corner(at, 0, (i + 1) % 6), BoardSurface.Finish.TOP));
+        }
+        return new BoardTacticalGeometry.Surface(faces, List.of(), faces, List.of(), List.of(), List.of());
+    }
+
+    private static BoardScene flat(int width, int height) {
+        var tiles = new ArrayList<BoardScene.Tile>();
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++) {
+                tiles.add(BoardScenes.newTile(new Coords(x, y), 0, -1, false, 0, BoardScene.Surface.GRASS,
+                      List.of(), List.of()));
+            }
+        }
+        return new BoardScene(0, width, height, tiles, List.of(), List.of(), -1, "", List.of());
     }
 
     static GpuGroundDamage.Impact impact(String weapon, String ammo) {

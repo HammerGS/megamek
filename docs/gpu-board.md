@@ -514,8 +514,8 @@ feature. Classic, for low-end computers, is a build mode of the same chunk pipel
   background is white paper; a board with SPACE hexes prints the space sky behind them instead, one sky field across
   the whole print (`GpuAtmosphere.setPrintTile`; the stars keep their pixel size, so a large print shows them sparser
   than the screen does). Tiles get no lens vignette (it had darkened every tile's corners by about 6 %). The only size
-  limit is the JPEG's 65,500 pixels a side: 291 columns or 252 rows. `GpuBoardPrintSmokeTest` prints in Enhanced (preview and
-  editor) and in Classic, and a SPACE board in both.
+  limit is the JPEG's 65,500 pixels a side: 291 columns or 252 rows. `VulkanPrintCheck` (`checkPrint`) checks the
+  print's size, north up, white paper and corner hex numbers, and one space sky across a SPACE board's tiles.
 - **Vulkan printing.** The map and its offscreen print session share the Vulkan device, queue, pipeline cache
   and weather noise. The print keeps its own camera, lighting snapshot, command pool, fences, render targets,
   shadows and writable draw data. It prepares terrain at print resolution. Matching material images and the

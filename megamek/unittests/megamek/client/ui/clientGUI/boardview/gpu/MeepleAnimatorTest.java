@@ -1,0 +1,153 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.awt.image.BufferedImage;
+import java.util.List;
+import java.util.Map;
+
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.GdxNativesLoader;
+import megamek.common.ResolvedAttack;
+import megamek.common.board.Coords;
+import megamek.common.game.Game;
+import megamek.common.rules.core.CoreRulesManager;
+import megamek.common.rules.totalwarfare.TWRulesManager;
+import megamek.common.units.BipedMek;
+import megamek.common.units.FallSide;
+import megamek.common.units.ProneCause;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** A token's posture as both board views draw it: the shared placement of meeples. */
+class MeepleAnimatorTest {
+    private static final Coords HEX = new Coords(4, 4);
+    private static final Vector3 UP = new Vector3(Vector3.Y);
+
+    private final GpuUnitModel token = GpuUnitModel.meeple(new BoardScene.Pixels(
+          new BufferedImage(32, 48, BufferedImage.TYPE_INT_RGB)), null);
+    private final GpuUnitInstance instance = new GpuUnitInstance(token);
+    private final BoardScene.Unit atlas = atlas(1, new BoardScene.Waypoint(HEX, 0, 0));
+
+    @BeforeAll
+    static void loadMathNatives() {
+        GdxNativesLoader.load();
+    }
+
+    @AfterEach
+    void dispose() {
+        token.dispose();
+    }
+
+    /**
+     * Total Warfare turns a fallen unit's facing to where it fell, so the token's top points along it; Core keeps the
+     * facing and the top comes down on the side the unit fell on. Overhead, either stands readable along its facing.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void aFallenTokenTipsOntoTheSideItFellOnWithoutSquashing(boolean totalWarfare) {
+        var rules = Game.rulesManager;
+        try {
+            Game.rulesManager = totalWarfare ? new TWRulesManager() : new CoreRulesManager();
+            var ground = BoardGeometry.center(HEX, 0);
+            place(atlas, ground, 0, false);
+            float standing = UnitBounds.world(instance).getDepth(), volume = instance.transform.det();
+            for (var side : FallSide.values()) {
+                float fell = totalWarfare ? 0 : switch (side) {
+                    case FRONT -> 0;
+                    case RIGHT -> 90;
+                    case REAR -> 180;
+                    case LEFT -> -90;
+                };
+                for (int facing = 0; facing < 6; facing++) {
+                    var down = atlas.at(new BoardScene.Waypoint(HEX, 0, facing, ProneCause.FORCED).withFallSide(side));
+                    place(down, ground, facing * 60, false);
+                    String fall = side + " at facing " + facing;
+                    assertEquals(volume, instance.transform.det(), .001f, "A fall turns the token without squashing it");
+                    assertEquals(1, new Vector3(Vector3.Z).rot(instance.transform).nor()
+                          .dot(new Vector3(Vector3.Y).rotate(Vector3.Z, -facing * 60 - fell)), .001f, fall);
+                    assertEquals(ground.z + .5f, UnitBounds.world(instance).min.z, .001f, "It lies on its support");
+                    var lying = instance.transform.cpy();
+                    place(down, ground, facing * 60, true);
+                    assertEquals(1, new Vector3(Vector3.Z).rot(instance.transform).nor().z, .001f, fall);
+                    assertEquals(1, new Vector3(Vector3.Y).rot(instance.transform).nor()
+                          .dot(new Vector3(Vector3.Y).rotate(Vector3.Z, -facing * 60)), .001f, fall);
+                    assertEquals(standing / 2, UnitBounds.world(instance).getDepth(), .001f, fall);
+                    place(down, ground, facing * 60, false);
+                    assertArrayEquals(lying.val, instance.transform.val, .001f, "Leaving the top view restores the fall");
+                }
+            }
+        } finally {
+            Game.rulesManager = rules;
+        }
+    }
+
+    /** A voluntarily prone or hull-down token kneels at half height; any token rests on its hex's support plane. */
+    @Test
+    void proneAndHullDownTokensKneelUprightOnTheirSupport() {
+        place(atlas, BoardGeometry.center(HEX, 0), 0, false);
+        float standing = UnitBounds.world(instance).getDepth();
+        for (float elevation : new float[] { 0, 2, 5 }) {
+            var plane = BoardGeometry.center(HEX, elevation);
+            for (var cause : List.of(ProneCause.NONE, ProneCause.VOLUNTARY, ProneCause.FORCED)) {
+                place(atlas.at(new BoardScene.Waypoint(HEX, elevation, 0, cause)), plane, 0, false);
+                assertEquals(plane.z + .5f, UnitBounds.world(instance).min.z, .001f, cause + " at " + elevation);
+                if (cause == ProneCause.FORCED) { continue; }
+                assertEquals(1, new Vector3(Vector3.Z).rot(instance.transform).nor().z, .001f);
+                assertEquals(cause == ProneCause.NONE ? standing : standing / 2, UnitBounds.world(instance).getDepth(),
+                      .001f, cause.name());
+            }
+            place(atlas.at(new BoardScene.Waypoint(HEX, elevation, 0, ProneCause.VOLUNTARY)), plane, 0, false);
+            var kneeling = instance.transform.cpy();
+            place(atlas.at(new BoardScene.Waypoint(HEX, elevation, 0).withHullDown(true)), plane, 0, false);
+            assertArrayEquals(kneeling.val, instance.transform.val, .001f, "Hull-down shares the prone pose");
+        }
+    }
+
+    /** A standing token closes in for a punch and comes back; a prone one neither approaches nor swings. */
+    @Test
+    void onlyAStandingTokenClosesInForAPhysicalAttack() {
+        var victim = atlas(2, new BoardScene.Waypoint(HEX.translated(0, 2), 0, 3));
+        var target = new GpuUnitInstance(token);
+        MeepleAnimator.place(token, target.pose(), victim, UnitMotion.Sample.STILL, UP,
+              BoardGeometry.center(victim.location().coords(), 0), 180);
+        Map<String, ModelInstance> instances = Map.of("1:-1", instance, "2:-1", target);
+        var ground = BoardGeometry.center(HEX, 0);
+        var prone = atlas.at(atlas.location().withProneCause(ProneCause.VOLUNTARY));
+        for (var attacker : List.of(atlas, prone)) {
+            var punch = new UnitAttack(UnitPlaybackFixture.attack(attacker, victim, ResolvedAttack.Kind.PUNCH, true));
+            for (float seconds : new float[] { 0, punch.approachSeconds * .5f, punch.contactSeconds, punch.duration }) {
+                punch.seconds = seconds;
+                place(attacker, ground, 0, false);
+                var rest = instance.transform.cpy();
+                MeepleAnimator.attacks(attacker, instance.pose(), List.of(punch),
+                      unit -> GpuUnitInstance.pose(instances, unit), false);
+                float moved = instance.transform.getTranslation(new Vector3()).dst(rest.getTranslation(new Vector3()));
+                if (attacker == atlas && seconds > 0 && seconds < punch.duration) {
+                    assertTrue(moved > .1f, "A standing token moves in at " + seconds);
+                } else {
+                    assertArrayEquals(rest.val, instance.transform.val, .002f, "Rest or prone at " + seconds);
+                }
+            }
+        }
+    }
+
+    private void place(BoardScene.Unit unit, Vector3 ground, float facing, boolean topView) {
+        MeepleAnimator.place(token, instance.pose(), unit, UnitMotion.Sample.STILL, UP, ground, facing, null, topView);
+    }
+
+    private static BoardScene.Unit atlas(int id, BoardScene.Waypoint at) {
+        var mek = new BipedMek();
+        mek.setWeight(100);
+        var model = new BoardScene.UnitModel("units/modular/meks/atlas.json", null, "atlas", 1, 0,
+              BoardScene.LocationDamage.NONE, UnitModelState.capture(mek));
+        return new BoardScene.Unit(id, -1, "Atlas", at, null, false, null, 2, false, model, 0);
+    }
+}

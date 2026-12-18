@@ -18,6 +18,7 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.NuclearDetonation;
 import megamek.common.ResolvedAttack;
+import megamek.common.units.ProneCause;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -79,8 +80,10 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             camera.setTactical(false, scene);
             check.switches(models, tokens);
             check.sizes(scene, mover, models);
+            check.growth(mover, models);
             check.flash(models, mover.location());
             check.upperBody(scene, mover);
+            check.postures(scene, mover, models);
             check.rebuild(scene, mover, models);
             check.closeup(fixture, path.resolve(name + "-units-models-close.png"));
             VulkanDamageCheck.verify(view, readback, fixture, camera, path, name);
@@ -210,6 +213,54 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         if (models.mismatch(draw()) >= 0) { throw new AssertionError("Size reset changed the held frame"); }
     }
 
+    /** Zoomed out past the threshold a unit grows about its feet, and the pixels it grew into pick it. */
+    private void growth(BoardScene.Unit mover, ByteBuffer models) {
+        var units = view.units();
+        var scene = view.board().scene();
+        int id = scene.tiles().size() + 1 + scene.units().indexOf(mover);
+        int w = view.target().width(), h = view.target().height(), size = w * h;
+        boolean enabled = UnitScreenScale.enabled;
+        float zoom = camera.camera.zoom;
+        try {
+            if (camera.unitGrowth() != 1) { throw new AssertionError("Units already grow at the check's zoom"); }
+            camera.camera.zoom = 1.5f * BoardGeometry.width() / (UnitScreenScale.threshold * camera.displayScale());
+            camera.update();
+            float growth = camera.unitGrowth();
+            var grown = copy();
+            var large = UnitBounds.world(units.posed(mover.id()));
+            UnitScreenScale.enabled = false;
+            var plain = copy();
+            var own = UnitBounds.world(units.posed(mover.id()));
+            if (Math.abs(growth - 1.5f) > .001f
+                  || Math.abs(large.getWidth() - own.getWidth() * growth) > .001f * large.getWidth()
+                  || Math.abs(large.getDepth() - own.getDepth() * growth) > .001f * large.getDepth()
+                  || Math.abs(large.min.z - own.min.z) > .01f) {
+                throw new AssertionError("Growth " + growth + " did not scale the unit about its feet: " + own
+                      + " -> " + large);
+            }
+            int sample = -1;
+            for (int p = w; p < size - w && sample < 0; p++) {
+                int at = 4 * (size + p);
+                if (p % w > 0 && p % w < w - 1 && plain.getInt(at) != id && interior(grown, at, w, id)) { sample = p; }
+            }
+            int x = sample % w, y = sample / w;
+            if (sample < 0 || mover.equals(view.board().pickUnit(x, y, w, h))) {
+                throw new AssertionError("No grown pixel outside the unit at its own size");
+            }
+            UnitScreenScale.enabled = enabled;
+            draw();
+            if (!mover.equals(view.board().pickUnit(x, y, w, h))) {
+                throw new AssertionError("The grown unit missed the pick at " + x + "," + y);
+            }
+            System.out.printf("Verified %.2fx growth about the feet and a pick on the grown unit%n", growth);
+        } finally {
+            UnitScreenScale.enabled = enabled;
+            camera.camera.zoom = zoom;
+            camera.update();
+        }
+        if (models.mismatch(draw()) >= 0) { throw new AssertionError("Zooming back changed the held frame"); }
+    }
+
     private void resized(BoardScene.Unit unit, BoundingBox before, float width, float height) {
         var frame = draw();
         var units = view.units();
@@ -318,6 +369,35 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             units.advance(0, false, null);
         }
         System.out.println("Verified eased torso twist and arm flip on the posed Atlas");
+    }
+
+    /** A Mek published prone or hull-down lies or kneels from its first frame and still takes its picks. */
+    private void postures(BoardScene scene, BoardScene.Unit unit, ByteBuffer models) {
+        var units = view.units();
+        draw();
+        float standing = UnitBounds.world(units.posed(unit.id())).getDepth();
+        var at = unit.location();
+        var playback = new UnitPlayback();
+        var heights = new ArrayList<Float>();
+        try {
+            for (var pose : List.of(at.withProneCause(ProneCause.FORCED), at.withHullDown(true))) {
+                var roster = new ArrayList<>(scene.units());
+                roster.set(roster.indexOf(unit), unit.at(pose));
+                if (!view.board().units(scene.withUnits(roster), playback)) { throw new AssertionError("Lost the rig"); }
+                var frame = draw();
+                float height = UnitBounds.world(units.posed(unit.id())).getDepth();
+                if (height > (pose.proneCause() == ProneCause.FORCED ? .85f : .9f) * standing) {
+                    throw new AssertionError(pose + " stood " + height + " of " + standing);
+                }
+                heights.add(100 * height / standing);
+                sample(frame, unit.id(), BoardGeometry.center(at.coords(), at.elevation()));
+            }
+        } finally {
+            if (!view.board().units(scene, playback)) { throw new AssertionError("Lost the standing rig"); }
+        }
+        if (models.mismatch(draw()) >= 0) { throw new AssertionError("Standing up changed the held frame"); }
+        System.out.printf("Verified a prone Atlas lying at %.0f%% and a hull-down one kneeling at %.0f%% of its height"
+              + " from their first frame%n", heights.get(0), heights.get(1));
     }
 
     private static void checkAngle(Quaternion before, Quaternion current, float wanted) {

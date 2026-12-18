@@ -758,7 +758,7 @@ below).
 
 The `boardview.gpu` unit tests fail the same 46 tests before and after at that commit;
 none are introduced by this work. The earlier live run that ended in an
-`OutOfMemoryError` had copied `gpuBoardSmoke.jvmArgs` into an ad-hoc task, which drops
+`OutOfMemoryError` had copied another test task's `jvmArgs` into an ad-hoc task, which drops
 the `-Xmx4096m` and leaves Gradle's 512 MB test-worker default; set `maxHeapSize`
 explicitly in any such task.
 
@@ -1609,18 +1609,6 @@ per-instance colours in the editor, packed prop pages with CPU recolouring in th
 and the previews (b9-decisions D9, KEEP IN SYNC comments on both sides;
 a native comparison held them to 1/255 per pixel but for at most 8 edge pixels
 per capture). Batch 13 replaced the two strategies with the editor's (below).
-
-The Valencia measurement prints Valencia's read, its sheet
-load (read and convert) and the editor's open, the Board packet and savegame XML sizes
-as read and converted, and for the game view (`GpuBoardSource` through
-`GpuBoardFixture`, which also places one Atlas) and the editor view
-(`BoardEditorSession.open` and `GpuMapSource`) the settle time, the median and p90 of
-60 frames with `glFinish`, and the draws and GL calls per render stage, at the overview
-and at the close view of the densest hex. It fails when the editor's opaque draws
-exceeded the game view's plus 150 (retired in batch 13, when both views began to draw
-placed objects alike). Captures:
-`legacy-import-valencia-{game,editor}-{overview,close}.png`. Not run in the step that
-wrote it; the batch-9 verification times it.
 
 Measured in batch 9's conversion gate (a headless JVM, no rendering): converting
 Valencia took 378–419 ms in a fresh JVM (class loading and the first parse of the

@@ -23,6 +23,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.metadata.IIOMetadataNode;
 import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
@@ -30,7 +31,14 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.TestBatch;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -106,6 +114,33 @@ class GpuMapSourceTest {
                 assertEquals(BoardWall.Family.HARDENED, BoardWall.family(source.takeFrame().scene().tile(at)));
                 source.editorCommand(new Command(Action.REDO), generation);
                 assertEquals(BoardWall.Family.LIGHT, BoardWall.family(source.takeFrame().scene().tile(at)));
+            }
+            return null;
+        });
+    }
+
+    /** Input from a frame taken before Open replaced the document reaches the new one neither as pick nor as edit. */
+    @Test
+    void oldRenderInputCannotEditAReplacementDocument() throws Exception {
+        onEdt(() -> {
+            var editor = new BoardEditorSession();
+            editor.open(Board.createEmptyBoard(5, 5), null);
+            Coords picked = new Coords(2, 2), stale = new Coords(3, 3);
+            try (var source = new GpuMapSource(editor.game(), null, editor)) {
+                long old = source.takeFrame().boardGeneration();
+                editor.open(Board.createEmptyBoard(5, 5), null);
+                long current = source.takeFrame().boardGeneration();
+                assertNotEquals(old, current);
+                source.editorPointer(picked, 0, 0, false, current);
+                source.endEditorStroke();
+                source.editorCommand(new Command(Action.ELEVATION, "2"), old);
+                assertEquals(0, editor.board().getHex(picked).getLevel(),
+                      "Old render input cannot edit a replacement document");
+                source.editorPointer(stale, 0, 0, false, old);
+                source.endEditorStroke();
+                source.editorCommand(new Command(Action.ELEVATION, "2"), current);
+                assertEquals(2, editor.board().getHex(picked).getLevel(), "Nor pick in it");
+                assertEquals(0, editor.board().getHex(stale).getLevel());
             }
             return null;
         });
@@ -681,6 +716,82 @@ class GpuMapSourceTest {
             assertEquals(listeners, game.getGameListeners());
             return null;
         });
+    }
+
+    /**
+     * The map preview's ruler card: the hex menu's Line of Sight measures from its hex, a target in light woods shows
+     * the woods' modifier, and the card's lock, height field and Flip change the ruler; a target raised above the woods
+     * loses the modifier.
+     */
+    @Test
+    void theRulerCardLocksSetsHeightsFlipsAndShowsTheTargetsModifier() throws Exception {
+        GdxNativesLoader.load();
+        Coords woods = new Coords(3, 3), from = new Coords(5, 3);
+        GpuMapSource source = onEdt(() -> {
+            Game game = new Game();
+            Board board = Board.createEmptyBoard(9, 9);
+            board.setHex(woods, new Hex(0, "woods:1;foliage_elev:2", "", woods));
+            game.setBoard(board);
+            return new GpuMapSource(game, null, null);
+        });
+        try {
+            GpuHudTestStage.run(harness -> {
+                var camera = new BoardCamera();
+                camera.resize(harness.width(), harness.height());
+                var hud = new GpuMapHud(source, harness.theme.skin, new TestBatch(harness.host), camera,
+                      new GpuBoardTuning(harness.theme.skin, source, camera, true),
+                      new GpuPlaybackHistory(new UnitPlayback()), () -> null);
+                try {
+                    hud.resize(harness.width(), harness.height(), 1);
+                    show(hud, source);
+                    hud.boardMenu(from, Float.NaN, harness.width() / 2, harness.height() / 2);
+                    show(hud, source);
+                    click(hud, source, "map-line-of-sight");
+                    assertEquals(InputEvent.ALT_DOWN_MASK, source.takeFrame().panels().los().pending());
+                    assertEquals(from, source.takeFrame().panels().los().start().coords());
+                    source.measure(woods, 0, Float.NaN);
+                    show(hud, source);
+                    Label modifiers = hud.stage().getRoot().findActor("los-modifiers");
+                    assertTrue(UiTestStage.shown(modifiers));
+                    assertEquals("+1 · target in light woods", modifiers.getText().toString());
+
+                    click(hud, source, "los-start-lock");
+                    assertTrue(source.takeFrame().panels().los().start().locked());
+                    TextField height = hud.stage().getRoot().findActor("los-end-height-field");
+                    hud.stage().setKeyboardFocus(height);
+                    height.setText("3");
+                    hud.stage().keyDown(Keys.ENTER);
+                    show(hud, source);
+                    assertEquals(3, source.takeFrame().panels().los().end().height());
+                    assertFalse(UiTestStage.shown(modifiers), "A target above the woods loses their modifier");
+                    click(hud, source, "los-flip");
+                    var flipped = source.takeFrame().panels().los();
+                    assertEquals(List.of(woods, 3, false), List.of(flipped.start().coords(), flipped.start().height(),
+                          flipped.start().locked()), "Flip takes height and lock with their endpoint");
+                    assertEquals(List.of(from, true), List.of(flipped.end().coords(), flipped.end().locked()));
+                } finally {
+                    hud.dispose();
+                }
+            });
+        } finally {
+            onEdt(() -> { source.close(); return null; });
+        }
+    }
+
+    /** The source applies what was sent to it, and the HUD shows the frame. */
+    private static void show(GpuMapHud hud, GpuMapSource source) throws Exception {
+        SwingUtilities.invokeAndWait(source::refresh);
+        for (int pass = 0; pass < 2; pass++) {
+            hud.update(source.takeFrame(), GpuHud.HudView.EMPTY, null, source.uiPreferences());
+            hud.draw();
+        }
+    }
+
+    private static void click(GpuMapHud hud, GpuMapSource source, String name) throws Exception {
+        Actor actor = hud.stage().getRoot().findActor(name);
+        assertTrue(UiTestStage.shown(actor), name + " shows");
+        UiTestStage.click(hud.stage(), actor, Buttons.LEFT);
+        show(hud, source);
     }
 
     private static <T> T onEdt(Callable<T> action) throws Exception {

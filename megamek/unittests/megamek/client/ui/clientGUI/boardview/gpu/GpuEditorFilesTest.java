@@ -4,8 +4,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mockStatic;
 
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
@@ -200,6 +203,54 @@ class GpuEditorFilesTest {
             assertEquals(12, editor.board().getWidth());
             assertEquals(14, editor.board().getHeight());
             assertFalse(editor.dirty());
+        });
+    }
+
+    /**
+     * Save asks where for a document that has no file and then writes that file without asking; Save As always asks,
+     * starting from the current file, and cancelling it keeps the document's file. Ctrl+S saves the current file.
+     */
+    @Test void saveNamesANewDocumentOnceAndSaveAsAndCtrlSFollowTheCurrentFile() throws Exception {
+        edt(() -> {
+            try (var recent = mockStatic(RecentBoardList.class)) {
+                var editor = new BoardEditorSession();
+                editor.board().addTag("first save");
+                try (var source = new GpuMapSource(editor.game(), null, editor)) {
+                    long generation = source.takeFrame().boardGeneration();
+                    source.editorCommand(new Command(Action.SAVE), generation);
+                    assertEquals(UiFileDialog.Mode.SAVE, source.editorFilePrompt().file().mode());
+                    Path saved = directory.resolve("first.board2");
+                    source.answerEditorFile(source.editorFilePrompt(), saved, -1);
+                    assertEquals(saved, editor.path());
+                    assertFalse(editor.dirty());
+                    assertTrue(BoardFile.read(saved).getTags().contains("first save"));
+
+                    editor.board().addTag("saved again");
+                    source.editorCommand(new Command(Action.SAVE), generation);
+                    assertNull(source.editorFilePrompt(), "A document with a file saves without a picker");
+                    assertFalse(editor.dirty());
+                    assertTrue(BoardFile.read(saved).getTags().contains("saved again"));
+
+                    source.editorCommand(new Command(Action.SAVE_AS), generation);
+                    var saveAs = source.editorFilePrompt().file();
+                    assertEquals(List.of(UiFileDialog.Mode.SAVE, directory.toAbsolutePath(), "first.board2"),
+                          List.of(saveAs.mode(), saveAs.directory(), saveAs.fileName()), "Save As starts at the file");
+                    source.answerEditorFile(source.editorFilePrompt(), null, -1);
+                    assertNull(source.editorFilePrompt());
+                    assertEquals(saved, editor.path(), "Cancel keeps the document's file");
+                    source.editorCommand(new Command(Action.SAVE_AS), generation);
+                    Path copy = directory.resolve("copy.board2");
+                    source.answerEditorFile(source.editorFilePrompt(), copy, -1);
+                    assertEquals(copy, editor.path());
+
+                    editor.board().addTag("keyboard save");
+                    source.key(KeyEvent.VK_S, true, InputEvent.CTRL_DOWN_MASK);
+                    assertNull(source.editorFilePrompt());
+                    assertFalse(editor.dirty());
+                    assertTrue(BoardFile.read(copy).getTags().contains("keyboard save"));
+                    assertFalse(BoardFile.read(saved).getTags().contains("keyboard save"));
+                }
+            }
         });
     }
 
