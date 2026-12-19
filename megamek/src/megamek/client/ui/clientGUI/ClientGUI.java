@@ -106,6 +106,7 @@ import megamek.client.ui.clientGUI.boardview.spriteHandler.*;
 import megamek.client.ui.clientGUI.unitDisplay.IHasUnitDisplay;
 import megamek.client.ui.clientGUI.unitDisplay.UnitDisplayState;
 import megamek.client.ui.dialogs.*;
+import megamek.client.ui.dialogs.PlayerLeftPrompts;
 import megamek.client.ui.dialogs.ServerAdminDialog;
 import megamek.client.ui.dialogs.buttonDialogs.CommonSettingsDialog;
 import megamek.client.ui.dialogs.buttonDialogs.EditBotsDialog;
@@ -368,6 +369,8 @@ public class ClientGUI extends AbstractClientGUI
     private final Client client;
     /** What each phase showed, for the summary GIF the player may ask for at the end of the game. */
     private final GameSummary gameSummary = new GameSummary();
+    /** Shows the Game Master's or admin's prompts about players who left; set up in {@link #initialize()}. */
+    private PlayerLeftPrompts playerLeftPrompts;
     /** Shared by the deployment and movement displays, which are rebuilt every phase. */
     private final AutomaticEjectionWarning automaticEjectionWarning = new AutomaticEjectionWarning(this);
 
@@ -918,6 +921,8 @@ public class ClientGUI extends AbstractClientGUI
         super.initialize();
         try {
             client.getGame().addGameListener(gameListener);
+            playerLeftPrompts = new PlayerLeftPrompts(frame, client);
+            client.addPlayerLeftListener(playerLeftPrompts);
 
             panTop = new JPanel(new BorderLayout());
 
@@ -1630,6 +1635,11 @@ public class ClientGUI extends AbstractClientGUI
 
     /** Tells every display, dialog and the client to let go, before the frame closes. */
     private void releaseForDeath() {
+        if (playerLeftPrompts != null) {
+            client.removePlayerLeftListener(playerLeftPrompts);
+            playerLeftPrompts.closeAll();
+        }
+
         // Tell all the displays to remove themselves as listeners.
         GpuBoardWindow.closeFor(this);
         GpuLobbyWindow.closeFor(this);

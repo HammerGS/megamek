@@ -431,7 +431,29 @@ public enum PacketCommand {
      * A Client to Server packet answering {@link #ADMIN_PASSWORD_CHANGE_CHALLENGE}: the new master password key sealed
      * with a key made from the current one (Base64). Neither password is sent.
      */
-    ADMIN_PASSWORD_CHANGE;
+    ADMIN_PASSWORD_CHANGE,
+    /**
+     * A Client to Server packet from the Game Master or the server admin asking to be asked again what happens to a
+     * player who left mid-game: the player's id. The server answers with {@link #PLAYER_LEFT_PROMPT}.
+     */
+    PLAYER_LEFT_PROMPT_REQUEST,
+    /**
+     * A Server to Client packet asking the Game Master, or the server admin when there is none, what happens to the
+     * force of a player who left mid-game: the player's id, the ids of the teammates who can take the force
+     * ({@code int[]}) and the names of the bot behaviors this server knows ({@code String[]}).
+     */
+    PLAYER_LEFT_PROMPT,
+    /**
+     * A Client to Server packet answering {@link #PLAYER_LEFT_PROMPT}: the player's id, the choice (the name of a
+     * {@link PlayerLeftChoice}), the teammate's id (or {@link megamek.common.Player#PLAYER_NONE}), the bot type and the
+     * bot behavior name (both empty when no bot was chosen).
+     */
+    PLAYER_LEFT_DECISION,
+    /**
+     * A Server to Client packet saying the question about a player who left is settled, because a choice was made or
+     * the player came back: the player's id. Clients close any open prompt for that player.
+     */
+    PLAYER_LEFT_CLOSED;
     //endregion Enum Declarations
 
     //region Boolean Comparison Methods
