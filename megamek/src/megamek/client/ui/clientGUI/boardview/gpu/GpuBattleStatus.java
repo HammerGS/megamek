@@ -206,7 +206,7 @@ final class GpuBattleStatus {
           int boardId, BoardScene.Pixels icon, List<UnitStatusWords.StatusWord> statusWords, int weightClassIndex,
           int declaredAttacks, int ownerId, List<UnitStatusWords.StatusWord> statusTiles, String label, Marks marks,
           int twist, int moveRgb, boolean tmmShown, int walkOnZone, int walkOnRound, Wait deployWait, boolean turns,
-          boolean stranded, List<GpuUnitConditions.Condition> conditions) {
+          boolean stranded, List<GpuUnitConditions.Condition> conditions, boolean dfaPending) {
         UnitStatus {
             destroyedLocations = List.copyOf(destroyedLocations);
             statusWords = List.copyOf(statusWords);
@@ -229,7 +229,7 @@ final class GpuBattleStatus {
                   facing, tmm, canActNow, pending, done, destroyed, damageLevel, destroyedLocations, heatEffects,
                   position, boardId, icon, statusWords, weightClassIndex, declaredAttacks, ownerId, statusTiles,
                   label, marks, twist, moveRgb, tmmShown, walkOnZone, walkOnRound, deployWait, turns, stranded,
-                  List.of());
+                  List.of(), false);
         }
 
         /** A unit whose facing means something, as the HUD tests build it. */
@@ -280,7 +280,7 @@ final class GpuBattleStatus {
                   now.mpUsed, now.hexesMoved, now.facing, now.tmm, canActNow, now.pending, now.done, destroyed,
                   damageLevel, destroyedLocations, heatEffects, now.position, now.boardId, icon, statusWords,
                   weightClassIndex, declaredAttacks, ownerId, statusTiles, label, marks, now.twist, now.moveRgb,
-                  now.tmmShown, walkOnZone, walkOnRound, deployWait, turns, stranded, conditions);
+                  now.tmmShown, walkOnZone, walkOnRound, deployWait, turns, stranded, conditions, now.dfaPending);
         }
 
         /** A unit without a twist, movement colour or shown modifier, as the HUD tests that do not draw bases build it. */
@@ -766,7 +766,9 @@ final class GpuBattleStatus {
               GUIPreferences.getInstance().getColorForMovement(entity.moved).getRGB(),
               UnitAnnotations.tmmShown(entity, game.getPhase()),
               walkOnZone(entity), Math.max(Math.max(1, entity.getDeployRound()), game.getRoundCount()), wait,
-              GpuMovePlan.facingMatters(entity), stranded, conditions);
+              GpuMovePlan.facingMatters(entity), stranded, conditions,
+              entity.moved == EntityMovementType.MOVE_JUMP && game.getPhase().isDuringOrAfter(GamePhase.MOVEMENT)
+                    && game.getPhase().isBefore(GamePhase.PHYSICAL_REPORT) && entity.isMakingDfa());
     }
 
     /**

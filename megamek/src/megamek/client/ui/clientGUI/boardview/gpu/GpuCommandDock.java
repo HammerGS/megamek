@@ -93,7 +93,7 @@ final class GpuCommandDock implements GpuHud.Component {
      * unit's action slots (GpuGroundRow).
      */
     private record Shape(Variant variant, List<String> buttons, boolean more, boolean primary, boolean secondary,
-          boolean stop, boolean legend, boolean steps, boolean back, boolean context,
+          boolean stop, boolean legend, boolean attack, boolean steps, boolean back, boolean context,
           boolean heights, boolean jump, boolean elevation, boolean run, List<String> forms, List<String> setup,
           List<List<String>> travel, List<String> flightActions, boolean spheroid, List<String> transport,
           List<String> groundActions) { }
@@ -316,6 +316,11 @@ final class GpuCommandDock implements GpuHud.Component {
      * the Mek can't stand. Hidden while there is nothing to say.
      */
     private final Table standNote = new Table();
+    private final Table attackSummary = new Table();
+    private final Label attackOdds;
+    private final Label attackDamage;
+    private final Label attackRisk;
+    private final Cell<Actor> attackCell;
     private final UiKit.Icon standNoteIcon;
     private final Label standNoteText;
     private final Cell<Actor> standNoteCell;
@@ -605,6 +610,15 @@ final class GpuCommandDock implements GpuHud.Component {
         standChoice.add(ui.label(text("GpuBoard.hud.stand.choice"), "hud-small", 11, UiTheme.MUTED)).padRight(6);
         standChoice.add(standNormal);
         standChoice.add(standCareful).padLeft(SEGMENT);
+        attackOdds = ui.label("", "hud-button", 12, Color.WHITE);
+        attackDamage = ui.label("", "hud-medium", 12, UiTheme.TEXT);
+        attackDamage.setAlignment(Align.right);
+        attackDamage.setWrap(true);
+        attackRisk = ui.label("", "hud-small", 11.5f, UiTheme.AMBER);
+        attackRisk.setWrap(true);
+        attackSummary.add(attackOdds).left().padRight(10);
+        attackSummary.add(attackDamage).growX().minWidth(0).row();
+        attackSummary.add(attackRisk).colspan(2).growX().minWidth(0).padTop(4);
         standNoteIcon = ui.icon("info", 13, UiTheme.MUTED);
         standNoteText = ui.label("", "hud-small", 11.5f, UiTheme.ACCENT);
         standNoteText.setName("dock-stand-note");
@@ -865,6 +879,8 @@ final class GpuCommandDock implements GpuHud.Component {
         root.row();
         groundActionsCell = root.add((Actor) null).growX();
         root.row();
+        attackCell = root.add((Actor) null).growX();
+        root.row();
         standNoteCell = root.add((Actor) null).growX();
         root.row();
         transportCell = root.add((Actor) null).growX();
@@ -973,6 +989,11 @@ final class GpuCommandDock implements GpuHud.Component {
         forget();
         GpuHudData panels = inputs.frame().panels();
         GamePhase phase = inputs.frame().status().phase();
+        boolean attack = variant == Variant.PLAN && panels.move().attacks().shown() != null;
+        boolean armed = attack && panels.move().attacks().planned();
+        if (attack != (attackCell.getActor() != null)) {
+            attackCell.setActor(attack ? attackSummary : null).padBottom(attack ? GAP : 0);
+        }
         List<String> buttons = switch (variant) {
             case PHYSICAL -> rowOptions().stream().map(GpuPhysicalOptions.Option::id).toList();
             case GENERIC -> rowCommands().stream().map(BoardScene.Command::id).toList();
@@ -983,7 +1004,7 @@ final class GpuCommandDock implements GpuHud.Component {
             case INITIATIVE -> enabled(command(REROLL));
             case ENTRY, PHYSICAL, GAME -> true;
             // The movement plan's main button holds the unit while nothing is planned: the second is Flee's alone.
-            case PLAN -> fleeing() != null;
+            case PLAN -> !attack && fleeing() != null;
             // An escort lance keeps its place round the convoy, so it has no route to set.
             case BOT_ORDERS -> botRoutes();
             // A flight owing hexes ahead offers Fly on; with nothing plotted the main button holds it.
@@ -1001,17 +1022,17 @@ final class GpuCommandDock implements GpuHud.Component {
         boolean planned = variant == Variant.PLAN || variant == Variant.FLIGHT;
         boolean entry = variant == Variant.ENTRY;
         GpuDeploySetup.Choice setup = variant == Variant.GENERIC || entry ? setupChoice() : null;
-        Shape shape = new Shape(variant, buttons, planned || entry && hasMore() || content != null,
+        Shape shape = new Shape(variant, buttons, planned && !armed || entry && hasMore() || content != null,
               variant != Variant.STATUS && variant != Variant.WAITING
               && (variant != Variant.GENERIC || done() != null) && (variant != Variant.BOT_ORDERS || botRoutes()),
               secondaryShown, stopShown,
-              variant == Variant.PLAN && panels.move().route().isEmpty(), stepsShown(),
+              variant == Variant.PLAN && !attack && panels.move().route().isEmpty(), attack, stepsShown(),
               variant == Variant.PLAN && command(BACK_UP) != null,
-              variant == Variant.PLAN && (contextCommand() != null || stand() != null),
+              variant == Variant.PLAN && !armed && (contextCommand() != null || stand() != null),
               (variant == Variant.GENERIC || entry) && deployHeight.choice(placingActor()) != null,
-              variant == Variant.PLAN && jumpShown(), planned && elevationShown(),
+              variant == Variant.PLAN && jumpShown(), planned && !armed && elevationShown(),
               variant == Variant.PLAN && panels.move().traits().runs(),
-              planned ? panels.move().traits().forms().stream().map(GpuMovePlan.Form::label).toList()
+              planned && !armed ? panels.move().traits().forms().stream().map(GpuMovePlan.Form::label).toList()
                     : (variant == Variant.GENERIC || entry) && startForms() != null ? startForms().labels()
                     : variant == Variant.BOT_ORDERS ? botRoles().stream().map(GpuBotDock.RoleOption::label).toList()
                     : List.of(),
@@ -1020,8 +1041,8 @@ final class GpuCommandDock implements GpuHud.Component {
                     .map(row -> row.stream().map(GpuDeploySetup.Tile::id).toList()).toList() : List.of(),
               variant == Variant.FLIGHT ? flightSlots() : List.of(),
               variant == Variant.FLIGHT && panels.move().traits().flight().spheroid() != null,
-              variant == Variant.PLAN ? transportIds(panels.move().traits().transport()) : List.of(),
-              variant == Variant.PLAN ? GpuGroundRow.slots(panels.move().traits().ground()) : List.of());
+              variant == Variant.PLAN && !armed ? transportIds(panels.move().traits().transport()) : List.of(),
+              variant == Variant.PLAN && !armed ? GpuGroundRow.slots(panels.move().traits().ground()) : List.of());
         if (!shape.equals(shown)) {
             shown = shape;
             layout(shape);
@@ -1404,7 +1425,7 @@ final class GpuCommandDock implements GpuHud.Component {
         foot.clearChildren();
         footRight.clearChildren();
         foot.add(shape.legend() ? legend : footLine).growX().minWidth(0);
-        if (shape.variant() == Variant.PLAN) {
+        if (shape.variant() == Variant.PLAN && !shape.attack()) {
             footRight.add(holdAll).padLeft(8);
             footRight.add(waypoint).padLeft(8);
             footRight.add(clearRoute).padLeft(8);
@@ -1462,6 +1483,8 @@ final class GpuCommandDock implements GpuHud.Component {
     private void showPlan() {
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
         GpuBattleStatus.UnitStatus unit = state.presented(move.entityId());
+        GpuMoveAttack attack = move.attacks().shown();
+        boolean armed = move.attacks().planned();
         boolean route = !move.route().isEmpty();
         head(text("GpuBoard.hud.dock.movementPlan", name(unit)), false);
         // A walk-on unit enters first: MegaMek's click on an entry hex places it, then the gaits plan.
@@ -1474,14 +1497,16 @@ final class GpuCommandDock implements GpuHud.Component {
         GpuStandUp stand = entering ? null : move.traits().stand();
         boolean choosing = stand != null && stand.able() && stand.carefulRoll() != null;
         boolean down = stand != null && !stand.able();
-        GpuMovePlan.Step end = route ? move.route().getLast() : null;
+        GpuMovePlan.Step end = route ? move.route().getLast() : attack != null && !move.hover().isEmpty()
+              ? move.hover().getLast() : null;
         showStand(stand, name(unit), end == null ? null
               : GpuUnitConditions.blastNote(state.presentedUnits(), move.entityId(), end.coords(), end.boardId()));
-        showNextUp(entering || entered || choosing ? null : nextToMove(inputs.frame().status(), move.entityId()));
+        showNextUp(entering || entered || choosing || attack != null ? null
+              : nextToMove(inputs.frame().status(), move.entityId()));
         if ((entrySetupCell.getActor() != null) != entered) {
             entrySetupCell.setActor(entered ? entrySetup : null).padLeft(entered ? 8 : 0);
         }
-        GpuMovePlan.Band band = route ? move.route().getLast().band() : null;
+        GpuMovePlan.Band band = end == null ? null : end.band();
         BoardScene.Command jump = command(JUMP);
         boolean vehicle = move.traits().vehicle();
         BoardScene.Command back = command(BACK_UP);
@@ -1499,7 +1524,7 @@ final class GpuCommandDock implements GpuHud.Component {
             // Why a gait the unit has is out this turn (immobile, stuck, down for Jump), written in place of its MP.
             String why = GpuMoveContext.modeReason(move, mode);
             boolean disabled = !GpuMoveContext.modeEnabled(move, mode, unit, jump, back);
-            button.setDisabled(disabled);
+            button.setDisabled(armed || disabled);
             button.details.getFirst().setText(disabled && why != null && !entering && !down ? why
                   : text("GpuBoard.hud.dock.mp", mp));
             // The route's last band is outlined (plan G2); Run covers boosted running and sprinting.
@@ -1556,8 +1581,22 @@ final class GpuCommandDock implements GpuHud.Component {
         // One button, named for what it does: Confirm move once anything is planned, else Hold position (as Fire
         // weapons and Hold fire share one in the firing phase).
         boolean planning = planning(move);
-        main(text(planning ? "GpuBoard.hud.dock.confirmMove" : "GpuBoard.hud.dock.holdPosition"),
-              planning ? enabled(done()) : enabled(command(holdId())));
+        if (attack != null) {
+            Color accent = attack.accent();
+            span(text(armed ? "GpuBoard.hud.attack.planned" : "GpuBoard.hud.attack.preview",
+                  attack.label(), attack.name()), accent);
+            attackOdds.setText(text("GpuBoard.hud.attack.hit", attack.roll(), attack.odds()));
+            attackOdds.setColor(accent);
+            attackDamage.setText(text("GpuBoard.hud.attack.onHit", attack.deals(), attack.name(), attack.takes()));
+            attackRisk.setText(attack.dfa()
+                  ? text("GpuBoard.hud.attack.dfaRisk", attack.landing(), attack.landingOdds())
+                  : text("GpuBoard.hud.attack.chargeRisk"));
+            main(armed ? text("GpuBoard.hud.attack.confirm", attack.label(), attack.name())
+                  : text("GpuBoard.hud.dock.confirmMove"), armed && move.legal());
+        } else {
+            main(text(planning ? "GpuBoard.hud.dock.confirmMove" : "GpuBoard.hud.dock.holdPosition"),
+                  planning ? enabled(done()) : enabled(command(holdId())));
+        }
         GpuGroundActions.Flee flee = fleeing();
         if (flee != null) {
             secondary(fleeCaption(flee), true);
@@ -1571,7 +1610,7 @@ final class GpuCommandDock implements GpuHud.Component {
         clearRouteTip.setText(text(route ? "GpuBoard.hud.dock.clearRoute"
               : entered ? "GpuBoard.hud.move.entry.setupTip"
               : move.walkedOn() ? "GpuBoard.hud.dock.withdrawWalkOn" : "GpuBoard.hud.dock.clearRoute"));
-        holdAll.setDisabled(!enabled(skip()) || move.holdingRemaining() > 0);
+        holdAll.setDisabled(armed || !enabled(skip()) || move.holdingRemaining() > 0);
         if (open == Confirm.HOLD_ALL) {
             confirmation.text(text("GpuBoard.hud.dock.holdAllTitle"), text("GpuBoard.hud.dock.holdAllConfirm"),
                   text("GpuBoard.hud.dock.holdAllButton"), text("Cancel"));
@@ -1586,8 +1625,9 @@ final class GpuCommandDock implements GpuHud.Component {
         boolean runs = move.traits().runs();
         legendRunStrokeCell.setActor(runs ? legendRunStroke : null).padRight(runs ? 5 : 0);
         legendRunCell.setActor(runs ? legendRun : null).padRight(runs ? 10 : 0);
-        if (route) {
-            String type = move.auto() ? text("GpuBoard.hud.dock.modeAuto", move.typeLabel()) : move.typeLabel();
+        if (route || attack != null) {
+            String type = move.auto() && attack == null ? text("GpuBoard.hud.dock.modeAuto", move.typeLabel())
+                  : move.typeLabel();
             // A unit without heat (a vehicle) has no heat to show.
             String rest = unit != null && unit.heatCapacity().isEmpty()
                   ? text("GpuBoard.hud.dock.moveFootNoHeat", type, facing)
@@ -3090,7 +3130,13 @@ final class GpuCommandDock implements GpuHud.Component {
         switch (variant) {
             case FLIGHT -> run(flyingOff(panels.move().traits().flight()) ? FLY_OFF
                   : flightHolds ? panels.phase().skipId() : panels.phase().doneId());
-            case PLAN -> run(planning(panels.move()) ? panels.phase().doneId() : holdId());
+            case PLAN -> {
+                if (panels.move().attacks().planned()) {
+                    source.moves().confirmAttack(panels.move().attacks().shown());
+                } else {
+                    run(planning(panels.move()) ? panels.phase().doneId() : holdId());
+                }
+            }
             case INITIATIVE, GENERIC -> run(panels.phase().doneId());
             case ENTRY -> {
                 if (stranded(panels.move().entityId())) {
@@ -3470,7 +3516,8 @@ final class GpuCommandDock implements GpuHud.Component {
      * also offer the unit's record (unit panel design 2.2).
      */
     More more() {
-        if (inputs == null || !hasMore()) {
+        if (inputs == null || !hasMore()
+              || variant == Variant.PLAN && inputs.frame().panels().move().attacks().planned()) {
             return null;
         }
         List<BoardScene.Command> items = new ArrayList<>();

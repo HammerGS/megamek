@@ -2036,6 +2036,13 @@ class GpuMovePlanTest {
      */
     private static void addEnemyFighter(GpuMovementFixture moving, int id, Coords hex, boolean done) throws Exception {
         Entity enemy = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+        ((IAero) enemy).setCurrentVelocity(2);
+        enemy.setAltitude(5);
+        addEnemy(moving, enemy, id, hex, done);
+    }
+
+    private static void addEnemy(GpuMovementFixture moving, Entity enemy, int id, Coords hex, boolean done)
+          throws Exception {
         onSwing(() -> {
             Game game = moving.board.game;
             if (game.getPlayer(OPPONENT) == null) {
@@ -2045,8 +2052,6 @@ class GpuMovePlanTest {
             }
             enemy.setId(id);
             enemy.setOwner(game.getPlayer(OPPONENT));
-            ((IAero) enemy).setCurrentVelocity(2);
-            enemy.setAltitude(5);
             enemy.setPosition(hex);
             enemy.setFacing(3);
             enemy.setDeployed(true);
@@ -2055,6 +2060,139 @@ class GpuMovePlanTest {
             moving.board.source.refresh();
             return null;
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void nameplateAttackPreviewsPlansThenConfirmsOnce(boolean dfa) throws Exception {
+        RulesManager rules = Game.rulesManager;
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Game.rulesManager = new TWRulesManager();
+            Entity target = new MekFileParser(new File("testresources/megamek/common/units/Sagittaire SGT-14D.mtf"))
+                  .getEntity();
+            addEnemy(moving, target, 11, NORTH_3, true);
+            GpuMovePlan plan = plan(moving);
+            var options = shown(moving).attacks().choices();
+            assertEquals(2, options.size(), options::toString);
+            var attack = options.stream().filter(choice -> choice.dfa() == dfa).findFirst().orElseThrow();
+            assertEquals(11, attack.target());
+            assertEquals(dfa ? 29 : 19, attack.deals());
+            assertEquals(dfa ? 19 : 10, attack.takes());
+            assertEquals(dfa, !attack.landing().isEmpty());
+            assertEquals(dfa ? "8+" : "6+", attack.roll());
+            assertEquals(dfa ? 42 : 72, attack.odds());
+            if (dfa) {
+                assertEquals("10+", attack.landing());
+                assertEquals(17, attack.landingOdds());
+            }
+            plan.showAttack(attack, false);
+            Snapshot peek = shown(moving);
+            assertEquals(NORTH_3, peek.hover().getLast().coords());
+            assertTrue(peek.route().isEmpty());
+            plan.leaveAttack(attack);
+            assertNull(shown(moving).attacks().shown());
+            plan.showAttack(attack, true);
+            Snapshot armed = shown(moving);
+            assertTrue(armed.attacks().planned());
+            assertEquals(peek.hover(), armed.route());
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+            assertTrue(armed.canUndo());
+            plan.undo();
+            assertTrue(shown(moving).route().isEmpty());
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+            plan.showAttack(options.stream().filter(choice -> choice.dfa() != dfa).findFirst().orElseThrow(), true);
+            assertEquals(!dfa, shown(moving).attacks().shown().dfa());
+            plan.showAttack(attack, true);
+            assertEquals(attack, shown(moving).attacks().shown());
+            plan.confirmAttack(attack);
+            plan.confirmAttack(attack);
+            settle();
+            verify(moving.client).moveEntity(eq(moving.unit.getId()), argThat(path ->
+                  path.getLastStep().getType() == attack.type()
+                        && path.getLastStep().getTarget(moving.board.game) == target));
+        } finally {
+            Game.rulesManager = rules;
+        }
+    }
+
+    @Test
+    void undoAttackRestoresTheDraftAndItsWaypoint() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity enemy = new MekFileParser(new File("testresources/megamek/common/units/Sagittaire SGT-14D.mtf"))
+                  .getEntity();
+            enemy.setShutDown(true);
+            addEnemy(moving, enemy, 11, NORTH_3, false);
+            GpuMovePlan plan = plan(moving);
+            plan.planTo(NORTH_1, 0, true);
+            Snapshot draft = shown(moving);
+            assertFalse(draft.pins().isEmpty());
+            assertEquals(1, draft.attacks().choices().size(), "A shutdown enemy can be charged before its turn");
+            var charge = draft.attacks().choices().getFirst();
+            assertFalse(charge.dfa());
+            plan.showAttack(charge, true);
+            assertEquals(NORTH_3, shown(moving).destination());
+            plan.planTo(NORTH_2, 0, false);
+            plan.confirmAt(NORTH_1, 0);
+            assertTrue(shown(moving).attacks().planned());
+            plan.undo();
+            Snapshot restored = shown(moving);
+            assertEquals(draft.route(), restored.route());
+            assertEquals(draft.pins(), restored.pins());
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+        }
+    }
+
+    @Test
+    void switchingUnitsDropsTheAttackAndRejectsQueuedClicks() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity enemy = new MekFileParser(new File("testresources/megamek/common/units/Sagittaire SGT-14D.mtf"))
+                  .getEntity();
+            addEnemy(moving, enemy, 11, NORTH_3, true);
+            GpuMovePlan plan = plan(moving);
+            var attack = shown(moving).attacks().choices().getFirst();
+            plan.showAttack(attack, true);
+            assertTrue(shown(moving).attacks().planned());
+            onSwing(() -> {
+                moving.display.selectEntity(moving.board.entity.getId());
+                moving.board.source.refresh();
+                plan.showAttack(attack, true);
+                plan.confirmAttack(attack);
+                return null;
+            });
+            Snapshot selected = shown(moving);
+            assertEquals(moving.board.entity.getId(), selected.entityId());
+            assertNull(selected.attacks().shown());
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+        }
+    }
+
+    @Test
+    void attackRequiresAnEligibleTargetEvenAtConfirmation() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity enemy = new MekFileParser(new File("testresources/megamek/common/units/Sagittaire SGT-14D.mtf"))
+                  .getEntity();
+            addEnemy(moving, enemy, 11, NORTH_4, false);
+            GpuMovePlan plan = plan(moving);
+            assertTrue(shown(moving).attacks().choices().isEmpty());
+            onSwing(() -> {
+                enemy.setDone(true);
+                moving.board.source.refresh();
+                return null;
+            });
+            var choices = shown(moving).attacks().choices();
+            assertEquals(1, choices.size(), "Within run but outside jump range");
+            var charge = choices.getFirst();
+            assertFalse(charge.dfa());
+            plan.showAttack(charge, true);
+            assertTrue(shown(moving).attacks().planned());
+            onSwing(() -> {
+                enemy.setPosition(NORTH_5);
+                plan.confirmAttack(charge);
+                return null;
+            });
+            assertNull(shown(moving).attacks().shown());
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+        }
     }
 
     /** A Bulldog with a 10-ton infantry compartment and foot platoon 8 aboard, selected in the display at TANK. */

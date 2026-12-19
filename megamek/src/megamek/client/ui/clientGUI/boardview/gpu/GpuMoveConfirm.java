@@ -316,7 +316,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
         if (scene == null || camera == null || inputs.dialog() != null || state.overview || !status.myTurn()
               || !status.phase().isMovement() || state.turnLocked(status) || !move.active()
               || !move.planner() && move.traits().flight() == null && !settingUp
-              || move.holdingRemaining() > 0) {
+              || move.holdingRemaining() > 0 || move.attacks().shown() != null) {
             return null;
         }
         GpuBattleStatus.UnitStatus unit = GpuHudState.unit(status, move.entityId());

@@ -1975,7 +1975,7 @@ final class GpuBoardSource implements BoardSource {
         // The movement plan before the tactical capture, which leaves out what the plan draws (G4).
         // A hex pick takes the board's clicks, so the pointer previews no move or shot meanwhile.
         Coords hover = view.getHexPick() == null ? pointer.coords() : null;
-        GpuMovePlan.Snapshot move = moves.capture(panel, hover, pointer.pointedZ());
+        GpuMovePlan.Snapshot move = moves.capture(panel, hover, pointer.pointedZ(), status);
         Point light = view.getTerrainLightDirection();
         var rulerSnapshot = los.capture();
         // MegaMek's own path steps stay hidden while the plan draws the route, and while a walk-on unit sets up its entry

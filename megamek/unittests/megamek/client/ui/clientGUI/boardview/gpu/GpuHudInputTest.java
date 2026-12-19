@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -71,6 +72,7 @@ import megamek.client.ui.widgets.UiFont;
 import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.MiscMounted;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
@@ -1527,6 +1529,68 @@ class GpuHudInputTest {
         updateMore(commands);
         assertEquals(232, menu.getWidth(), .5f);
         assertTrue(hud.stage.getRoot().<UiButton>findActor("dock-more-moveSelfDestruct").isChecked());
+    }
+
+    @Test
+    void attackStripKeepsItsHitAreaAndOnlyTheDockConfirms() {
+        hud.resize(900, 600, 1);
+        int actor = GpuHudFixtures.FIRST;
+        var foe = GpuHudFixtures.with(GpuHudFixtures.unit(FOE, ENEMY, false, false), Map.of(
+              "label", "HBK-4G", "gunnery", 4, "piloting", 5, "weightClass", "Medium"));
+        var charge = new GpuMoveAttack(actor, FOE, foe.position(), 0, "Hunchback", MoveStepType.CHARGE,
+              "6+", 72, 22, 5, "", 0);
+        var dfa = new GpuMoveAttack(actor, FOE, foe.position(), 0, "Hunchback", MoveStepType.DFA,
+              "8+", 42, 17, 11, "9+", 28);
+        var offers = List.of(charge, dfa);
+        var status = GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, actor, 1,
+              GpuHudFixtures.with(GpuHudFixtures.unit(actor, OWN, true, true), Map.of(
+                    "chassis", "Wolverine", "walk", 5, "run", "8", "jump", 5, "heatCapacity", "12")), foe);
+        var view = new GpuHud.HudView(false, false, Map.of(), Map.of(FOE, new Vector2(450, 355)),
+              Map.of(), null, FOE);
+        AtomicInteger done = new AtomicInteger();
+        Consumer<GpuMoveAttack.Options> draw = options -> {
+            var move = GpuHudFixtures.with(GpuHudFixtures.move(true, options.planned() ? List.of(STEP) : List.of()),
+                  Map.of("attacks", options, "typeLabel", options.shown() == charge ? "Walk" : "Jump",
+                        "heat", options.shown() == charge ? 1 : 5, "cost", 5, "budget", 5, "canPin", false));
+            hud.update(withDone(status, GpuHudFixtures.panels(move, GpuPhysicalOptions.Snapshot.EMPTY), done),
+                  view, null, GpuHudFixtures.preferences());
+            hud.draw();
+        };
+        draw.accept(new GpuMoveAttack.Options(offers, null, false));
+        Actor tag = find("nameplate-" + FOE);
+        assertTrue(UiTestStage.texts(tag).containsAll(List.of("CHARGE 72%", "DFA 42%")));
+        assertFalse(UiTestStage.texts(tag).contains(dfa.damage()));
+        Actor button = find("attack-" + FOE + "-DFA");
+        Rectangle before = UiTestStage.bounds(button);
+        Vector2 point = UiTestStage.move(hud.stage, button);
+        assertTrue(hud.hit((int) point.x, (int) point.y));
+        hud.stage.act(1 / 60f);
+        verify(moves).showAttack(dfa, false);
+        draw.accept(new GpuMoveAttack.Options(offers, dfa, false));
+        assertTrue(UiTestStage.texts(tag).contains(dfa.damage()));
+        assertEquals(before.x, UiTestStage.bounds(button).x, 1);
+        assertEquals(before.y, UiTestStage.bounds(button).y, 1);
+        assertTrue(this.<UiButton>find("dock-main").isDisabled());
+        clickOn(button);
+        verify(moves).showAttack(dfa, true);
+        verify(moves, never()).confirmAttack(any());
+        draw.accept(new GpuMoveAttack.Options(offers, dfa, true));
+        assertTrue(UiTestStage.texts(hud.stage.getRoot()).stream().anyMatch(s -> s.contains("Piloting 9+ (28%)")));
+        UiButton confirm = find("dock-main");
+        assertNull(find("dock-more"));
+        assertNull(find("dock-hold-all"));
+        assertEquals("CONFIRM DFA · HUNCHBACK", confirm.getText().toString());
+        clickOn(confirm);
+        verify(moves).confirmAttack(dfa);
+        assertEquals(0, done.get());
+        assertTrue(escape());
+        verify(moves).clearRoute();
+        hud.resize(1280, 720, 1);
+        draw.accept(new GpuMoveAttack.Options(offers, charge, false));
+        assertTrue(UiTestStage.texts(tag).contains(charge.damage()));
+        assertFalse(UiTestStage.texts(tag).contains(dfa.damage()));
+        draw.accept(GpuMoveAttack.Options.NONE);
+        assertNull(find("attack-" + FOE + "-CHARGE"));
     }
 
     @Test

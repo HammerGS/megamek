@@ -327,6 +327,35 @@ class GpuNameplatesTest {
     }
 
     @Test
+    void aPendingDfaReplacesOnlyTheAttackersJumpUntilResolution() {
+        GpuHudTestStage.run(hud -> {
+            List<UnitStatus> roster = new ArrayList<>(GpuHudFixtures.status().units());
+            change(roster, PANTHER, moved("Jumped", 2, true));
+            change(roster, PANTHER, Map.of("dfaPending", true));
+            change(roster, MARAUDER, moved("Jumped", 3, true));
+            Map<Integer, Vector2> heads = grid(roster);
+            Plates plates = new Plates(hud);
+            plates.state.allNameplates = true;
+            plates.update(hud, status(GamePhase.MOVEMENT, roster), NONE, heads, false, Entity.NONE);
+            assertEquals("DFA PENDING +2", pill(plates.tag(PANTHER)));
+            assertEquals("JUMPED +3", pill(plates.tag(MARAUDER)));
+            plates.assertOnHeads(heads);
+            hud.draw();
+
+            change(roster, PANTHER, Map.of("done", false));
+            plates.update(hud, status(GamePhase.FIRING, roster), NONE, heads, false, Entity.NONE);
+            assertEquals("DFA PENDING +2", pill(plates.tag(PANTHER)));
+            assertEquals("", pill(plates.tag(MARAUDER)));
+            change(roster, PANTHER, Map.of("tmmShown", false));
+            plates.update(hud, status(GamePhase.PHYSICAL, roster), NONE, heads, false, Entity.NONE);
+            assertEquals("DFA PENDING", pill(plates.tag(PANTHER)));
+            change(roster, PANTHER, Map.of("dfaPending", false));
+            plates.update(hud, status(GamePhase.PHYSICAL_REPORT, roster), NONE, heads, false, Entity.NONE);
+            assertEquals("", pill(plates.tag(PANTHER)));
+        });
+    }
+
+    @Test
     void theMoveStatusOverlayDotsTheUnitsToMoveAndSaysHowTheOthersMoved() {
         GpuHudTestStage.run(hud -> {
             List<UnitStatus> roster = new ArrayList<>(GpuHudFixtures.status().units());

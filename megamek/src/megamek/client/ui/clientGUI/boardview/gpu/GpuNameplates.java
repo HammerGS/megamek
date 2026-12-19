@@ -22,6 +22,7 @@ import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
+import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
@@ -33,9 +34,12 @@ import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -60,7 +64,7 @@ import megamek.common.units.Entity;
  * nothing. The weapon target cards replace their targets' plates, and a unit whose head lies behind the camera has
  * none. The hovered unit's plate and the plate of the unit the card shows are drawn over the others, and the board
  * labels' TN badges stand on the plates ({@link #top}). It reads the presented snapshots only, on the render thread,
- * and takes no presses.
+ * and only the movement attack buttons take presses.
  */
 final class GpuNameplates implements GpuHud.Component {
     /** Beyond this many units an unhovered sensor contact shows only "?". */
@@ -144,6 +148,7 @@ final class GpuNameplates implements GpuHud.Component {
     }
 
     private final GpuHudKit kit;
+    private final GpuBoardSource source;
     private final UiKit ui;
     private final GpuHudState state;
     private final Texture white;
@@ -158,6 +163,7 @@ final class GpuNameplates implements GpuHud.Component {
 
     GpuNameplates(GpuHudKit kit, GpuBoardSource source, GpuHudState state) {
         this.kit = kit;
+        this.source = source;
         ui = kit.ui;
         this.state = state;
         white = ui.skin.get("white", Texture.class);
@@ -166,7 +172,9 @@ final class GpuNameplates implements GpuHud.Component {
             boxes.put(look, look.dashed ? box.dashed(DASH) : box);
         }
         root.setName("nameplates");
+        root.setTouchable(Touchable.childrenOnly);
         for (Group layer : List.of(marks, pips, tags)) {
+            layer.setTouchable(layer == tags ? Touchable.childrenOnly : Touchable.disabled);
             layer.setTransform(false);
             root.addActor(layer);
         }
@@ -219,9 +227,12 @@ final class GpuNameplates implements GpuHud.Component {
         if (scene != null) {
             scene.units().stream().filter(unit -> unit.attachment() != null).forEach(unit -> riders.add(unit.id()));
         }
-        boolean moveStatus = status.phase().isMovement() && inputs.preferences().overlays().moveStatus();
+        boolean moveStatus = inputs.preferences().overlays().moveStatus();
         // The acting Mek's planned stand reads on its plate, on the hex it stands up in: "PRONE · STAND 7+".
         GpuMovePlan.Snapshot plan = inputs.frame().panels().move();
+        GpuMoveAttack.Options attacks = status.myTurn() && status.phase().isMovement() && plan.planner()
+              && status.actorId() == plan.entityId() && !state.turnLocked(status) && !state.overview
+              && inputs.dialog() == null ? plan.attacks() : GpuMoveAttack.Options.NONE;
         GpuStandUp stand = plan.active() ? plan.traits().stand() : null;
         String standing = stand == null || !stand.planned() ? "" : UiTheme.upper(stand.chosen().rolls()
               ? text("GpuBoard.hud.stand.marker", stand.chosen().label()) : text("GpuBoard.hud.stand.markerFree"));
@@ -237,6 +248,10 @@ final class GpuNameplates implements GpuHud.Component {
                 continue;
             }
             boolean enemy = unit.side() == GpuBattleStatus.Side.ENEMY;
+            List<GpuMoveAttack> options = enemy && !unit.sensorContact() && !unit.destroyed()
+                  && !attacks.choices().isEmpty() ? attacks.choices().stream()
+                        .filter(a -> a.target() == unit.id() && a.boardId() == unit.boardId()
+                              && a.at().equals(unit.position())).toList() : List.of();
             List<String> orders = unit.sensorContact() || unit.destroyed() ? List.of() : botTags(bots, unit);
             if (!standing.isEmpty() && unit.id() == plan.entityId()) {
                 List<String> withStand = new ArrayList<>(orders);
@@ -253,16 +268,19 @@ final class GpuNameplates implements GpuHud.Component {
                   : unit.conditions();
             boolean tagged = unit.id() == state.focus() || hovered || all || unit.id() == state.inspected
                   || unit.id() == physicalTarget || lanceUnits.contains(unit.id()) || !orders.isEmpty()
-                  || !conditions.isEmpty();
-            String sub = tagged && !unit.sensorContact() ? sub(unit, hovered && enemy ? focus : null, fire, orders)
+                  || !conditions.isEmpty() || !options.isEmpty();
+            boolean reading = hovered && (attacks.shown() == null || attacks.shown().target() != unit.id());
+            String sub = tagged && !unit.sensorContact() ? sub(unit, reading && enemy ? focus : null, fire, orders)
                   : "";
-            boolean tag = unit.sensorContact()
+            boolean tag = unit.sensorContact() || !options.isEmpty()
                   || tagged && !(unit.label().isEmpty() && sub.isEmpty() && conditions.isEmpty());
             if (based && !tag) {
                 continue;
             }
             Plate plate = plates.computeIfAbsent(unit.id(), Plate::new);
-            Move move = moveStatus && !unit.sensorContact() && !unit.destroyed() ? Move.of(unit) : Move.NONE;
+            plate.attacks(options, attacks.shown());
+            Move move = moveStatus && !unit.sensorContact() && !unit.destroyed()
+                  ? Move.of(unit, status.phase().isMovement()) : Move.NONE;
             if (unit.sensorContact()) {
                 plate.tag(Look.CONTACT, hovered || !many ? text(SENSOR_CONTACT) : CONTACT_UNKNOWN, "", "");
             } else if (tag) {
@@ -270,7 +288,7 @@ final class GpuNameplates implements GpuHud.Component {
                 // (GpuDeployConfirm) does not jump as the pointer enters and leaves the unit.
                 boolean placed = status.myTurn() && status.phase().isDeployment() && unit.id() == status.actorId()
                       && unit.position() != null;
-                boolean expanded = (hovered || placed) && !unit.destroyed();
+                boolean expanded = (reading || placed) && !unit.destroyed();
                 plate.tag(unit.id() == state.focus() ? Look.FOCUS : enemy ? Look.ENEMY : Look.FRIEND, unit.label(),
                       sub, chip(unit), expanded ? detail(unit) : "",
                       expanded && status.phase().isDeployment() && unit.damageLevel() > 0
@@ -280,7 +298,7 @@ final class GpuNameplates implements GpuHud.Component {
                       : unit.done() && status.phase().isMovement() ? MOVED_OPACITY : 1, move.toMove());
             }
             // A moved unit's tag steps back, but not while the pointer reads it.
-            plate.tag.getColor().a = move.moved() && !hovered ? MOVED_TAG_OPACITY : 1;
+            plate.tag.getColor().a = move.moved() && !hovered && options.isEmpty() ? MOVED_TAG_OPACITY : 1;
             plate.marks(based ? null : unit);
             plate.ecm(unit.destroyed() ? null : sources.get(unit.id()));
             plate.place(head);
@@ -299,7 +317,11 @@ final class GpuNameplates implements GpuHud.Component {
         // Each layer keeps the units' order with the hovered unit's actors and then the card unit's last, so the
         // highlighted unit's plate is never buried under another.
         List<Plate> ordered = units.stream().map(unit -> plates.get(unit.id())).filter(Objects::nonNull).toList();
-        Plate hovered = plates.get(view.hoveredUnit());
+        Plate hovered = plates.get(attacks.shown() == null ? view.hoveredUnit() : attacks.shown().target());
+        if (attacks.shown() != null && !attacks.planned()
+              && (hovered == null || !hovered.options.contains(attacks.shown()))) {
+            source.moves().leaveAttack(attacks.shown());
+        }
         Plate card = plates.get(state.cardUnit());
         List<Actor> markers = ordered.stream().map(Plate::marker).toList();
         for (Group layer : List.of(pips, tags)) {
@@ -417,21 +439,24 @@ final class GpuNameplates implements GpuHud.Component {
     record Move(boolean toMove, boolean moved, String pill, int rgb) {
         static final Move NONE = new Move(false, false, "", 0);
 
-        static Move of(UnitStatus unit) {
-            if (unit.pending()) {
+        static Move of(UnitStatus unit, boolean movement) {
+            if (unit.dfaPending()) {
+                return pill(unit, text("GpuBoard.hud.plate.dfaPending"), Color.rgb888(UiTheme.VIOLET), movement);
+            } else if (!movement) {
+                return NONE;
+            } else if (unit.pending()) {
                 return new Move(true, false, "", 0);
             } else if (!unit.done()) {
                 return NONE;
             } else if (unit.moved().isEmpty()) {
-                String held = text("GpuBoard.hud.plate.held");
-                return new Move(false, true, unit.tmmShown()
-                      ? text("GpuBoard.hud.plate.moved", held, String.format(Locale.ROOT, "%+d", unit.tmm())) : held,
-                      Color.rgb888(UiTheme.MUTED));
+                return pill(unit, text("GpuBoard.hud.plate.held"), Color.rgb888(UiTheme.MUTED), true);
             }
-            String gait = UiTheme.upper(unit.moved());
-            return new Move(false, true, unit.tmmShown()
-                  ? text("GpuBoard.hud.plate.moved", gait, String.format(Locale.ROOT, "%+d", unit.tmm())) : gait,
-                  unit.moveRgb());
+            return pill(unit, UiTheme.upper(unit.moved()), unit.moveRgb(), true);
+        }
+
+        private static Move pill(UnitStatus unit, String label, int rgb, boolean moved) {
+            return new Move(false, moved, unit.tmmShown()
+                  ? text("GpuBoard.hud.plate.moved", label, String.format(Locale.ROOT, "%+d", unit.tmm())) : label, rgb);
         }
     }
 
@@ -490,6 +515,12 @@ final class GpuNameplates implements GpuHud.Component {
         final Label alert = ui.label("", "hud-medium", TEXT_SIZE, UiTheme.CORAL);
         final Cell<Label> alertCell;
         final Cell<Table> detailCell;
+        final Table attackRow = new Table();
+        final Cell<Table> attackCell;
+        final Label damage = ui.label("", "hud-medium", 11, UiTheme.TEXT);
+        final Cell<Label> damageCell;
+        private List<GpuMoveAttack> options = List.of();
+        private GpuMoveAttack shownAttack;
         final Pip pip = new Pip();
         final UnitMarks marks = new UnitMarks();
         /** An E(C)CM source's chip, in the marks' row. */
@@ -502,10 +533,12 @@ final class GpuNameplates implements GpuHud.Component {
         Plate(int id) {
             this.id = id;
             tag.setName("nameplate-" + id);
-            tag.setTouchable(Touchable.disabled);
+            tag.setTouchable(Touchable.childrenOnly);
             tag.pad(PAD_Y, PAD_X, PAD_Y, PAD_X);
             // Each line is its own row, so the wider hover line does not spread the name line's columns apart.
             Table nameRow = new Table();
+            nameRow.setTouchable(Touchable.disabled);
+            detailRow.setTouchable(Touchable.disabled);
             dot.setColor(UiTheme.AMBER);
             dotCell = nameRow.add((Image) null).size(MOVE_DOT).padRight(5);
             nameRow.add(name).height(LINE_HEIGHT);
@@ -518,12 +551,83 @@ final class GpuNameplates implements GpuHud.Component {
             detailRow.add(detail).height(LINE_HEIGHT);
             alertCell = detailRow.add(alert).height(LINE_HEIGHT);
             detailCell = tag.add(detailRow).left();
+            tag.row();
+            damage.setTouchable(Touchable.disabled);
+            damageCell = tag.add((Label) null);
+            tag.row();
+            attackRow.setTouchable(Touchable.childrenOnly);
+            attackCell = tag.add((Table) null);
             pip.setName("pip-" + id);
             marks.setName("marks-" + id);
             ecm.setName("ecm-" + id);
             ecm.setTouchable(Touchable.disabled);
             ecm.pad(1, 5, 1, 5);
             ecm.add(ecmText).height(LINE_HEIGHT);
+        }
+
+        /** Keep the strip centred at its natural width as extra detail grows the plate upwards. */
+        void attacks(List<GpuMoveAttack> choices, GpuMoveAttack attack) {
+            GpuMoveAttack selected = attack != null && choices.contains(attack) ? attack : null;
+            if (choices.equals(options) && Objects.equals(shownAttack, selected)) {
+                return;
+            }
+            if (!choices.equals(options)) {
+                options = choices;
+                attackRow.clearChildren();
+                for (GpuMoveAttack choice : options) {
+                    float gap = attackRow.hasChildren() ? 1 : 0;
+                    attackRow.add(attackButton(choice)).height(29).padLeft(gap);
+                }
+                attackCell.setActor(options.isEmpty() ? null : attackRow).padTop(options.isEmpty() ? 0 : 4);
+            }
+            shownAttack = selected;
+            damageCell.setActor(selected == null ? null : damage).padTop(selected == null ? 0 : 3);
+            if (selected != null) {
+                damage.setText(selected.damage());
+            }
+            for (int i = 0; i < options.size(); i++) {
+                ((UiButton) attackRow.getCells().get(i).getActor()).pressed(options.get(i).equals(selected));
+            }
+            tag.pack();
+        }
+
+        private UiButton attackButton(GpuMoveAttack attack) {
+            Color accent = attack.accent();
+            TextButton.TextButtonStyle style = new TextButton.TextButtonStyle();
+            style.font = ui.skin.getFont("hud-button");
+            style.fontColor = accent;
+            style.checkedFontColor = style.downFontColor = style.overFontColor = UiTheme.FILL_INK;
+            style.up = new EdgeBox(white, UiTheme.alpha(accent, .08f), UiTheme.alpha(accent, .4f), 1, 1, 1, 1);
+            style.checked = style.down = style.over = ui.skin.newDrawable("white", accent);
+            UiButton button = new UiButton(ui, "hud");
+            button.setName("attack-" + id + "-" + attack.type());
+            button.setStyle(style);
+            button.pad(0, 9, 0, 9);
+            UiKit.Icon icon = ui.icon(attack.dfa() ? "south" : "charge", 14, accent);
+            button.icons.add(icon);
+            icon.setTouchable(Touchable.disabled);
+            button.add(icon).size(14).padRight(5);
+            button.setText(UiTheme.upper(text("GpuBoard.hud.attack.option", attack.label(), attack.odds())));
+            button.getLabel().setTouchable(Touchable.disabled);
+            UiKit.size(button.getLabel(), "hud-button", 12);
+            button.add(button.getLabel());
+            UiKit.onChange(button, () -> source.moves().showAttack(attack, true));
+            button.addListener(new InputListener() {
+                @Override
+                public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
+                    if (pointer == -1) {
+                        source.moves().showAttack(attack, false);
+                    }
+                }
+
+                @Override
+                public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
+                    if (pointer == -1) {
+                        source.moves().leaveAttack(attack);
+                    }
+                }
+            });
+            return button;
         }
 
         /** Shows the unit's marks, or none for a sensor contact (it has none), a destroyed unit or null. */

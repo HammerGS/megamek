@@ -49,6 +49,7 @@ import megamek.common.HexTarget;
 import megamek.common.Player;
 import megamek.common.Team;
 import megamek.common.actions.ChargeAttackAction;
+import megamek.common.actions.DfaAttackAction;
 import megamek.common.actions.RamAttackAction;
 import megamek.common.actions.SearchlightAttackAction;
 import megamek.common.actions.TorsoTwistAction;
@@ -154,6 +155,26 @@ class GpuBattleStatusTest {
      * every hex within reach, kept while nothing they depend on changes, and gone with the pointer; an own spotter links
      * to its target; the own unit carries its twist, its movement colour and whether its modifier shows.
      */
+    @Test
+    void aDeclaredDfaStaysPendingOnlyThroughThePhysicalPhase() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            SwingUtilities.invokeAndWait(() -> {
+                Entity target = add(fixture, enemy(fixture.game), 42, new Coords(5, 6));
+                fixture.entity.moved = EntityMovementType.MOVE_JUMP;
+                fixture.entity.setDone(true);
+                fixture.game.addDisplacementAttack(new DfaAttackAction(fixture.entity.getId(), target.getId(),
+                      target.getPosition()));
+                fixture.source.refresh();
+            });
+            assertTrue(unit(fixture.source.takeFrame().status(), 1).dfaPending());
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.game.setPhase(GamePhase.PHYSICAL_REPORT);
+                fixture.source.refresh();
+            });
+            assertFalse(unit(fixture.source.takeFrame().status(), 1).dfaPending());
+        }
+    }
+
     @Test
     void theHoveredEnemysArcsAreItsSideTableAndSpottersLinkToTheirTargets() throws Exception {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
