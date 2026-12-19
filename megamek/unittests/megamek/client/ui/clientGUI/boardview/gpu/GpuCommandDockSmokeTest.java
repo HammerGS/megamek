@@ -308,7 +308,7 @@ class GpuCommandDockSmokeTest {
             GpuStandUp.Roll normal = new GpuStandUp.Roll(2, 7, List.of("Base\t5", "Prone\t+2"));
             GpuStandUp.Roll careful = new GpuStandUp.Roll(3, 5, List.of("Base\t5", "Careful stand\t-2"));
             Shot down = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), true),
-                  new GpuStandUp(false, false, false, normal, null, true, null));
+                  new GpuStandUp(false, false, false, normal, null, true, null, false));
             show(hud, dock, down);
             hud.capture("g6-stand-up").dispose();
             Rectangle slot = GpuHudTestStage.bounds(button(dock, "dock-context"));
@@ -330,7 +330,7 @@ class GpuCommandDockSmokeTest {
 
             // TacOps careful standing: the head offers Normal or Careful with their odds; the span steps aside.
             Shot choosing = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), true),
-                  new GpuStandUp(false, false, false, normal, careful, true, null));
+                  new GpuStandUp(false, false, false, normal, careful, true, null, false));
             show(hud, dock, choosing);
             hud.capture("g6-stand-careful").dispose();
             assertEquals("NORMAL 7+ \u00B7 58%", button(dock, "dock-stand-normal").getText().toString());
@@ -343,7 +343,7 @@ class GpuCommandDockSmokeTest {
             // Planned, the slot is pressed and reads Standing; the note warns of the fall, and that a failed normal
             // stand leaves the turn to try again.
             Shot planned = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false),
-                  new GpuStandUp(false, true, false, normal, null, true, null));
+                  new GpuStandUp(false, true, false, normal, null, true, null, false));
             show(hud, dock, planned);
             assertEquals("Standing", button(dock, "dock-context").details.getFirst().getText().toString());
             assertTrue(button(dock, "dock-context").isChecked());
@@ -361,7 +361,7 @@ class GpuCommandDockSmokeTest {
             // A Mek that can't stand: the slot is disabled and says so, the note says why, the gaits are disabled and
             // Hold position leads.
             Shot stuck = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false),
-                  new GpuStandUp(false, false, false, normal, null, true, "it is stuck"));
+                  new GpuStandUp(false, false, false, normal, null, true, "it is stuck", false));
             show(hud, dock, stuck);
             hud.capture("g6-stand-blocked").dispose();
             assertTrue(button(dock, "dock-context").isDisabled());

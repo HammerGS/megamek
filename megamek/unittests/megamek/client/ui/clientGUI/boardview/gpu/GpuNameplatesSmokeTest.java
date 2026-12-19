@@ -625,14 +625,14 @@ class GpuNameplatesSmokeTest {
             // The acting Atlas's planned stand reads on its plate, on the hex it stands in, and only once planned.
             GpuStandUp.Roll roll = new GpuStandUp.Roll(2, 7, List.of());
             plates.state.allNameplates = false;
-            plates.update(hud, moving, standing(new GpuStandUp(false, false, false, roll, null, true, null)), heads,
+            plates.update(hud, moving, standing(new GpuStandUp(false, false, false, roll, null, true, null, false)), heads,
                   false, Entity.NONE);
             assertFalse(line(plates.tag(ATLAS), 2).contains("STAND"), "An unplanned stand reads nowhere");
-            plates.update(hud, moving, standing(new GpuStandUp(false, true, false, roll, null, true, null)), heads,
+            plates.update(hud, moving, standing(new GpuStandUp(false, true, false, roll, null, true, null, false)), heads,
                   false, Entity.NONE);
             assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND 7+"), line(plates.tag(ATLAS), 2));
             plates.update(hud, moving, standing(new GpuStandUp(true, true, false,
-                  new GpuStandUp.Roll(2, TargetRoll.AUTOMATIC_SUCCESS, List.of()), null, true, null)), heads, false,
+                  new GpuStandUp.Roll(2, TargetRoll.AUTOMATIC_SUCCESS, List.of()), null, true, null, false)), heads, false,
                   Entity.NONE);
             assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND"), "A stand without a roll");
 

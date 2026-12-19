@@ -2511,7 +2511,7 @@ final class GpuCommandDock implements GpuHud.Component {
             GpuStandUp.Roll roll = stand.chosen();
             String down = stand.rise() ? "Rise" : "Stand";
             if (!stand.able()) {
-                note = text("GpuBoard.hud.stand.noteBlocked", stand.why(), name);
+                note = text(stand.immobile() ? "GpuBoard.hud.stand.noteStill" : "GpuBoard.hud.stand.noteBlocked", stand.why(), name);
                 color = UiTheme.CORAL;
                 icon = "cancel";
             } else if (!stand.planned()) {
