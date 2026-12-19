@@ -273,6 +273,7 @@ final class GpuHud implements GpuBoardHud {
                 Actor focus = getKeyboardFocus();
                 var point = screenToStageCoordinates(new Vector2(screenX, screenY));
                 Actor target = hit(point.x, point.y, true);
+                dock.drawer().dismissMenuOutside(target);
                 if (focus != null && (target == null || !target.isDescendantOf(focus))) {
                     setKeyboardFocus(null);
                 }
@@ -1227,6 +1228,7 @@ final class GpuHud implements GpuBoardHud {
     public void boardPress() {
         facing.cancel();
         if (inputs != null && inputs.dialog() == null) {
+            dock.drawer().dismissMenuOutside(null);
             stage.setKeyboardFocus(null);
             contextMenu.cancel();
             waypoint.cancel();
@@ -1505,7 +1507,7 @@ final class GpuHud implements GpuBoardHud {
         float pickWidth = Math.min(pickSlot.getPrefWidth(), dockWidth);
         place(pickSlot, dockSlot.getX() + (dockWidth - pickWidth) / 2, dockTop - STACK - pickHeight,
               pickWidth, pickHeight);
-        // The More panel, sized to its commands: right of the dock, up to the window edge, or up to the right column
+        // Movement's menu always opens above More. Other panels open right of the dock, up to the right column
         // while one of its panels reaches down beside the dock. It takes the columns that room holds, no more than the
         // dock's height needs, and grows upward from the dock's bottom when they need more rows. Without room for one
         // column there, it lies above the dock, at most the dock's width and right-aligned under More, only as tall as
@@ -1519,7 +1521,8 @@ final class GpuHud implements GpuBoardHud {
               || shown(otherUnitSlot);
         float drawerX = dockSlot.getX() + dockSlot.getWidth() + STACK;
         float drawerRight = rightColumn ? bandRight + gap : width - gap;
-        int besideColumns = Math.min(drawer.columnsFor(drawerRight - drawerX), drawer.columnsAt(dockHeight));
+        int besideColumns = drawer.isMenu() ? 0
+              : Math.min(drawer.columnsFor(drawerRight - drawerX), drawer.columnsAt(dockHeight));
         // A short drawer can fit below the minimap, but a taller one must fit to its left or above the dock.
         if (besideColumns > 0 && shown(minimapSlot)
               && overlapsHorizontally(minimapSlot, drawerX, drawer.widthFor(besideColumns))
@@ -1534,11 +1537,13 @@ final class GpuHud implements GpuBoardHud {
                   drawerHeight);
         } else {
             float room = Math.max(0, dockTop - STACK - gap);
-            int columns = Math.max(1, Math.min(drawer.columnsFor(dockWidth),
-                  drawer.columnsAt(Math.min(dockHeight, room))));
+            float right = dockSlot.getRight();
+            int columns = drawer.isMenu()
+                  ? Math.min(drawer.columnsFor(right - gap), drawer.columnsAt(room))
+                  : Math.max(1, Math.min(drawer.columnsFor(dockWidth), drawer.columnsAt(Math.min(dockHeight, room))));
             float aboveHeight = Math.min(drawer.height(columns), room);
             float aboveWidth = drawer.widthFor(columns);
-            place(drawerSlot, dockSlot.getX() + dockSlot.getWidth() - aboveWidth, dockTop - STACK - aboveHeight,
+            place(drawerSlot, right - aboveWidth, dockTop - STACK - aboveHeight,
                   aboveWidth, aboveHeight);
         }
 

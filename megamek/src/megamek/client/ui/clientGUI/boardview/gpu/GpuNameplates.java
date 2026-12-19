@@ -598,7 +598,7 @@ final class GpuNameplates implements GpuHud.Component {
             conditionTags.clearChildren();
             for (GpuUnitConditions.Condition condition : conditions) {
                 float gap = conditionTags.hasChildren() ? 4 : 0;
-                conditionTags.add(GpuUnitConditions.tag(ui, condition, PILL_SIZE)).height(LINE_HEIGHT).padLeft(gap);
+                conditionTags.add(GpuUnitConditions.plateTag(ui, condition, PILL_SIZE)).height(LINE_HEIGHT).padLeft(gap);
             }
             conditionCell.setActor(conditions.isEmpty() ? null : conditionTags);
             conditionCell.padLeft(conditions.isEmpty() || nameText.isEmpty() && chipText.isEmpty()

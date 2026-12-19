@@ -361,14 +361,19 @@ class GpuCommandDockSmokeTest {
             // A Mek that can't stand: the slot is disabled and says so, the note says why, the gaits are disabled and
             // Hold position leads.
             Shot stuck = withStand(withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false),
-                  new GpuStandUp(false, false, false, normal, null, true, "it is stuck", false));
+                  new GpuStandUp(false, false, false, normal, null, true,
+                        Messages.getString("GpuBoard.hud.stand.why.stuck"), false));
             show(hud, dock, stuck);
             hud.capture("g6-stand-blocked").dispose();
             assertTrue(button(dock, "dock-context").isDisabled());
             assertEquals("can't", label(dock, "dock-context-cost"));
-            assertTrue(label(dock, "dock-stand-note").startsWith("Can't stand: it is stuck. "));
+            assertEquals("Stuck: can't stand, but can turn in place.", label(dock, "dock-stand-note"));
             assertTrue(button(dock, "dock-mode-walk").isDisabled());
             assertEquals("Prone", label(dock, "dock-span"));
+            Shot shutdown = withStand(stuck, new GpuStandUp(false, false, false, normal, null, false,
+                  Messages.getString("GpuBoard.hud.stand.why.shutDown"), true));
+            show(hud, dock, shutdown);
+            assertEquals("Shutdown: can't stand or turn.", label(dock, "dock-stand-note"));
             Shot standing = withGetUp(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), false);
             show(hud, dock, standing);
             assertEquals("Prone", button(dock, "dock-context").details.getFirst().getText().toString());
@@ -839,8 +844,8 @@ class GpuCommandDockSmokeTest {
             Group drawer = dock.drawer();
             assertTrue(drawer.isVisible());
             // The panel's movement controls, its context command and the unit record no longer appear in More.
-            assertEquals(List.of("MORE MOVEMENT", "STANCE AND COVER", "HULL DOWN"),
-                  texts(drawer));
+            assertEquals(List.of("STANCE AND COVER", "HULL DOWN"), texts(drawer));
+            assertNull(drawer.findActor("dock-more-close"));
             hud.capture("g6-more-drawer-movement").dispose();
             click(hud, drawer.findActor("dock-more-moveHullDown"));
             assertEquals(List.of("moveHullDown"), ran);
@@ -877,9 +882,8 @@ class GpuCommandDockSmokeTest {
             click(hud, button(dock, "dock-more"));
             show(hud, dock, plan);
             Group drawer = dock.drawer();
-            assertEquals(List.of("MORE MOVEMENT", "UNIT", "SHUTDOWN"),
-                  texts(drawer));
-            // The command asks in the panel, under its section, instead of running.
+            assertEquals(List.of("UNIT", "SHUT DOWN\u2026"), texts(drawer));
+            // The command asks under its own row instead of running.
             click(hud, drawer.findActor("dock-more-moveShutDown"));
             show(hud, dock, plan);
             assertTrue(dock.dock().drawer().isOpen());
@@ -898,6 +902,58 @@ class GpuCommandDockSmokeTest {
             assertFalse(dock.dock().drawer().isOpen());
             verify(moves).confirmed(MoveCommand.MOVE_SHUTDOWN);
             assertEquals(List.of(), ran);
+        });
+    }
+
+    @Test
+    void movementMenuOpensTheQuestionUnderItsCommand() {
+        GpuHudTestStage.run(hud -> {
+            Shot base = movement(atlasRoute(), ATLAS);
+            List<BoardScene.Command> commands = new ArrayList<>(base.commands());
+            commands.add(command("moveCharge", "Charge", true));
+            commands.add(command("moveDFA", "D.F.A.", true));
+            commands.add(command("moveReckless", "Reckless", true));
+            commands.add(command("moveClimbMode", "Climbing", true));
+            commands.add(command("moveShutDown", "Shutdown", true));
+            commands.add(command("moveEject", "Eject", true));
+            commands.add(command("moveSelfDestruct", "Self Destruct", true));
+            Shot plan = withPlan(base, base.panels().move().withAsks(GpuMovePlan.asks(mock(Entity.class))), commands);
+            Dock dock = dock(hud, plan);
+            show(hud, dock, plan);
+            click(hud, button(dock, "dock-more"));
+            show(hud, dock, plan);
+            Group drawer = dock.drawer();
+            assertEquals(232, drawer.getWidth(), .5f);
+            assertEquals(300, drawer.getHeight(), .5f);
+            assertEquals(List.of("ATTACKS", "CHARGE", "D.F.A.", "MOVEMENT", "RECKLESS", "TERRAIN", "CLIMBING",
+                  "UNIT", "SHUT DOWN\u2026", "LEAVE THE BATTLE", "EJECT\u2026", "SELF-DESTRUCT\u2026"), texts(drawer));
+            UiButton eject = drawer.findActor("dock-more-moveEject");
+            assertEquals(28, eject.getHeight(), .5f);
+            hud.capture("g6-more-menu").dispose();
+            click(hud, eject);
+            show(hud, dock, plan);
+            Actor question = drawer.findActor("dock-more-ask");
+            UiButton destruct = drawer.findActor("dock-more-moveSelfDestruct");
+            assertTrue(question.getTop() <= drawer.findActor("dock-more-moveEject").getY());
+            assertTrue(question.getY() >= destruct.getTop());
+            assertEquals(UiTheme.CORAL, destruct.getStyle().fontColor);
+            hud.capture("g6-more-menu-eject").dispose();
+            click(hud, drawer.findActor("dock-more-ask-cancel"));
+            show(hud, dock, plan);
+            assertNull(drawer.findActor("dock-more-ask"));
+            verify(moves, never()).confirmed(MoveCommand.MOVE_EJECT);
+            hud.size(1280, 540);
+            show(hud, dock, plan);
+            click(hud, drawer.findActor("dock-more-moveSelfDestruct"));
+            show(hud, dock, plan);
+            assertEquals(532, drawer.getWidth(), .5f);
+            Rectangle menu = GpuHudTestStage.bounds(drawer);
+            Rectangle answer = GpuHudTestStage.bounds(drawer.findActor("dock-more-ask-yes"));
+            assertTrue(menu.contains(answer.x, answer.y));
+            assertTrue(menu.contains(answer.x + answer.width, answer.y + answer.height));
+            hud.capture("g6-more-menu-short").dispose();
+            click(hud, drawer.findActor("dock-more-ask-yes"));
+            verify(moves).confirmed(MoveCommand.MOVE_SELF_DESTRUCT);
         });
     }
 
@@ -1066,7 +1122,7 @@ class GpuCommandDockSmokeTest {
             ran.clear();
             click(hud, button(dock, "dock-more"));
             show(hud, dock, vtol);
-            assertEquals(List.of("MORE MOVEMENT", "LEAVE THE BATTLE", "FLEE"),
+            assertEquals(List.of("LEAVE THE BATTLE", "FLEE"),
                   texts(dock.drawer()));
         });
     }
@@ -1175,7 +1231,7 @@ class GpuCommandDockSmokeTest {
             verify(moves).ram();
             click(hud, button(dock, "dock-more"));
             show(hud, dock, aero);
-            assertEquals(List.of("MORE MOVEMENT", "MOVEMENT", "ACCELERATE NEXT", "LEAVE THE BATTLE", "FLY OFF"),
+            assertEquals(List.of("MOVEMENT", "ACCELERATE NEXT", "LEAVE THE BATTLE", "FLY OFF"),
                   texts(dock.drawer()));
             click(hud, button(dock, "dock-more"));
 
@@ -1197,7 +1253,7 @@ class GpuCommandDockSmokeTest {
             click(hud, button(dock, "dock-more"));
             show(hud, dock, aero);
             assertFalse(dock.dock().drawer().isPicking(), "More shows its commands in the open panel");
-            assertEquals(List.of("MORE MOVEMENT", "MOVEMENT", "ACCELERATE NEXT", "LEAVE THE BATTLE", "FLY OFF"),
+            assertEquals(List.of("MOVEMENT", "ACCELERATE NEXT", "LEAVE THE BATTLE", "FLY OFF"),
                   texts(dock.drawer()));
             click(hud, button(dock, "dock-maneuver"));
             show(hud, dock, aero);
@@ -2385,11 +2441,20 @@ class GpuCommandDockSmokeTest {
         // This component harness gives the drawer two columns beside the dock, or the picker's or form's own columns.
         // GpuHudInputTest checks the HUD's actual placement and overflow at narrow and wide window sizes.
         GpuMoreDrawer more = dock.dock().drawer();
-        boolean own = more.isPicking() || (more.form() != null);
-        int columns = own ? more.columnsAt(slot.getHeight()) : 2;
-        drawer.setBounds(slot.getX() + slot.getWidth() + HINT_GAP, slot.getY(),
-              own ? more.widthFor(columns) : GpuMoreDrawer.width(2),
-              Math.max(slot.getHeight(), more.height(columns)));
+        more.above(more.isMenu());
+        if (more.isMenu()) {
+            float room = hud.height() - slot.getTop() - HINT_GAP - metrics.gap();
+            int columns = more.columnsAt(room);
+            float menuWidth = more.widthFor(columns);
+            drawer.setBounds(slot.getRight() - menuWidth, slot.getTop() + HINT_GAP, menuWidth,
+                  Math.min(room, more.height(columns)));
+        } else {
+            boolean own = more.isPicking() || (more.form() != null);
+            int columns = own ? more.columnsAt(slot.getHeight()) : 2;
+            drawer.setBounds(slot.getX() + slot.getWidth() + HINT_GAP, slot.getY(),
+                  own ? more.widthFor(columns) : GpuMoreDrawer.width(2),
+                  Math.max(slot.getHeight(), more.height(columns)));
+        }
         drawer.act(.2f);
         dock.dock().layoutConfirmation(hud.width(), hud.height());
         hud.draw();

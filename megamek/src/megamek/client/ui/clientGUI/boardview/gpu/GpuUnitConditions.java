@@ -44,7 +44,7 @@ final class GpuUnitConditions {
     enum Kind { SELF_DESTRUCT, SHUTDOWN, FORCED_SHUTDOWN, ABANDONING }
 
     /**
-     * One condition of a unit. {@code round} is the round it comes due: the self-destruct's roll after weapons fire,
+     * One condition of a unit. {@code round} is the round it comes due: the self-destruct's roll in the Firing Phase,
      * the first movement phase a shutdown unit may start up in, the End Phase the crew leaves in; 0 for a forced
      * shutdown. {@code secret}: a self-destruct ordered this round, which MegaMek announces only in the End Phase, so
      * only its owner sees it. A self-destruct also has the Piloting roll's {@code target} and its {@code odds} in
@@ -85,8 +85,10 @@ final class GpuUnitConditions {
         if ((entity.getSelfDestructInitiated() || armed) && entity.hasEngine()) {
             int target = entity.getCrew().getPiloting();
             boolean aptitude = entity.getCrew().isUseNaturalAptitudePiloting(entity.getCrew().getCurrentPilotIndex());
-            conditions.add(new Condition(Kind.SELF_DESTRUCT, !entity.getSelfDestructInitiated(),
-                  entity.getSelfDestructInitiated() ? round : round + 1, target,
+            // The End Phase announces the attempt before the round counter advances.
+            boolean secret = !entity.getSelfDestructInitiated();
+            boolean nextRound = secret || game.getPhase().isEnd() || game.getPhase().isEndReport();
+            conditions.add(new Condition(Kind.SELF_DESTRUCT, secret, nextRound ? round + 1 : round, target,
                   (int) Math.round(Compute.oddsAbove(target, aptitude)), blast(entity.getEngine().getRating(entity)),
                   ejects(game, entity)));
         }
@@ -164,7 +166,7 @@ final class GpuUnitConditions {
     }
 
     /**
-     * When the condition comes due, short enough for the unit lists: "Round 4, after fire · 83%" for the owner, "83% ·
+     * When the condition comes due, short enough for the unit lists: "Round 4, Firing · 83%" for the owner, "83% ·
      * blast 3 hexes" for another player, "Starts up from round 4", "Leaves in round 4's End Phase"; this round's forms
      * say so. The card explains a self-destruct in full. Empty for a forced shutdown.
      */
@@ -282,7 +284,7 @@ final class GpuUnitConditions {
 
     /**
      * The unit lists' condition line under the pilot: each condition's tag, then when the first that has one comes due,
-     * "SELF-DESTRUCT  Round 4, after fire · 83%".
+     * "SELF-DESTRUCT  Round 4, Firing · 83%".
      */
     static final class Line extends Table {
         /** The line's height in a unit row. */
@@ -313,19 +315,22 @@ final class GpuUnitConditions {
             tags.clearChildren();
             // The first condition's tag reads in full; the others are icons, leaving the timing its room.
             for (int i = 0; i < conditions.size(); i++) {
-                tags.add(tag(ui, conditions.get(i), 10, i > 0)).padRight(4);
+                Condition condition = conditions.get(i);
+                tags.add(tag(ui, condition, 10, i == 0 ? label(condition) : "")).padRight(4);
             }
             timing.setText(when);
         }
     }
 
-    /** A condition's tag at text size {@code size}: its icon and word in its colour on a tint of it. */
-    static Table tag(UiKit ui, Condition condition, float size) {
-        return tag(ui, condition, size, false);
+    /** Unlike the lists, the map has no separate timing line. */
+    static Table plateTag(UiKit ui, Condition condition, float size) {
+        String caption = condition.kind() == Kind.SELF_DESTRUCT
+              ? text("GpuBoard.hud.cond.selfDestructPlate", condition.round()) : label(condition);
+        return tag(ui, condition, size, caption);
     }
 
-    /** A condition's tag; a {@code compact} one shows only its icon. */
-    static Table tag(UiKit ui, Condition condition, float size, boolean compact) {
+    private static Table tag(UiKit ui, Condition condition, float size, String caption) {
+        boolean compact = caption.isEmpty();
         Color color = color(condition);
         Table box = new Table();
         box.pad(0, compact ? 2 : 4, 0, compact ? 2 : 4);
@@ -334,7 +339,7 @@ final class GpuUnitConditions {
         // An icon's minimum size is 0, so its cell holds it at its size where a row runs short.
         box.add(ui.icon(icon(condition), size + 1, color)).size(size + 1).padRight(compact ? 0 : 3);
         if (!compact) {
-            box.add(ui.label(UiTheme.upper(label(condition)), "hud-medium", size, color));
+            box.add(ui.label(UiTheme.upper(caption), "hud-medium", size, color));
         }
         if (condition.secret()) {
             box.add(ui.icon("hidden", size + 1, color)).size(size + 1).padLeft(3);

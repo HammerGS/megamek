@@ -1129,7 +1129,10 @@ class GpuHudInputTest {
 
         change("dock-more");
         assertNotNull(hud.stage.getKeyboardFocus());
-        change("dock-more-close");
+        change("dock-more");
+        assertNull(hud.stage.getKeyboardFocus());
+        change("dock-more");
+        hud.boardPress();
         assertNull(hud.stage.getKeyboardFocus());
         change("dock-more");
         hud.state.overview = true;
@@ -1140,7 +1143,7 @@ class GpuHudInputTest {
     }
 
     @Test
-    void moreGrowsIntoAvailableSpaceAndScrollsOnlyWhenTheWindowIsFull() {
+    void moreScrollsWhenOneSectionIsTallerThanTheSpaceAboveTheDock() {
         for (int[] size : new int[][] { { 900, 600 }, { 1280, 720 }, { 1920, 1080 } }) {
             hud.resize(size[0], size[1], 1);
             for (int count : new int[] { 8, 12, 40 }) {
@@ -1158,7 +1161,7 @@ class GpuHudInputTest {
                 float gap = GpuHud.Metrics.of(size[0], size[1]).gap();
                 assertTrue(slot.getY() >= gap - .5f, context);
                 assertTrue(slot.getTop() <= size[1] - gap + .5f, context);
-                if (count < 40 || size[0] == 1920) {
+                if (count < 40) {
                     assertEquals(0, scroll.getMaxY(), .5f, "all commands fit without scrolling: " + context);
                 } else {
                     assertTrue(scroll.getMaxY() > 0, "a panel taller than the window remains scrollable: " + context);
@@ -1170,6 +1173,32 @@ class GpuHudInputTest {
                 hud.stage.act(1);
             }
         }
+    }
+
+    @Test
+    void moreSplitsLongMenusBetweenSectionsAndKeepsKeyboardOrder() {
+        hud.resize(1280, 600, 1);
+        List<BoardScene.Command> commands = List.of("moveCharge", "moveDFA", "moveStrafe", "moveBomb", "moveReckless",
+              "MoveRoll", "MoveAccNext", "MoveDecNext", "moveClimbMode", "moveSwim", "moveShutDown", "MoveDump",
+              "moveEject", "moveSelfDestruct").stream().map(id -> extra(id, () -> { })).toList();
+        updateMore(commands);
+        change("dock-more");
+        updateMore(commands);
+        hud.stage.act(1);
+        validateLayout(hud.stage.getRoot());
+        Actor menu = hud.stage.getRoot().findActor("dock-more-drawer");
+        assertEquals(464, menu.getWidth(), .5f);
+        assertEquals(0, hud.stage.getRoot().<ScrollPane>findActor("dock-more-scroll").getMaxY(), .5f);
+        Actor first = hud.stage.getRoot().findActor("dock-more-moveCharge");
+        Actor last = hud.stage.getRoot().findActor("dock-more-moveSelfDestruct");
+        assertTrue(GpuHudTestStage.bounds(first).x < GpuHudTestStage.bounds(last).x);
+        assertSame(last.getParent(), hud.stage.getRoot().findActor("dock-more-moveEject").getParent());
+        assertTrue(press(Keys.UP, KeyEvent.VK_UP, 0));
+        assertTrue(hud.stage.getRoot().<UiButton>findActor("dock-more-moveSelfDestruct").isChecked());
+        hud.resize(1920, 1080, 1);
+        updateMore(commands);
+        assertEquals(232, menu.getWidth(), .5f);
+        assertTrue(hud.stage.getRoot().<UiButton>findActor("dock-more-moveSelfDestruct").isChecked());
     }
 
     @Test
@@ -1209,7 +1238,7 @@ class GpuHudInputTest {
             assertFalse(drawer.overlaps(GpuHudTestStage.bounds(minimap)), count + " commands overlap the minimap");
             if (count == 4) {
                 Rectangle dock = GpuHudTestStage.bounds(hud.stage.getRoot().findActor("command-dock"));
-                assertTrue(drawer.x >= dock.x + dock.width, "short drawers still fit beside the dock");
+                assertTrue(drawer.y >= dock.y + dock.height, "movement always opens above the dock");
             }
             change("dock-more");
             hud.stage.act(1);

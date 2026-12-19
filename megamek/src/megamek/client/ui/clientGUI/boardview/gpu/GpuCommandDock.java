@@ -6,7 +6,6 @@ import static megamek.client.ui.gdx.UiKit.onChange;
 import static megamek.client.ui.gdx.UiKit.text;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -561,7 +560,7 @@ final class GpuCommandDock implements GpuHud.Component {
         more = button("hud", "more", null, null, "dock-more");
         more.pad(0, 8, 0, 8);
         onChange(more, this::openMore);
-        drawer = new GpuMoreDrawer(ui, this::chooseSetup, type -> source.moves().maneuver(type));
+        drawer = new GpuMoreDrawer(ui, more, this::chooseSetup, type -> source.moves().maneuver(type));
         launchForm = new GpuLaunchForm(ui, drawer::close, (bays, collars) -> {
             drawer.close();
             source.moves().launch(bays, collars);
@@ -963,6 +962,12 @@ final class GpuCommandDock implements GpuHud.Component {
 
     @Override
     public void update(GpuHud.Inputs inputs) {
+        if (drawer.isMenu() && drawer.isOpen() && this.inputs != null
+              && (this.inputs.frame().panels().move().entityId() != inputs.frame().panels().move().entityId()
+              || this.inputs.frame().status().turnIndex() != inputs.frame().status().turnIndex()
+              || this.inputs.frame().status().phase() != inputs.frame().status().phase())) {
+            drawer.close();
+        }
         this.inputs = inputs;
         variant = variant();
         forget();
@@ -1073,6 +1078,7 @@ final class GpuCommandDock implements GpuHud.Component {
         drawer.update(!drawer.isOpen() ? null : drawer.form() == landingForm ? landings()
               : drawer.form() == mineForm ? mining()
               : drawer.form() != null ? launching() : drawer.isPicking() ? maneuvers() : more());
+        more.pressed(drawer.isOpen() && drawer.isMenu());
     }
 
     /** The variant of the phase and turn (plan C.2). */
@@ -2473,7 +2479,7 @@ final class GpuCommandDock implements GpuHud.Component {
     /** The stand's roll broken down, its odds and cost, and what a click does; or why the Mek can't stand. */
     private static String standTip(GpuStandUp stand) {
         if (!stand.able()) {
-            return text("GpuBoard.hud.stand.cannot", stand.why());
+            return text(stand.blockedKey(), stand.why());
         }
         GpuStandUp.Roll roll = stand.chosen();
         List<String> lines = new ArrayList<>();
@@ -2511,7 +2517,7 @@ final class GpuCommandDock implements GpuHud.Component {
             GpuStandUp.Roll roll = stand.chosen();
             String down = stand.rise() ? "Rise" : "Stand";
             if (!stand.able()) {
-                note = text(stand.immobile() ? "GpuBoard.hud.stand.noteStill" : "GpuBoard.hud.stand.noteBlocked", stand.why(), name);
+                note = text(stand.blockedKey(), stand.why());
                 color = UiTheme.CORAL;
                 icon = "cancel";
             } else if (!stand.planned()) {
@@ -3521,8 +3527,7 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /** {@code command}, run as answered: MegaMek's own question about it is skipped. */
     private BoardScene.Command confirmed(BoardScene.Command command) {
-        MoveCommand move = Arrays.stream(MoveCommand.values()).filter(value -> value.getCmd().equals(command.id()))
-              .findFirst().orElse(null);
+        MoveCommand move = GpuMoveSections.command(command.id());
         if (move == null || source == null) {
             return command;
         }

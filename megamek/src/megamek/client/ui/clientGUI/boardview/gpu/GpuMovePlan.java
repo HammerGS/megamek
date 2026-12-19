@@ -1357,7 +1357,7 @@ final class GpuMovePlan implements AutoCloseable {
             } else if (stand.able()) {
                 md.plotPath(path.clone().addStep(stand.careful() ? MoveStepType.CAREFUL_STAND : MoveStepType.GET_UP));
             } else {
-                toast(md, "GpuBoard.hud.stand.cannot", stand.why());
+                toast(md, stand.blockedKey(), stand.why());
                 return;
             }
             record(md, before);

@@ -9,12 +9,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.swing.SwingUtilities;
 
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuUnitConditions.Condition;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuUnitConditions.Kind;
 import megamek.common.board.Coords;
+import megamek.common.enums.GamePhase;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -41,6 +43,29 @@ class GpuUnitConditionsTest {
         assertEquals(3, selfDestruct(false).reach());
         assertEquals(1, new Condition(Kind.SELF_DESTRUCT, false, 4, 5, 72, GpuUnitConditions.blast(10), false)
               .reach(), "a 10 engine's blast does damage only out to 1 hex");
+    }
+
+    @Test
+    void announcingSelfDestructDoesNotMoveTheRollToTheRoundThatJustEnded() throws Exception {
+        try (var fixture = GpuBoardFixture.create()) {
+            SwingUtilities.invokeAndWait(() -> {
+                var game = fixture.game;
+                var mek = fixture.entity;
+                mek.setSelfDestructing(true);
+                assertEquals(4, GpuUnitConditions.of(game, mek, true, 3).getFirst().round());
+                assertTrue(GpuUnitConditions.of(game, mek, false, 3).isEmpty());
+
+                game.setPhase(GamePhase.END);
+                mek.setSelfDestructing(false);
+                mek.setSelfDestructInitiated(true);
+                var announced = GpuUnitConditions.of(game, mek, false, 3).getFirst();
+                assertEquals(4, announced.round());
+                game.setPhase(GamePhase.END_REPORT);
+                assertEquals(announced, GpuUnitConditions.of(game, mek, true, 3).getFirst());
+                game.setPhase(GamePhase.FIRING);
+                assertEquals(announced, GpuUnitConditions.of(game, mek, true, 4).getFirst());
+            });
+        }
     }
 
     @Test

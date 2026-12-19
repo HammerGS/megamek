@@ -64,6 +64,10 @@ record GpuStandUp(boolean rise, boolean planned, boolean careful, Roll normal, @
         return why == null;
     }
 
+    String blockedKey() {
+        return immobile ? "GpuBoard.hud.stand.noteStill" : "GpuBoard.hud.stand.noteBlocked";
+    }
+
     /**
      * The stand of {@code entity} as {@code path} plans it, or null while it is not a Mek down. {@code available}:
      * MegaMek's Get Up command is enabled (it is not while the path already stands).

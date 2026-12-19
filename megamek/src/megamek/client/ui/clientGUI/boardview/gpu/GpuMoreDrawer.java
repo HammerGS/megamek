@@ -18,9 +18,13 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Interpolation;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
@@ -28,18 +32,14 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Vector2;
 import megamek.logging.MMLogger;
 
 /**
- * The dock's More as a panel that slides out of the dock's right side, in the dock's own look: its frame, an upper-case
- * title with a close button, the setup choices the dock's option row has no room for as the same setup tiles, and the
- * usable commands as dock buttons in a grid. The HUD sizes the panel to the columns and rows they need, so it does not scroll unless the window has no room for them.
- * Unavailable commands are left out. Movement's commands come in titled sections (mock 8, panel 8). Choosing a command
- * runs it and closes the panel, as the More popover did; one that MegaMek asks about first (shutting down, ejecting)
- * turns amber and opens its question under its section, whose button runs it. A setup tile flips or opens its choices
- * and leaves the panel open, framed in amber once it differs from the start. The
- * HUD places it beside the dock, at least the dock's height and taller where its columns need more rows, or above
- * the dock where the window leaves no room for a column beside it; above the dock it slides up out of the dock's top.
+ * Movement's More menu opens above the dock. Its sections stay together when the list needs a second column,
+ * and commands that need confirmation open their question immediately below the row. Other phases, setup tiles,
+ * maneuver cards and forms use the titled panel beside the dock, or above it in a narrow window.
  */
 final class GpuMoreDrawer {
     private static final MMLogger LOGGER = MMLogger.create(GpuMoreDrawer.class);
@@ -59,9 +59,13 @@ final class GpuMoreDrawer {
     private static final float SLIDE = 0.18f;
     /** The maneuver picker's most columns. */
     private static final int PICKER_COLUMNS = 3;
-    /** A section's title row, and the gap under it. */
-    private static final float HEADING = 14;
-    private static final float HEADING_GAP = 5;
+    private static final float MENU_WIDTH = 232;
+    private static final float ASK_WIDTH = 300;
+    private static final float MENU_ROW = 28;
+    private static final float HEADING = 19;
+    private static final float MENU_TOP = 5;
+    private static final float MENU_BOTTOM = 4;
+    private static final float ASK_MARGIN = 8;
     /** The question's padding inside its plate, and its buttons' height. */
     private static final float ASK_PAD = 10;
     private static final float ASK_BUTTON = 30;
@@ -77,12 +81,15 @@ final class GpuMoreDrawer {
     private record Shown(@Nullable String title, List<BoardScene.Command> commands) { }
 
     private final UiKit ui;
+    private final Actor trigger;
+    private final UiKit.Icon pointer;
     private final BiConsumer<String, Actor> chooseSetup;
     private final IntConsumer chooseManeuver;
     private final Slide slide = new Slide();
     private final Table panel;
     private final Label title;
     private final Table head = new Table();
+    private final Cell<Table> headCell;
     /** The maneuver picker's rule line under the head, and its hint under the cards. */
     private final Label rule;
     private final Label hint;
@@ -92,6 +99,7 @@ final class GpuMoreDrawer {
     private final ScrollPane scroll;
     /** The commands the grid shows, by id, label and shortcut: a frame that changes none of them keeps the buttons. */
     private List<String> shownKeys = List.of();
+    private GpuCommandDock.More content;
     private List<BoardScene.Command> commands = List.of();
     private List<Shown> sections = List.of();
     /** The questions of the commands MegaMek asks about first, by id, and the command whose question is open. */
@@ -100,7 +108,12 @@ final class GpuMoreDrawer {
     private final Table askBox = new Table();
     private final Label askLine;
     private final UiButton askYes;
-    private final TextButton.TextButtonStyle askedStyle;
+    private final UiButton askCancel;
+    private boolean revealAsk;
+    private boolean menu;
+    private int split;
+    private float listHeight;
+    private float splitHeight;
     private List<GpuDeploySetup.Tile> setup = List.of();
     private List<GpuFlightActions.Maneuver> maneuvers = List.of();
     private final Map<String, GpuSetupTile> setupTiles = new HashMap<>();
@@ -120,8 +133,13 @@ final class GpuMoreDrawer {
      * {@code chooseSetup} takes a setup tile's click: its tile id and the tile, to open its choices above.
      * {@code chooseManeuver} takes a maneuver card's click: its {@link megamek.common.ManeuverType}.
      */
-    GpuMoreDrawer(UiKit ui, BiConsumer<String, Actor> chooseSetup, IntConsumer chooseManeuver) {
+    GpuMoreDrawer(UiKit ui, Actor trigger, BiConsumer<String, Actor> chooseSetup, IntConsumer chooseManeuver) {
         this.ui = ui;
+        this.trigger = trigger;
+        pointer = ui.icon("triangle-left", 24, UiTheme.CORNER);
+        pointer.setSize(24, 24);
+        pointer.setOrigin(12, 12);
+        pointer.setRotation(90);
         this.chooseSetup = chooseSetup;
         this.chooseManeuver = chooseManeuver;
         grid = new UiMenuList(ui);
@@ -138,7 +156,8 @@ final class GpuMoreDrawer {
         head.add(title).left().minWidth(0);
         head.add().expandX();
         head.add(close).padLeft(8);
-        panel.add(head).growX().minHeight(26).padBottom(GAP).row();
+        headCell = panel.add(head).growX().minHeight(26).padBottom(GAP);
+        panel.row();
         rule = ui.label("", "hud-sub", 11, UiTheme.MUTED);
         rule.setWrap(true);
         ruleCell = panel.add(rule).growX().minWidth(0).padLeft(2).padRight(2);
@@ -152,29 +171,18 @@ final class GpuMoreDrawer {
         hintCell = panel.add(hint).growX().minWidth(0).padLeft(2).padRight(2);
         panel.row();
         footCell = panel.add((Actor) null).growX().minWidth(0);
-        // The open question: a faint amber plate with what the command does, Cancel and the command's own button,
-        // which takes the amber frame its command shows while asked.
         askBox.setName("dock-more-ask");
-        askBox.setBackground(ui.skin.newDrawable("white", UiTheme.alpha(UiTheme.AMBER, .07f)));
         askBox.pad(ASK_PAD);
         askLine = ui.label("", "hud-body", 12, UiTheme.TEXT);
         askLine.setWrap(true);
         askLine.setName("dock-more-ask-text");
-        UiButton askCancel = ui.button("hud", null, Messages.getString("Cancel"), null);
+        askCancel = ui.button("hud-mini", null, Messages.getString("Cancel"), null);
         askCancel.setName("dock-more-ask-cancel");
         onChange(askCancel, this::cancelAsk);
-        askYes = ui.button("hud", null, "", null);
+        askYes = ui.button("hud-mini", null, "", null);
         askYes.setName("dock-more-ask-yes");
-        askedStyle = new TextButton.TextButtonStyle(askYes.getStyle());
-        askedStyle.up = ui.skin.newDrawable("button-auto", UiTheme.AMBER);
-        askedStyle.fontColor = UiTheme.AMBER;
-        askYes.setStyle(askedStyle);
         askYes.getLabel().setEllipsis(true);
-        askYes.getCell(askYes.getLabel()).minWidth(0);
         onChange(askYes, this::confirmAsk);
-        askBox.add(askLine).colspan(2).growX().minWidth(0).left().row();
-        askBox.add(askCancel).growX().uniformX().minWidth(0).height(ASK_BUTTON).padTop(GAP);
-        askBox.add(askYes).growX().uniformX().minWidth(0).height(ASK_BUTTON).padTop(GAP).padLeft(GAP);
         showPicker(false);
         slide.addActor(panel);
         slide.setVisible(false);
@@ -202,6 +210,16 @@ final class GpuMoreDrawer {
 
     boolean isOpen() {
         return open;
+    }
+
+    boolean isMenu() {
+        return menu;
+    }
+
+    void dismissMenuOutside(@Nullable Actor target) {
+        if (menu && !trigger.isAscendantOf(target) && !slide.isAscendantOf(target)) {
+            close();
+        }
     }
 
     /** Whether the open panel is the maneuver picker. */
@@ -233,6 +251,9 @@ final class GpuMoreDrawer {
         if (form != null) {
             return 1;
         }
+        if (menu) {
+            return split > 0 && height(1) > height + .5f ? 2 : 1;
+        }
         if (!maneuvers.isEmpty()) {
             return Math.min(PICKER_COLUMNS, maneuvers.size());
         }
@@ -257,11 +278,17 @@ final class GpuMoreDrawer {
 
     /** The columns {@code width} holds with the cells the panel shows now, wider with setup tiles. */
     int columnsFor(float width) {
+        if (menu) {
+            return width >= widthFor(2) - .5f ? 2 : 1;
+        }
         return columnsIn(width, cell());
     }
 
     /** The panel's width with {@code columns} of the cells it shows now. */
     float widthFor(int columns) {
+        if (menu) {
+            return columns * MENU_WIDTH + (asking == null ? 0 : ASK_WIDTH - MENU_WIDTH);
+        }
         return width(columns, cell());
     }
 
@@ -285,6 +312,9 @@ final class GpuMoreDrawer {
      * maneuver cards' rows, or the form's body and foot.
      */
     float height(int columns) {
+        if (menu) {
+            return MENU_TOP + (columns == 2 ? splitHeight : listHeight) + MENU_BOTTOM;
+        }
         if (form != null) {
             rule.setWidth(Form.WIDTH - 2 * PAD_X - 4);
             Actor foot = form.foot();
@@ -301,27 +331,34 @@ final class GpuMoreDrawer {
         }
         int setupRows = (setup.size() + columns - 1) / columns;
         float tiles = setupRows > 0 ? setupRows * (GpuSetupTile.HEIGHT + GAP) - GAP : 0;
-        float buttons = sectionsHeight(columns);
+        int buttonRows = (commands.size() + columns - 1) / columns;
+        float buttons = buttonRows > 0 ? buttonRows * (BUTTON + GAP) - GAP : 0;
         float rows = tiles + buttons + (tiles > 0 && buttons > 0 ? SECTION : 0);
         return chrome() + Math.max(BUTTON, rows);
     }
 
-    /** The height of the commands' sections in {@code columns} columns: titles, rows and the open question. */
-    private float sectionsHeight(int columns) {
-        float height = 0;
-        for (int index = 0; index < sections.size(); index++) {
-            Shown section = sections.get(index);
-            int rows = (section.commands().size() + columns - 1) / columns;
-            height += (index > 0 ? SECTION : 0) + (section.title() != null ? HEADING + HEADING_GAP : 0)
-                  + rows * (BUTTON + GAP) - GAP + (asks(section) ? GAP + askHeight(columns) : 0);
+    /** Choose the section boundary that minimizes the taller column, including the wrapped question. */
+    private void measureMenu() {
+        listHeight = 0;
+        float[] ends = new float[sections.size()];
+        for (int i = 0; i < sections.size(); i++) {
+            Shown section = sections.get(i);
+            listHeight += HEADING + MENU_ROW * section.commands().size();
+            if (asks(section)) {
+                askLine.setWidth(ASK_WIDTH - 2 * (ASK_MARGIN + ASK_PAD));
+                listHeight += ASK_MARGIN + 2 * ASK_PAD + askLine.getPrefHeight() + GAP + ASK_BUTTON;
+            }
+            ends[i] = listHeight;
         }
-        return height;
-    }
-
-    /** The open question's height at the panel's width with {@code columns} columns. */
-    private float askHeight(int columns) {
-        askLine.setWidth(width(columns, cell()) - 2 * PAD_X - 2 * ASK_PAD);
-        return 2 * ASK_PAD + askLine.getPrefHeight() + GAP + ASK_BUTTON;
+        split = 0;
+        splitHeight = listHeight;
+        for (int i = 1; i < ends.length; i++) {
+            float height = Math.max(ends[i - 1], listHeight - ends[i - 1]);
+            if (height < splitHeight) {
+                splitHeight = height;
+                split = i;
+            }
+        }
     }
 
     /** Whether the open question is of a command in {@code section}. */
@@ -377,7 +414,7 @@ final class GpuMoreDrawer {
             return false;
         }
         open = false;
-        asking = null;
+        content = null;
         Stage stage = slide.getStage();
         if (stage != null) {
             if (stage.getKeyboardFocus() != null && stage.getKeyboardFocus().isDescendantOf(slide)) {
@@ -450,6 +487,21 @@ final class GpuMoreDrawer {
     }
 
     private void show(GpuCommandDock.More more) {
+        if (content == null) {
+            asking = null;
+        }
+        content = more;
+        boolean movement = !more.sections().isEmpty();
+        if (menu != movement) {
+            menu = movement;
+            headCell.setActor(menu ? null : head).minHeight(menu ? 0 : 26).padBottom(menu ? 0 : GAP);
+            panel.setBackground(ui.skin.getDrawable(menu ? "panel-pop" : "panel"));
+            if (menu) {
+                panel.pad(MENU_TOP, 0, MENU_BOTTOM, 0);
+            } else {
+                panel.pad(PAD_TOP, PAD_X, PAD_BOTTOM, PAD_X);
+            }
+        }
         title.setText(UiTheme.upper(more.title()));
         picking = more.picksManeuver();
         form = more.form();
@@ -472,7 +524,7 @@ final class GpuMoreDrawer {
         for (Shown section : grouped) {
             keys.add("section:" + section.title());
             for (BoardScene.Command command : section.commands()) {
-                keys.add(command.id() + '\n' + command.label() + '\n' + command.shortcut());
+                keys.add(command.id() + '\n' + caption(command) + '\n' + command.shortcut());
             }
         }
         if (asking != null) {
@@ -490,6 +542,9 @@ final class GpuMoreDrawer {
         maneuvers = more.maneuvers();
         if (!keys.equals(shownKeys)) {
             shownKeys = keys;
+            if (menu) {
+                measureMenu();
+            }
             rebuild();
         }
         // Each frame's setup: a flipped switch or a new count shows at once, the panel staying open.
@@ -536,47 +591,108 @@ final class GpuMoreDrawer {
             place(tile.button(), index, GpuSetupTile.HEIGHT, 0);
         }
         fillRow(setup.size());
-        for (int at = 0; at < sections.size(); at++) {
-            Shown section = sections.get(at);
-            float top = (at == 0) && setup.isEmpty() ? 0 : SECTION;
-            if (section.title() != null) {
-                if (!grid.getCells().isEmpty()) {
-                    grid.row();
-                }
-                Label title = ui.label(UiTheme.upper(section.title()), "hud-caption", 10, UiTheme.MUTED);
-                title.setName("dock-more-section-" + at);
-                grid.add(title).colspan(columns).left().height(HEADING).padLeft(2).padTop(top);
-                top = HEADING_GAP;
+        if (menu) {
+            if (columns == 2 && split > 0) {
+                menuColumn(0, split);
+                grid.add(new Image(ui.skin.getDrawable("rule"))).width(1).fillY();
+                menuColumn(split, sections.size());
+            } else {
+                menuColumn(0, sections.size());
             }
-            for (int index = 0; index < section.commands().size(); index++) {
-                place(commandButton(section.commands().get(index)), index, BUTTON, top);
+        } else {
+            for (int index = 0; index < commands.size(); index++) {
+                place(commandButton(commands.get(index)), index, BUTTON, setup.isEmpty() ? 0 : SECTION);
             }
-            fillRow(section.commands().size());
-            if (asks(section)) {
-                grid.row();
-                grid.add(askBox).colspan(columns).growX().minWidth(0).padTop(GAP);
-            }
+            fillRow(commands.size());
         }
         if (highlighted != null) {
             grid.highlight(grid.findActor(highlighted));
         }
     }
 
-    /** A command's button, in the amber frame while its question is open. */
+    private void menuColumn(int start, int end) {
+        Table column = new Table();
+        boolean question = false;
+        for (int at = start; at < end; at++) {
+            Shown section = sections.get(at);
+            Table heading = new Table();
+            if (section.title() != null) {
+                Label label = ui.label(UiTheme.upper(section.title()), "hud-caption", 10, UiTheme.MUTED);
+                label.setName("dock-more-section-" + at);
+                heading.add(label).padRight(8);
+            }
+            heading.add(new Image(ui.skin.getDrawable("rule"))).growX().height(1);
+            column.add(heading).growX().height(HEADING).pad(0, 12, 0, 12).row();
+            for (BoardScene.Command command : section.commands()) {
+                grid.item(column, commandButton(command)).growX().minWidth(0).height(MENU_ROW).row();
+                if (command.id().equals(asking)) {
+                    question = true;
+                    questionBox();
+                    column.add(askBox).growX().minWidth(0).pad(2, ASK_MARGIN, ASK_MARGIN - 2, ASK_MARGIN).row();
+                }
+            }
+        }
+        grid.add(column).top().growX().minWidth(0).prefWidth(question ? ASK_WIDTH : MENU_WIDTH);
+    }
+
+    private void questionBox() {
+        Color accent = MoveCommand.MOVE_SELF_DESTRUCT.getCmd().equals(asking) ? UiTheme.CORAL : UiTheme.AMBER;
+        askBox.clearChildren();
+        askBox.setBackground(new UiTheme.EdgeBox(ui.skin.get("white", Texture.class), UiTheme.alpha(accent, .06f),
+              UiTheme.alpha(accent, .5f), 1, 1, 1, 1));
+        TextButton.TextButtonStyle style = new TextButton.TextButtonStyle();
+        style.font = askCancel.getStyle().font;
+        style.fontColor = UiTheme.FILL_INK;
+        style.up = ui.skin.newDrawable("white", accent);
+        style.over = style.checked = ui.skin.newDrawable("white", UiTheme.FILL);
+        style.down = style.up;
+        askYes.setStyle(style);
+        askYes.pad(0, 10, 0, 10);
+        askBox.add(askLine).colspan(2).growX().minWidth(0).left().row();
+        grid.item(askBox, askCancel).expandX().right().height(ASK_BUTTON).padTop(GAP);
+        grid.item(askBox, askYes).minWidth(0).height(ASK_BUTTON).padTop(GAP).padLeft(GAP);
+        revealAsk = true;
+    }
+
     private UiButton commandButton(BoardScene.Command command) {
         String id = command.id();
-        UiButton button = ui.button("hud", null, command.label(), null);
+        UiButton button = menu ? menuRow(command) : ui.button("hud", null, command.label(), null);
         button.setName("dock-more-" + id);
         button.getLabel().setEllipsis(true);
         button.getCell(button.getLabel()).minWidth(0);
-        if (id.equals(asking)) {
-            button.setStyle(askedStyle);
-        }
         if (command.shortcut() != null && !command.shortcut().isEmpty()) {
             ui.tip(button).setText(command.shortcut());
         }
         onChange(button, () -> choose(id));
         return button;
+    }
+
+    private UiButton menuRow(BoardScene.Command command) {
+        String id = command.id();
+        boolean danger = MoveCommand.MOVE_SELF_DESTRUCT.getCmd().equals(id);
+        boolean active = id.equals(asking);
+        Color accent = danger ? UiTheme.CORAL : active ? UiTheme.AMBER : UiTheme.MINT;
+        Texture white = ui.skin.get("white", Texture.class);
+        TextButton.TextButtonStyle style = new TextButton.TextButtonStyle();
+        style.font = ui.skin.getFont("hud-button");
+        style.fontColor = active || danger ? accent : UiTheme.TEXT;
+        style.up = active ? new UiTheme.EdgeBox(white, UiTheme.alpha(accent, .1f), accent, 0, 0, 0, 2) : null;
+        style.over = new UiTheme.EdgeBox(white, UiTheme.alpha(Color.WHITE, .08f), accent, 0, 0, 0, 2);
+        style.down = style.checked = style.over;
+        UiButton row = new UiButton(ui, "hud");
+        row.setStyle(style);
+        row.pad(0, 12, 0, 12);
+        row.add(ui.icon(GpuMoveSections.icon(id), 16, active || danger ? accent : UiTheme.MUTED)).size(16);
+        row.setText(UiTheme.upper(caption(command)));
+        UiKit.size(row.getLabel(), "hud-button", 12);
+        row.getLabel().setAlignment(Align.left);
+        row.add(row.getLabel()).growX().padLeft(9);
+        return row;
+    }
+
+    private String caption(BoardScene.Command command) {
+        GpuMovePlan.Ask ask = asks.get(command.id());
+        return ask == null ? command.label() : ask.verb() + "\u2026";
     }
 
     /** A section's {@code index}th button, a new row at each column count; {@code top} above the section's first row. */
@@ -656,19 +772,7 @@ final class GpuMoreDrawer {
 
     /** Shows a changed question at once; the HUD sizes the panel to it on its next layout. */
     private void refresh() {
-        if (asking != null) {
-            GpuMovePlan.Ask ask = asks.get(asking);
-            askLine.setText(ask.line());
-            askYes.setText(UiTheme.upper(ask.verb()));
-        }
-        List<String> keys = new ArrayList<>(shownKeys);
-        keys.removeIf(key -> key.startsWith("ask:"));
-        if (asking != null) {
-            GpuMovePlan.Ask ask = asks.get(asking);
-            keys.add(keys.size() - maneuvers.size(), "ask:" + asking + '\n' + ask.line() + '\n' + ask.verb());
-        }
-        shownKeys = keys;
-        rebuild();
+        show(content);
         slide.invalidateHierarchy();
     }
 
@@ -683,6 +787,16 @@ final class GpuMoreDrawer {
             setClip(true);
             // A Table clips only while it draws with its own transform.
             setTransform(true);
+        }
+
+        @Override
+        public void draw(Batch batch, float parentAlpha) {
+            super.draw(batch, parentAlpha);
+            if (menu) {
+                // Outside the slide's clip, in the gap above the More button.
+                pointer.setPosition(getRight() - PAD_X - trigger.getWidth() / 2 - 12, getY() - 15);
+                pointer.draw(batch, parentAlpha * reveal);
+            }
         }
 
         @Override
@@ -715,6 +829,11 @@ final class GpuMoreDrawer {
                 // Reflow changes the viewport and scroll limits. Restore the selection only after they settle.
                 panel.validate();
                 grid.highlight(grid.highlighted());
+                if (revealAsk && asking != null) {
+                    Vector2 top = askBox.localToAscendantCoordinates(grid, new Vector2(0, askBox.getHeight()));
+                    scroll.scrollTo(top.x, top.y + MENU_ROW, askBox.getWidth(), askBox.getHeight() + MENU_ROW);
+                    revealAsk = false;
+                }
                 scroll.updateVisualScroll();
             }
         }
