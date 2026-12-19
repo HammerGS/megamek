@@ -290,6 +290,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
     // buttons
     private Map<MoveCommand, MegaMekButton> buttons;
 
+    /** The command whose question the player has answered already, while its button is clicked for it. */
+    private MoveCommand confirmedCommand;
+
     // let's keep track of what we're moving, too
     // considering movement data
     private MovePath cmd;
@@ -940,6 +943,29 @@ public class MovementDisplay extends ActionPhaseDisplay {
         return buttons.get(command);
     }
 
+    /**
+     * Clicks {@code command}'s button without the yes/no question its action asks first, as the player has confirmed
+     * it already (the battle view's More drawer asks in place). Does nothing while the button is disabled.
+     */
+    public void performConfirmed(MoveCommand command) {
+        MegaMekButton button = getBtn(command);
+        if ((button == null) || !button.isEnabled()) {
+            return;
+        }
+        confirmedCommand = command;
+        try {
+            button.doClick(0);
+        } finally {
+            confirmedCommand = null;
+        }
+    }
+
+    /** Whether {@code command} goes ahead: confirmed already ({@link #performConfirmed}), or the player says yes. */
+    private boolean confirm(MoveCommand command, String titleKey, String messageKey) {
+        return (confirmedCommand == command)
+              || clientgui.doYesNoDialog(Messages.getString(titleKey), Messages.getString(messageKey));
+    }
+
     private boolean isEnabled(MoveCommand command) {
         return getBtn(command).isEnabled();
     }
@@ -1082,6 +1108,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
         updateChaffButton();
         updateStartupButton();
         updateShutdownButton();
+        updateSelfDestructButton();
+        updateTraitorButton();
 
         updateAeroButtons();
 
@@ -4587,7 +4615,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     private void updateRollButton() {
         final Entity currentEntity = currentEntity();
-        if ((currentEntity == null) || !currentEntity.isAero()) {
+        if (currentEntity == null) {
+            return;
+        }
+        if (!currentEntity.isAero()) {
+            setRollEnabled(false);
             return;
         }
 
@@ -4614,16 +4646,15 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (currentEntity.isAero()) {
-            if (!((IAero) currentEntity).isVSTOL()) {
-                return;
-            }
-            if (game.getBoard(currentEntity).isSpace()) {
+            if (!((IAero) currentEntity).isVSTOL() || game.getBoard(currentEntity).isSpace()) {
+                setHoverEnabled(false);
                 return;
             }
         } else if (!(currentEntity instanceof ProtoMek) &&
                    !(currentEntity instanceof LandAirMek && (currentEntity.getConversionMode()
                                                              == LandAirMek.CONV_MODE_AIR_MEK)) &&
                    (currentEntity.getAltitude() <= 3)) {
+            setHoverEnabled(false);
             return;
         }
 
@@ -4637,6 +4668,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (!currentEntity.isAero()) {
+            setThrustEnabled(false);
             return;
         }
 
@@ -4941,11 +4973,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_EVADE)) {
-            return;
-        }
-
-        if (!((currentEntity instanceof Mek) || (currentEntity instanceof Tank))) {
+        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_EVADE)
+              || !((currentEntity instanceof Mek) || (currentEntity instanceof Tank))) {
+            setEvadeEnabled(false);
             return;
         }
 
@@ -4960,19 +4990,12 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (!game
-                .getOptions()
-                .booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_VEHICLE_ADVANCED_MANEUVERS)) {
-            return;
-        }
-
-        if (!(currentEntity instanceof Tank || currentEntity instanceof QuadVee)) {
-            return;
-        }
-
-        if (currentEntity.getMovementMode() != EntityMovementMode.WHEELED &&
-            currentEntity.getMovementMode() != EntityMovementMode.HOVER &&
-            currentEntity.getMovementMode() != EntityMovementMode.VTOL) {
+        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_VEHICLE_ADVANCED_MANEUVERS)
+              || !(currentEntity instanceof Tank || currentEntity instanceof QuadVee)
+              || (currentEntity.getMovementMode() != EntityMovementMode.WHEELED
+                    && currentEntity.getMovementMode() != EntityMovementMode.HOVER
+                    && currentEntity.getMovementMode() != EntityMovementMode.VTOL)) {
+            setBootleggerEnabled(false);
             return;
         }
 
@@ -4987,6 +5010,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (currentEntity instanceof Infantry) {
+            setShutdownEnabled(false);
             return;
         }
 
@@ -5001,6 +5025,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (currentEntity instanceof Infantry) {
+            setStartupEnabled(false);
             return;
         }
 
@@ -5014,13 +5039,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (!game
-                .getOptions()
-                .booleanOption(OptionsConstants.ADVANCED_TAC_OPS_SELF_DESTRUCT)) {
-            return;
-        }
-
-        if (currentEntity instanceof Infantry) {
+        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_TAC_OPS_SELF_DESTRUCT)
+              || (currentEntity instanceof Infantry)) {
+            setSelfDestructEnabled(false);
             return;
         }
 
@@ -5557,37 +5578,18 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (game.getBoard(currentEntity).isSpace()) {
-            return;
-        }
-
-        if (!currentEntity.isAirborne()) {
-            return;
-        }
-
-        if (!currentEntity.isAero()) {
-            return;
-        }
-
-        IAero a = (IAero) currentEntity;
-
-        if (a.isSpheroid()) {
-            return;
-        }
-
-        if (a.didFailManeuver()) {
+        if (game.getBoard(currentEntity).isSpace() || !currentEntity.isAirborne() || !currentEntity.isAero()
+              || ((IAero) currentEntity).isSpheroid()) {
             setManeuverEnabled(false);
+            return;
         }
 
         setManeuverEnabled((cmd == null) || !cmd.contains(MoveStepType.MANEUVER));
     }
 
     private void updateStrafeButton() {
-        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_VTOL_STRAFING)) {
-            return;
-        }
-
-        setStrafeEnabled(currentEntity() instanceof VTOL);
+        setStrafeEnabled(game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_VTOL_STRAFING)
+              && (currentEntity() instanceof VTOL));
     }
 
     private void updateBombButton() {
@@ -8379,9 +8381,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                     updateDonePanel();
                 }
             }
-        } else if (actionCmd.equals(MoveCommand.MOVE_FLEE.getCmd()) &&
-                   clientgui.doYesNoDialog(Messages.getString("MovementDisplay.EscapeDialog.title"),
-                                           Messages.getString("MovementDisplay.EscapeDialog.message"))) {
+        } else if (actionCmd.equals(MoveCommand.MOVE_FLEE.getCmd()) && confirm(MoveCommand.MOVE_FLEE,
+              "MovementDisplay.EscapeDialog.title", "MovementDisplay.EscapeDialog.message")) {
             addStepToMovePath(MoveStepType.FLEE);
             ready();
             clear();
@@ -8389,15 +8390,15 @@ public class MovementDisplay extends ActionPhaseDisplay {
             handleFlyOffOrClimbOut();
         } else if (actionCmd.equals(MoveCommand.MOVE_EJECT.getCmd())) {
             if (entity instanceof Tank) {
-                if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.AbandonDialog.title"),
-                                            Messages.getString("MovementDisplay.AbandonDialog.message"))) {
+                if (confirm(MoveCommand.MOVE_EJECT, "MovementDisplay.AbandonDialog.title",
+                      "MovementDisplay.AbandonDialog.message")) {
                     clear();
                     addStepToMovePath(MoveStepType.EJECT);
                     ready();
                 }
             } else if (entity.isLargeCraft()) {
-                if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.AbandonDialog.title"),
-                                            Messages.getString("MovementDisplay.AbandonDialog.message"))) {
+                if (confirm(MoveCommand.MOVE_EJECT, "MovementDisplay.AbandonDialog.title",
+                      "MovementDisplay.AbandonDialog.message")) {
                     clear();
                     // If we're abandoning while grounded, find a legal position to put an
                     // EjectedCrew unit
@@ -8409,8 +8410,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                     }
                     ready();
                 }
-            } else if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.AbandonDialog1.title"),
-                                               Messages.getString("MovementDisplay.AbandonDialog1.message"))) {
+            } else if (confirm(MoveCommand.MOVE_EJECT, "MovementDisplay.AbandonDialog1.title",
+                  "MovementDisplay.AbandonDialog1.message")) {
                 clear();
                 addStepToMovePath(MoveStepType.EJECT);
                 ready();
@@ -8418,9 +8419,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
         } else if (actionCmd.equals(MoveCommand.MOVE_ABANDON.getCmd())) {
             // Mek abandonment (two-phase per TacOps:AR p.165)
             if ((entity instanceof Mek mek) && mek.canAbandon()) {
-                if (clientgui.doYesNoDialog(
-                        Messages.getString("MovementDisplay.MekAbandonDialog.title"),
-                        Messages.getString("MovementDisplay.MekAbandonDialog.message"))) {
+                if (confirm(MoveCommand.MOVE_ABANDON, "MovementDisplay.MekAbandonDialog.title",
+                      "MovementDisplay.MekAbandonDialog.message")) {
                     clear();
                     addStepToMovePath(MoveStepType.ABANDON);
                     ready();
@@ -8773,8 +8773,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
         } else if (actionCmd.equals(MoveCommand.MOVE_BOOTLEGGER.getCmd())) {
             addStepToMovePath(MoveStepType.BOOTLEGGER);
         } else if (actionCmd.equals(MoveCommand.MOVE_SHUTDOWN.getCmd())) {
-            if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.ShutdownDialog.title"),
-                                        Messages.getString("MovementDisplay.ShutdownDialog.message"))) {
+            if (confirm(MoveCommand.MOVE_SHUTDOWN, "MovementDisplay.ShutdownDialog.title",
+                  "MovementDisplay.ShutdownDialog.message")) {
                 addStepToMovePath(MoveStepType.SHUTDOWN);
                 ready();
             }
@@ -8782,13 +8782,12 @@ public class MovementDisplay extends ActionPhaseDisplay {
             // Check if unit has pending abandonment - warn that startup will cancel it
             boolean proceedWithStartup;
             if (entity.isPendingAbandon()) {
-                proceedWithStartup = clientgui.doYesNoDialog(
-                        Messages.getString("MovementDisplay.StartupCancelAbandonDialog.title"),
-                        Messages.getString("MovementDisplay.StartupCancelAbandonDialog.message"));
+                proceedWithStartup = confirm(MoveCommand.MOVE_STARTUP,
+                      "MovementDisplay.StartupCancelAbandonDialog.title",
+                      "MovementDisplay.StartupCancelAbandonDialog.message");
             } else {
-                proceedWithStartup = clientgui.doYesNoDialog(
-                        Messages.getString("MovementDisplay.StartupDialog.title"),
-                        Messages.getString("MovementDisplay.StartupDialog.message"));
+                proceedWithStartup = confirm(MoveCommand.MOVE_STARTUP, "MovementDisplay.StartupDialog.title",
+                      "MovementDisplay.StartupDialog.message");
             }
             if (proceedWithStartup) {
                 clear();
@@ -8796,8 +8795,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                 ready();
             }
         } else if (actionCmd.equals(MoveCommand.MOVE_SELF_DESTRUCT.getCmd())) {
-            if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.SelfDestructDialog.title"),
-                                        Messages.getString("MovementDisplay.SelfDestructDialog.message"))) {
+            if (confirm(MoveCommand.MOVE_SELF_DESTRUCT, "MovementDisplay.SelfDestructDialog.title",
+                  "MovementDisplay.SelfDestructDialog.message")) {
                 addStepToMovePath(MoveStepType.SELF_DESTRUCT);
                 ready();
             }

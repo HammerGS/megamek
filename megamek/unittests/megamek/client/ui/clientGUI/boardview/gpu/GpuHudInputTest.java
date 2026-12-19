@@ -47,6 +47,8 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
@@ -1451,11 +1453,14 @@ class GpuHudInputTest {
 
         clickOn(find("dock-more"));
         assertNotNull(hud.stage.getKeyboardFocus());
-        slideMore();
-        clickOn(find("dock-more-close"));
+        clickOn(find("dock-more"));
+        assertNull(hud.stage.getKeyboardFocus());
+        clickOn(find("dock-more"));
+        assertNotNull(hud.stage.getKeyboardFocus());
+        hud.boardPress();
         assertNull(hud.stage.getKeyboardFocus());
         hud.stage.act(1);
-        assertFalse(hud.stage.getRoot().findActor("dock-more-drawer").isVisible(), "its close button closes it");
+        assertFalse(hud.stage.getRoot().findActor("dock-more-drawer").isVisible(), "a board press closes it");
         clickOn(find("dock-more"));
         assertNotNull(hud.stage.getKeyboardFocus());
         hud.state.overview = true;
@@ -1466,7 +1471,7 @@ class GpuHudInputTest {
     }
 
     @Test
-    void moreGrowsIntoAvailableSpaceAndScrollsOnlyWhenTheWindowIsFull() {
+    void moreScrollsWhenOneSectionIsTallerThanTheSpaceAboveTheDock() {
         for (int[] size : new int[][] { { 900, 600 }, { 1280, 720 }, { 1920, 1080 } }) {
             hud.resize(size[0], size[1], 1);
             for (int count : new int[] { 8, 12, 40 }) {
@@ -1484,7 +1489,7 @@ class GpuHudInputTest {
                 float gap = GpuHud.Metrics.of(size[0], size[1]).gap();
                 assertTrue(slot.getY() >= gap - .5f, context);
                 assertTrue(slot.getTop() <= size[1] - gap + .5f, context);
-                if (count < 40 || size[0] == 1920) {
+                if (count < 40) {
                     assertEquals(0, scroll.getMaxY(), .5f, "all commands fit without scrolling: " + context);
                 } else {
                     assertTrue(scroll.getMaxY() > 0, "a panel taller than the window remains scrollable: " + context);
@@ -1496,6 +1501,69 @@ class GpuHudInputTest {
                 hud.stage.act(1);
             }
         }
+    }
+
+    @Test
+    void moreSplitsLongMenusBetweenSectionsAndKeepsKeyboardOrder() {
+        hud.resize(1280, 600, 1);
+        List<BoardScene.Command> commands = List.of("moveCharge", "moveDFA", "moveStrafe", "moveBomb", "moveReckless",
+              "MoveRoll", "MoveAccNext", "MoveDecNext", "moveClimbMode", "moveSwim", "moveShutDown", "MoveDump",
+              "moveEject", "moveSelfDestruct").stream().map(id -> extra(id, () -> { })).toList();
+        updateMore(commands);
+        clickOn(find("dock-more"));
+        updateMore(commands);
+        hud.stage.act(1);
+        validateLayout(hud.stage.getRoot());
+        Actor menu = hud.stage.getRoot().findActor("dock-more-drawer");
+        assertEquals(464, menu.getWidth(), .5f);
+        assertEquals(0, hud.stage.getRoot().<ScrollPane>findActor("dock-more-scroll").getMaxY(), .5f);
+        Actor first = hud.stage.getRoot().findActor("dock-more-moveCharge");
+        Actor last = hud.stage.getRoot().findActor("dock-more-moveSelfDestruct");
+        assertTrue(GpuHudTestStage.bounds(first).x < GpuHudTestStage.bounds(last).x);
+        assertSame(last.getParent(), hud.stage.getRoot().findActor("dock-more-moveEject").getParent());
+        assertTrue(press(Keys.UP, KeyEvent.VK_UP, 0));
+        assertTrue(hud.stage.getRoot().<UiButton>findActor("dock-more-moveSelfDestruct").isChecked());
+        hud.resize(1920, 1080, 1);
+        updateMore(commands);
+        assertEquals(232, menu.getWidth(), .5f);
+        assertTrue(hud.stage.getRoot().<UiButton>findActor("dock-more-moveSelfDestruct").isChecked());
+    }
+
+    @Test
+    void movementMenuOpensTheQuestionUnderItsCommand() {
+        List<BoardScene.Command> commands = List.of("moveCharge", "moveDFA", "moveReckless", "moveClimbMode",
+              "moveShutDown", "moveEject", "moveSelfDestruct").stream().map(id -> extra(id, () -> { })).toList();
+        updateMore(commands);
+        clickOn(find("dock-more"));
+        updateMore(commands);
+        slideMore();
+        Actor drawer = find("dock-more-drawer");
+        assertEquals(232, drawer.getWidth(), .5f);
+        assertEquals(300, drawer.getHeight(), .5f);
+        assertTrue(UiTestStage.texts(drawer).containsAll(
+              List.of("ATTACKS", "MOVEMENT", "TERRAIN", "UNIT", "LEAVE THE BATTLE")));
+        clickOn(find("dock-more-moveEject"));
+        updateMore(commands);
+        Actor question = find("dock-more-ask");
+        UiButton destruct = find("dock-more-moveSelfDestruct");
+        assertTrue(question.getTop() <= find("dock-more-moveEject").getY());
+        assertTrue(question.getY() >= destruct.getTop());
+        assertEquals(UiTheme.CORAL, destruct.getStyle().fontColor);
+        clickOn(find("dock-more-ask-cancel"));
+        updateMore(commands);
+        assertNull(find("dock-more-ask"));
+        verify(moves, never()).confirmed(MoveCommand.MOVE_EJECT);
+        hud.resize(1280, 540, 1);
+        updateMore(commands);
+        clickOn(find("dock-more-moveSelfDestruct"));
+        updateMore(commands);
+        assertEquals(532, drawer.getWidth(), .5f);
+        Rectangle menu = GpuHudTestStage.bounds(drawer);
+        Rectangle answer = GpuHudTestStage.bounds(find("dock-more-ask-yes"));
+        assertTrue(menu.contains(answer.x, answer.y));
+        assertTrue(menu.contains(answer.x + answer.width, answer.y + answer.height));
+        clickOn(find("dock-more-ask-yes"));
+        verify(moves).confirmed(MoveCommand.MOVE_SELF_DESTRUCT);
     }
 
     @Test
@@ -1535,7 +1603,7 @@ class GpuHudInputTest {
             assertFalse(drawer.overlaps(GpuHudTestStage.bounds(minimap)), count + " commands overlap the minimap");
             if (count == 4) {
                 Rectangle dock = GpuHudTestStage.bounds(hud.stage.getRoot().findActor("command-dock"));
-                assertTrue(drawer.x >= dock.x + dock.width, "short drawers still fit beside the dock");
+                assertTrue(drawer.y >= dock.y + dock.height, "movement always opens above the dock");
             }
             clickOn(find("dock-more"));
             hud.stage.act(1);
@@ -1625,13 +1693,8 @@ class GpuHudInputTest {
     private void updateMore(List<BoardScene.Command> commands, GpuBoardSource.UiPreferences prefs) {
         BoardScene scene = mock(BoardScene.class);
         when(scene.commands()).thenReturn(commands);
-        // A unit whose facing does not matter, so More holds only these commands and no Turn left/right.
-        GpuMovePlan.Snapshot m = GpuHudFixtures.move(true, List.of(STEP));
-        GpuMovePlan.Snapshot move = new GpuMovePlan.Snapshot(m.active(), m.planner(), m.external(), m.entityId(),
-              m.mode(), m.explicit(), m.gearLabel(), m.route(), m.hover(), m.pins(), m.destination(), m.facing(),
-              m.cost(), m.budget(), m.type(), m.typeLabel(), m.auto(), m.heat(), m.tmm(), m.legal(), m.warnings(),
-              m.canUndo(), m.canPin(), false, m.envelope(), m.mounts(), m.holdingRemaining(), m.cancellable(),
-              m.walkedOn(), m.traits());
+        GpuMovePlan.Snapshot move = GpuHudFixtures.move(true, List.of(STEP))
+              .withAsks(GpuMovePlan.asks(mock(Entity.class)));
         GpuBoardSource.Frame frame = GpuHudFixtures.frame(GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, GpuHudFixtures.FIRST, 0,
               GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true)), GpuHudFixtures.panels(move, GpuPhysicalOptions.Snapshot.EMPTY), scene);
         for (int pass = 0; pass < 3; pass++) {

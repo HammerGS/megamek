@@ -4008,6 +4008,11 @@ public class MoveStep implements Serializable {
             return true;
         }
 
+        // A Mek can only be abandoned while shut down (TacOps:AR p.165), so it is always immobile here
+        if ((type == MoveStepType.ABANDON) && !entity.getCrew().isUnconscious()) {
+            return true;
+        }
+
         // We're wanting to self-destruct our reactor and we're not unconscious
         if ((type == MoveStepType.SELF_DESTRUCT) && !entity.getCrew().isUnconscious()) {
             return true;

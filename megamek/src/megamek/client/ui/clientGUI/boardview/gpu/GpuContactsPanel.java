@@ -377,7 +377,7 @@ final class GpuContactsPanel implements GpuHud.Component {
             }
         } else {
             enemies.forEach(unit -> list.add(contactRow(unit).show(unit, null)).growX().minWidth(0)
-                  .height(ROW_HEIGHT).row());
+                  .height(rail || !conditioned(unit) ? ROW_HEIGHT : ROW_HEIGHT + GpuUnitConditions.Line.HEIGHT).row());
         }
         Set<Integer> ids = new HashSet<>(enemies.stream().map(UnitStatus::id).toList());
         contactRows.keySet().retainAll(ids);
@@ -652,6 +652,11 @@ final class GpuContactsPanel implements GpuHud.Component {
         return true;
     }
 
+    /** Whether the open row of {@code unit} shows a condition line. */
+    private static boolean conditioned(UnitStatus unit) {
+        return !unit.sensorContact() && !unit.destroyed() && !unit.conditions().isEmpty();
+    }
+
     /** The amber disc of an enemy still to act. */
     private Image disc() {
         Image disc = new Image(ui.skin.getDrawable("unit-disc-6"));
@@ -661,12 +666,15 @@ final class GpuContactsPanel implements GpuHud.Component {
 
     /**
      * The second line's right part: what keeps the enemy from acting (shut down, prone), else its movement this round
-     * with its target modifier, else that it acts now, else its movement points.
+     * with its target modifier, else that it acts now, else its movement points. A shutdown its condition line tells
+     * is not repeated.
      */
     private Line motion(UnitStatus unit) {
         if (unit.destroyed()) {
             return new Line("", Tone.NORMAL);
-        } else if (UnitRow.shutDown(unit)) {
+        } else if (UnitRow.shutDown(unit) && unit.conditions().stream().noneMatch(condition ->
+              condition.kind() == GpuUnitConditions.Kind.SHUTDOWN
+                    || condition.kind() == GpuUnitConditions.Kind.FORCED_SHUTDOWN)) {
             return new Line(text("GpuBoard.hud.state.shutDown"), Tone.BAD);
         } else if (UnitRow.prone(unit)) {
             return new Line(text("GpuBoard.hud.state.prone"), Tone.BAD);
@@ -714,6 +722,8 @@ final class GpuContactsPanel implements GpuHud.Component {
         private final Label structureCaption = ui.label("S", "hud-caption", 10, UiTheme.MUTED);
         private final Label heat = ui.label("", "hud-medium", 11.5f, UiTheme.AMBER);
         final UiKit.Icon flame = ui.icon("flame", 12, UiTheme.AMBER);
+        private final GpuUnitConditions.Line conditions = new GpuUnitConditions.Line(ui);
+        private final Cell<GpuUnitConditions.Line> conditionsCell;
         // Rail form.
         private final Table rail = new Table();
         private final GpuHudKit.UnitSprite railSprite = kit.sprite(36, 28);
@@ -768,10 +778,12 @@ final class GpuContactsPanel implements GpuHud.Component {
             text.defaults().growX().minWidth(0);
             text.add(line1).height(15).row();
             text.add(line2).height(14).row();
-            text.add(bars).height(11);
+            text.add(bars).height(11).row();
             open.pad(0, 10, 0, 8);
             open.add(text).growX().minWidth(0);
-            open.add(sprite).width(42).padLeft(8);
+            open.add(sprite).width(42).padLeft(8).row();
+            // The condition line spans the row, under the sprite too, so its timing has room.
+            conditionsCell = open.add((GpuUnitConditions.Line) null).colspan(2).growX().minWidth(0).height(0);
 
             code.setEllipsis(true);
             Table codeLine = new Table();
@@ -877,6 +889,14 @@ final class GpuContactsPanel implements GpuHud.Component {
                 flame.setColor(hot ? HOT : UiTheme.AMBER);
                 heat.setText(unit.heat() > 0 ? String.valueOf(unit.heat()) : "");
                 heat.setColor(hot ? HOT : UiTheme.AMBER);
+                boolean conditioned = conditioned(unit);
+                if (conditioned) {
+                    conditions.show(unit.conditions(), false, shown.status().round());
+                }
+                if ((conditionsCell.getActor() != null) != conditioned) {
+                    conditionsCell.setActor(conditioned ? conditions : null);
+                    conditionsCell.height(conditioned ? GpuUnitConditions.Line.HEIGHT : 0).padTop(conditioned ? 3 : 0);
+                }
             }
             highlight = unit.id() == shown.card();
             getColor().a = (unit.destroyed() ? .38f : acted ? .62f : 1) * fade;

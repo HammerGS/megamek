@@ -25,10 +25,10 @@ import megamek.common.units.Mek;
  * stand. {@code normal} and {@code carefulRoll} are the two ways to stand, the second null unless TacOps careful
  * standing is on and the unit has more than 2 walk MP. {@code retry}: a failed normal stand leaves the unit its turn
  * with the MP left to try again (MovePathHandler: unless falls end movement). {@code why} says why it can't stand
- * now, null when it can or already does.
+ * now, null when it can or already does. {@code immobile}: it can't move at all, not even turn in place.
  */
 record GpuStandUp(boolean rise, boolean planned, boolean careful, Roll normal, @Nullable Roll carefulRoll,
-      boolean retry, @Nullable String why) {
+      boolean retry, @Nullable String why, boolean immobile) {
     /**
      * One way to stand: its MP, its piloting roll's target ({@link TargetRoll#AUTOMATIC_SUCCESS} for none, as a quad
      * with all its legs stands) and the roll's modifiers, one line each.
@@ -62,6 +62,10 @@ record GpuStandUp(boolean rise, boolean planned, boolean careful, Roll normal, @
     /** Whether the unit can stand now, or already does in the plan. */
     boolean able() {
         return why == null;
+    }
+
+    String blockedKey() {
+        return immobile ? "GpuBoard.hud.stand.noteStill" : "GpuBoard.hud.stand.noteBlocked";
     }
 
     /**
@@ -108,7 +112,7 @@ record GpuStandUp(boolean rise, boolean planned, boolean careful, Roll normal, @
         String why = planned ? null : why(mek, available, legal, normal);
         // A failed careful stand ends the move (MovePathHandler); a normal one only with the option, or no MP left.
         return new GpuStandUp(entity.isHullDown() && !entity.isProne(), planned, chosenCareful, normal, careful,
-              !fallsEnd && !chosenCareful && normal.mp() < entity.getRunMP(), why);
+              !fallsEnd && !chosenCareful && normal.mp() < entity.getRunMP(), why, entity.isImmobile());
     }
 
     /** The index of the path's stand step, or -1. */
@@ -145,7 +149,11 @@ record GpuStandUp(boolean rise, boolean planned, boolean careful, Roll normal, @
             return null;
         }
         String reason;
-        if (mek.isImmobile()) {
+        if (mek.isShutDown()) {
+            reason = "shutDown";
+        } else if (mek.getCrew() != null && mek.getCrew().isUnconscious()) {
+            reason = "unconscious";
+        } else if (mek.isImmobile()) {
             reason = "immobile";
         } else if (mek.isStuck()) {
             reason = "stuck";

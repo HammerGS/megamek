@@ -61,6 +61,8 @@ class GpuMenuCoverageTest {
     private static final String WITH_A_CLUB = "a club's physical option";
     /** Load and unload: a carrier's transport row and its riders on the map (GpuTransport); the Atlas carries none. */
     private static final String FOR_A_CARRIER = "a carrier's transport row";
+    /** The plan's turn: its keys, the arrows by the unit (GpuMoveConfirm) and a drag on the board. */
+    private static final String ON_THE_BOARD = "the turn keys and the unit's arrows";
 
     @Test
     void everyMenuBarItemIsInTheMenuOrStandsForWhatTheHudDoes() throws Exception {
@@ -130,7 +132,7 @@ class GpuMenuCoverageTest {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
             moving.board.panel = moving.display;
             assertReachable("movement", moving.board.source, Map.of(
-                  "moveWalk", "dock-mode-walk", "moveJump", "dock-mode-jump", "moveTurn", "dock.turnLeft",
+                  "moveWalk", "dock-mode-walk", "moveJump", "dock-mode-jump", "moveTurn", ON_THE_BOARD,
                   "moveBackUp", "dock-mode-back", "moveGoProne", "dock-context", "moveNext", "forces-rail-next",
                   "clear", "dock-more", "moveLoad", FOR_A_CARRIER, "moveUnload", FOR_A_CARRIER));
         }
@@ -210,7 +212,8 @@ class GpuMenuCoverageTest {
                     String id = command.id();
                     String standIn = standIns.get(id);
                     boolean reachable = standIn != null ? CANCEL_KEY.equals(standIn) || WITH_A_CLUB.equals(standIn)
-                          || FOR_A_CARRIER.equals(standIn) || shown(hud, standIn) || inMore.contains(standIn)
+                          || FOR_A_CARRIER.equals(standIn) || ON_THE_BOARD.equals(standIn)
+                          || shown(hud, standIn) || inMore.contains(standIn)
                           : id.equals(info.doneId()) ? shown(hud, "dock-main")
                           : id.equals(info.skipId()) ? shown(hud, "dock-secondary") || shown(hud, "dock-main")
                           : shown(hud, "dock-command-" + id) || shown(hud, "dock-option-" + id)

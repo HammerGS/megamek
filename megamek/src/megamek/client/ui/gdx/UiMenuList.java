@@ -13,6 +13,7 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * A menu's items and separators (.pop .it, .pop .sep), in a popover or a panel. Up and Down (wrapping), Home and End
@@ -69,8 +70,13 @@ public final class UiMenuList extends Table {
 
     /** Adds an existing button to the keyboard order; the caller lays out its cell, for example in a grid. */
     public Cell<UiButton> item(UiButton button) {
+        return item(this, button);
+    }
+
+    /** A nested column shares this list's keyboard order and scroll viewport. */
+    public Cell<UiButton> item(Table column, UiButton button) {
         items.add(button);
-        return add(button);
+        return column.add(button);
     }
 
     @Override
@@ -152,7 +158,8 @@ public final class UiMenuList extends Table {
         if (getParent() instanceof ScrollPane scroll) {
             validate();
             // ScrollPane.scrollTo measures the rectangle's y at its top edge (libGDX 1.14.2).
-            scroll.scrollTo(row.getX(), row.getTop(), row.getWidth(), row.getHeight());
+            Vector2 top = row.localToAscendantCoordinates(this, new Vector2(0, row.getHeight()));
+            scroll.scrollTo(top.x, top.y, row.getWidth(), row.getHeight());
         }
     }
 }

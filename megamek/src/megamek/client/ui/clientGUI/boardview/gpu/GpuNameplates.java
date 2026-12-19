@@ -248,11 +248,16 @@ final class GpuNameplates implements GpuHud.Component {
                 withFlight.addAll(flying);
                 orders = withFlight;
             }
+            // A self-destruct, shutdown or abandonment always shows: the player chose it, or must see it coming.
+            List<GpuUnitConditions.Condition> conditions = unit.sensorContact() || unit.destroyed() ? List.of()
+                  : unit.conditions();
             boolean tagged = unit.id() == state.focus() || hovered || all || unit.id() == state.inspected
-                  || unit.id() == physicalTarget || lanceUnits.contains(unit.id()) || !orders.isEmpty();
+                  || unit.id() == physicalTarget || lanceUnits.contains(unit.id()) || !orders.isEmpty()
+                  || !conditions.isEmpty();
             String sub = tagged && !unit.sensorContact() ? sub(unit, hovered && enemy ? focus : null, fire, orders)
                   : "";
-            boolean tag = unit.sensorContact() || tagged && !(unit.label().isEmpty() && sub.isEmpty());
+            boolean tag = unit.sensorContact()
+                  || tagged && !(unit.label().isEmpty() && sub.isEmpty() && conditions.isEmpty());
             if (based && !tag) {
                 continue;
             }
@@ -269,7 +274,7 @@ final class GpuNameplates implements GpuHud.Component {
                 plate.tag(unit.id() == state.focus() ? Look.FOCUS : enemy ? Look.ENEMY : Look.FRIEND, unit.label(),
                       sub, chip(unit), expanded ? detail(unit) : "",
                       expanded && status.phase().isDeployment() && unit.damageLevel() > 0
-                            ? text("GpuBoard.hud.deploy.damaged") : "", move);
+                            ? text("GpuBoard.hud.deploy.damaged") : "", move, conditions);
             } else {
                 plate.pip(enemy ? UiTheme.CORAL : UiTheme.MINT, unit.destroyed() ? DESTROYED_OPACITY
                       : unit.done() && status.phase().isMovement() ? MOVED_OPACITY : 1, move.toMove());
@@ -343,7 +348,8 @@ final class GpuNameplates implements GpuHud.Component {
     }
 
     /**
-     * A tag's lighter part: "destroyed", or the board label's status words in their order, the allied bots' orders
+     * A tag's lighter part: "destroyed", or the board label's status words in their order (but those its condition tags
+     * tell), the allied bots' orders
      * about the unit ({@link #botTags}) and, for an enemy hovered while the focus unit {@code from} acts, the actor's
      * best roll of the weapons phase (or why there is none), else the distance from the focus unit; empty without any
      * of these.
@@ -352,8 +358,8 @@ final class GpuNameplates implements GpuHud.Component {
         if (unit.destroyed()) {
             return text(DESTROYED);
         }
-        List<String> parts = new ArrayList<>(unit.statusWords().stream().map(UnitStatusWords.StatusWord::label)
-              .toList());
+        List<String> parts = new ArrayList<>(unit.statusWords().stream()
+              .filter(word -> !GpuUnitConditions.tells(unit, word)).map(UnitStatusWords.StatusWord::label).toList());
         parts.addAll(orders);
         if (from != null) {
             parts.add(hoverDetail(unit, from, fire));
@@ -474,6 +480,10 @@ final class GpuNameplates implements GpuHud.Component {
         final Cell<Label> chipCell;
         final Label sub = ui.label("", "hud-body", TEXT_SIZE, Color.WHITE);
         final Cell<Label> subCell;
+        /** The unit's condition tags after the status words: "SELF-DESTRUCT", "SHUT DOWN", "ABANDONING". */
+        final Table conditionTags = new Table();
+        final Cell<Table> conditionCell;
+        private List<GpuUnitConditions.Condition> conditions = List.of();
         /** The hovered unit's second line: pilot, movement points and heat, then an alert in coral. */
         final Table detailRow = new Table();
         final Label detail = ui.label("", "hud-body", TEXT_SIZE, Color.WHITE);
@@ -501,6 +511,7 @@ final class GpuNameplates implements GpuHud.Component {
             nameRow.add(name).height(LINE_HEIGHT);
             chipCell = nameRow.add(chip).height(LINE_HEIGHT);
             subCell = nameRow.add(sub).height(LINE_HEIGHT);
+            conditionCell = nameRow.add((Table) null).height(LINE_HEIGHT);
             pill.pad(0, 4, 0, 4);
             pillCell = nameRow.add((Container<Label>) null).height(LINE_HEIGHT);
             tag.add(nameRow).left().row();
@@ -555,22 +566,23 @@ final class GpuNameplates implements GpuHud.Component {
         }
 
         void tag(Look look, String nameText, String subText, String chipText) {
-            tag(look, nameText, subText, chipText, "", "", Move.NONE);
+            tag(look, nameText, subText, chipText, "", "", Move.NONE, List.of());
         }
 
         void tag(Look look, String nameText, String subText, String chipText, String detailText, String alertText,
-              Move move) {
+              Move move, List<GpuUnitConditions.Condition> conditions) {
             pip.remove();
             if (tag.getParent() == null) {
                 tags.addActor(tag);
             }
             if (look == this.look && name.textEquals(nameText) && sub.textEquals(subText)
                   && chip.textEquals(chipText) && detail.textEquals(detailText) && alert.textEquals(alertText)
-                  && move.equals(this.move)) {
+                  && move.equals(this.move) && conditions.equals(this.conditions)) {
                 return;
             }
             this.look = look;
             this.move = move;
+            this.conditions = conditions;
             tag.setBackground(boxes.get(look));
             dotCell.setActor(move.toMove() ? dot : null);
             dotCell.size(move.toMove() ? MOVE_DOT : 0).padRight(move.toMove() ? 5 : 0);
@@ -582,6 +594,14 @@ final class GpuNameplates implements GpuHud.Component {
             sub.setText(subText);
             sub.setColor(look.sub);
             subCell.padLeft(nameText.isEmpty() && chipText.isEmpty() || subText.isEmpty() ? 0 : GAP);
+            conditionTags.clearChildren();
+            for (GpuUnitConditions.Condition condition : conditions) {
+                float gap = conditionTags.hasChildren() ? 4 : 0;
+                conditionTags.add(GpuUnitConditions.plateTag(ui, condition, PILL_SIZE)).height(LINE_HEIGHT).padLeft(gap);
+            }
+            conditionCell.setActor(conditions.isEmpty() ? null : conditionTags);
+            conditionCell.padLeft(conditions.isEmpty() || nameText.isEmpty() && chipText.isEmpty()
+                  && subText.isEmpty() ? 0 : GAP);
             boolean pilled = !move.pill().isEmpty();
             pillCell.setActor(pilled ? pill : null);
             pillCell.padLeft(pilled ? GAP : 0);

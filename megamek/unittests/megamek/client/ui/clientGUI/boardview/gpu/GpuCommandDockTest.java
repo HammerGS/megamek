@@ -76,7 +76,6 @@ class GpuCommandDockTest {
     private static final String REROLL = "reportRerollInitiative";
     private static final int[][] SIZES = { { 900, 600 }, { 1280, 720 }, { 1920, 1080 } };
     /** The dock's own entries of More in a movement plan. */
-    private static final List<String> TURNS = List.of("dock.turnLeft", "dock.turnRight");
     /** The board the scripted playback plays on: one hex, as the playback only needs the scene's board. */
     private static final BoardScene SCENE = UnitPlaybackFixture.scene(IntStream.concat(
           IntStream.rangeClosed(ATLAS, BATTLEMASTER), IntStream.of(ENEMY_LOCUST))
@@ -167,16 +166,14 @@ class GpuCommandDockTest {
             show(hud, dock, plan);
             assertEquals(List.of("2 / 3 MP", " \u00B7 walk auto \u00B7 facing N \u00B7 heat +1"),
                   List.of(label(dock, "dock-foot-bold"), label(dock, "dock-foot")));
-            assertEquals(TURNS, usable(dock), "Go Prone is the context slot's, and Hull Down is unavailable");
+            assertTrue(usable(dock).isEmpty(), "Turning is on the board and Go Prone is in the context slot");
             press(hud, dock, plan, "dock-mode-walk", "dock-mode-back", "dock-undo", "dock-waypoint",
-                  "dock-clear-route", "dock-main", "dock-more");
-            hud.click(dock.drawer().findActor("dock-more-dock.turnLeft"));
+                  "dock-clear-route", "dock-main");
             verify(moves).setMode(GpuMovePlan.Mode.WALK);
             verify(moves).setMode(GpuMovePlan.Mode.BACK);
             verify(moves).undo();
             verify(moves).pinDestination();
             verify(moves).clearOrWithdraw();
-            verify(moves).turn(-1);
             assertEquals(List.of(DONE), ran);
             assertNull(dock.find("dock-secondary"), "a plan off a flee hex has no second button");
 
@@ -207,7 +204,7 @@ class GpuCommandDockTest {
             ran.clear();
             GpuStandUp.Roll normal = new GpuStandUp.Roll(2, 7, List.of("Base\t5", "Prone\t+2"));
             GpuStandUp.Roll careful = new GpuStandUp.Roll(3, 5, List.of("Base\t5", "Careful stand\t-2"));
-            Case down = prone(new GpuStandUp(false, false, false, normal, null, true, null), true);
+            Case down = prone(new GpuStandUp(false, false, false, normal, null, true, null, false), true);
             show(hud, dock, down);
             assertNull(dock.find("dock-stand-careful"), "no careful choice without TacOps careful standing");
             assertTrue(button(dock, "dock-mode-jump").isDisabled());
@@ -217,14 +214,19 @@ class GpuCommandDockTest {
             verify(moves).toggleStand();
             assertEquals(List.of(), ran);
             // TacOps careful standing offers both stands; a Mek that can't stand has the slot and its gaits disabled.
-            Case choosing = prone(new GpuStandUp(false, false, false, normal, careful, true, null), true);
+            Case choosing = prone(new GpuStandUp(false, false, false, normal, careful, true, null, false), true);
             show(hud, dock, choosing);
             assertTrue(button(dock, "dock-stand-normal").isChecked());
             press(hud, dock, choosing, "dock-stand-careful");
             verify(moves).standCarefully(true);
-            show(hud, dock, prone(new GpuStandUp(false, false, false, normal, null, true, "it is stuck"), false));
+            show(hud, dock, prone(new GpuStandUp(false, false, false, normal, null, true,
+                  Messages.getString("GpuBoard.hud.stand.why.stuck"), false), false));
+            assertEquals("Stuck: can't stand, but can turn in place.", label(dock, "dock-stand-note"));
             assertTrue(button(dock, "dock-context").isDisabled());
             assertTrue(button(dock, "dock-mode-walk").isDisabled());
+            show(hud, dock, prone(new GpuStandUp(false, false, false, normal, null, false,
+                  Messages.getString("GpuBoard.hud.stand.why.shutDown"), true), false));
+            assertEquals("Shutdown: can't stand or turn.", label(dock, "dock-stand-note"));
 
             // A cleared selection or the forces overview leaves the dock no order to give.
             show(hud, dock, plan);
@@ -373,7 +375,7 @@ class GpuCommandDockTest {
             assertTrue(button(dock, "dock-go-down").isDisabled());
             press(hud, dock, vtol, "dock-go-up");
             assertEquals(List.of("moveRaiseElevation"), ran);
-            assertEquals(List.of("dock.turnLeft", "dock.turnRight", "moveFlee"), usable(dock));
+            assertEquals(List.of("moveFlee"), usable(dock));
         });
     }
 

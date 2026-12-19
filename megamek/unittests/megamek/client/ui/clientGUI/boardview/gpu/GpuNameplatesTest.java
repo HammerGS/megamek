@@ -26,6 +26,7 @@ import megamek.client.bot.princess.CardinalEdge;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
@@ -372,16 +373,25 @@ class GpuNameplatesTest {
 
             // The acting Atlas's planned stand reads on its plate, and only once planned.
             GpuStandUp.Roll roll = new GpuStandUp.Roll(2, 7, List.of());
-            plates.update(hud, moving, standing(new GpuStandUp(false, false, false, roll, null, true, null)), heads,
+            plates.update(hud, moving, standing(new GpuStandUp(false, false, false, roll, null, true, null, false)), heads,
                   false, Entity.NONE);
             assertFalse(line(plates.tag(ATLAS), 2).contains("STAND"), "An unplanned stand reads nowhere");
-            plates.update(hud, moving, standing(new GpuStandUp(false, true, false, roll, null, true, null)), heads,
+            plates.update(hud, moving, standing(new GpuStandUp(false, true, false, roll, null, true, null, false)), heads,
                   false, Entity.NONE);
             assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND 7+"), line(plates.tag(ATLAS), 2));
             plates.update(hud, moving, standing(new GpuStandUp(true, true, false,
-                  new GpuStandUp.Roll(2, TargetRoll.AUTOMATIC_SUCCESS, List.of()), null, true, null)), heads, false,
+                  new GpuStandUp.Roll(2, TargetRoll.AUTOMATIC_SUCCESS, List.of()), null, true, null, false)), heads, false,
                   Entity.NONE);
             assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND"), "A stand without a roll");
+
+            var destruct = new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SELF_DESTRUCT, false, 4, 5, 83,
+                  GpuUnitConditions.blast(300), false);
+            var shutdown = new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SHUTDOWN, 5);
+            change(roster, PANTHER, Map.of("conditions", List.of(destruct, shutdown)));
+            plates.update(hud, status(GamePhase.MOVEMENT, roster), NONE, heads, false, Entity.NONE);
+            assertTrue(UiTestStage.texts(plates.tag(PANTHER)).containsAll(
+                  List.of("SELF-DESTRUCT \u00B7 R4 FIRING", "SHUT DOWN")));
+            plates.assertOnHeads(heads);
         });
     }
 

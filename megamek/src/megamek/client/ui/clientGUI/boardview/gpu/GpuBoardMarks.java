@@ -224,7 +224,13 @@ final class GpuBoardMarks {
                 } else if (listing != null) {
                     boolean enemy = listing.side() == GpuBattleStatus.Side.ENEMY;
                     float strength = phase.isMovement() && listing.done() ? .2f : enemy ? .5f : .45f;
-                    add(byUnit, id, List.of(new Band(.08f, .03f, alpha(enemy ? CORAL : MINT, strength))));
+                    List<Band> ring = List.of(new Band(.08f, .03f, alpha(enemy ? CORAL : MINT, strength)));
+                    add(byUnit, id, ring);
+                    // Water or relief can hide the whole ring, even when the unit still has a turn.
+                    if (phase.isMovement() && listing.side() == GpuBattleStatus.Side.OWN && listing.pending()
+                          && id != hoveredUnit) {
+                        add(hiddenByUnit, id, ring);
+                    }
                 }
             }
             if (focusShown) {

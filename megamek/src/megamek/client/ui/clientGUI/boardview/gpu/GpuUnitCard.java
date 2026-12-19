@@ -35,6 +35,8 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Vector2;
 import megamek.common.enums.GamePhase;
@@ -118,7 +120,7 @@ final class GpuUnitCard implements GpuHud.Component {
     /** What the card shows; it is rebuilt when this changes. Snapshots keep their identity while unchanged. */
     private record Shown(GpuBattleStatus.UnitStatus unit, GpuUnitRecord.Snapshot record, GpuFireOrders.Heat heat,
           boolean low, GamePhase phase, boolean mini, boolean sheetSelected, Deltas deltas,
-          List<GpuBoardSource.Bind> binds, List<Setup> setup, boolean deploying, BotScope scope) { }
+          List<GpuBoardSource.Bind> binds, List<Setup> setup, boolean deploying, BotScope scope, int round) { }
 
     /** An allied bot unit's place and orders: its bot, its lance ("" for none) and what it was told; null otherwise. */
     private record BotScope(String bot, String lance, GpuBots.Order order) { }
@@ -260,7 +262,7 @@ final class GpuUnitCard implements GpuHud.Component {
               inputs.frame().status().phase(), !other && GpuRecordSheet.open(state),
               state.recordOpen && state.cardUnit() == unit.id(), deltas.shown(now),
               inputs.preferences().binds(), setup(inputs.frame().status(), unit),
-              deploying(inputs.frame().status(), unit), botScope(unit));
+              deploying(inputs.frame().status(), unit), botScope(unit), inputs.frame().status().round());
         if (!next.equals(shown)) {
             shown = next;
             show(next, inputs.preferences());
@@ -442,7 +444,8 @@ final class GpuUnitCard implements GpuHud.Component {
 
     /**
      * The full card (3.2): header, body (doll slot and vitals), the chip line and the buttons in fixed rows, 290 units
-     * tall (252 at 800 units of height or less), so a heavily damaged unit's card is as tall as an undamaged one's.
+     * tall (252 at 800 units of height or less), so a heavily damaged unit's card is as tall as an undamaged one's. An
+     * armed self-destruct adds its box above the buttons.
      */
     private void full(GpuBattleStatus.UnitStatus unit, Shown next, GpuBoardSource.UiPreferences preferences) {
         boolean low = next.low();
@@ -461,6 +464,10 @@ final class GpuUnitCard implements GpuHud.Component {
         float room = (low ? 250 : 300) - 2 * (low ? 14 : 16);
         fillChips(ui, chips, chips(unit, next.record(), next.phase()), room, chip -> showSheet(chip.home()));
         root.add(chips).growX().height(22).padTop(low ? 6 : 8).row();
+        GpuUnitConditions.Condition selfDestruct = GpuUnitConditions.selfDestruct(unit);
+        if (selfDestruct != null && !unit.destroyed()) {
+            root.add(selfDestructBox(unit, selfDestruct, next.round())).growX().padTop(low ? 6 : 8).row();
+        }
         root.add(buttons(unit, next, preferences, low)).growX().height(low ? 30 : 34).padTop(low ? 8 : 10);
         if (next.scope() != null) {
             root.row();
@@ -522,6 +529,30 @@ final class GpuUnitCard implements GpuHud.Component {
     }
 
     /** The header (4.1): name, damage level and the ✕ over the sub-line. */
+    /**
+     * The armed self-destruct's box under the chips: when the roll comes and its odds, what a success destroys, the
+     * blast by distance, whether the pilot ejects first and, before the End Phase announces it, that the enemy does
+     * not know. The card grows by it only while a self-destruct is armed.
+     */
+    private Table selfDestructBox(GpuBattleStatus.UnitStatus unit, GpuUnitConditions.Condition condition, int round) {
+        Table box = new Table();
+        box.setName(name("-self-destruct"));
+        box.top().left().pad(7, 9, 8, 9);
+        box.setBackground(new TextureRegionDrawable(new TextureRegion(ui.skin.get("white", Texture.class)))
+              .tint(UiTheme.alpha(UiTheme.CORAL, .12f)));
+        Table title = new Table();
+        title.add(ui.icon("self-destruct", 13, UiTheme.CORAL)).padRight(5);
+        title.add(ui.label(UiTheme.upper(text("GpuBoard.hud.cond.box.title")), "hud-medium", 10.5f, UiTheme.CORAL));
+        box.add(title).left().row();
+        String name = unit.chassis().isEmpty() ? unit.name() : unit.chassis();
+        for (String line : GpuUnitConditions.explain(condition, name, round)) {
+            Label label = ui.label(line, "hud-small", 11, UiTheme.TEXT);
+            label.setWrap(true);
+            box.add(label).growX().minWidth(0).left().padTop(3).row();
+        }
+        return box;
+    }
+
     private Table header(GpuBattleStatus.UnitStatus unit, Shown next, boolean low) {
         Table header = new Table();
         header.left();
