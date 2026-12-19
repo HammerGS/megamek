@@ -1,18 +1,97 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.Comparator;
+
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import megamek.common.board.Coords;
 
 /**
- * One falling piece's motion in closed form on the CPU: tree-instances.glsl's fallBegin, from the same inputs, so that
- * {@link GpuDestruction} knows when a piece touches down and how it moves at that moment, and can hand it to a body
- * there. {@link #start} takes the piece's throw, {@link #at} poses it at a clock, {@link #flight} gives its state in the
- * air. One object serves every piece in turn; nothing is allocated per piece. Render thread only.
+ * Closed-form motion shared by the board renderers. Each throw can be sampled without integrating previous frames.
+ * {@link #start} computes the throw, {@link #at} the pose and {@link #flight} the state in the air.
  */
 final class FallForm {
+    /** Texels a slot takes: when and how it falls, where it stands, when it sinks (tree-instances.glsl). */
+    static final int TEXELS = 3;
+    /** A slot's flag: a unit's weight brings it down, driving the pieces under it down and giving way sooner. */
+    static final int LOADED = 1;
+    /** A slot's flag: a blast's front brings it down, piece by piece as it passes. */
+    static final int BLAST = 2;
+    /** A slot's flag: it bursts, a fuel tank in its own explosion or trees an attack breaks. */
+    static final int BURST = 4;
+    /**
+     * The collapse's physics, in playback seconds and world units: the crushed foot bursts out this fast, the storeys
+     * above spill out and tumble up to these rates and topple outward; a hit at full strength pushes and topples them
+     * away from it; a unit's weight drives them down.
+     */
+    static final float CRUSH = 30, SPILL = 16, TUMBLE = 4, TOPPLE_OUT = 2.5f, PUSH = 40, TOPPLE = 4, LOAD_DROP = 40;
+    /** A burst's fastest launch, in world units per playback second. */
+    static final float BURST_SPEED = 200;
+    /**
+     * As fast as a mek's death (MeepleCasualties): the top gives way at most this long after the foot, and every piece
+     * comes down within FALL_SECONDS whatever the structure's height (gravity grows with the drop); a pile is at most
+     * PILE_LEVELS high.
+     */
+    static final float RELEASE_SPAN = .25f, FALL_SECONDS = .55f, PILE_LEVELS = 1;
+    /** Standard gravity on the table, and how fast a piece on the ground loses its speed and its spin, per second. */
+    static final float GRAVITY = 450, GROUND_DRAG = 24, GROUND_SPIN_DRAG = 16;
+    /** A pile rests this long once the terrain shows the rubble under it, then sinks into it over SINK_SECONDS. */
+    static final float REST_SECONDS = .75f, SINK_SECONDS = .6f;
+    /** Rubble rises as the falling pieces settle under the dust. */
+    static final float RISE_DELAY = .6f, RISE_SECONDS = .3f;
+    /** Includes the rebound of a trunk about its foot after the front reaches it. */
+    static final float TREE_FALL_SECONDS = 1.3f;
+    /** Contiguous failures share their dust plume. Leave capacity for other effects during a city collapse. */
+    static final int MAX_CLOUDS = 96;
+    static final float JOIN_SECONDS = 1;
+    /**
+     * A piece thrown past the board's edge shrinks to nothing this long after passing its floor's height: here, and the
+     * cut pieces of MeepleDebris.
+     */
+    static final float EDGE_SECONDS = .6f;
+    private static final float LONGEST_FALL = 6;
+    static final float MAX_DURATION = LONGEST_FALL + .3f + REST_SECONDS + SINK_SECONDS + 1;
+
+    /** Upper bound on a piece's flight plus the time it skids before coming to rest. */
+    static float settleTime(float dropHeight, float gravity, boolean burst) {
+        float height = Math.max(dropHeight, Math.max(1e-3f, BoardGeometry.level()));
+        // The shader's gravity: at least what brings the top down within FALL_SECONDS.
+        float pull = Math.max(gravity, 2 * height / (FALL_SECONDS * FALL_SECONDS));
+        float drop = pull > 0 ? (float) Math.sqrt(2 * height / pull) : LONGEST_FALL;
+        // A burst's pieces go at once, none faster than BURST_SPEED: bounded by the highest thrown straight up.
+        float flight = burst
+              ? (BURST_SPEED + (float) Math.sqrt(BURST_SPEED * BURST_SPEED + 2 * pull * height)) / pull
+              : RELEASE_SPAN * 1.2f + drop;
+        return Math.min(LONGEST_FALL, flight) + .3f;
+    }
+
+    /** A failure travels from the loaded hex or the strongest hit. Units follow the same playback clock. */
+    static Coords first(BoardScene.TileTransition transition) {
+        return transition.collapses().stream().max(Comparator.comparing(
+              (BoardScene.TileTransition.Collapse collapse) -> !collapse.loads().isEmpty())
+              .thenComparingDouble(BoardScene.TileTransition.Collapse::strength)).orElseThrow().coords();
+    }
+
+    static float delay(Coords origin, Coords at) {
+        return Math.min(1.5f, .06f * origin.distance(at));
+    }
+
+    /** A hit from above drives the roof down. A lateral hit throws debris away from the attacker. */
+    static int push(BoardScene.TileTransition.Collapse change, Vector3 middle, float roof, float blast, Vector2 out) {
+        int flags = change.loads().isEmpty() ? 0 : LOADED;
+        out.setZero();
+        if (change.from() != null && change.strength() > 0) {
+            var from = BoardGeometry.center(change.from().coords(), change.from().elevation());
+            if (from.z > roof) { flags |= LOADED; }
+            else { out.set(middle.x - from.x, middle.y - from.y).nor().scl(blast > 0 ? blast : change.strength()); }
+        }
+        return flags;
+    }
+
     /** A piece's inputs: its instance's eight floats (GpuTreeInstances#append), then its box's eight ({@link #box}). */
     static final int INPUTS = 16;
 
@@ -79,6 +158,32 @@ final class FallForm {
         return (mix(seed + salt * 0x9e3779b9) & 0xffffff) / 16777216f;
     }
 
+    /** A blast hinges living trees about the root. The whole crown shares one turn, even across mesh cuts. */
+    void uproot(float[] slot, Matrix4 pose) {
+        pose.getTranslation(centre);
+        int seed = mix(Float.floatToRawIntBits(centre.x) ^ mix(Float.floatToRawIntBits(centre.y)));
+        float x = centre.x - slot[9], y = centre.y - slot[10];
+        float distance = (float) Math.hypot(x, y);
+        begins = slot[0] + distance * slot[11];
+        if (distance < .01f) { x = slot[2]; y = slot[3]; }
+        spin.set(-y, x, 0).nor().rotateRad(Vector3.Z, (noise(seed, 1) - .5f) * .7f);
+        landing = .5f + .3f * noise(seed, 2);
+        height = slot[7] - slot[6];
+        sinks = slot[8];
+        scale = 1;
+    }
+
+    boolean topple(float clock) {
+        float t = clock - begins;
+        if (t <= 0) { return false; }
+        float share = Math.min(1, t / landing), after = Math.max(0, t - landing);
+        float angle = 1.45f * share * share - .1f * (float) (Math.exp(-9 * after) * Math.sin(22 * after));
+        turn.setFromAxisRad(spin, angle);
+        float sink = MathUtils.clamp((clock - sinks) / SINK_SECONDS, 0, 1);
+        position.set(centre).z -= height * .7f * sink * sink * (3 - 2 * sink);
+        return true;
+    }
+
     private boolean offBoard(float x, float y) {
         if (columns < .5f) { return false; }
         float q = (x - .5f * hexWidth) / (.75f * hexWidth), r = (-y - .5f * hexHeight) / hexHeight - .5f * q;
@@ -98,7 +203,7 @@ final class FallForm {
     }
 
     /**
-     * The piece's throw, from its hex's slot ({@code slot}, GpuDestruction#TEXELS texels) and its inputs
+     * The piece's throw, from its hex's slot ({@code slot}, {@link #TEXELS} texels) and its inputs
      * ({@link #INPUTS} floats of {@code inputs} from {@code at}). False while its hex still stands.
      */
     boolean start(float[] slot, float[] inputs, int at) {
@@ -125,10 +230,10 @@ final class FallForm {
         float strength = (float) Math.hypot(slot[2], slot[3]);
         float pushX = strength > 1e-4f ? slot[2] / strength : 0, pushY = strength > 1e-4f ? slot[3] / strength : 0;
         int flags = (int) (slot[1] + .5f);
-        boolean loaded = (flags & GpuDestruction.LOADED) != 0, burst = (flags & GpuDestruction.BURST) != 0;
+        boolean loaded = (flags & LOADED) != 0, burst = (flags & BURST) != 0;
         pile = burst ? 0 : 1;
         begins = slot[0];
-        if ((flags & GpuDestruction.BLAST) != 0) {
+        if ((flags & BLAST) != 0) {
             float fromX = centre.x - slot[9], fromY = centre.y - slot[10], far = (float) Math.hypot(fromX, fromY);
             begins += slot[11] * far;
             if (far * far > 1e-4f) {
@@ -136,19 +241,19 @@ final class FallForm {
                 pushY = fromY / far;
             }
         }
-        begins += burst ? 0 : GpuDestruction.RELEASE_SPAN * share * (.8f + .4f * noise(seed, 7))
+        begins += burst ? 0 : RELEASE_SPAN * share * (.8f + .4f * noise(seed, 7))
               * (1 - .5f * Math.min(strength, 1)) * (loaded ? .3f : 1);
-        float out = (GpuDestruction.CRUSH * foot + GpuDestruction.SPILL * share) * (.6f + .8f * noise(seed, 1));
-        velocity.set(awayX * out, awayY * out, GpuDestruction.CRUSH * .3f * foot * noise(seed, 9));
+        float out = (CRUSH * foot + SPILL * share) * (.6f + .8f * noise(seed, 1));
+        velocity.set(awayX * out, awayY * out, CRUSH * .3f * foot * noise(seed, 9));
         float facing = MathUtils.clamp(.5f - (outX * pushX + outY * pushY) / reach, 0, 1);
-        float push = GpuDestruction.PUSH * strength * (.5f + .3f * facing + .4f * share);
-        velocity.add(pushX * push, pushY * push, GpuDestruction.PUSH * .35f * Math.max(0, strength - 1));
-        if (loaded) { velocity.z = Math.min(velocity.z, -GpuDestruction.LOAD_DROP); }
+        float push = PUSH * strength * (.5f + .3f * facing + .4f * share);
+        velocity.add(pushX * push, pushY * push, PUSH * .35f * Math.max(0, strength - 1));
+        if (loaded) { velocity.z = Math.min(velocity.z, -LOAD_DROP); }
         scratch.set(noise(seed, 2) - .5f, noise(seed, 3) - .5f, noise(seed, 4) - .5f);
         if (scratch.len2() > 1e-6f) { scratch.nor(); } else { scratch.set(0, 0, 1); }
-        float tumble = GpuDestruction.TUMBLE * share * (.3f + .7f * noise(seed, 5));
-        float topple = GpuDestruction.TOPPLE_OUT * (.5f + foot) * (.5f + noise(seed, 8));
-        float pushed = GpuDestruction.TOPPLE * strength * (.5f + share);
+        float tumble = TUMBLE * share * (.3f + .7f * noise(seed, 5));
+        float topple = TOPPLE_OUT * (.5f + foot) * (.5f + noise(seed, 8));
+        float pushed = TOPPLE * strength * (.5f + share);
         spin.set(scratch).scl(tumble).add(-awayY * topple, awayX * topple, 0).add(-pushY * pushed, pushX * pushed, 0);
         if (burst) {
             float thrownX = awayX, thrownY = awayY;
@@ -158,15 +263,15 @@ final class FallForm {
                 thrownY = (pushY * 1.5f + awayY) / length;
             }
             velocity.set(thrownX, thrownY, .6f + .9f * noise(seed, 9)).nor()
-                  .scl(GpuDestruction.BURST_SPEED * (.5f + .5f * noise(seed, 1)));
-            spin.set(scratch).scl(GpuDestruction.TUMBLE * (.3f + .7f * noise(seed, 5)));
+                  .scl(BURST_SPEED * (.5f + .5f * noise(seed, 1)));
+            spin.set(scratch).scl(TUMBLE * (.3f + .7f * noise(seed, 5)));
         }
         ground = siteZ + mound(offset * offset);
         extent.set(Math.abs(inputs[box + 4] * sx), Math.abs(inputs[box + 5] * sy), Math.abs(inputs[box + 6] * sz));
-        gravity = Math.max(gravityUniform, 2 * height / (GpuDestruction.FALL_SECONDS * GpuDestruction.FALL_SECONDS));
+        gravity = Math.max(gravityUniform, 2 * height / (FALL_SECONDS * FALL_SECONDS));
         landing = reaches(ground);
         floored = landing;
-        float skid = landing + 1 / GpuDestruction.GROUND_DRAG;
+        float skid = landing + 1 / GROUND_DRAG;
         beyond = offBoard(centre.x + velocity.x * skid, centre.y + velocity.y * skid);
         if (beyond) { landing = 1e9f; }
         float turned = inputs[box + 7], ax = (float) Math.cos(turned), ay = (iw < 0 ? -1 : 1) * (float) Math.sin(turned);
@@ -177,7 +282,7 @@ final class FallForm {
 
     /** How high the wreck of the storeys below lies under a piece resting {@code distance2} (squared) from its hex's middle. */
     private float mound(float distance2) {
-        return Math.min(.12f * height, GpuDestruction.PILE_LEVELS * level) * share * pile
+        return Math.min(.12f * height, PILE_LEVELS * level) * share * pile
               * Math.max(0, 1 - distance2 / (reach * reach));
     }
 
@@ -226,12 +331,12 @@ final class FallForm {
         float flight = Math.min(t, landing), slide = Math.max(0, t - landing);
         position.set(centre).mulAdd(velocity, flight);
         position.z -= .5f * gravity * flight * flight;
-        float skid = (1 - (float) Math.exp(-GpuDestruction.GROUND_DRAG * slide)) / GpuDestruction.GROUND_DRAG;
+        float skid = (1 - (float) Math.exp(-GROUND_DRAG * slide)) / GROUND_DRAG;
         position.x += velocity.x * skid;
         position.y += velocity.y * skid;
         float rate = spin.len();
-        float settle = 1 - (float) Math.exp(-GpuDestruction.GROUND_SPIN_DRAG * slide);
-        float angle = rate * (flight + settle / GpuDestruction.GROUND_SPIN_DRAG);
+        float settle = 1 - (float) Math.exp(-GROUND_SPIN_DRAG * slide);
+        float angle = rate * (flight + settle / GROUND_SPIN_DRAG);
         if (rate > 1e-4f) { turn.setFromAxisRad(scratch.set(spin).scl(1 / rate), angle); } else { turn.idt(); }
         // Landed, it topples onto its flattest side as it skids to rest.
         if (extent.z <= Math.min(extent.x, extent.y)) { scratch.set(0, 0, 1); }
@@ -254,14 +359,14 @@ final class FallForm {
         float rest = siteZ + below + mound(liesX * liesX + liesY * liesY);
         scale = 1;
         if (beyond) {
-            float gone = MathUtils.clamp((t - floored) / GpuDestruction.EDGE_SECONDS, 0, 1);
+            float gone = MathUtils.clamp((t - floored) / EDGE_SECONDS, 0, 1);
             scale = 1 - gone * gone * (3 - 2 * gone);
         } else {
-            float settled = slide > 0 ? MathUtils.lerp(position.z, rest, 1 - (float) Math.exp(-GpuDestruction.GROUND_DRAG * slide))
+            float settled = slide > 0 ? MathUtils.lerp(position.z, rest, 1 - (float) Math.exp(-GROUND_DRAG * slide))
                   : position.z;
             position.z = Math.max(settled, rest);
         }
-        float sinking = MathUtils.clamp((clock - sinks) / GpuDestruction.SINK_SECONDS, 0, 1);
+        float sinking = MathUtils.clamp((clock - sinks) / SINK_SECONDS, 0, 1);
         sinking = sinking * sinking * (3 - 2 * sinking);
         position.z -= 2 * extent.len() * sinking;
         // It shrinks as it sinks: at the board's edge nothing pokes out through the board's side.

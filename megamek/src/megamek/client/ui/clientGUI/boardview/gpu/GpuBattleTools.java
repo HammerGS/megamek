@@ -17,7 +17,6 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import jakarta.annotation.Nullable;
 import megamek.MMConstants;
 import megamek.MegaMek;
@@ -49,6 +48,7 @@ import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.settings.ClientSettingsForm;
 import megamek.client.ui.tileset.HexTileset;
 import megamek.client.ui.tileset.TilesetManager;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.RangeType;

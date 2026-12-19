@@ -16,7 +16,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -59,7 +58,7 @@ final class GpuAuthoredBuilding {
         List<Vector3> roof() { return roof; }
         boolean hasInterior() { return source != null || interior != null; }
 
-        /** Its floors and struts, built when first asked for and kept, as a kit's are ({@link GpuBuilding.Assembly#interior}). */
+        /** Build the floors and supports once, when first shown. */
         Model interior() {
             if (source != null) { interior = source.get(); source = null; }
             return interior;
@@ -223,19 +222,23 @@ final class GpuAuthoredBuilding {
               && BuildingVolumes.of(feature.asset()).present();
     }
 
+    static List<Coords> members(BoardScene scene, BuildingVolumes.Reference reference) {
+        return cached(scene).members().get(reference.id());
+    }
+
     static Layout layout(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature) {
         if (feature.kind() == BoardScene.FeatureKind.PROP) {
             return new Layout(tile.coords(), tile.coords(), feature.decoration(), feature.elevation(), tile.elevation(),
                   0, BuildingInteriors.NO, List.of(tile.coords()), scene.width(), scene.height());
         }
         var reference = tile.cover().reference();
-        var members = cached(scene).members().get(reference.id());
+        var members = members(scene, reference);
         return new Layout(tile.coords(), reference.anchor(), feature.decoration(), feature.elevation(), tile.elevation(),
               tile.cover().height(), tile.cover().interiors(), members, scene.width(), scene.height());
     }
 
     static List<ModelData> load(String asset) {
-        return RigidGlb.loadLods(new FileHandle(TilesetScenery.customBuildingFile(asset)),
+        return RigidGlb.loadLods(TilesetScenery.customBuildingFile(asset),
               new File(Configuration.dataDir(), "models").toPath());
     }
 
@@ -291,16 +294,27 @@ final class GpuAuthoredBuilding {
      * beside it, or beside a member it adjoins, has collapsed, which leaves the cut between them open.
      */
     static boolean open(BoardScene scene, Layout layout) {
+        var tile = scene.tile(layout.cell());
+        var reference = tile.cover().reference();
+        if (reference == null) { return false; }
         for (int direction = -1; direction < 6; direction++) {
-            Coords at = direction < 0 ? layout.cell() : layout.cell().translated(direction);
-            if (!layout.members().contains(at)) { continue; }
+            var at = direction < 0 ? tile : scene.neighbor(tile, direction);
+            if (at == null || !member(reference, at)) { continue; }
             for (int beside = 0; beside < 6; beside++) {
-                Coords other = at.translated(beside);
-                // A collapsed member keeps its reference to the building and has no structure left.
-                if (layout.members().contains(other) && scene.tile(other).cover().structure() == 0) { return true; }
+                var other = scene.neighbor(at, beside);
+                if (other != null && missing(reference, other)) { return true; }
             }
         }
         return false;
+    }
+
+    private static boolean member(BuildingVolumes.Reference reference, BoardScene.Tile tile) {
+        var other = tile.cover().reference();
+        return other != null && reference.id().equals(other.id());
+    }
+
+    static boolean missing(BuildingVolumes.Reference reference, BoardScene.Tile tile) {
+        return tile.cover().structure() == 0 && member(reference, tile);
     }
 
     static Prepared prepare(Layout layout, List<ModelData> source) {
@@ -476,7 +490,7 @@ final class GpuAuthoredBuilding {
             var triangles = floors.get(level);
             if (triangles.isEmpty()) { continue; }
             var floor = builder.part("floor-" + level, GL20.GL_TRIANGLES, attributes, material);
-            GpuBuildingInterior.floor(floor, triangles, bodies.get(level), floorHeight(layout, level));
+            GpuBuildingInterior.floor(new GpuMeshWriter(floor), triangles, bodies.get(level), floorHeight(layout, level));
         }
         return builder.end();
     }

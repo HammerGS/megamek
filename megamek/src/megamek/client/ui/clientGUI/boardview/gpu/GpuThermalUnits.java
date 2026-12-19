@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.g3d.Attributes;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -46,7 +45,7 @@ final class GpuThermalUnits implements Disposable {
             batch = new ModelBatch(GpuShaderManager.provider("Thermal units", GpuThermalUnits::provider), new GpuOpaqueSorter());
         }
         try {
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             for (Draw draw : draws) {
                 Object previous = draw.instance().userData;
                 try {

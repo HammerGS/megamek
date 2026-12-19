@@ -19,12 +19,14 @@ final class VulkanLoadProgress {
     private int ready;
     private Sections sections;
 
-    VulkanLoadProgress(int width, int height) {
-        columns = Math.ceilDiv(width, GpuTerrain.CHUNK_SIZE);
-        rows = Math.ceilDiv(height, GpuTerrain.CHUNK_SIZE);
+    VulkanLoadProgress(int columns, int rows) {
+        this.columns = columns;
+        this.rows = rows;
     }
 
     int count() { return columns * rows; }
+
+    synchronized int percent() { return 100 * ready / Math.max(1, count()); }
 
     synchronized TerrainLoadProgress start() {
         var job = new TerrainLoadProgress();
@@ -59,6 +61,6 @@ final class VulkanLoadProgress {
             details.add(new Status(sections.number(index++), count(), job.snapshot()));
         }
         if (details.isEmpty()) { details.add(new Status(0, 0, step)); }
-        return new Snapshot(100 * ready / Math.max(1, count()), sections, List.copyOf(details), step);
+        return new Snapshot(percent(), sections, List.copyOf(details), step);
     }
 }

@@ -72,6 +72,7 @@ class BoardWetCliffTest {
                         var coords = LAND.translated(direction);
                         var surface = new BoardSurface(scene, scene.tile(coords));
                         int edge = Math.floorMod(1 - (direction + 3), 6);
+                        assertEquals(level + depth >= 3, surface.relief.cliffBank(edge));
                         assertEquals(level + depth >= 3, surface.relief.wetCliff(edge));
                         assertTrue(surface.waterfalls.isEmpty(), "Land cliffs do not create waterfalls");
                         assertEquals(BoardGeometry.waterZ(surface.tile), surface.waterHeight(
@@ -93,6 +94,10 @@ class BoardWetCliffTest {
                 var cache = new BoardSurface.Cache();
                 BoardScenes.tune(false);
                 var beach = cache.get(scene, scene.tile(LAND));
+                var waterline = cache.get(scene, scene.tile(LAND.translated(0))).relief;
+                assertFalse(waterline.wetCliff(4));
+                assertTrue(waterline.cliffBank(4), "Waves still strike the exposed face above a sloping bed");
+                assertFalse(waterline.cliffBank(1), "An open water edge cannot throw wall spray");
                 float oldArea = area(beach);
                 BoardScenes.tune(true);
                 var cliff = cache.get(scene, scene.tile(LAND));

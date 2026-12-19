@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.FloatArray;
@@ -59,7 +58,7 @@ record VulkanStone(BoardScene.Surface family, String shape) {
     private static Map<String, Geometry> load() {
         var root = new File(Configuration.dataDir(), "models/board");
         var path = BoardModelBounds.file(root, "rocks/loose");
-        var mesh = RigidGlb.load(new FileHandle(path), root.toPath()).meshes.first();
+        var mesh = RigidGlb.load(path, root.toPath()).meshes.first();
         var kit = new HashMap<String, Geometry>();
         int[] remap = new int[mesh.vertices.length / RigidGlb.STRIDE];
         for (var part : mesh.parts) {
@@ -92,7 +91,7 @@ record VulkanStone(BoardScene.Surface family, String shape) {
     static String material(BoardScene.Surface family) {
         if (arid(family.ordinal())) { return "terrain/surfaces/" + SANDSTONE; }
         return switch (family) {
-            case LUNAR, FUNGUS, MARS, VOLCANO -> "terrain/surfaces/" + GpuTerrain.wallMaterial(family);
+            case LUNAR, FUNGUS, MARS, VOLCANO -> "terrain/surfaces/" + family.wallMaterial();
             default -> GpuScatter.GRANITE;
         };
     }

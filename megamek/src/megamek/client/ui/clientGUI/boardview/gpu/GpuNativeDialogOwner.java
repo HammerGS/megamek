@@ -12,8 +12,6 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.function.LongUnaryOperator;
 
-import com.badlogic.gdx.utils.Os;
-import com.badlogic.gdx.utils.SharedLibraryLoader;
 import com.formdev.flatlaf.ui.FlatNativeWindowsLibrary;
 import megamek.logging.MMLogger;
 import org.lwjgl.PointerBuffer;
@@ -24,6 +22,7 @@ import org.lwjgl.glfw.GLFWNativeX11;
 import org.lwjgl.system.JNI;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.Platform;
 import org.lwjgl.system.jawt.JAWT;
 import org.lwjgl.system.jawt.JAWTDrawingSurface;
 import org.lwjgl.system.jawt.JAWTDrawingSurfaceInfo;
@@ -73,10 +72,10 @@ abstract class GpuNativeDialogOwner {
     /** The owner for a GLFW window, or {@code null} where native ownership is unavailable and dialogs must float on top. */
     static GpuNativeDialogOwner forGlfwWindow(long glfwWindow) {
         try {
-            return switch (SharedLibraryLoader.os) {
-                case Windows -> Win32.forGlfwWindow(glfwWindow);
-                case MacOsX -> Cocoa.forGlfwWindow(glfwWindow);
-                case Linux -> X11Owner.forGlfwWindow(glfwWindow);
+            return switch (Platform.get()) {
+                case WINDOWS -> Win32.forGlfwWindow(glfwWindow);
+                case MACOSX -> Cocoa.forGlfwWindow(glfwWindow);
+                case LINUX -> X11Owner.forGlfwWindow(glfwWindow);
                 default -> null;
             };
         } catch (RuntimeException | LinkageError failure) {
@@ -92,13 +91,13 @@ abstract class GpuNativeDialogOwner {
 
     /** Tests: an owner whose board is a showing Swing window standing in for the GLFW window, or {@code null}. */
     static GpuNativeDialogOwner forSwingWindow(Window board) {
-        return switch (SharedLibraryLoader.os) {
-            case Windows -> Win32.supported() ? forWindows(FlatNativeWindowsLibrary.getHWND(board)) : null;
-            case MacOsX -> {
+        return switch (Platform.get()) {
+            case WINDOWS -> Win32.supported() ? forWindows(FlatNativeWindowsLibrary.getHWND(board)) : null;
+            case MACOSX -> {
                 long window = Jawt.withPlatformInfo(board, Cocoa::windowOfSurfaceLayers);
                 yield window == 0 ? null : new Cocoa(window);
             }
-            case Linux -> {
+            case LINUX -> {
                 long window = Jawt.withPlatformInfo(board, platformInfo -> {
                     JAWTX11DrawingSurfaceInfo info = JAWTX11DrawingSurfaceInfo.create(platformInfo);
                     return X11Owner.shellOf(info.display(), info.drawable());
@@ -223,7 +222,7 @@ abstract class GpuNativeDialogOwner {
 
         static boolean supported() {
             try {
-                return SharedLibraryLoader.os == Os.Windows && FlatNativeWindowsLibrary.isLoaded();
+                return Platform.get() == Platform.WINDOWS && FlatNativeWindowsLibrary.isLoaded();
             } catch (LinkageError unavailable) {
                 return false;
             }
@@ -298,7 +297,7 @@ abstract class GpuNativeDialogOwner {
          * starts, so the class is checked on every window.
          */
         static synchronized void useWindowIconsForClass(long glfwWindow) {
-            if (SharedLibraryLoader.os != Os.Windows) {
+            if (Platform.get() != Platform.WINDOWS) {
                 return;
             }
             try {

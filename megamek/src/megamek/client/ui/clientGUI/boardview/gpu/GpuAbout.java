@@ -3,12 +3,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.MMConstants;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.util.UIUtil;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The libGDX About card, which replaces the Swing {@code MMAboutDialog} over the battle, in the lobby and in the 3D map

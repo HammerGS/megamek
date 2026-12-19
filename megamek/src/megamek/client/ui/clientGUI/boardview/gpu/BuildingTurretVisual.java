@@ -16,7 +16,10 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.UnitModelEquipment;
 
@@ -57,10 +60,10 @@ final class BuildingTurretVisual {
     }
 
     /** An exposed weapon the carrier cannot hold goes into a front bay; launchers then sit 75% encased. */
-    private static void toBay(List<Weapon> main, Map<Integer, JsonValue> settings, Weapon weapon, boolean encased) {
+    private static void toBay(List<Weapon> main, Map<Integer, JsonNode> settings, Weapon weapon, boolean encased) {
         main.add(weapon);
-        var setting = new JsonValue(JsonValue.ValueType.object);
-        if (encased) { setting.addChild("encased", new JsonValue(true)); }
+        var setting = JsonNodeFactory.instance.objectNode();
+        if (encased) { setting.put("encased", true); }
         settings.put(weapon.mount().index(), setting);
     }
 
@@ -74,7 +77,7 @@ final class BuildingTurretVisual {
      * The turret of a gun emplacement or building hex; a building hex with wall weapons adds casemates of up to two
      * weapons on each wall face and floor that holds weapons, and the roof turret only for its turret-mounted weapons.
      */
-    static GpuUnitModel assemble(GpuUnitModels library, JsonValue recipe, UnitModelState.Structure structure) {
+    static GpuUnitModel assemble(GpuUnitModels library, JsonNode recipe, UnitModelState.Structure structure) {
         var building = structure.building();
         if (building == null || building.walls().isEmpty() && !building.capital() && building.roofX() == 0
               && building.roofY() == 0) {
@@ -112,19 +115,17 @@ final class BuildingTurretVisual {
     }
 
     /** A wall casemate: one gun, or a pair side by side, in a gun shield that yaws within the weapons' arc. */
-    private static GpuUnitModel casemate(GpuUnitModels library, JsonValue recipe, UnitModelState.Structure structure) {
-        var catalog = new UnitEquipmentModels(library.descriptor(recipe.getString("equipment")));
-        var profile = new JsonValue(JsonValue.ValueType.object);
-        profile.addChild("profile", new JsonValue("turret"));
+    private static GpuUnitModel casemate(GpuUnitModels library, JsonNode recipe, UnitModelState.Structure structure) {
+        var catalog = new UnitEquipmentModels(library.descriptor(recipe.required("equipment").asText()));
+        var profile = JsonNodeFactory.instance.objectNode().put("profile", "turret");
         var weapons = structure.equipment().stream().filter(mount -> mount.policy() == EquipmentModelPolicy.WEAPON).toList();
         String path = ROOT + (weapons.size() == 1 ? "head-casemate.json" : "head-casemate-twin.json");
         var body = library.modular(path);
         if (body == null) { throw new IllegalArgumentException("Missing wall casemate: " + path); }
-        var planned = new JsonValue(JsonValue.ValueType.object);
-        planned.addChild("equipment", new JsonValue(recipe.getString("equipment")));
-        planned.addChild("body", new JsonValue(path));
-        var mounts = new JsonValue(JsonValue.ValueType.array);
-        planned.addChild("mounts", mounts);
+        var planned = JsonNodeFactory.instance.objectNode();
+        planned.put("equipment", recipe.required("equipment").asText());
+        planned.put("body", path);
+        var mounts = planned.putArray("mounts");
         var sockets = weapons.size() == 1 ? List.of("center") : List.of("left", "right");
         for (int i = 0; i < weapons.size(); i++) {
             var mount = weapons.get(i);
@@ -135,18 +136,17 @@ final class BuildingTurretVisual {
             var module = visual == null ? null : library.modular(visual.asset());
             if (module == null) { throw new IllegalArgumentException("Missing turret weapon: " + mount.internalName()); }
             // A launcher sits 75% encased in the shield, as in a front bay.
-            var setting = new JsonValue(JsonValue.ValueType.object);
-            if ("missile".equals(module.descriptor().family())) { setting.addChild("encased", new JsonValue(true)); }
+            var setting = JsonNodeFactory.instance.objectNode();
+            if ("missile".equals(module.descriptor().family())) { setting.put("encased", true); }
             bay(preference(mounts, mount.index(), sockets.get(i), "turret", setting, 0), module);
         }
         return build(library, planned, body, structure);
     }
 
     /** The roof turret: its head, front bays, roof mounts and launcher arms for the given weapons. */
-    private static GpuUnitModel head(GpuUnitModels library, JsonValue recipe, UnitModelState.Structure structure) {
-        var catalog = new UnitEquipmentModels(library.descriptor(recipe.getString("equipment")));
-        var profile = new JsonValue(JsonValue.ValueType.object);
-        profile.addChild("profile", new JsonValue("turret"));
+    private static GpuUnitModel head(GpuUnitModels library, JsonNode recipe, UnitModelState.Structure structure) {
+        var catalog = new UnitEquipmentModels(library.descriptor(recipe.required("equipment").asText()));
+        var profile = JsonNodeFactory.instance.objectNode().put("profile", "turret");
         List<Weapon> main = new ArrayList<>(), auxiliary = new ArrayList<>();
         for (var mount : structure.equipment()) {
             if (mount.policy() != EquipmentModelPolicy.WEAPON) { continue; }
@@ -166,7 +166,7 @@ final class BuildingTurretVisual {
         main.sort(Comparator.comparingDouble(Weapon::area).reversed().thenComparingInt(w -> w.mount().index()));
         // Installation keys describe logical loadout positions. Keep them stable when
         // an exposed weapon moves from a front bay onto a roof mount.
-        Map<Integer, JsonValue> settings = new HashMap<>();
+        Map<Integer, JsonNode> settings = new HashMap<>();
         var logical = frontSockets(main.size());
         for (int i = 0; i < main.size(); i++) {
             settings.put(main.get(i).mount().index(), installation(recipe, logical.get(Math.min(i, logical.size() - 1))));
@@ -178,7 +178,8 @@ final class BuildingTurretVisual {
         List<Weapon> launchers = new ArrayList<>(), roofGuns = new ArrayList<>();
         java.util.function.Predicate<Weapon> external = weapon -> {
             var setting = settings.get(weapon.mount().index());
-            boolean exposed = !(setting == null ? !weapon.launcher() : setting.getBoolean("encased", !weapon.launcher()));
+            boolean exposed = setting == null ? weapon.launcher()
+                  : !setting.path("encased").asBoolean(!weapon.launcher());
             if (exposed) { (weapon.launcher() ? launchers : roofGuns).add(weapon); }
             return exposed;
         };
@@ -199,11 +200,10 @@ final class BuildingTurretVisual {
               : roof.isEmpty() ? "shoulder" : "mixed";
         var body = library.modular(ROOT + "head-" + form + ".json");
         if (body == null) { throw new IllegalArgumentException("Missing turret head: " + form); }
-        var planned = new JsonValue(JsonValue.ValueType.object);
-        planned.addChild("equipment", new JsonValue(recipe.getString("equipment")));
-        planned.addChild("body", new JsonValue(ROOT + "head-" + form + ".json"));
-        var mounts = new JsonValue(JsonValue.ValueType.array);
-        planned.addChild("mounts", mounts);
+        var planned = JsonNodeFactory.instance.objectNode();
+        planned.put("equipment", recipe.required("equipment").asText());
+        planned.put("body", ROOT + "head-" + form + ".json");
+        var mounts = planned.putArray("mounts");
         List<String> sockets = form.equals("pillar") ? List.of("center")
               : form.equals("mixed") ? List.of("center", "left", "right") : frontSockets(main.size());
         String bayProfile = form.equals("shoulder") || form.equals("mixed") ? "turret-compact" : "turret";
@@ -219,7 +219,7 @@ final class BuildingTurretVisual {
             case 3 -> List.of("pod-wide-left", "pod-center", "pod-wide-right");
             default -> List.of("pod-outer-left", "pod-inner-left", "pod-inner-right", "pod-outer-right");
         };
-        String roofMount = recipe.getString("roofMount", ROOF_MOUNT);
+        String roofMount = recipe.path("roofMount").asText(ROOF_MOUNT);
         for (int i = 0; i < roof.size(); i++) {
             var weapon = roof.get(i);
             if (!catalog.hasProfile(weapon.mount(), "turret-exposed")) {
@@ -248,7 +248,7 @@ final class BuildingTurretVisual {
             float trunnion = point(weapon.module(), "trunnion").x;
             boolean left = armSockets.get(i).startsWith("arm-left");
             var setting = preference(mounts, weapon.mount().index(), armSockets.get(i), "turret-arm", null, 0);
-            setting.addChild("offsetX", new JsonValue(left ? -pin.x - trunnion : pin.x + trunnion));
+            setting.put("offsetX", left ? -pin.x - trunnion : pin.x + trunnion);
             fixture(setting, ARM, 0, 0, 0, left ? 180 : 0);
         }
         for (int i = 0; i < auxiliary.size(); i++) {
@@ -266,13 +266,13 @@ final class BuildingTurretVisual {
     }
 
     /** Attaches the planned equipment to the body; a weapon the body cannot fit throws, for the unit fallback. */
-    private static GpuUnitModel build(GpuUnitModels library, JsonValue planned, GpuUnitModels.ModularAsset body,
+    private static GpuUnitModel build(GpuUnitModels library, JsonNode planned, GpuUnitModels.ModularAsset body,
           UnitModelState.Structure structure) {
         Model assembled = new Model();
         try {
             for (Node node : new ModelInstance(body.model()).nodes) { assembled.nodes.add(node); }
             var meshes = GpuUnitModels.attachDetailLevels(body.levels(), id -> assembled.getNode(id, true),
-                  node -> { }, planned.getString("body"));
+                  node -> { }, planned.required("body").asText());
             assembled.calculateTransforms();
             var bindings = UnitEquipmentAssembly.attachAll(library, planned, body, structure, assembled);
             for (var binding : bindings) {
@@ -353,24 +353,24 @@ final class BuildingTurretVisual {
      * its inboard side, or a pedestal under it whose hinge it then pitches about ({@link #pivoted}). A gun leaves its
      * front-bay mantlet out.
      */
-    private static void roofMount(GpuUnitModels library, JsonValue setting, GpuUnitModels.ModularAsset weapon, String style,
+    private static void roofMount(GpuUnitModels library, ObjectNode setting, GpuUnitModels.ModularAsset weapon, String style,
           float socketX) {
-        setting.addChild("omit", omit(ROOF_OMITS));
+        setting.set("omit", omit(ROOF_OMITS));
         var bounds = UnitEquipmentAssembly.restBounds(weapon, setting.get("omit"));
         // A roof socket marks the rear of its weapon; the weapon is centred on its trunnion.
         float y = -bounds.min.y;
-        setting.addChild("offsetY", new JsonValue(y));
+        setting.put("offsetY", y);
         if ("pedestal".equals(style)) {
             float height = mountPoint(library, PEDESTAL, "seat").z - bounds.min.z;
-            setting.addChild("offsetZ", new JsonValue(height));
-            setting.addChild("pivotZ", new JsonValue(mountPoint(library, PEDESTAL, "hinge").z - height));
+            setting.put("offsetZ", height);
+            setting.put("pivotZ", mountPoint(library, PEDESTAL, "hinge").z - height);
             fixture(setting, PEDESTAL, 0, y, 0, 0);
             return;
         }
         // A post's pin reaches the weapon's trunnion boss; the left post is the right one turned half a turn about Z.
         var pin = mountPoint(library, POST, "pin");
         float trunnion = point(weapon, "trunnion").x;
-        setting.addChild("offsetZ", new JsonValue(pin.z));
+        setting.put("offsetZ", pin.z);
         boolean single = "post".equals(style);
         if (!single || socketX < 0) { fixture(setting, POST, trunnion - pin.x, y, 0, 0); }
         if (!single || socketX >= 0) { fixture(setting, POST, pin.x - trunnion, y, 180, 0); }
@@ -380,17 +380,16 @@ final class BuildingTurretVisual {
      * A gun in a front bay, on a pad or in a wall casemate: its barrel leaves the face at the socket, and its receiver,
      * inside, is left out. A launcher sits encased by its own rule.
      */
-    private static void bay(JsonValue setting, GpuUnitModels.ModularAsset weapon) {
+    private static void bay(ObjectNode setting, GpuUnitModels.ModularAsset weapon) {
         if ("missile".equals(weapon.descriptor().family())) { return; }
-        setting.addChild("offsetY", new JsonValue(-point(weapon, "face").y));
-        setting.addChild("omit", omit(BAY_OMITS));
+        setting.put("offsetY", -point(weapon, "face").y);
+        setting.set("omit", omit(BAY_OMITS));
     }
 
     /** The module a weapon takes for an installation profile. */
     private static GpuUnitModels.ModularAsset installed(GpuUnitModels library, UnitEquipmentModels catalog,
           UnitModelEquipment.Mount mount, String profile) {
-        var placement = new JsonValue(JsonValue.ValueType.object);
-        placement.addChild("profile", new JsonValue(profile));
+        var placement = JsonNodeFactory.instance.objectNode().put("profile", profile);
         var visual = catalog.resolve(mount, placement);
         var module = visual == null ? null : library.modular(visual.asset());
         if (module == null) { throw new IllegalArgumentException("Missing turret weapon: " + mount.internalName()); }
@@ -398,9 +397,9 @@ final class BuildingTurretVisual {
     }
 
     /** A planned mount's list of module nodes to leave out. */
-    private static JsonValue omit(List<String> nodes) {
-        var list = new JsonValue(JsonValue.ValueType.array);
-        nodes.forEach(node -> list.addChild(new JsonValue(node)));
+    private static JsonNode omit(List<String> nodes) {
+        var list = JsonNodeFactory.instance.arrayNode();
+        nodes.forEach(list::add);
         return list;
     }
 
@@ -415,15 +414,13 @@ final class BuildingTurretVisual {
      * Adds a shared mount on a planned mount at ({@code x}, {@code y}) on its socket, turned {@code yaw} about Z and
      * {@code roll} about Y.
      */
-    private static void fixture(JsonValue setting, String asset, float x, float y, float yaw, float roll) {
-        if (!setting.has("fixtures")) { setting.addChild("fixtures", new JsonValue(JsonValue.ValueType.array)); }
-        var fixture = new JsonValue(JsonValue.ValueType.object);
-        fixture.addChild("asset", new JsonValue(asset));
-        fixture.addChild("x", new JsonValue(x));
-        fixture.addChild("y", new JsonValue(y));
-        fixture.addChild("yaw", new JsonValue(yaw));
-        fixture.addChild("roll", new JsonValue(roll));
-        setting.get("fixtures").addChild(fixture);
+    private static void fixture(ObjectNode setting, String asset, float x, float y, float yaw, float roll) {
+        var fixture = setting.withArray("fixtures").addObject();
+        fixture.put("asset", asset);
+        fixture.put("x", x);
+        fixture.put("y", y);
+        fixture.put("yaw", yaw);
+        fixture.put("roll", roll);
     }
 
     /** Where a shared mount holds its weapon, in its own model units. */
@@ -441,18 +438,20 @@ final class BuildingTurretVisual {
     }
 
     /** Places a planned mount's shared mounts at its socket, as parts of the turret that never move with the weapon. */
-    private static void attachFixtures(GpuUnitModels library, GpuUnitModels.ModularAsset body, Model assembled, JsonValue mount,
-          List<Set<Mesh>> meshes) {
-        var point = body.descriptor().hardpoints().stream().filter(hardpoint -> hardpoint.id().equals(mount.getString("hardpoint")))
+    private static void attachFixtures(GpuUnitModels library, GpuUnitModels.ModularAsset body, Model assembled,
+          JsonNode mount, List<Set<Mesh>> meshes) {
+        String hardpoint = mount.required("hardpoint").asText();
+        var point = body.descriptor().hardpoints().stream().filter(entry -> hardpoint.equals(entry.id()))
               .findFirst().orElseThrow();
         Node parent = assembled.getNode(point.node(), true);
         int index = 0;
         for (var fixture : mount.get("fixtures")) {
-            String asset = fixture.getString("asset"), id = point.id() + "-mount-" + index++;
+            String asset = fixture.required("asset").asText(), id = point.id() + "-mount-" + index++;
             var shape = library.modular(asset);
             if (shape == null) { throw new IllegalArgumentException("Missing weapon mount: " + asset); }
-            var transform = point.transform().translate(fixture.getFloat("x"), fixture.getFloat("y"), 0)
-                  .rotate(Vector3.Z, fixture.getFloat("yaw")).rotate(Vector3.Y, fixture.getFloat("roll"));
+            var transform = point.transform()
+                  .translate(fixture.get("x").floatValue(), fixture.get("y").floatValue(), 0)
+                  .rotate(Vector3.Z, fixture.get("yaw").floatValue()).rotate(Vector3.Y, fixture.get("roll").floatValue());
             Node placement = new Node();
             placement.id = id;
             transform.getTranslation(placement.translation);
@@ -469,26 +468,28 @@ final class BuildingTurretVisual {
     }
 
     /** Removes the module parts a planned mount's installation leaves out ({@link UnitEquipmentAssembly#restBounds}). */
-    private static void leaveOut(Model assembled, List<UnitEquipmentAssembly.Binding> bindings, JsonValue mount) {
+    private static void leaveOut(Model assembled, List<UnitEquipmentAssembly.Binding> bindings, JsonNode mount) {
         for (var binding : bindings) {
-            if (binding.index() != mount.getInt("equipmentIndex")) { continue; }
-            for (String id : mount.get("omit").asStringArray()) {
-                Node node = assembled.getNode(binding.node() + "-" + id, true);
+            if (binding.index() != mount.required("equipmentIndex").asInt()) { continue; }
+            for (var id : mount.get("omit")) {
+                Node node = assembled.getNode(binding.node() + "-" + id.asText(), true);
                 if (node != null) { node.detach(); }
             }
         }
     }
 
     /** A weapon on a pedestal pitches about the hinge pin under it: a hinge joint carries its trunnion joint. */
-    private static UnitEquipmentAssembly.Binding pivoted(Model assembled, JsonValue planned, UnitEquipmentAssembly.Binding binding) {
+    private static UnitEquipmentAssembly.Binding pivoted(Model assembled, JsonNode planned,
+          UnitEquipmentAssembly.Binding binding) {
         for (var mount : planned.get("mounts")) {
-            if (mount.getInt("equipmentIndex") != binding.index() || !mount.has("pivotZ") || binding.aimNode() == null) {
+            if (mount.required("equipmentIndex").asInt() != binding.index() || !mount.has("pivotZ")
+                  || binding.aimNode() == null) {
                 continue;
             }
             Node aim = assembled.getNode(binding.aimNode(), true);
             Node hinge = new Node();
             hinge.id = binding.node() + "-hinge";
-            float below = mount.getFloat("pivotZ");
+            float below = mount.get("pivotZ").floatValue();
             hinge.translation.set(aim.translation).add(0, 0, below);
             Node parent = aim.getParent();
             aim.detach();
@@ -508,27 +509,26 @@ final class BuildingTurretVisual {
               : List.of("left-1", "right-1", "left-2", "right-2", "left-0", "right-0", "center");
     }
 
-    private static JsonValue installation(JsonValue recipe, String socket) {
-        return recipe.has("installations") ? recipe.get("installations").get(socket) : null;
+    private static JsonNode installation(JsonNode recipe, String socket) {
+        return recipe.path("installations").get(socket);
     }
 
     /**
      * @param depression a pitch-only mount's visual depression stop in degrees; 0 keeps the weapon's own stop
      * @return the planned mount, for any further setting
      */
-    private static JsonValue preference(JsonValue mounts, int index, String socket, String profile, JsonValue installation,
+    private static ObjectNode preference(ArrayNode mounts, int index, String socket, String profile, JsonNode installation,
           float depression) {
-        var setting = new JsonValue(JsonValue.ValueType.object);
-        setting.addChild("equipmentIndex", new JsonValue(index));
-        setting.addChild("hardpoint", new JsonValue(socket));
-        setting.addChild("area", new JsonValue(socket));
-        setting.addChild("profile", new JsonValue(profile));
-        if (depression > 0) { setting.addChild("depression", new JsonValue(depression)); }
+        var setting = mounts.addObject();
+        setting.put("equipmentIndex", index);
+        setting.put("hardpoint", socket);
+        setting.put("area", socket);
+        setting.put("profile", profile);
+        if (depression > 0) { setting.put("depression", depression); }
         if (installation != null) {
-            if (installation.has("insertion")) { setting.addChild("insertion", new JsonValue(installation.getFloat("insertion"))); }
-            if (installation.has("encased")) { setting.addChild("encased", new JsonValue(installation.getBoolean("encased"))); }
+            if (installation.has("insertion")) { setting.set("insertion", installation.get("insertion")); }
+            if (installation.has("encased")) { setting.set("encased", installation.get("encased")); }
         }
-        mounts.addChild(setting);
         return setting;
     }
 }

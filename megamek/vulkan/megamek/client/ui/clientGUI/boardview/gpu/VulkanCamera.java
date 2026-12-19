@@ -3,8 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Rectangle;
 
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -17,7 +15,7 @@ final class VulkanCamera {
     final float[] camera = new float[32];
     float annotationLift;
     final float[] planes = new float[InstancePass.PLANE_FLOATS], lightPlanes = new float[InstancePass.PLANE_FLOATS];
-    private final OrthographicCamera sun = new OrthographicCamera();
+    private final Camera sun = Camera.orthographic();
     private final Vector3 corner = new Vector3();
 
     /** Refresh just the view. The LOD clock at 19 and the light projection are independent of the camera. */
@@ -67,7 +65,7 @@ final class VulkanCamera {
         sun.normalizeUp();
         sun.near = 0;
         sun.far = 2 * span;
-        sun.update();
+        sun.update(false);
         lightRows();
     }
 
@@ -85,7 +83,7 @@ final class VulkanCamera {
         } else {
             corner.set(board.focus);
         }
-        float required = size * GpuTerrainShadows.NEAR_PIXELS * pixel * (high ? .5f : 1);
+        float required = size * ShadowGrid.NEAR_PIXELS * pixel * (high ? .5f : 1);
         float span = whole.lightSpan();
         // Fade out before the two maps have the same resolution.
         crop[3] = Math.clamp((span / required - 1.25f) * 2, 0, 1);
@@ -95,14 +93,14 @@ final class VulkanCamera {
         }
         var source = whole.sun;
         corner.prj(source.combined);
-        boolean keep = crop[2] > 0 && GpuTerrainShadows.keepsTexel(lightSpan(), required);
-        float side = keep ? lightSpan() : GpuTerrainShadows.ladderExtent(required, size);
+        boolean keep = crop[2] > 0 && ShadowGrid.keepsTexel(lightSpan(), required);
+        float side = keep ? lightSpan() : ShadowGrid.ladderExtent(required, size);
         float scale = span / side;
         // Blend about the actual focus, including while reusing a map. Across a snapped refit only the texel
         // address changes. The outer radius leaves room for the full allowed move and the sample footprint.
         crop[4] = corner.x * scale;
         crop[5] = corner.y * scale;
-        float margin = 2 * GpuTerrainShadows.NEAR_KEEP;
+        float margin = 2 * ShadowGrid.NEAR_KEEP;
         crop[6] = .72f - margin;
         crop[7] = .98f - margin;
         if (keep && Math.abs(crop[4] + crop[0]) <= margin && Math.abs(crop[5] + crop[1]) <= margin) { return false; }
@@ -121,13 +119,13 @@ final class VulkanCamera {
         }
         matrix[12] += crop[0];
         matrix[13] += crop[1];
-        sun.invProjectionView.set(sun.combined).inv();
-        sun.frustum.update(sun.invProjectionView);
         lightRows();
         return true;
     }
 
     private void lightRows() {
+        sun.invProjectionView.set(sun.combined).inv();
+        sun.updateFrustum();
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 4; col++) {
                 camera[20 + row * 4 + col] = sun.combined.val[col * 4 + row];

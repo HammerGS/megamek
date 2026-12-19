@@ -3,21 +3,23 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
@@ -115,9 +117,42 @@ final class ConnectedKit {
      * stand at their 0 instead: GeneratedKit#seated). {@code doors}: what a generated kit's large doors need of it
      * ({@link KitDoors}); null for a kit read from a GLB, which has none.
      */
-    record Kit(List<RigidGlb.Data> lods, List<Piece> pieces, List<List<Piece>> parts, Map<String, String> roles,
+    record Kit(List<RigidGlb.Data> lods, List<Piece> pieces, List<Parts> parts, Map<String, String> roles,
           boolean symmetric, List<Map<String, Float>> grounds, KitDoors.Frame doors) {
         Kit withDoors(KitDoors.Frame doors) { return new Kit(lods, pieces, parts, roles, symmetric, grounds, doors); }
+
+        ModelNode node(int lod, String id) {
+            var node = parts.get(lod).nodes.get(id);
+            if (node == null) { throw new IllegalArgumentException("Missing kit node " + id); }
+            return node;
+        }
+    }
+
+    /** Role variants and their sorted traversal order belong to a kit level, shared by every hex and every fall. */
+    static final class Parts {
+        private final Map<String, ModelNode> nodes;
+        private final Map<String, Map<Long, Piece>> byRole = new HashMap<>();
+        private final Map<String, Map<Long, Piece>> bends = new HashMap<>();
+        private final Map<String, Map<Long, Piece>> closed = new HashMap<>();
+        private final Map<String, Map<Long, Piece>> notched = new HashMap<>();
+        private final Map<String, Map<Long, Integer>> notchable = new HashMap<>();
+        private final List<Piece> representatives;
+
+        private Parts(List<Piece> pieces, Map<String, ModelNode> nodes) {
+            this.nodes = nodes;
+            for (var piece : pieces) {
+                var variants = piece.closed() != 0 ? closed : piece.notch() != 0 ? notched : piece.bend() ? bends : byRole;
+                variants.computeIfAbsent(piece.role(), ignored -> new HashMap<>())
+                      .put(piece.bend() ? piece.tags() : piece.identity(), piece);
+                if (piece.notch() != 0) {
+                    notchable.computeIfAbsent(piece.role(), ignored -> new HashMap<>())
+                          .merge(piece.identity() & ~(63L << 20), piece.notch(), (a, b) -> a | b);
+                }
+            }
+            var ordered = new TreeMap<Long, Piece>();
+            byRole.values().forEach(variants -> variants.forEach(ordered::putIfAbsent));
+            representatives = List.copyOf(ordered.values());
+        }
     }
 
     /** Validate every node name before any assembly; a kit without tags has one core piece per role. */
@@ -167,7 +202,7 @@ final class ConnectedKit {
     /** A wall, fuel tank or building kit file, read once; a reload publishes a fresh one. */
     static Kit kit(File file, Path textureRoot) {
         return KITS.computeIfAbsent(file.getAbsoluteFile(),
-              key -> new BoardKit<>(() -> load(RigidGlb.loadLods(new FileHandle(key), textureRoot)))).get();
+              key -> new BoardKit<>(() -> load(RigidGlb.loadLods(key, textureRoot)))).get();
     }
 
     static void reload() {
@@ -248,10 +283,12 @@ final class ConnectedKit {
             }
         }
         List<Map<String, Float>> grounds = new ArrayList<>();
+        List<Parts> indexed = new ArrayList<>();
         for (int level = 0; level < data.size(); level++) {
             var lod = data.get(level);
             Map<String, ModelNode> nodes = new HashMap<>();
             for (int index = 0; index < lod.nodes.size; index++) { nodes.putIfAbsent(lod.nodes.get(index).id, lod.nodes.get(index)); }
+            indexed.add(new Parts(parts.get(level), nodes));
             var meshParts = lod.meshParts();
             Map<String, BoundingBox> bounds = new HashMap<>();
             for (var piece : parts.get(level)) {
@@ -268,7 +305,7 @@ final class ConnectedKit {
             });
             grounds.add(Map.copyOf(ground));
         }
-        return new Kit(data, pieces, parts, Map.copyOf(roles), symmetric, List.copyOf(grounds), null);
+        return new Kit(data, pieces, List.copyOf(indexed), Map.copyOf(roles), symmetric, List.copyOf(grounds), null);
     }
 
     private static Set<String> signature(List<Piece> pieces) {
@@ -291,8 +328,8 @@ final class ConnectedKit {
     }
 
     /** The box of {@code node}'s triangles as {@code view} places them ({@link #triangles(RigidGlb.Data, ModelNode, Matrix4)}). */
-    private static BoundingBox bounds(Map<String, List<RigidGlb.MeshPart>> meshParts, ModelNode node, Matrix4 view) {
-        Matrix4 placement = new Matrix4(view).mul(new Matrix4(node.translation, node.rotation, node.scale));
+    static BoundingBox bounds(Map<String, List<RigidGlb.MeshPart>> meshParts, ModelNode node, Matrix4 view) {
+        Matrix4 placement = nodeFrame(node, view);
         var result = new BoundingBox().inf();
         var point = new Vector3();
         for (var nodePart : node.parts) {
@@ -309,26 +346,42 @@ final class ConnectedKit {
 
     /** A placed piece's triangles in assembly space (model units): the clearance geometry of every building kit. */
     static List<Vector3> triangles(Kit kit, int lod, Placement piece) {
-        var data = kit.lods().get(lod);
-        return triangles(data, node(data, piece.node()), piece.matrix());
+        return triangles(kit.lods().get(lod), kit.node(lod, piece.node()), piece.matrix());
     }
 
     static List<Vector3> triangles(RigidGlb.Data data, ModelNode node, Matrix4 view) {
-        Matrix4 placement = new Matrix4(view).mul(new Matrix4(node.translation, node.rotation, node.scale));
-        // Clearance visits each source part once in file order, even when the node repeats or reorders IDs.
+        return triangles(data, node, view, material -> true);
+    }
+
+    static List<Vector3> triangles(RigidGlb.Data data, ModelNode node, Matrix4 view, Predicate<String> include) {
+        Matrix4 placement = nodeFrame(node, view);
+        var corners = clearanceCorners(data, node, include);
+        for (var point : corners) { point.mul(placement); }
+        return corners;
+    }
+
+    static Matrix4 nodeFrame(ModelNode node, Matrix4 view) {
+        return new Matrix4(view).mul(new Matrix4(node.translation, node.rotation, node.scale));
+    }
+
+    /** Before the node transform. Visit each part once in file order even if the node repeats or reorders IDs. */
+    static List<Vector3> clearanceCorners(RigidGlb.Data data, ModelNode node, Predicate<String> include) {
         var index = data.meshParts();
         var parts = new ArrayList<RigidGlb.MeshPart>(node.parts.length);
-        for (var part : node.parts) { parts.addAll(index.getOrDefault(part.meshPartId, List.of())); }
+        for (var part : node.parts) {
+            if (include.test(part.materialId)) { parts.addAll(index.getOrDefault(part.meshPartId, List.of())); }
+        }
         parts.sort(Comparator.comparingInt(RigidGlb.MeshPart::order));
-        List<Vector3> result = new ArrayList<>();
+        var result = new ArrayList<Vector3>();
         int previous = -1;
         for (var part : parts) {
             if (part.order() == previous) { continue; }
             previous = part.order();
+            result.ensureCapacity(result.size() + part.indices().length);
             var vertices = part.vertices();
             for (short vertex : part.indices()) {
                 int at = Short.toUnsignedInt(vertex) * RigidGlb.STRIDE;
-                result.add(new Vector3(vertices[at], vertices[at + 1], vertices[at + 2]).mul(placement));
+                result.add(new Vector3(vertices[at], vertices[at + 1], vertices[at + 2]));
             }
         }
         return result;
@@ -349,16 +402,21 @@ final class ConnectedKit {
 
     /**
      * How many levels from its foot ({@link #foot}) the structure of {@code tile}, {@code height} levels high, connects
-     * towards each board direction: 0 where it does not open there ({@link #opens}), else its whole height, lowered by a
-     * neighbour of the same structure terrain (building or fuel tank) that connects back ({@link #arm}).
+     * towards each board direction. The original adjoining height defines the end of a shared wall. Collapsing
+     * storeys must not add an exterior wall that never existed. Only the surviving cover supplies gameplay heights.
      */
     static int[] reach(BoardScene scene, BoardScene.Tile tile, int height) {
         int[] result = new int[6];
         for (int direction = 0; direction < 6; direction++) {
             if (!opens(scene, tile, direction)) { continue; }
             var neighbor = scene.neighbor(tile, direction);
-            result[direction] = back(scene, tile, direction)
-                  ? arm(tile, height, neighbor, Math.max(1, neighbor.cover().height())) : height;
+            var lost = tile.cover().structure() == BoardScene.Cover.FUEL_TANK ? null : lostStoreys(neighbor, direction);
+            if (lost != null) {
+                result[direction] = arm(tile, height, neighbor, Math.round(lost.elevation() + lost.height()));
+            } else {
+                result[direction] = back(scene, tile, direction)
+                      ? arm(tile, height, neighbor, Math.max(1, neighbor.cover().height())) : height;
+            }
         }
         return result;
     }
@@ -460,6 +518,49 @@ final class ConnectedKit {
         return count;
     }
 
+    /** A ruin keeps the original return link, the height still standing and the number of storeys lost. */
+    static BoardScene.Feature lostStoreys(BoardScene.Tile neighbor, int direction) {
+        if (neighbor != null) {
+            int back = 1 << ((direction + 3) % 6);
+            for (var feature : neighbor.features()) {
+                if (feature.buildingRubble() && (feature.connections() & back) != 0) { return feature; }
+            }
+        }
+        return null;
+    }
+
+    /** Sides torn open to the ground. An empty lot or a pile from a different building has no return link. */
+    static int brokenLinks(BoardScene scene, BoardScene.Tile tile) {
+        int broken = 0;
+        for (int d = 0; d < 6; d++) {
+            if ((tile.cover().exits() & 1 << d) == 0) { continue; }
+            var other = scene.neighbor(tile, d);
+            if (other != null && other.cover().structure() == 0 && lostStoreys(other, d) != null) { broken |= 1 << d; }
+        }
+        return broken;
+    }
+
+    /** Follow the same two-way links as the facade. A damaged wing cuts power even beyond the edited chunk. */
+    static void blackout(BoardScene scene, BoardScene.Tile start, BitSet dark) {
+        int first = scene.index(start.coords());
+        if (dark.get(first)) { return; }
+        dark.set(first);
+        if (start.cover().exits() == 0) { return; }
+        var queue = new ArrayDeque<BoardScene.Tile>();
+        queue.add(start);
+        while (!queue.isEmpty()) {
+            var tile = queue.remove();
+            for (int direction = 0; direction < 6; direction++) {
+                if ((tile.cover().exits() & 1 << direction) == 0 || !back(scene, tile, direction)) { continue; }
+                var neighbor = scene.neighbor(tile, direction);
+                int index = scene.index(neighbor.coords());
+                if (dark.get(index) || !neighbor.building()) { continue; }
+                dark.set(index);
+                queue.add(neighbor);
+            }
+        }
+    }
+
     /** Same structure terrain: both buildings, or both fuel tanks. */
     private static boolean alike(BoardScene.Cover cover, BoardScene.Cover other) {
         return other.structure() != 0 && (other.structure() == BoardScene.Cover.FUEL_TANK) == (cover.structure() == BoardScene.Cover.FUEL_TANK);
@@ -537,6 +638,8 @@ final class ConnectedKit {
             if (!back(scene, tile, direction) || !overlaps(tile, height, neighbor, Math.max(1, neighbor.cover().height()))) {
                 return true;
             }
+            if (neighbor.elevation() + neighbor.cover().height() < tile.elevation() + foot(tile) + height
+                  && lostStoreys(neighbor, direction) != null) { return true; }
         }
         return false;
     }
@@ -554,7 +657,7 @@ final class ConnectedKit {
         result.id = id;
         materials(result, source);
         for (var placement : placements(kit, lod, height, reach, steps, seed)) {
-            append(result, source, node(source, placement.node()), placement.matrix(), placement.prefix());
+            append(result, source, kit.node(lod, placement.node()), placement.matrix(), placement.prefix());
         }
         return result;
     }
@@ -609,18 +712,8 @@ final class ConnectedKit {
         var source = kit.lods().get(lod);
         var ground = kit.grounds().get(lod);
         int height = selected.size() - 1;
-        Map<String, Map<Long, Piece>> byRole = new HashMap<>(), bends = new HashMap<>(), closedPieces = new HashMap<>(),
-              notched = new HashMap<>();
-        // Per role and plain piece, the hex corners where its twins turn a notch's corner.
-        Map<String, Map<Long, Integer>> notchable = new HashMap<>();
-        for (var piece : kit.parts().get(lod)) {
-            (piece.closed() != 0 ? closedPieces : piece.notch() != 0 ? notched : piece.bend() ? bends : byRole)
-                  .computeIfAbsent(piece.role(), ignored -> new HashMap<>()).put(piece.bend() ? piece.tags() : piece.identity(), piece);
-            if (piece.notch() != 0) {
-                notchable.computeIfAbsent(piece.role(), ignored -> new HashMap<>())
-                      .merge(piece.identity() & ~(63L << 20), piece.notch(), (a, b) -> a | b);
-            }
-        }
+        var parts = kit.parts().get(lod);
+        var byRole = parts.byRole;
         boolean capped = capped(kit, stepped);
         int[] connected = new int[height];
         for (int level = 0; level < height; level++) {
@@ -630,24 +723,19 @@ final class ConnectedKit {
             }
         }
         List<Placement> result = new ArrayList<>();
-        Set<String> ids = new HashSet<>();
-        for (int index = 0; index < source.nodes.size; index++) { ids.add(source.nodes.get(index).id); }
-        Set<Long> identities = new HashSet<>();
-        byRole.values().forEach(pieces -> identities.addAll(pieces.keySet()));
+        Set<String> ids = parts.nodes.keySet();
         // The ground connections choose the footprint. With caps it continues to the roof, while each exposed link
         // gets a wall above its neighbour. Authored kits without caps retain their existing stepped assembly.
         long whole = -1;
         int wholeTurn = 0;
-        for (long tags : identities.stream().sorted().toList()) {
-            Piece any = byRole.values().stream().map(pieces -> pieces.get(tags)).filter(Objects::nonNull)
-                  .findFirst().orElseThrow();
+        for (var any : parts.representatives) {
             for (int turn = 0; turn < (kit.symmetric() ? 6 : 1) && any.whole() && whole < 0; turn++) {
-                if (any.turned(turn).holds(connected[0])) { whole = tags; wholeTurn = turn; }
+                if (any.turned(turn).holds(connected[0])) { whole = any.identity(); wholeTurn = turn; }
             }
+            if (whole >= 0) { break; }
         }
-        for (long tags : identities.stream().sorted().toList()) {
-            Piece any = byRole.values().stream().map(pieces -> pieces.get(tags)).filter(Objects::nonNull)
-                  .findFirst().orElseThrow();
+        for (var any : parts.representatives) {
+            long tags = any.identity();
             for (int turn = 0; turn < (kit.symmetric() && !any.core() ? 6 : 1); turn++) {
                 Piece turned = any.turned(turn);
                 boolean before = false;
@@ -661,21 +749,21 @@ final class ConnectedKit {
                     String role = holds ? selected.get(level) : before ? selected.getLast() : null;
                     Piece piece = role == null ? null : byRole.get(role).get(tags);
                     // Where it stops behind a 60-degree bend (connected across just the two hexsides opposite it).
-                    Piece bend = holds || role == null ? null : bends.getOrDefault(role, Map.of()).get(tags);
+                    Piece bend = holds || role == null ? null : parts.bends.getOrDefault(role, Map.of()).get(tags);
                     if (bend != null && connected[capped ? 0 : level - 1] == turn(turned.ends(), 3)) { piece = bend; }
                     // Its links exposed beside shorter neighbours: a roof's below it, a storey's at its own level; the
                     // twin closing them stands in where the kit holds one.
                     if (capped && piece != null && !piece.cap() && (holds || role.startsWith("roof"))) {
                         int closed = piece.links() & ~turn(connected[role.startsWith("roof") ? level - 1 : level], -turn);
-                        piece = closedPieces.getOrDefault(role, Map.of()).getOrDefault(piece.identity() | (long) closed << 14, piece);
+                        piece = parts.closed.getOrDefault(role, Map.of()).getOrDefault(piece.identity() | (long) closed << 14, piece);
                     }
                     // Its walls ending at a notch turn the corner there with the next hex's: a storey's, or the roof's on
                     // the top storey's notches (board corner b at this piece's own corner b - steps - turn).
                     Piece plain = piece;
                     int notch = junctions == null || piece == null || piece.closed() != 0 || role.startsWith("roof") && level != height
                           ? 0 : turn(notches(junctions, level), -turn - steps)
-                          & notchable.getOrDefault(role, Map.of()).getOrDefault(piece.identity(), 0);
-                    if (notch != 0) { piece = notched.get(role).getOrDefault(piece.identity() | (long) notch << 20, piece); }
+                          & parts.notchable.getOrDefault(role, Map.of()).getOrDefault(piece.identity(), 0);
+                    if (notch != 0) { piece = parts.notched.get(role).getOrDefault(piece.identity() | (long) notch << 20, piece); }
                     // The top roof's corner inside the building: its crown twin (board corner b at its own b - steps - turn).
                     String drawn = piece == null ? null : piece.node();
                     if (junctions != null && piece != null && level == height && role.startsWith("roof") && piece.closed() == 0
@@ -695,7 +783,7 @@ final class ConnectedKit {
                                   && ids.contains(twin)) { drawn = twin; }
                         }
                     }
-                    if (piece != null && node(source, drawn).parts.length > 0) {
+                    if (piece != null && kit.node(lod, drawn).parts.length > 0) {
                         result.add(placed(drawn, role, level, ground.get(role), turn, steps));
                     }
                     // A tall enough hex's roof takes its aviation lights there (GeneratedKit#lights).
@@ -798,7 +886,7 @@ final class ConnectedKit {
     }
 
     private static void append(RigidGlb.Data result, ModelMesh mesh, ModelNode node, Matrix4 frame, String prefix) {
-        Matrix4 placement = new Matrix4(frame).mul(new Matrix4(node.translation, node.rotation, node.scale));
+        Matrix4 placement = nodeFrame(node, frame);
         Matrix3 normals = new Matrix3().set(placement).inv().transpose();
         var point = new Vector3();
         var included = new HashSet<String>();

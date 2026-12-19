@@ -2,22 +2,16 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardActionGeometry.*;
-import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.disc;
-import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.point;
-import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.rgb;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.*;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuColor.alpha;
 import static megamek.client.ui.clientGUI.boardview.gpu.UnitPlacement.*;
-import static megamek.client.ui.gdx.UiTheme.alpha;
 
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -41,15 +35,12 @@ import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.glutils.ImmediateModeRenderer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardTagProjection.HexTag;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.board.Coords;
-import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
-import megamek.logging.MMLogger;
 
 /**
  * The board overlay: the route and its ghost, the front arc or the displayed weapon's arc and the
@@ -67,12 +58,6 @@ final class GpuBoardOverlay implements Disposable {
     static final float ROUTE_LIFT = GpuMoveRoute.LIFT;
     /** The vertices of every route and movement mark (Sink). */
     private static final long VERTICES = VertexAttributes.Usage.Position | VertexAttributes.Usage.ColorPacked;
-    /** A flight's thrust turns and its way off the map: the HUD's amber. */
-    private static final Color FLIGHT_AMBER = new Color(1, .72f, .30f, 1);
-    private static final MMLogger LOGGER = MMLogger.create(GpuBoardOverlay.class);
-    /** An incoming artillery round's target mark: a red ring and centre, pulsing once in this many seconds. */
-    private static final Color INCOMING_RED = new Color(1, .12f, .08f, 1);
-    private static final float INCOMING_PULSE_SECONDS = .7f;
 
     private final ModelBatch batch = new ModelBatch(GpuShaderManager.unlitProvider(),
           (camera, renderables) -> { });
@@ -98,9 +83,7 @@ final class GpuBoardOverlay implements Disposable {
     private final BoardOrderGeometry orders;
     private long builds;
     private final GpuBoardMarks marks = new GpuBoardMarks();
-    /** The hexes artillery rounds in the air are coming down on, marked until each lands. */
-    private List<Coords> incomingTargets = List.of();
-    private float incomingClock;
+    private final GpuBoardMarks.Incoming incoming = new GpuBoardMarks.Incoming();
     // The inputs of the shown overlay: snapshots by identity, the scene by what the overlay reads of it, view state
     // by value.
     private BoardScene scene;
@@ -113,8 +96,6 @@ final class GpuBoardOverlay implements Disposable {
     private boolean tactical;
     private boolean columns;
     private int revision = -1;
-    /** The hex radius in world units while building. */
-    private float radius;
     // The ghost of the plotted route: the moving unit as the scene shows it and where the route leaves it, or null.
     private GpuMoveRoute.Ghost plotted;
     /** The ghost last drawn: a copy of {@link #ghostSource} as it looked at build {@link #ghostBuild}. */
@@ -206,7 +187,6 @@ final class GpuBoardOverlay implements Disposable {
         if (scene == null) {
             return;
         }
-        radius = BoardGeometry.WIDTH / 2;
         overlay = build();
     }
 
@@ -248,7 +228,7 @@ final class GpuBoardOverlay implements Disposable {
      * them, then every band depth-tested; in the Tactical View flat over the board, the units' bases and their icons.
      */
     void renderMarks(Camera camera, Function<BoardScene.Unit, UnitFootprint.Pose> poses) {
-        if (scene == null || marks.empty(tactical) && incomingTargets.isEmpty()) {
+        if (scene == null || marks.empty(tactical) && incoming.empty()) {
             return;
         }
         Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -274,10 +254,6 @@ final class GpuBoardOverlay implements Disposable {
         }
     }
 
-    /** When a stamping minefield's ripple starts, as its band closes, and the ripple's colour. */
-    private static final float STAMP_RIPPLE_SECONDS = .22f;
-    private static final Color MINE_FLASH = new Color(240 / 255f, 180 / 255f, 60 / 255f, 1);
-
     /**
      * The minefields stamping onto their hexes, as the overlay's model draws them once stamped, over the ground and
      * under the units, with an amber ripple as their bands close.
@@ -300,13 +276,7 @@ final class GpuBoardOverlay implements Disposable {
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         try {
             minefields.drawStamps(this::triangle);
-            for (Coords hex : stamping) {
-                if (scene.tile(hex) == null) {
-                    continue;
-                }
-                arrivalRipple(hex, BoardGeometry.center(hex, 0), BoardTacticalGeometry.floatingZ(scene, hex), MINE_FLASH,
-                      minefields.stamped(hex) * BoardMinefields.STAMP_MILLIS / 1000f - STAMP_RIPPLE_SECONDS, .8f);
-            }
+            BoardRipples.stamps(scene, minefields, stamping, this::glow);
         } finally {
             shapes.end();
             Gdx.gl.glDepthMask(true);
@@ -314,18 +284,6 @@ final class GpuBoardOverlay implements Disposable {
             Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         }
     }
-
-    /** Another player's arrival: its side's colour, enemies coral and allies blue. */
-    private static final Color ARRIVAL_ENEMY = new Color(1f, .42f, .36f, 1);
-    private static final Color ARRIVAL_ALLY = new Color(.45f, .72f, 1f, 1);
-    /** The landing repeats while the notice lasts: the route pulse's landing (GpuRoutePulse) every cycle. */
-    private static final float ARRIVAL_CYCLE = 1.5f;
-    private static final float ARRIVAL_FLASH = .5f;
-    private static final float ARRIVAL_RING_SECONDS = .75f;
-    private static final float ARRIVAL_RING_START = .9f;
-    private static final float ARRIVAL_RING_RADIUS = 1.65f;
-    private static final float ARRIVAL_ECHO = .14f;
-    private static final float ARRIVAL_ECHO_STRENGTH = .35f;
 
     /**
      * Where another player just deployed or walked on a unit (GpuBattleView#trackArrivals): the hex lands as a plotted
@@ -344,32 +302,7 @@ final class GpuBoardOverlay implements Disposable {
         shapes.setProjectionMatrix(camera.combined);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         try {
-            for (GpuArrivalCues.Arrival arrival : arrivals) {
-                if (arrival.boardId() != boardId || scene.tile(arrival.hex()) == null) {
-                    continue;
-                }
-                float life = 1 - (now - arrival.start()) / (float) GpuBattleView.ARRIVAL_NOTICE_MILLIS;
-                if (life <= 0) {
-                    continue;
-                }
-                Color color = arrival.side() == GpuBattleStatus.Side.ENEMY ? ARRIVAL_ENEMY : ARRIVAL_ALLY;
-                Coords hex = arrival.hex();
-                Vector3 center = BoardGeometry.center(hex, 0);
-                float z = BoardTacticalGeometry.floatingZ(scene, hex);
-                float fade = Math.min(1, life * 4);
-                float since = ((now - arrival.start()) / 1000f) % ARRIVAL_CYCLE;
-                // The hex's own ring stays lit between the landings.
-                hexGlow(hex, center, z, .84f, 1, color, 0, .55f * fade);
-                hexGlow(hex, center, z, 1, 1.08f, color, .55f * fade, 0);
-                if (since < ARRIVAL_FLASH) {
-                    float rise = .06f;
-                    float lit = since < rise ? since / rise : 1 - (since - rise) / (ARRIVAL_FLASH - rise);
-                    lit *= lit * fade;
-                    hexGlow(hex, center, z, 0, 1.1f, color, .45f * lit, 0);
-                }
-                arrivalRipple(hex, center, z, color, since, fade);
-                arrivalRipple(hex, center, z, color, since - ARRIVAL_ECHO, fade * ARRIVAL_ECHO_STRENGTH);
-            }
+            BoardRipples.arrivals(scene, arrivals, boardId, now, this::glow);
         } finally {
             shapes.end();
             Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -378,70 +311,20 @@ final class GpuBoardOverlay implements Disposable {
         }
     }
 
-    /** GpuRoutePulse#ripple about a hex: a bright edge with a soft fringe ahead and a fading wake behind. */
-    private void arrivalRipple(Coords hex, Vector3 center, float z, Color color, float since, float strength) {
-        if (since < 0 || since >= ARRIVAL_RING_SECONDS || strength <= 0) {
-            return;
+    private void glow(float x, float y, float z, Color color, float opacity) {
+        var renderer = shapes.getRenderer();
+        if (renderer.getNumVertices() % 3 == 0 && renderer.getNumVertices() + 3 > renderer.getMaxVertices()) {
+            shapes.flush();
         }
-        float progress = since / ARRIVAL_RING_SECONDS;
-        float left = 1 - progress;
-        float at = ARRIVAL_RING_START + (ARRIVAL_RING_RADIUS - ARRIVAL_RING_START) * (1 - left * left * left);
-        float fade = strength * (1 - progress * progress * (3 - 2 * progress));
-        float edge = .05f;
-        float wake = 6 * edge * (.5f + progress);
-        hexGlow(hex, center, z, at - wake, at, color, 0, .65f * fade);
-        hexGlow(hex, center, z, at, at + 2 * edge, color, .7f * fade, 0);
-        hexGlow(hex, center, z, at - edge, at, color, fade, fade);
-    }
-
-    /**
-     * A hexagonal band around {@code hex} between {@code inner} and {@code outer} times its corners' distance, its
-     * opacity running from {@code alphaIn} at the inner edge to {@code alphaOut} at the outer.
-     */
-    private void hexGlow(Coords hex, Vector3 center, float z, float inner, float outer, Color color, float alphaIn,
-          float alphaOut) {
-        float in = Color.toFloatBits(color.r, color.g, color.b, MathUtils.clamp(alphaIn, 0, 1));
-        float out = Color.toFloatBits(color.r, color.g, color.b, MathUtils.clamp(alphaOut, 0, 1));
-        ImmediateModeRenderer renderer = shapes.getRenderer();
-        for (int corner = 0; corner < 6; corner++) {
-            Vector3 a = BoardGeometry.corner(hex, 0, corner).sub(center);
-            Vector3 b = BoardGeometry.corner(hex, 0, (corner + 1) % 6).sub(center);
-            if (renderer.getNumVertices() + 6 > renderer.getMaxVertices()) {
-                shapes.flush();
-            }
-            float ax = center.x + a.x * outer;
-            float ay = center.y + a.y * outer;
-            float bx = center.x + b.x * outer;
-            float by = center.y + b.y * outer;
-            float cx = center.x + b.x * inner;
-            float cy = center.y + b.y * inner;
-            float dx = center.x + a.x * inner;
-            float dy = center.y + a.y * inner;
-            renderer.color(out);
-            renderer.vertex(ax, ay, z);
-            renderer.color(out);
-            renderer.vertex(bx, by, z);
-            renderer.color(in);
-            renderer.vertex(cx, cy, z);
-            renderer.color(out);
-            renderer.vertex(ax, ay, z);
-            renderer.color(in);
-            renderer.vertex(cx, cy, z);
-            renderer.color(in);
-            renderer.vertex(dx, dy, z);
-        }
+        renderer.color(Color.toFloatBits(color.r, color.g, color.b, opacity));
+        renderer.vertex(x, y, z);
     }
 
     private void drawMarks(Function<BoardScene.Unit, UnitFootprint.Pose> poses, boolean hidden) {
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         float opacity = hidden ? HIDDEN_OPACITY : 1;
         marks.draw(hidden, poses, this::triangle);
-        if (!incomingTargets.isEmpty()) {
-            List<Band> incoming = incomingBands();
-            for (Coords hex : incomingTargets) {
-                GpuBoardMarks.hex(scene, hex, incoming, opacity, this::triangle);
-            }
-        }
+        incoming.draw(scene, opacity, this::triangle);
         if (!tactical) { marks.drawDrifts(opacity, this::triangle); }
         shapes.end();
     }
@@ -454,34 +337,8 @@ final class GpuBoardOverlay implements Disposable {
      * @param seconds the frame's time
      */
     void setIncomingTargets(List<UnitAttack> attacks, float seconds) {
-        List<Coords> targets = incomingTargets(attacks);
-        if (!targets.equals(incomingTargets)) {
-            LOGGER.debug("[ArtilleryTarget] marking {} incoming target hexes: {}", targets.size(), targets);
-            if (incomingTargets.isEmpty()) {
-                incomingClock = 0;
-            }
-        }
-        incomingTargets = targets;
-        incomingClock += seconds;
-    }
-
-    /** The hexes the artillery rounds among {@code attacks} are coming down on, each once, while they are in the air. */
-    static List<Coords> incomingTargets(List<UnitAttack> attacks) {
-        List<Coords> targets = new ArrayList<>();
-        for (UnitAttack attack : attacks) {
-            Coords target = attack.event.destination().coords();
-            if (attack.artilleryIncoming() && !targets.contains(target)) {
-                targets.add(target);
-            }
-        }
-        return targets;
-    }
-
-    /** The red ring and centre of an incoming round's mark, at this moment of its pulse: brighter and wider, then not. */
-    private List<Band> incomingBands() {
-        float pulse = .5f + .5f * MathUtils.sin(incomingClock * MathUtils.PI2 / INCOMING_PULSE_SECONDS);
-        return List.of(new Band(.03f, .08f + .05f * pulse, alpha(INCOMING_RED, .55f + .4f * pulse)),
-              new Band(.74f, .26f, alpha(INCOMING_RED, .35f + .45f * pulse)));
+        incoming.update(attacks);
+        incoming.advance(seconds);
     }
 
     private void triangle(Vector3 a, Vector3 b, Vector3 c, Color color, float opacity) {
@@ -516,7 +373,7 @@ final class GpuBoardOverlay implements Disposable {
         if (scene == null) {
             return;
         }
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         if (mineOverlay != null) {
             batch.render(mineOverlay);
         }
@@ -582,7 +439,7 @@ final class GpuBoardOverlay implements Disposable {
         plotted.place(ghost.transform, source.transform);
         ghostBlend.begin();
         try {
-            ghostBatch.begin(camera);
+            ghostBatch.begin(GdxCamera.of(camera));
             ghostBatch.render(ghost, ghostLight);
             ghostBatch.end();
         } finally { ghostBlend.end(); }
@@ -597,7 +454,7 @@ final class GpuBoardOverlay implements Disposable {
         if (placing == null && arriving.isEmpty()) { return; }
         ghostBlend.begin();
         try {
-            ghostBatch.begin(camera);
+            ghostBatch.begin(GdxCamera.of(camera));
             arriving.forEach((source, progress) -> {
                 var ghost = new ModelInstance(source);
                 for (Material material : ghost.materials) {
@@ -674,14 +531,7 @@ final class GpuBoardOverlay implements Disposable {
         if (moving != null) {
             sink.material(material(true));
             route(sink, markers, moving);
-            if (move.traits().flight() != null) {
-                GpuFlightActions.Landing landing = move.traits().flight().actions().landing();
-                if (landing.armed() != null) {
-                    strip(markers, landing.approach(landing.armed() == MoveStepType.VERTICAL_LAND));
-                } else {
-                    owed(sink, markers, moving, move.traits().flight());
-                }
-            }
+            BoardFlightGeometry.draw(scene, surfaces, move, tactical, sink, markers);
             sink.material(material(tactical));
         }
         BoardActionGeometry.draw(scene, surfaces, fire, physical, tactical, sink);
@@ -780,161 +630,7 @@ final class GpuBoardOverlay implements Disposable {
         var path = GpuMoveRoute.build(scene, surfaces, move, moving, hoveredUnit);
         if (path == null) { return; }
         plotted = path.ghost();
-        if (plotted != null) {
-            // The pulse runs to the ghost and keeps its rhythm while the plan stays the same.
-            pulse.arrive(List.of(moving.id(), moving.location().coords(), move.route()), path.hexes(),
-                  path.center(), moveColor(path.band()));
-        }
-        if (!path.legs().isEmpty()) {
-            var lit = plotted != null ? pulse : null;
-            for (var leg : path.legs()) {
-                Color color = alpha(moveColor(leg.band()), path.strength());
-                if (lit != null) {
-                    orders.trace(lit, leg.from(), leg.to(), leg.jump(), leg.draped(), leg.travelled(), leg.length(), color);
-                }
-                for (var mark : leg.strokes()) {
-                    if (leg.jump()) {
-                        disc(sink, mark.from(), GpuMoveRoute.JUMP_DOT, 10, color);
-                        if (lit != null) {
-                            lit.mark(mark.from(), mark.to(), GpuMoveRoute.JUMP_DOT, mark.distance(), color);
-                        }
-                    } else {
-                        orders.dash(sink, mark.from(), mark.to(), GpuMoveRoute.DASH_WIDTH, mark.distance(), color, lit);
-                    }
-                }
-                if (lit != null) {
-                    lit.mark(leg.to(), leg.to(), GpuMoveRoute.STEP_DOT, leg.travelled() + leg.length(), color);
-                }
-            }
-            for (var leg : path.legs()) {
-                disc(sink, leg.to(), GpuMoveRoute.STEP_DOT, 16, alpha(moveColor(leg.band()), path.strength()));
-            }
-            ring(scene, surfaces, markers, scene.tile(path.destination().coords()), .05f, .02f, .02f,
-                  alpha(moveColor(path.band()), path.strength()), path.center().z);
-        }
-        var arrow = path.arrow();
-        Color white = alpha(Color.WHITE, path.legs().isEmpty() ? 1 : path.strength());
-        markers.triangle(arrow.tip(), arrow.left(), arrow.notch(), white);
-        markers.triangle(arrow.tip(), arrow.notch(), arrow.right(), white);
-        if (path.legs().isEmpty()) { return; }
-        for (var pin : path.pins()) {
-            ring(scene, surfaces, markers, pin.tile(), .06f, .2f, .02f, alpha(Color.WHITE, .95f), pin.center().z);
-        }
-    }
-
-    /**
-     * An armed landing's ground (mock 7): one mint outline around the runway it rolls out on, or its own hex for a
-     * vertical landing. It replaces the owed hexes, which it won't fly.
-     */
-    private void strip(Sink markers, GpuFlightActions.Approach approach) {
-        Set<Coords> hexes = new HashSet<>();
-        for (Coords coords : approach.hexes()) {
-            if (scene.tile(coords) != null) {
-                hexes.add(coords);
-            }
-        }
-        if (!hexes.isEmpty()) {
-            outline(scene, surfaces, markers, hexes, tactical ? .03f : .05f, false, alpha(MINT, .9f));
-        }
-    }
-
-    /**
-     * A flight's owed hexes: the hexes straight ahead its velocity still carries it, from the route's end (or the
-     * unit) at its level. Hexes where it may not turn yet are a dotted line; where it may turn every hex, a thin solid
-     * line, amber for turns paid in thrust. A gate (stubs toward the left and right turns) marks the first hex it may
-     * turn and each free turn, mint; where the line leaves the map an amber head points off it.
-     */
-    private void owed(Sink sink, Sink markers, BoardScene.Unit moving, GpuFlight flight) {
-        List<GpuMovePlan.Step> route = move.route();
-        BoardScene.Waypoint from = route.isEmpty() || route.getLast().boardId() != scene.boardId()
-              ? moving.location()
-              : new BoardScene.Waypoint(route.getLast().coords(), route.getLast().level(), route.getLast().facing());
-        if (scene.tile(from.coords()) == null) {
-            return;
-        }
-        List<BoardScene.Waypoint> points = new ArrayList<>(List.of(from));
-        List<GpuFlight.Mark> marks = new ArrayList<>(List.of(flight.turnLeft().free() || flight.turnRight().free()
-              ? GpuFlight.Mark.FREE
-              : flight.turnLeft().able() || flight.turnRight().able() ? GpuFlight.Mark.THRUST : GpuFlight.Mark.NONE));
-        for (GpuFlight.Owed hex : flight.owed()) {
-            if (hex.boardId() != scene.boardId() || scene.tile(hex.coords()) == null) {
-                break;
-            }
-            points.add(new BoardScene.Waypoint(hex.coords(), from.elevation(), hex.facing()));
-            marks.add(hex.mark());
-        }
-        List<Vector3> at = new ArrayList<>();
-        for (BoardScene.Waypoint point : points) {
-            Vector3 center = BoardGeometry.center(point.coords(), point.elevation());
-            at.add(tactical || onGround(point) ? orders.on(scene.tile(point.coords()), center, .07f)
-                  : center.add(0, 0, .07f * radius));
-        }
-        Color dot = alpha(Color.WHITE, .6f);
-        float dotSize = tactical ? 1.5f * PIXEL : .035f;
-        float gap = tactical ? 9 * PIXEL : .3f;
-        float line = tactical ? PIXEL : .018f;
-        boolean gated = marks.getFirst() != GpuFlight.Mark.NONE;
-        for (int i = 1; i < at.size(); i++) {
-            Vector3 a = at.get(i - 1);
-            Vector3 b = at.get(i);
-            float length = a.dst(b) / radius;
-            boolean draped = tactical || onGround(points.get(i - 1)) && onGround(points.get(i));
-            GpuFlight.Mark mark = marks.get(i);
-            float start = i == 1 ? .2f : 0;
-            if (mark == GpuFlight.Mark.NONE || marks.get(i - 1) == GpuFlight.Mark.NONE) {
-                for (float d = start; d < length; d += gap) {
-                    disc(sink, orders.above(a, b, d / length, draped), dotSize, 8, dot);
-                }
-            } else {
-                Color color = alpha(mark == GpuFlight.Mark.FREE && marks.get(i - 1) == GpuFlight.Mark.FREE
-                      ? MINT : FLIGHT_AMBER, .8f);
-                Vector3 previous = orders.above(a, b, start / length, draped);
-                for (float d = start + gap; ; d += gap) {
-                    Vector3 next = orders.above(a, b, Math.min(d, length) / length, draped);
-                    segment(sink, previous, next, line, color);
-                    previous = next;
-                    if (d >= length) {
-                        break;
-                    }
-                }
-            }
-            if (mark != GpuFlight.Mark.NONE && (!gated || mark == GpuFlight.Mark.FREE)) {
-                gated = true;
-                gate(markers, b, points.get(i).facing(), mark == GpuFlight.Mark.FREE ? MINT : FLIGHT_AMBER);
-            }
-        }
-        GpuFlight.Exit exit = flight.exit();
-        if (exit != null && exit.from().equals(points.getLast().coords())) {
-            Vector3 center = at.getLast();
-            float angle = points.getLast().facing() * 60 * MathUtils.degreesToRadians;
-            Vector3 ahead = new Vector3(MathUtils.sin(angle), MathUtils.cos(angle), 0).scl(radius);
-            Vector3 across = new Vector3(ahead.y, -ahead.x, 0);
-            markers.triangle(point(center, ahead, 1.05f, across, 0), point(center, ahead, .6f, across, .26f),
-                  point(center, ahead, .6f, across, -.26f), FLIGHT_AMBER);
-        }
-    }
-
-    /**
-     * A turn gate at {@code center}: two short stubs from the hex toward the hexes a left and a right turn would face
-     * from {@code facing}, where a flight may turn.
-     */
-    private void gate(Sink sink, Vector3 center, float facing, Color color) {
-        float width = tactical ? 2 * PIXEL : .045f;
-        for (int side : new int[] { 1, -1 }) {
-            float angle = (facing + side) * 60 * MathUtils.degreesToRadians;
-            Vector3 toward = new Vector3(MathUtils.sin(angle), MathUtils.cos(angle), 0).scl(radius);
-            segment(sink, new Vector3(center).mulAdd(toward, .16f), new Vector3(center).mulAdd(toward, .62f), width,
-                  color);
-        }
-        disc(sink, center, tactical ? 3 * PIXEL : .085f, 12, color);
-    }
-
-    private Color moveColor(GpuMovePlan.Band band) {
-        return rgb(movementColors.get(band));
-    }
-
-    private boolean onGround(BoardScene.Waypoint point) {
-        return point.elevation() == scene.tile(point.coords()).elevation();
+        path.draw(scene, surfaces, move, movementColors, orders, pulse, sink, markers);
     }
 
     /**

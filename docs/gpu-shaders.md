@@ -98,11 +98,11 @@ cache stores nothing once it is full. A damaged entry, or one the driver rejects
 deleted and compiles again; a driver without binary formats compiles at every launch.
 Opening a board window, and every 512 MB written, deletes entries unused for 30 days, then
 the least recently used beyond 2 GB. `-Dmegamek.gpu.programCacheDir=` keeps the entries
-elsewhere; the Gradle `test`, `gpuBoardSmoke`, `gpuBoardBenchmark` and `gpuBoardLargeMapTest`
+elsewhere; the Gradle `test` and `gpuBoardLargeMapTest`
 tasks use `build/gpu-program-cache`, so test runs never evict the player's entries.
 `-Dmegamek.gpu.programCache=false` compiles from source, for compiler timings. On Iris Xe the calibration board's 30 terrain programs compile in 168 s and
 load from the cache in 0.3 s; a warm load of the board takes 6–10 s, and its 44
-programs take 5.5 MB (`GpuProgramCacheSmokeTest`).
+programs take 5.5 MB.
 
 While the window shows a menu (start screen, lobby), `GpuShaderWarmup` runs a process of its
 own that builds boards' terrain as a loading stage does and links their generic programs and
@@ -142,7 +142,7 @@ With the drivers' own shader caches empty, the grass board in a game's lighting 
 programs in 70 s on an RTX 4070 and 349 s on Iris Xe (14-23 s on the RTX 4070 with NVIDIA's cache
 warm), after which Grassland 3 links none of its 23 terrain programs, and on Iris its first shown
 frames take at most 33 ms; Grassland 3 asked for by itself takes 24 s on the RTX 4070 and leaves
-its game none of 23 generic and 4 family programs to link (`GpuShaderWarmupSmokeTest`).
+its game none of 23 generic and 4 family programs to link.
 
 No program compiles once the loading stage has gone. No program exists for combat scars: a
 scar patch on a wall or an object draws with its receiver's sculpt or model program, which
@@ -151,7 +151,7 @@ draw the patch where its image covers the receiver and nothing elsewhere (alpha 
 blending, no discard, `GpuSurfaceScars`). In games (`GpuTerrain.setCombatScars`) the loading
 stage also links the plain program of each object drawn instanced. The editor's samples take the board's ambient-occlusion setting,
 so they draw with the board's programs; on NVIDIA they match the samples without it bit for
-bit (`GpuExactProgramsSmokeTest`). Sculpted ground leaves out the biome stage (biomes,
+bit. Sculpted ground leaves out the biome stage (biomes,
 tundra, mixed liquids) on a board without biomes that the editor does not change
 (`GpuEnvironmentLighting.biomes`, part of every program key): the frames stay bit-identical,
 and on NVIDIA a one-family program links in 0.9 s instead of 1.9 s. Ground, water and magma
@@ -178,7 +178,7 @@ serves the links of earlier runs. On a cold cache Grassland 3's Tactical View li
 unit-material program, its thermal view three wireframe and three thermal-unit programs,
 SMAA three and FSR two. The views' programs link in the background (`after-loading-deferred`):
 no frame freezes, and until they are linked their draws wait. SMAA and FSR link on the render
-thread when switched on later, holding that frame (`GpuShaderLoadSmokeTest`). The editor loads
+thread when switched on later, holding that frame. The editor loads
 only what its starting view draws, with no close view: the palette's cards, a closer zoom and
 whatever a stroke brings link when first asked for, while the board shows and a spinner beside
 the issues triangle says so (`GpuBoardEditor.showPreparing`). Its geysers' and wave simulations'
@@ -193,8 +193,8 @@ Once the board shows, a material program still missing links in the same prepara
 6 ms of starts a frame; palette cards, model previews and print tiles draw again until
 complete. `-Dmegamek.gpu.shaderTiming=true` logs a compile that held a frame as
 `after-loading` (`after-loading-offscreen` for those renderers), one linked so as
-`after-loading-deferred`; `GpuShaderLoadSmokeTest` asserts no late synchronous or deferred
-links and no returning loading stage for a game (late deployments, SMAA, a 75% render resolution; the Tactical
+`after-loading-deferred`; a game has no late synchronous or deferred
+links and no returning loading stage (late deployments, SMAA, a 75% render resolution; the Tactical
 View and the thermal view may link their own programs, but bring back no loading stage).
 For the editor (every Assets category, a search, strokes of lava, water, ice, scorch, a car and
 the board's first building, followed by a Quality switch and fresh model and junction previews)
@@ -347,8 +347,7 @@ Iris Xe at 1080p the 40 by 40 forest's middle view draws in 32 ms instead of 53.
 Canyon's middle view from 19.2 to 13.5 ms and the calibration board's from 22.2 to 20.7 ms, leave the Jotun
 Mountains' unchanged within its rounds' spread of about 1 ms, and the 48 by 48 city and Grassland 3 have none. Grass
 and the crops' plants stay out: they shade about 1.55 fragments per visible pixel, and on an Iris Xe their twins saved
-about 1 ms on the Farmland board's views and cost about 1 ms on Mesa City's grass. `GpuDepthPrepassSmokeTest` checks the
-parity and shader edits; `GpuDepthPrepassBenchmarkSmokeTest` times it.
+about 1 ms on the Farmland board's views and cost about 1 ms on Mesa City's grass.
 
 Ambient occlusion (`GpuAmbientOcclusion`) darkens the sky light where the relief and the trees hide the sky.
 High enables it by default. The Display page lets players toggle it. It runs between the depth pre-pass, which
@@ -369,10 +368,9 @@ read 1, as does every draw after the units (water, transparent effects). Its env
 `ambientOcclusionFlag` into the lit programs, so a switch rebuilds them behind the loading stage; without it the accessor
 is the constant 1 and the frames are bit-identical to those without the feature. Sculpted ground with volcanic crust
 draws without it while the board's sky visibility is compiled in (`GpuSkyVisibility.STRENGTH` above 0), and always with ice:
-its sampler would be the program's 17th texture unit (`GpuSamplerBudgetSmokeTest`), and the board-wide sky occlusion is
+its sampler would be the program's 17th texture unit, and the board-wide sky occlusion is
 the one a crust patch in deep shade would visibly lack.
-Its two RGBA16F targets (visibility, camera distance, contact visibility) follow the scene's size; in an orthographic view the distance is stored less the orbit pivot's depth (`GpuAmbientOcclusion.rangeOrigin`), since that camera stands about 10,000 units back, and the sky is clamped to 60,000. `GpuAmbientOcclusionSmokeTest` checks it and, with
-`-Dmegamek.gpu.measureAmbientOcclusion=true`, times it.
+Its two RGBA16F targets (visibility, camera distance, contact visibility) follow the scene's size; in an orthographic view the distance is stored less the orbit pivot's depth (`GpuAmbientOcclusion.rangeOrigin`), since that camera stands about 10,000 units back, and the sky is clamped to 60,000.
 
 Sun shadows filter the shadow map with one tent (`shadowTent`, `surface-lighting.glsl`): a separable tent of a half
 width in texels, read as bilinear comparisons at positions whose weights make it exact, so it is smooth in position
@@ -457,8 +455,8 @@ generated from the vertex source and travel in it, apart at `#pragma stage(...)`
 links; the program cache keys on the whole. The colour programs and their depth-pre-pass twins tessellate alike, from
 the same camera; the wireframe view keeps the triangles. While the switch is on, every sculpted material's curving copy
 links its programs and requests its family program behind the loading stage (`GpuTerrain.prepareTerrainMaterial`,
-`curvedFamilies`), so a zoom into full detail links nothing (`GpuShaderLoadSmokeTest`). On the Iris Xe it costs the
-opaque terrain 1.1 to 2.3 ms a frame in `GpuTerrainBenchmarkSmokeTest` (medians of four runs, most close up,
+`curvedFamilies`), so a zoom into full detail links nothing. On the Iris Xe it costs the
+opaque terrain 1.1 to 2.3 ms a frame (medians of four runs, most close up,
 2026-10-28); drawing every relief triangle tessellated had cost 8 to 13 ms.
 
 ## Uniforms, inputs and previews
@@ -540,10 +538,10 @@ slot whose closed form still moves it.
 
 Exact-texel tables can share a texture: `u_lavaLights` also holds the board's hex table
 (`GpuLavaLighting.setHexes`, `boardHex` in terrain-hexes.glsl). Procedural water compiles
-out the authored colour's sampler. The on-demand `GpuSamplerBudgetSmokeTest` renders the
-battle view over volcanic, rain, snow, fog, river, highway and hazardous-liquid boards and
-an editor, whose biome stage and crystal stage add to every program, fails on a fragment
-stage over 13 or a program over 16, and prints every variant's fragment count. At the
+out the authored colour's sampler. The budget, over the
+battle view on volcanic, rain, snow, fog, river, highway and hazardous-liquid boards and
+an editor, whose biome stage and crystal stage add to every program, is a fragment
+stage of 13 and a program of 16. At the
 budget are road ground and cached ground with ambient occlusion, and the editor's sculpted
 ground; water's fragment stage reads 12. Two kinds of program are
 exceptions: at High quality with ambient occlusion and the crystal stage (an editor, or a

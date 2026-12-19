@@ -9,15 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BalancedArmy;
 import megamek.client.lobby.BattleValueArmy;
@@ -44,6 +35,15 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.EntityWeightClass;
 import megamek.common.units.UnitType;
@@ -295,7 +295,7 @@ final class LobbyArmyGeneratorPanes {
         UiTextField field = kit.input(String.valueOf(value), true);
         field.setName(name);
         field.setMaxLength(String.valueOf(max).length());
-        field.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+        field.setTextFieldFilter(TextField.DIGITS);
         UiKit.onChange(field, () -> {
             Integer typed = UiRangeInput.parse(field.getText());
             if (typed != null) {
@@ -329,7 +329,7 @@ final class LobbyArmyGeneratorPanes {
         if (!criteria.isEmpty()) {
             UiButton clear = kit.button("button-quiet" + UiTheme.COMPACT, "close", null, null);
             clear.setName("army-filter-clear");
-            kit.tip(clear, true).getActor().setText(Messages.getString("Lobby.randomArmy.filterClear"));
+            kit.tip(clear, true).setText(Messages.getString("Lobby.randomArmy.filterClear"));
             UiKit.onChange(clear, owner::clearFilter);
             row.add(clear).padLeft(space("xs"));
         }
@@ -432,7 +432,7 @@ final class LobbyArmyGeneratorPanes {
                     tableChanged(false);
                 });
             }
-            kit.tip(strictness, true).getActor().setText(Messages.getString("RandomArmyDialog.Strictness.tooltip"));
+            kit.tip(strictness, true).setText(Messages.getString("RandomArmyDialog.Strictness.tooltip"));
             pane.add(kit.formField(Messages.getString("Lobby.randomArmy.strictness"), strictness)).growX()
                   .padTop(space("md")).row();
         }
@@ -532,12 +532,12 @@ final class LobbyArmyGeneratorPanes {
         if (row.unit() != null) {
             UiButton inspect = kit.button("button-quiet" + UiTheme.COMPACT, "info", null, null);
             inspect.setName("army-rat-readout-" + index);
-            kit.tip(inspect, true).getActor().setText(Messages.getString("Lobby.randomArmy.readout"));
+            kit.tip(inspect, true).setText(Messages.getString("Lobby.randomArmy.readout"));
             UiKit.onChange(inspect, () -> owner.readout(row.unit()));
             line.add(inspect).padLeft(space("xs"));
             UiButton take = kit.button("button-quiet" + UiTheme.COMPACT, "add", null, null);
             take.setName("army-take-" + index);
-            kit.tip(take, true).getActor().setText(Messages.getString("Lobby.randomArmy.take"));
+            kit.tip(take, true).setText(Messages.getString("Lobby.randomArmy.take"));
             UiKit.onChange(take, () -> owner.take(row.unit()));
             line.add(take).padLeft(space("xs"));
         } else {
@@ -675,7 +675,7 @@ final class LobbyArmyGeneratorPanes {
         UiTextField year = kit.input(String.valueOf(form.year()), true);
         year.setName("army-force-year");
         year.setMaxLength(4);
-        year.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+        year.setTextFieldFilter(TextField.DIGITS);
         List<Runnable> waits = new ArrayList<>();
         Container<Label> loading = new Container<>();
         loading.left();
@@ -873,7 +873,7 @@ final class LobbyArmyGeneratorPanes {
                 });
             } else {
                 weight.setDisabled(true);
-                kit.tip(weight, true).getActor().setText(
+                kit.tip(weight, true).setText(
                       ForceGeneratorForm.plainText(Messages.getString("ForceGeneratorDialog.weight.ignored.tooltip")));
             }
             pane.add(kit.formField(strip("ForceGeneratorDialog.weight"), weight)).growX().padTop(space("md")).row();
@@ -888,7 +888,7 @@ final class LobbyArmyGeneratorPanes {
                 chip.setName("army-force-role-" + role.name().toLowerCase());
                 chip.setProgrammaticChangeEvents(false);
                 chip.setChecked(form.role(role));
-                kit.tip(chip, true).getActor().setText(ForceGeneratorForm.roleTip(role));
+                kit.tip(chip, true).setText(ForceGeneratorForm.roleTip(role));
                 UiKit.onChange(chip, () -> {
                     form.role(role, chip.isChecked());
                     owner.changed(false);
@@ -904,7 +904,7 @@ final class LobbyArmyGeneratorPanes {
         var detachments = kit.toggleSwitch(Messages.getString("ForceGeneratorDialog.generateDetachments"),
               form.detachments());
         detachments.setName("army-force-detachments");
-        kit.tip(detachments, true).getActor().setText(ForceGeneratorForm.plainText(
+        kit.tip(detachments, true).setText(ForceGeneratorForm.plainText(
               Messages.getString("ForceGeneratorDialog.generateDetachments.tooltip")));
         UiKit.onChange(detachments, () -> form.detachments(detachments.isChecked()));
         pane.add(detachments).fill(0f, 0f).padTop(space("sm")).row();
@@ -929,7 +929,7 @@ final class LobbyArmyGeneratorPanes {
               form.fighterComplement() && form.fighterComplementOffered());
         fighters.setName("army-force-fighters");
         fighters.setDisabled(!form.fighterComplementOffered());
-        kit.tip(fighters, true).getActor().setText(ForceGeneratorForm.plainText(Messages.getString(
+        kit.tip(fighters, true).setText(ForceGeneratorForm.plainText(Messages.getString(
               form.fighterComplementOffered() ? "ForceGeneratorDialog.fighterComplement.tooltip"
                     : "ForceGeneratorDialog.fighterComplement.noShips.tooltip")));
         UiKit.onChange(fighters, () -> form.fighterComplement(fighters.isChecked()));
@@ -1002,7 +1002,7 @@ final class LobbyArmyGeneratorPanes {
         UiTextField year = kit.input(String.valueOf(factions.year()), true);
         year.setName("army-year");
         year.setMaxLength(4);
-        year.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+        year.setTextFieldFilter(TextField.DIGITS);
         UiKit.onChange(year, () -> {
             Integer typed = UiRangeInput.parse(year.getText());
             if (typed != null && typed >= FactionChoice.EARLIEST_YEAR && typed <= FactionChoice.LATEST_YEAR

@@ -35,10 +35,10 @@ package megamek.server.sbf;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.Map;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 import megamek.common.Player;
 import megamek.common.alphaStrike.AlphaStrikeElement;

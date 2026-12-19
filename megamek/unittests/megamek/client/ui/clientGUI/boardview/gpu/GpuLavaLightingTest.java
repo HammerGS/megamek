@@ -37,6 +37,24 @@ class GpuLavaLightingTest {
     }
 
     @Test
+    void distantSourcesEnlargeCellsWithoutClippingTheBeamOrItsEndpoints() {
+        float width = BoardGeometry.width();
+        var start = new Vector3(-900 * width, 500 * width, 0);
+        var end = new Vector3(450 * width, -700 * width, 0);
+        var beam = new GpuLavaLighting.Source(-1, start, 1, new Vector3(1, 1, 1), width, end, 1);
+        var grid = GpuLavaLighting.Grid.covering(List.of(beam), 127);
+        assertTrue(grid.columns() <= 128 && grid.rows() <= 128);
+        var seen = new boolean[grid.columns() * grid.rows()];
+        grid.overlapped(beam, cell -> seen[cell] = true);
+        for (int i = 0; i <= 512; i++) {
+            var p = start.cpy().lerp(end, i / 512f);
+            int col = (int) ((p.x - grid.originX()) / grid.cell());
+            int row = (int) ((p.y - grid.originY()) / grid.cell());
+            assertTrue(seen[row * grid.columns() + col]);
+        }
+    }
+
+    @Test
     void cellsListEveryEmitterTheirSquareReachesAndSegmentsAllAlongTheirLength() throws Exception {
         float hex = BoardGeometry.width(), size = hex * .35f;
         var start = new Vector3(0, 0, 10);
@@ -49,11 +67,9 @@ class GpuLavaLightingTest {
         lights.update(new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of()));
 
         float[] list = (float[]) GpuTestSupport.field(lights, "list");
-        int columns = (int) GpuTestSupport.field(lights, "columns");
-        int rows = (int) GpuTestSupport.field(lights, "rows");
-        float originX = (float) GpuTestSupport.field(lights, "originX");
-        float originY = (float) GpuTestSupport.field(lights, "originY");
-        float cell = 1 / (float) GpuTestSupport.field(lights, "cellsPerUnit");
+        var grid = (GpuLavaLighting.Grid) GpuTestSupport.field(lights, "grid");
+        int columns = grid.columns(), rows = grid.rows();
+        float originX = grid.originX(), originY = grid.originY(), cell = grid.cell();
         float reach = 2 * size, spacing = cell / (SAMPLES - 1);
         int beamCells = 0;
         for (int row = 0; row < rows; row++) {

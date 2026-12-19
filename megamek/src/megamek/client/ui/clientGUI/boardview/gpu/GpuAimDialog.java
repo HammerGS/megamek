@@ -11,16 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.AimChoice;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.AimTarget;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.WeaponRow;
@@ -28,6 +18,16 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.compute.Compute;
 import megamek.common.units.Entity;
 
@@ -182,7 +182,7 @@ final class GpuAimDialog implements GpuHud.Component {
         button.pressed(aimed);
         button.setDisabled(!open);
         button.setName("aim-" + weapon.eqNum());
-        ui.tip(button).getActor().setText(aimed ? text("GpuBoard.hud.aim.aimedTip", weapon.aimedAt())
+        ui.tip(button).setText(aimed ? text("GpuBoard.hud.aim.aimedTip", weapon.aimedAt())
               : text("GpuBoard.hud.aim.tip"));
         onChange(button, () -> state.aiming = new AimTarget(actorId, weapon.eqNum(), weapon.target()));
         return button;

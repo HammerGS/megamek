@@ -8,7 +8,7 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Nullable;
 import megamek.logging.MMLogger;
 
@@ -18,11 +18,12 @@ final class MekVisual {
 
     private MekVisual() { }
 
-    static GpuUnitModel assemble(GpuUnitModels library, JsonValue descriptor, UnitModelState.Structure structure) {
-        if (structure.anatomy() != null && !descriptor.getString("configuration").equals(structure.anatomy().configuration())) {
+    static GpuUnitModel assemble(GpuUnitModels library, JsonNode descriptor, UnitModelState.Structure structure) {
+        if (structure.anatomy() != null
+              && !descriptor.required("configuration").asText().equals(structure.anatomy().configuration())) {
             throw new IllegalArgumentException("Body topology does not match this Mek's configuration");
         }
-        var body = library.modular(descriptor.getString("body"));
+        var body = library.modular(descriptor.required("body").asText());
         if (body == null || !"body".equals(body.descriptor().kind())) {
             throw new IllegalArgumentException("Missing Mek body");
         }
@@ -58,12 +59,12 @@ final class MekVisual {
     /**
      * Adds optional detail parts to the LOD0 joints, preserving legacy separate LOD1 descriptors.
      */
-    private static List<Set<Mesh>> attachBodyLevels(GpuUnitModels library, JsonValue descriptor,
+    private static List<Set<Mesh>> attachBodyLevels(GpuUnitModels library, JsonNode descriptor,
           GpuUnitModels.ModularAsset body, @Nullable UnitModelState.MekAnatomy anatomy, Model assembled) {
         List<Model> models = new java.util.ArrayList<>(body.levels());
         if (body.model(1) == body.model()) {
             // Older custom recipes may still refer to a separate component.
-            String asset = descriptor.getString("bodyLod1", descriptor.getString("farBody", null));
+            String asset = descriptor.path("bodyLod1").asText(descriptor.path("farBody").asText(null));
             if (asset != null) {
                 var lod1 = library.modular(asset);
                 String problem = lod1BodyProblem(body, lod1);
@@ -76,7 +77,7 @@ final class MekVisual {
             }
         }
         return GpuUnitModels.attachDetailLevels(models, id -> assembled.getNode(id, true),
-              node -> filterAnatomy(node, anatomy), descriptor.getString("body"));
+              node -> filterAnatomy(node, anatomy), descriptor.required("body").asText());
     }
 
     /** @return why {@code lod1} cannot stand in for {@code lod0}, or {@code null} when it can */

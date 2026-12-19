@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -114,6 +115,37 @@ class TerrainEditsTest {
         TerrainEdits.dependents(plant, before, CENTER, false, tiles, ground);
         assertEquals(new HashSet<>(CENTER.allAtDistanceOrLess(BoardIndustrial.REACH)), tiles);
         assertTrue(ground.isEmpty());
+    }
+
+    @Test
+    void gameKeepsRemoteStreetsWhenACraterLowersTheFloor() {
+        var avenue = BoardScenes.tile(new Coords(3, 4), BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.CONCRETE);
+        var next = CENTER.translated(2);
+        var street = BoardScenes.tile(CENTER.translated(4), BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.CONCRETE);
+        var flat = replace(board(24), avenue, street,
+              feature(next, "buildings/standard/building-medium", BoardScene.FeatureKind.BUILDING));
+        var before = replace(flat, feature(CENTER, "buildings/standard/building-medium", BoardScene.FeatureKind.BUILDING));
+        var after = replace(before, flat.tile(CENTER).since(before.tile(CENTER))).withGround(before.ground());
+        var changed = TerrainEdits.gameTiles(before, after);
+        assertEquals(Set.of(CENTER, next), changed);
+        var crater = replace(before, raised(CENTER));
+        var reshaped = TerrainEdits.gameTiles(before, crater);
+        assertTrue(reshaped.contains(street.coords()));
+        assertFalse(reshaped.contains(avenue.coords()));
+        assertTrue(TerrainEdits.gameTiles(after, after).isEmpty());
+        assertNull(TerrainEdits.gameTiles(before, board(23)));
+    }
+
+    @Test
+    void gameplayOutletChangeReachesTheRemoteCurrent() {
+        var mouth = new Coords(0, 3);
+        var upstream = new Coords(22, 3);
+        var before = replace(board(24), BoardScenes.tile(mouth, BoardScene.Surface.GRASS, 0, 1, 0),
+              BoardScenes.tile(upstream, BoardScene.Surface.GRASS, 0, 1, 0));
+        var after = replace(before, raised(mouth.translated(2)));
+        var affected = TerrainEdits.gameTiles(before, after);
+        assertTrue(affected.contains(upstream));
+        assertTrue(affected.contains(mouth));
     }
 
     @Test

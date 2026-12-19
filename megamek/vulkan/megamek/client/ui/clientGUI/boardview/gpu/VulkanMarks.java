@@ -9,18 +9,36 @@ import java.util.Set;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Skin;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanCellDrape;
 import org.megamek.render.vulkan.VulkanShapes;
 import org.megamek.render.vulkan.VulkanTarget;
 
 /** The window owns the batch. Only the current presentation supplies its poses and target information. */
-final class VulkanMarks implements GpuBoardMarks.Triangle {
+final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
     private final VulkanShapes bands;
+    private final BoardCamera camera;
     private final VulkanTactical terrain;
-    private final VulkanShapes ranges, actions, damage, routes, strikes, mines, stamps;
+    private final VulkanElectronicWarfare electronicWarfare;
+    private final VulkanUnitBases bases;
+    private final float[] lifted = new float[16];
+    private int hoveredUnit;
+    private Coords hoveredHex;
+    private boolean statusBadges = true;
+    private final VulkanShapes ranges, actions, damage, routes, strikes, mines, stamps, flight, path;
+    private final VulkanShapes targets, arrivals;
+    private final GpuBoardMarks.Incoming incoming = new GpuBoardMarks.Incoming();
+    private final float[] glow = new float[21];
+    private int corner;
     private BoardMinefields minefields;
     final BoardOrderGeometry orders;
+    final GpuRoutePulse pulse = new GpuRoutePulse();
+    private Map<GpuMovePlan.Band, Integer> colors = Map.of();
+    private GpuMoveRoute.Ghost plotted;
+    private boolean replot;
     private GpuHudData panels;
     private GpuBotOrderMarks.Ground groundOrders;
     private Set<Integer> selected;
@@ -35,7 +53,8 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     private BoardScene scene;
     private GpuFireOrders.Snapshot fire;
     private GpuPhysicalOptions.Snapshot physical;
-    private boolean rebuild, overhead;
+    private GpuMovePlan.Snapshot move;
+    private boolean rebuild, overhead, replan, planTop;
     private boolean hidden;
     private final GpuBoardMarks marks = new GpuBoardMarks();
     private final Map<BoardScene.Unit, UnitFootprint.Pose> footprints = new IdentityHashMap<>();
@@ -44,17 +63,28 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     private Color last;
     private float red, green, blue;
 
-    VulkanMarks(VulkanShapes bands, VulkanScene.Picking ground) {
+    VulkanMarks(VulkanShapes bands, VulkanCellDrape fields, VulkanScene.Picking ground, VulkanTactical terrain,
+          BoardCamera camera, Skin skin) {
         this.bands = bands;
+        this.camera = camera;
         surfaces.installed(ground.surfaces()::get);
-        terrain = new VulkanTactical(bands.retainedTriangles(0), ground);
-        ranges = bands.retainedTriangles(1);
-        actions = bands.retainedTriangles(2);
-        damage = bands.retainedTriangles(3);
-        routes = bands.retainedTriangles(4);
-        strikes = bands.retainedTriangles(5);
-        mines = bands.retainedTriangles(6);
-        stamps = bands.retainedTriangles(7);
+        this.terrain = terrain;
+        electronicWarfare = new VulkanElectronicWarfare(fields, ground.surfaces()::get);
+        ranges = bands.retained(1);
+        actions = bands.retained(2);
+        damage = bands.retained(3);
+        routes = bands.retained(4);
+        strikes = bands.retained(5);
+        mines = bands.retained(6);
+        stamps = bands.retained(7);
+        flight = bands.retained(8);
+        bases = new VulkanUnitBases(skin, bands.retained(9));
+        path = bands.retained(10);
+        targets = bands.retained(11);
+        arrivals = bands.retained(12);
+        path.clear();
+        targets.clear();
+        arrivals.clear();
         reach = new GpuBoardReach(surfaces);
         orders = new BoardOrderGeometry(surfaces, reach);
         routes.clear();
@@ -64,12 +94,22 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         actions.clear();
         mines.clear();
         stamps.clear();
+        flight.clear();
     }
 
     void update(BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex, boolean hideArrows,
-          UnitPlayback playback) {
+          UnitPlayback playback, BoardSource.UiPreferences.Overlays overlays) {
         var scene = presented.scene();
-        terrain.update(scene, hex, !presented.panels().move().route().isEmpty());
+        replot |= move != presented.panels().move()
+              || move.route().isEmpty() && hoveredUnit != hovered
+              || !GpuBoardMarks.sameDrawing(this.scene, scene);
+        hoveredUnit = hovered;
+        hoveredHex = hex;
+        statusBadges = overlays.statusBadges();
+        terrain.update(scene, hex, !presented.panels().move().route().isEmpty(), camera.tactical(),
+              presented.status().arc(), overlays.levelShading());
+        electronicWarfare.update(scene, hex, hovered, overlays);
+        incoming.update(playback.attacks());
         // The timeline keeps the minefields across boards. A new board draws them afresh.
         if (playback.minefields.update(scene, playback.busy()) || minefields != playback.minefields) {
             minefields = playback.minefields;
@@ -96,6 +136,9 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
               ? Set.of() : BoardOrderGeometry.selected(hud);
         rebuild |= fire != panels.fire() || physical != panels.physical()
               || panels.physical().active() && !GpuBoardMarks.sameDrawing(this.scene, scene);
+        replan |= move != panels.move()
+              || move.traits().flight() != null && !GpuBoardMarks.sameDrawing(this.scene, scene);
+        move = panels.move();
         this.scene = scene;
         physical = panels.physical();
         if (captured != scene.firingLines() || status != presented.status() || fire != presented.panels().fire()
@@ -108,23 +151,76 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
             rebuild |= !lines.equals(visible);
             lines = visible;
         }
-        // Tokens use world rings in both views until tactical units have their own bases.
-        marks.update(presented, hud, false, hovered);
-    }
-
-    /** Keep draped order geometry across camera moves. Only the falling chevrons and a landing mine animate. */
-    void prepareOrders(BoardCamera camera, float seconds) {
-        if (minefields != null && !minefields.stamping().isEmpty()) {
-            begin(stamps);
-            minefields.drawStamps(this);
-        } else if (stamps.triangleCount() != 0) {
-            stamps.clear();
-        }
-        if (Float.isFinite(lastTime)) { orders.advance(Math.max(0, seconds - lastTime)); }
-        lastTime = seconds;
+        // Use this frame's camera even before the unit pass switches between models and tactical tokens.
+        marks.update(presented, hud, camera.tactical(), hovered);
         if (orders.update(scene, camera.tactical(), panels.botRoutes(), groundOrders, selected)) {
             begin(routes);
             orders.draw(this);
+        }
+    }
+
+    /** Camera moves only change the projection of these world triangles, never their sampling or pulse clock. */
+    GpuMoveRoute.Ghost route(Map<GpuMovePlan.Band, Integer> next) {
+        if (!replot && colors.equals(next)) { return plotted; }
+        colors = next;
+        replot = false;
+        plotted = null;
+        begin(path);
+        pulse.begin(BoardGeometry.WIDTH / 2);
+        if (GpuMovePlan.drawsRoute(move)) {
+            for (var unit : scene.units()) {
+                if (unit.id() != move.entityId()) { continue; }
+                var plan = GpuMoveRoute.build(scene, surfaces, move, unit, hoveredUnit);
+                if (plan != null) {
+                    plotted = plan.ghost();
+                    plan.draw(scene, surfaces, move, colors, orders, pulse, this, this);
+                }
+                break;
+            }
+        }
+        return plotted;
+    }
+
+    GpuRoutePulse plottedPulse() { return plotted == null ? null : pulse; }
+
+    /** Prepare animated markings after posing the units. Keep draped order geometry across camera moves. */
+    void prepare(float seconds, List<MeepleCasualties.Casualty> casualties, List<GpuArrivalCues.Arrival> notices) {
+        var stamping = minefields == null ? List.<Coords>of() : minefields.stamping();
+        if (!stamping.isEmpty()) {
+            begin(stamps);
+            minefields.drawStamps(this);
+            BoardRipples.stamps(scene, minefields, stamping, this);
+        } else if (stamps.triangleCount() != 0) {
+            stamps.clear();
+        }
+        float elapsed = Float.isFinite(lastTime) ? Math.max(0, seconds - lastTime) : 0;
+        lastTime = seconds;
+        if (!notices.isEmpty()) {
+            begin(arrivals);
+            BoardRipples.arrivals(scene, notices, scene.boardId(), System.currentTimeMillis(), this);
+        } else if (arrivals.triangleCount() != 0) { arrivals.clear(); }
+        if (!incoming.empty()) {
+            incoming.advance(elapsed);
+            begin(targets);
+            if (!camera.tactical()) {
+                incoming.draw(scene, GpuBoardMarks.HIDDEN_OPACITY, this);
+                targets.endHidden();
+            }
+            incoming.draw(scene, 1, this);
+        } else if (targets.triangleCount() != 0) { targets.clear(); }
+        orders.advance(elapsed);
+        pulse.advance(elapsed);
+        electronicWarfare.advance(elapsed);
+        terrain.advance(elapsed);
+        if (camera.tactical()) {
+            bases.update(scene, status, footprints, marks.acting(), marks.focused(), hoveredUnit, hoveredHex,
+                  camera, elapsed, statusBadges, casualties);
+        }
+        if (replan || planTop != camera.tactical()) {
+            replan = false;
+            planTop = camera.tactical();
+            begin(flight);
+            BoardFlightGeometry.draw(scene, surfaces, move, planTop, this, this);
         }
         if (!camera.tactical() && !orders.strikes().isEmpty()) {
             begin(strikes);
@@ -135,6 +231,11 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     }
 
     Map<Coords, Integer> damageNumbers() { return reach.damageNumbers(); }
+
+    /** The bases' badges over the board, in the HUD's pixel batch. */
+    void drawBadges(Batch batch, Camera camera) {
+        bases.drawBadges(batch, camera);
+    }
 
     private void begin(VulkanShapes stream) {
         output = stream;
@@ -155,19 +256,28 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
 
     /** Camera motion and spinning sensor icons leave the positions of the rings unchanged. */
     int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, boolean top) {
+        // As GpuTactical, the E(C)CM lies under the other tactical markings.
+        int calls = electronicWarfare.draw(cmd, target, camera, top);
+        calls += terrain.draw(cmd, target, camera, top);
         try (var pass = bands.begin(cmd, target)) {
-            return draw(pass, camera, top);
+            calls += draw(pass, camera, top);
+            calls += pass.draw(targets, top ? above : camera.camera);
+            return calls + pass.light(arrivals, above);
         }
     }
 
     private int draw(VulkanShapes.Pass pass, VulkanCamera camera, boolean top) {
-        int calls = terrain.draw(pass, camera, top);
+        int calls = 0;
         float[] view = camera.camera;
-        if (top) {
-            // Tactical overlays sit above the unit bases and never write scene depth.
-            System.arraycopy(view, 0, above, 0, 16);
-            for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }
+        if (top && bases.ground().triangleCount() != 0) {
+            // On the ground's annotation plane, under the units, which cover them, as GpuTactical lifts its planes.
+            VulkanTactical.coplanar(view, lifted);
+            lifted[14] += camera.annotationLift;
+            calls += pass.draw(bases.ground(), lifted);
         }
+        // Tactical overlays and a flight's plan sit above the unit bases and never write scene depth.
+        System.arraycopy(view, 0, above, 0, 16);
+        for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }
         calls += pass.draw(mines, top ? above : view);
         calls += pass.draw(stamps, top ? above : view);
         calls += pass.draw(damage, top ? above : view);
@@ -183,6 +293,8 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         if (actions.triangleCount() > 0) {
             calls += pass.draw(actions, top ? above : view);
         }
+        if (flight.triangleCount() != 0) { calls += pass.draw(flight, above); }
+        if (path.triangleCount() != 0) { calls += pass.draw(path, above); }
         if (strikes.triangleCount() != 0) { calls += pass.draw(strikes, view); }
         if (marks.empty(top)) { return calls; }
         if (drawn != marks.revision() || top != tactical) {
@@ -200,14 +312,34 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         return calls + pass.draw(bands, view);
     }
 
-    @Override
-    public void triangle(Vector3 a, Vector3 b, Vector3 c, Color color, float opacity) {
+    private void tint(Color color) {
         if (last != color) {
             red = GpuColor.linear(color.r);
             green = GpuColor.linear(color.g);
             blue = GpuColor.linear(color.b);
             last = color;
         }
+    }
+
+    @Override
+    public void vertex(float x, float y, float z, Color color, float opacity) {
+        tint(color);
+        glow[corner++] = x;
+        glow[corner++] = y;
+        glow[corner++] = z;
+        glow[corner++] = red;
+        glow[corner++] = green;
+        glow[corner++] = blue;
+        glow[corner++] = opacity;
+        if (corner == glow.length) {
+            output.shaded(glow, 0);
+            corner = 0;
+        }
+    }
+
+    @Override
+    public void triangle(Vector3 a, Vector3 b, Vector3 c, Color color, float opacity) {
+        tint(color);
         output.triangle(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, red, green, blue, opacity);
     }
 }

@@ -16,24 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
@@ -42,6 +25,22 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.units.Entity;
 
 /**
@@ -184,7 +183,8 @@ final class GpuNameplates implements GpuHud.Component {
      * {@link GpuHud.HudView#unitHeads} with through this; a unit without a head gets no plate.
      */
     static Vector2 project(Camera camera, Vector3 anchor) {
-        return BoardCamera.project(camera, anchor);
+        var point = new Vector3();
+        return BoardCamera.project(camera, anchor, point) ? new Vector2(point.x, point.y) : null;
     }
 
     @Override

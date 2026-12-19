@@ -7,6 +7,9 @@ layout(location=4) flat in vec4 surface;
 layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
 layout(location=11) in vec4 currentShape;
+layout(location=12) in float restHeight;
+layout(location=14) in float windLee;
+layout(location=15) flat in vec4 rowBearing;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 layout(constant_id=0) const bool blendStreams = false;
@@ -18,16 +21,48 @@ layout(set=0,binding=8) uniform sampler2DArray u_ocean;
 #define WATER_PASS
 MODEL_LIGHTING
 
+// Stretch the same foam as the breaking crests into windrows. Use explicit
+// gradients so a narrow ribbon filters away when viewed from a distance.
+float windrow(vec2 axis, vec2 at, vec2 dx, vec2 dy) {
+    mat2 project = mat2(axis.x, -axis.y, axis.y, axis.x);
+    vec2 scale = vec2(.19, 1.72);
+    return riverSample(scale * (project * at), scale * (project * dx), scale * (project * dy)).b;
+}
+
 // Only water uses these bindings for contacts. The first 32 bytes describe a field
 // that can persist long after the last hull has cleared the surface.
 layout(set=0,binding=12) uniform sampler2DArray u_waterWake;
 layout(set=0,binding=13) uniform sampler2DArray u_waterCut;
-struct WaterCut { vec4 tile; vec4 wind; vec4 flow; };
-layout(std430,set=0,binding=14) readonly buffer Contacts {
-    vec4 wakeMap;
-    float cutCount;
-    WaterCut cuts[];
-};
+
+// The last contact records describe recent falls. Resolve them on the displaced water
+// itself, so foam follows waves, lighting and the shoreline without a projected decal.
+float impactRings(vec3 point, vec4 small, vec2 noise, inout vec2 slope) {
+    float foam = 0.0;
+    for (int i = int(cutCount); i < int(cutCount + splashCount); i++) {
+        vec4 source = cuts[i].tile; // XYZ at the waterline, radius in metres
+        vec4 flow = cuts[i].flow; // current displacement, energy, body scale
+        vec2 d = (point.xy - source.xy - flow.xy) / u_metre;
+        if (abs(point.z - source.z) > .45 * WATER_LEVEL || dot(d, d) > (source.w + 4.0) * (source.w + 4.0)) continue;
+        vec4 shape = cuts[i].wind; // long axis, front width, age in seconds
+        d = entryRay(d, shape);
+        float distance = length(d);
+        vec2 outward = d / max(.08, distance);
+        float ripple = .68 * small.b + .39 * small.a + .64 * noise.x;
+        float crest = (distance - source.w + .54 * ripple + .29 * dot(outward, small.rg)) / shape.z;
+        float wave = 1.0 - smoothstep(.0, 1.85, abs(crest));
+        float echo = 1.0 - smoothstep(.0, 1.33, abs(crest + 2.8));
+        float froth = 1.0 - smoothstep(1.1, 3.8, distance / flow.w - shape.w);
+        float air = froth * (1.0 - smoothstep(.54, 2.45, shape.w));
+        slope += flow.z * (outward * (.09 * (crest + .13) * wave + .08 * (crest + 2.8) * echo)
+              + .66 * air * small.rg);
+        float bubbles = smoothstep(-.28, .17, ripple + .69 * noise.y - .12 * shape.w);
+        float front = 1.0 - smoothstep(.16, 1.42, abs(crest + .36));
+        float side = 1.0 - abs(dot(outward, shape.xy));
+        float lace = mix(.41, 1.0, side) * front + .30 * echo;
+        foam = max(foam, flow.z * max(lace, air) * (.12 + 1.03 * bubbles));
+    }
+    return min(foam, 1.0);
+}
 
 // Return foam, churn and shelter. At contact, use the actual submerged cross-section
 // in place of this frame's footprint. All lookups have explicit levels.
@@ -79,15 +114,38 @@ vec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
 
 // WATER_REFLECTION
 
-// Surface coordinates and explicit gradients in hex widths, including when a current restarts a phase.
+// Coordinates and gradients are in hex widths. Displacement (layer 3) shares the swell patch.
 vec4 oceanBand(int band, vec2 position, vec2 dx, vec2 dy) {
-    float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES[band]);
-    return textureGrad(u_ocean, vec3(position * scale, band), dx * scale, dy * scale);
+    float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES[band == 3 ? 0 : band]);
+    vec3 uv = vec3(position * scale, band);
+    vec2 sx = dx * scale, sy = dy * scale;
+    // The sum bounds the squared footprint in any direction. Use mip zero only when it
+    // fits within one texel, keeping gradient filtering across zoom and current changes.
+    if (dot(sx, sx) + dot(sy, sy) <= 1.0 / (OCEAN_SIZE * OCEAN_SIZE)) {
+        return textureLod(u_ocean, uv, 0.0);
+    }
+    return textureGrad(u_ocean, uv, sx, sy);
+}
+
+// Map screen-space distance derivatives back onto the water plane.
+vec2 waterGradient(vec2 slope, vec2 dx, vec2 dy) {
+    return vec2(dy.y * slope.x - dx.y * slope.y, dx.x * slope.y - dy.x * slope.x);
+}
+
+vec2 waterOutward(vec2 slope, vec2 dx, vec2 dy) {
+    vec2 gradient = waterGradient(slope, dx, dy);
+    return gradient * sign(dx.x * dy.y - dx.y * dy.x) * inversesqrt(max(1e-18, dot(gradient, gradient)));
+}
+
+// This projection is linear. Project its gradients only where a jet lands.
+vec2 impactProjection(vec2 p, float arrival) {
+    return vec2(dot(p, vec2(1.63, -.79)), arrival * .69) + .24 * p;
 }
 
 void main() {
     bool fall = surface.x > 0.0;
     bool cut = surface.x < 0.0;
+    bool effects = u_waterEffects > 0.0;
     vec3 V = towardEye(world);
     vec3 L = normalize(-u_light[2].xyz);
     vec3 N = normalize(direction);
@@ -102,8 +160,7 @@ void main() {
     vec2 sheetDx = dFdx(texCoord), sheetDy = dFdy(texCoord);
     vec2 gapSlope = vec2(dFdx(tint.x), dFdy(tint.x));
     float arrival = waterImpactTime(texCoord.y, tint.x);
-    vec2 impactUv = vec2(dot(p, vec2(1.63, -.79)), arrival * .69) + .24 * p;
-    vec2 impactDx = dFdx(impactUv), impactDy = dFdy(impactUv);
+    vec2 arrivalSlope = vec2(dFdx(arrival), dFdy(arrival));
 
     // The first strip of the fall is still horizontal river. Keep its waves, refraction
     // and foam, and only pay for both paths while water is turning over the rock.
@@ -116,6 +173,9 @@ void main() {
     vec2 uv = (world.xy * surface.y - surface.zw) / vec2(textureSize(u_field, 0).xy);
     vec4 field = textureLod(u_field, vec3(uv, 0.0), 0.0);
     float shore = (field.r * 2.0 - 1.0) * SHORE_RANGE;
+    vec2 shoreSlope = vec2(dFdx(shore), dFdy(shore));
+    vec2 delay = shelfOffset(field);
+    vec2 delayDx = dFdx(delay), delayDy = dFdy(delay);
     float depth = field.g * 4.0;
     // At a bank the vertical column can be ankle-deep while the eye sees gravel across
     // the river. Keep that bed submerged. Leave the physical depth for current and waves.
@@ -142,26 +202,37 @@ void main() {
         }
     }
     bool pool = !cut && spill < 1.0;
-    vec2 current = waterSurfaceCurrent(field);
+    vec2 current = effects ? waterSurfaceCurrent(field) : vec2(0.0);
     vec4 carried = vec4(0.0);
-    if (pool && u_transportMix >= 0.0 && dot(current, current) > .002 * .002) {
+    if (effects && pool && u_transportMix >= 0.0 && (dot(current, current) > .002 * .002 || (!fall && field.r < .90))) {
         carried = liquidHistory(uv);
         carried.ba = waterSigned(carried.ba);
         current += currentShape.zw * length(current);
     }
+    float paletteIndex = round(tint.w);
+    vec4 palette = waterPalette(fall ? surface.x - 1.0 : paletteIndex);
+    vec4 habitat = vec4(0.0);
+    if (!fall && waterHexes.x > 0) {
+        // The crest can cross the elevation threshold. Compare connected pools at their undisturbed heights.
+        float top = restHeight + (cut ? tint.y * WATER_LEVEL : 0.0);
+        vec4 fringe, connected;
+        terrainCoverage(vec3(world.xy, top) / u_metre, 14.0, (top + WATER_WIDTH / BOARD_HEX.x) / WATER_LEVEL,
+              habitat, fringe, connected);
+        if (dot(connected, vec4(1.0)) > .5) palette = connected;
+    }
     float flowing = waterFlowShare(current);
-    float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
+    float wetShore = waterWetShore(habitat, depth, palette);
+    float running = pool ? flowing * smoothstep(0.0, .04, depth) * (1.0 - wetShore) : 0.0;
     // The curved sheet normal would also trigger the river's sloping-bed rapids on the flat approach.
     float tilt = fall ? 0.0 : length(N.xy);
     float steepBank = riverWall(depth, shore);
     float wall = steepBank * running;
     float descent = running * smoothstep(.025, .28, tilt);
     vec4 wake = vec4(0.0);
-    if (pool && u_wakeEnabled > 0.0) { wake = waterContact(world.xy); }
-    float paletteIndex = round(tint.w);
+    if (effects && pool && u_wakeEnabled > 0.0 && wakeMap.x > 0.0) { wake = waterContact(world.xy); }
     float quench = fall ? 0.0 : clamp(4.0 * (tint.w - paletteIndex), 0.0, 1.0);
-    float agitation = pool ? max(fall ? tint.w : tint.z, .48 * wake.g) : 0.0;
-    float detail = rainRippleDetail(dx, dy);
+    float agitation = pool && effects ? max(fall ? tint.w : tint.z, .48 * wake.g) : 0.0;
+    float detail = effects ? rainRippleDetail(dx, dy) : 0.0;
     vec4 broad = textureLod(u_surfaceNoise, rainNoiseAt(p * .008 + .29), 0.0);
     // A coherent crosswind bends short crests over tens of metres. Keep the bending fixed in world
     // space as the wind turns, and filter the actual footprint before any divergent branches.
@@ -181,14 +252,13 @@ void main() {
     }
     small.rg = small.rg * CROSSING;
     vec2 fieldPerHex = vec2(WATER_WIDTH * surface.y) / vec2(textureSize(u_field, 0).xy);
-    float shorePixel = fwidth(shore);
+    float shorePixel = abs(shoreSlope.x) + abs(shoreSlope.y);
     RiverDetail river = riverDetail(p + bend, current, flow, running, descent, wall, shore, shorePixel,
           agitation, broad, small, uv, fieldPerHex);
 
     if (cut && !gl_FrontFacing) discard;
     waterCoast = (1.0 - spill) * (1.0 - flowing);
     waterOpen = spill < 1.0 ? waterOffshore(world.xy) : 0.0;
-    vec4 palette = waterPalette(fall ? surface.x - 1.0 : paletteIndex);
     vec3 sunlight = sunlightAt(world);
     vec3 sun = directLight(sunlight, dot(face, L));
     vec3 sky = u_illumination[1].rgb;
@@ -197,6 +267,7 @@ void main() {
     vec3 color;
     if (cut) {
         // A board-edge section shows the column below its surface, without surface glints.
+        if (localLights()) light += lavaIrradiance(world, vec3(0.0, 0.0, 1.0));
         vec3 kept = waterTransmission(palette, tint.y);
         float alpha = 1.0 - (1.0 - WATER_MAX_OPACITY) * max(max(kept.r, kept.g), kept.b);
         vec3 scatter = waterScatter(palette) * light * kept;
@@ -212,19 +283,19 @@ void main() {
         color = mix(bed, scatter, alpha);
     } else {
         if (dot(N, face) < 0.0) N = -N;
-        float edge = 1.0;
+        float edge = pool ? max(max(wetBank, wall), smoothstep(0.0, .02, shore)) : 1.0;
         float foam = 0.0;
         float rough = .16;
         float froth = 1.0;
-        float aerated = 0.0;
+        float aerated = 0.0, plume = 0.0;
+        float swash = 0.0;
         float impactLight = 0.0;
         float crest = 0.0;
         float rainCrest = 0.0;
         vec3 baseNormal = N;
         vec3 sheetLight = light;
-        if (pool) {
+        if (pool && effects) {
             if (fall) N = vec3(0.0, 0.0, 1.0);
-            edge = max(max(wetBank, wall), smoothstep(0.0, .02, shore));
             if (wall > 0.0 && !fall) {
                 // A receding crest reveals the shallow strip of wall behind the surface.
                 // The thin draining film changes opacity independently of wave height.
@@ -244,30 +315,43 @@ void main() {
             }
             float level = smoothstep(.975, .995, N.z);
             vec3 lit = waveLighting(field, energy, openWater, flowing, level, shore, gust);
-            float shelter = 1.0 - .85 * wake.b;
-            lit.yz *= shelter;
-            energy.yz *= shelter;
+            vec3 exposed = exposedBands(windLee);
+            exposed.yz *= 1.0 - .85 * wake.b;
+            lit *= exposed;
+            energy *= exposed;
+            float localWind = u_waterWind.z * exposed.z;
             // The mesh carries vertical motion. Reconstruct horizontal compression in the surface
             // so the water cannot pull sideways off a bank or a board cut.
             vec2 offset = vec2(0.0);
             vec4 swell = vec4(0.0);
             float compression = 0.0;
             if (energy.x > 0.0) {
-                float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES.x);
-                vec4 shape = textureGrad(u_ocean, vec3(p * scale, 3.0), dx * scale, dy * scale);
+                vec4 shape = oceanBand(3, p - delay, dx - delayDx, dy - delayDy);
                 offset = shape.xy * (energy.x * u_metre / WATER_WIDTH);
                 compression = shape.w * energy.x;
-                swell = oceanBand(0, p - offset, dx, dy);
+                swell = oceanBand(0, p - delay - offset, dx - delayDx, dy - delayDy);
+            }
+            // Sample the windrows while both the swell and the short-wave warp are available.
+            float rows = smoothstep(WINDROW_START, .95, localWind) * fetchEnergy.y * waterCoast;
+            float ribbon = 0.0;
+            if (rows > 0.0) {
+                vec2 at = p - .032 * u_waterDrift - .6 * offset + .49 * bend + .021 * small.rg;
+                vec2 rowDx = dx + .49 * bendDx, rowDy = dy + .49 * bendDy;
+                const float c = cos(WINDROW_STEP), s = sin(WINDROW_STEP);
+                const mat2 turn = mat2(c, s, -s, c);
+                float first = windrow(rowBearing.xy, at, rowDx, rowDy);
+                float next = rowBearing.w > 0.0 ? windrow(turn * rowBearing.xy, at, rowDx, rowDy) : 0.0;
+                ribbon = dot(vec2(first, next), rowBearing.zw) + .22 * (gust - .5);
             }
             vec2 shortA = a - offset + bend;
             vec2 shortDx = dx + bendDx, shortDy = dy + bendDy;
             vec4 chop = vec4(0.0), ripple = vec4(0.0);
             if (lit.y > 0.0 || lit.z > 0.0) {
-                chop = oceanBand(1, shortA, shortDx, shortDy);
+                chop = oceanBand(1, shortA - delay, shortDx - delayDx, shortDy - delayDy);
                 ripple = oceanBand(2, shortA, shortDx, shortDy);
                 if (flowing > 0.0) {
                     vec2 shortB = b - offset + bend;
-                    chop = mix(chop, oceanBand(1, shortB, shortDx, shortDy), flow.weight.y);
+                    chop = mix(chop, oceanBand(1, shortB - delay, shortDx - delayDx, shortDy - delayDy), flow.weight.y);
                     ripple = mix(ripple, oceanBand(2, shortB, shortDx, shortDy), flow.weight.y);
                     chop.xyz *= preserve;
                     ripple.xyz *= preserve / mix(1.0, u_seaWind.w, flowing);
@@ -276,8 +360,20 @@ void main() {
             vec2 slope, large;
             float elevation, caps;
             waveSlopes(swell, chop, ripple, energy, lit, flowing, slope, large, elevation, caps);
-            slope += currentShape.xy;
-            large += currentShape.xy;
+            // Transform the normal by the same warp as the moving surface. A
+            // compressed crest steepens on the shallow side of a headland.
+            vec2 change = vec2(dot(large, delayDx), dot(large, delayDy));
+            float area = dx.x * dy.y - dy.x * dx.y;
+            vec2 bendSlope = waterGradient(change, dx, dy) * (area / max(1e-18, area * area));
+            // Bound compression at the silhouette, where derivatives can straddle a dry cell.
+            bendSlope *= inversesqrt(1.0 + 5.0 * dot(bendSlope, bendSlope));
+            slope -= bendSlope;
+            large -= bendSlope;
+            slope += currentShape.xy + pressure.xy;
+            large += currentShape.xy + pressure.xy;
+            float calmed = waterSlopeScale(habitat, wetShore);
+            slope *= calmed;
+            large *= calmed;
             crest = max(smoothstep(-.1, 1.0, elevation / (.25 + 1.6 * u_waterWind.z)),
                   smoothstep(.15, .55, compression));
             float channel = max(wall, running * smoothstep(.0, .055, shore));
@@ -292,41 +388,77 @@ void main() {
             riffle = max(riffle, standing);
             large += river.rapid.rg * (.61 * running + .31 * riffle);
             slope += riverSlope(river, small.rg, running + .54 * riffle, descent, channel + .32 * riffle,
-                  agitation, detail, u_waterWind.z);
+                  agitation, detail, localWind);
             // Shorten the windward face of current-borne ripples. Leave their travel,
             // the foam backtrace and the underlying stream direction alone.
             float resistance = smoothstep(0.0, .085, -dot(current, u_waterWind.xy))
-                  * smoothstep(.22, .93, u_waterWind.z) * fetchEnergy.z * level;
+                  * smoothstep(.22, .93, localWind) * fetchEnergy.z * level;
             float windward = max(0.0, dot(slope, u_waterWind.xy));
             vec2 steepening = u_waterWind.xy * (.60 * resistance * windward);
             slope += steepening;
             large += steepening;
             float surf = 0.0;
-            // Use the incoming energy before shallow-water damping. Calm ponds and the
-            // sheltered side of a headland cannot feed a breaking wave.
+            // Keep the short wash alive through the last translucent centimetres.
+            // Farther out only exposed shelves have room to carry the incoming set.
             float incoming = max(fetchEnergy.x, fetchEnergy.y * smoothstep(.0, .45, u_waterWind.z));
-            float surfEnergy = incoming * (1.0 - flowing) * level;
-            if (!fall && surfEnergy > .001 && shore < .28) {
+            float distance = max(0.0, shore * HEX_METRES);
+            float metresDeep = field.g * WATER_COLUMN_METRES;
+            float bankWash = (1.0 - smoothstep(.0, 1.75, distance)) * (1.0 - steepBank)
+                  * smoothstep(.025, .21, u_waterWind.z);
+            if (!fall && u_wavePixels > 0.0 && level > .001 && distance < 7.0
+                  && (bankWash > .001 || incoming * (1.0 - flowing) > .001)) {
                 vec4 bank = coastBank(u_field, uv, fieldPerHex / HEX_METRES, field);
-                float exposure = bank.z * surfEnergy;
+                float exposure = level * mix(bank.z * sqrt(incoming) * (1.0 - flowing), 1.0, bankWash);
+                vec2 seaward = bank.xy / max(length(bank.xy), .45);
+                exposure *= (1.0 - wetShore) * exposed.y
+                      * coastBacking(u_field, uv, fieldPerHex / HEX_METRES, seaward, distance);
                 if (exposure > .001) {
-                    float residual = smoothstep(250.0, WATER_FETCH, max(max(fetch.x, fetch.y), max(fetch.z, fetch.w)));
-                    vec2 seaward = bank.xy / max(length(bank.xy), .45);
-                    vec2 wave = coastBreakers(p, seaward, shore, exposure, residual, shorePixel, slope, large);
-                    surf = wave.x * smoothstep(0.0, .012 + shorePixel, shore);
-                    edge = max(max(wetBank, wall), smoothstep(wave.y, .02 + wave.y, shore));
+                    float pixel = max(length(dx), length(dy)) * HEX_METRES;
+                    ShoreWave wave = shoreWave(u_detail, p, seaward, distance, pixel, fetchEnergy.x, metresDeep);
+                    surf = wave.foam * exposure;
+                    float shoal = exposure * (1.0 - smoothstep(2.0, 7.0, distance));
+                    swash = shoal * (.34 + .66 * wave.sheet) * smoothstep(.05, .7, u_waterWind.z);
+                    float shoaling = 1.0 - smoothstep(.0, 2.4, metresDeep);
+                    vec2 roll = seaward * ((.25 + .15 * shoaling) * wave.slope * shoal);
+                    slope = slope * (1.0 - .61 * shoal) - roll;
+                    large = large * (1.0 - .61 * shoal) - roll;
+                    float retreat = shoal * (.45 - wave.sheet) * .016;
+                    edge = max(max(wetBank, wall), smoothstep(retreat, .02 + retreat, shore));
                 }
+            }
+            // Add both signed slopes before shading. Where crests cross they can
+            // cancel as well as reinforce. The reflected front also carries foam.
+            float rebound = 0.0;
+            float wallSplash = 0.0, foamLoad = 0.0;
+            float reflectedHeight = windReflection(distance, metresDeep) * exposed.y;
+            if (!fall && (reflectedHeight > .001 || steepBank > .01) && level > .001
+                  && u_waterWind.z > CALM_BREEZE && u_wavePixels > 0.0) {
+                CoastSet reflected = coastSet(p, -coastLead(distance, metresDeep));
+                vec2 seaward = waterOutward(shoreSlope, dx, dy);
+                float facing = max(0.0, -dot(seaward, u_waterWind.xy));
+                vec2 echo = coastEcho(reflected);
+                float strength = reflectedHeight * level * openWater * (.21 + .79 * facing);
+                vec2 returned = seaward * (.69 * strength * echo.y);
+                slope += returned;
+                large += returned;
+                rebound = echo.x * strength;
+                float run = coastRun(reflected, COAST_HIT);
+                float leap = coastLeap(seaward, reflected);
+                float reach = coastReach() * (.45 + run + 1.24 * leap);
+                wallSplash = steepBank * smoothstep(.13, .70, localWind) * level
+                      * (1.0 - smoothstep(.0, reach + .19, distance)) * (.62 + .38 * leap);
+                foamLoad = .32 * run + .28 * leap;
             }
             float boil = 0.0, landing = 0.0, submergedAir = 0.0;
             if (!fall && tint.x < 3.0) {
                 // The impact lattice stores distance to the closest landing in radii. Recover its
                 // outward direction on the water plane, independent of camera azimuth and zoom.
-                vec2 gradient = vec2(dy.y * gapSlope.x - dx.y * gapSlope.y,
-                      dx.x * gapSlope.y - dy.x * gapSlope.x);
-                vec2 outward = gradient * sign(dx.x * dy.y - dx.y * dy.x)
-                      * inversesqrt(max(1e-18, dot(gradient, gradient)));
+                vec2 outward = waterOutward(gapSlope, dx, dy);
                 float volume = waterBoil(texCoord.x, texCoord.y, tint.y, tint.x);
                 // Move the broad upwelling outwards. Fine bubbles tear away on the local current.
+                vec2 impactUv = impactProjection(p, arrival);
+                vec2 impactDx = impactProjection(dx, arrivalSlope.x);
+                vec2 impactDy = impactProjection(dy, arrivalSlope.y);
                 vec4 roll = riverSample(impactUv, impactDx, impactDy);
                 vec2 eddy = .12 * roll.rg + .043 * small.gr;
                 vec4 spray = riverSample(CROSSING * a * 9.2 + eddy, wx * 9.2, wy * 9.2);
@@ -340,14 +472,33 @@ void main() {
                 float apron = volume * (1.0 - smoothstep(.45, 3.0, tint.x));
                 boil = apron * (1.0 - smoothstep(.58, 2.1, radius));
                 float shoulder = smoothstep(.06, .76, radius) * (1.0 - smoothstep(.85, 1.95, radius));
-                float breaker = sin(arrival * 9.5 + 4.7 * roll.g + 2.4 * small.r + 1.7 * spray.b);
-                vec2 roller = outward * (.15 * shoulder + .17 * breaker) + .48 * roll.rg;
+                // Water plunges below the lip, then turns up at the shoulder.
+                // Resolve the long crest with the same travel time as the mesh.
+                float phase = plungePhase(arrival, texCoord.x);
+                float breaker = -sin(phase + 1.4 * roll.g + 1.15 * small.r + .76 * spray.b);
+                vec2 roller = outward * (.13 * shoulder + .16 * breaker) + .48 * roll.rg;
                 slope += roller * apron * detail;
                 large += roller * (.46 * apron);
                 float torn = smoothstep(.21, .48, .51 * apron + veil + lace + .13 * breaker);
                 landing = max(boil * smoothstep(-.46, .13, lace + .28 * boil),
                       torn * smoothstep(.0, .34, apron)) * mix(.83, 1.0, detail);
-                submergedAir = apron * clamp(.29 + .52 * veil + .12 * shoulder + .25 * lace, .0, .68);
+                // Fine air follows the submerged jet. Sample a deeper layer with
+                // view parallax and a delayed rise through a deeper pool. A portion
+                // reaches the surface behind each roller and peels away as foam.
+                float column = smoothstep(.0, .68, depth);
+                float rise = .24 + .59 * column;
+                vec2 under = impactUv - .64 * current * rise - V.xy * (.055 * column);
+                vec4 cloud = riverSample(under * 1.38 + eddy + vec2(.0, .38 * rise),
+                      impactDx * 1.38, impactDy * 1.38);
+                float returnFlow = .5 + .5 * cos(phase + 9.5 * rise + 3.4 * cloud.r);
+                float bubbles = .59 * cloud.b + .42 * cloud.a + .26 * veil;
+                float band = smoothstep(.12, .86, radius) * (1.0 - smoothstep(1.05, 2.72, radius));
+                float lift = smoothstep(.05, .41, bubbles + .19 * returnFlow + .16 * shoulder);
+                plume = apron * column * (.26 + .74 * lift) * (1.0 - smoothstep(.55, 2.68, radius));
+                float fringe = max(0.0, cos(phase + 1.8 * roll.b + spray.g));
+                float escape = band * apron * (.2 + .8 * lift) * (.37 + .63 * fringe);
+                landing = max(landing, escape * smoothstep(-.23, .16, lace + .23 * spray.a));
+                submergedAir = apron * clamp(.19 + .44 * veil + .14 * shoulder + .23 * lace, .0, .54);
                 // Bubbles close to the falls catch the same diffuse light as the suspended spray.
                 impactLight = .78 * apron;
             }
@@ -371,6 +522,10 @@ void main() {
                 slope += rings.xy;
                 rainCrest = rings.z;
             }
+            float burst = 0.0;
+            if (!fall && u_wakeEnabled > 0.0 && splashCount > 0.0) {
+                burst = impactRings(world, small, river.capillary, slope);
+            }
             vec3 broadNormal = normalize(N - vec3(large, 0.0));
             N = normalize(mix(N, vec3(0.0, 0.0, 1.0), .62 * descent * river.milk) - vec3(slope * edge, 0.0));
             light += sun * (.8 * (max(dot(broadNormal, L), 0.0) - max(L.z, 0.0)));
@@ -381,12 +536,12 @@ void main() {
             // Even over a visible bed, air caught at a pier or in a rock's wake breaks the surface.
             wash = max(wash, .68 * smoothstep(.04, .42, carried.r) * smoothstep(.0, .04, depth)
                   * smoothstep(.0, .01, shore));
-            float whitecap = 0.0;
+            float whitecap = burst;
             if (caps > 0.0) {
                 float lace = riverSample(CROSSING * p * 2.3 + .53, wx * 2.3, wy * 2.3).b;
                 float limit = 1.0 - .65 * caps;
-                whitecap = smoothstep(limit, limit + mix(.8, .12, detail), .5 + mix(small.b, lace, .6))
-                      * smoothstep(0.0, .35, caps) * churn;
+                whitecap = max(whitecap, smoothstep(limit, limit + mix(.8, .12, detail), .5 + mix(small.b, lace, .6))
+                      * smoothstep(0.0, .35, caps) * churn);
             }
             if (wake.r > 0.0 || wake.a > 0.0) {
                 // The field carries energy. Only patches of the stretched, aerated surface break white.
@@ -401,17 +556,18 @@ void main() {
             // Break up the transported foam with the same moving capillaries that distort the reflection.
             float strands = .52 * river.rapid.b + .45 * small.b + .20 * small.a
                   + dot(river.capillary, vec2(.57, .37));
+            // Only exposed water accumulates windrows. Leave the rapids and falls
+            // to transport their own foam, even when the wind blows upstream.
+            float fleck = ribbon + .48 * strands + .07 * caps;
+            whitecap = max(whitecap, .51 * rows * smoothstep(.24, .51, fleck));
             // A reflected crest leaves short, torn streaks even where the bulk current runs parallel
             // to a quay. Break them into the existing foam, just behind the rising contact line.
-            if (!fall && steepBank > .01 && u_waterWind.z > CALM_BREEZE) {
-                vec2 timing = coastTiming(p);
-                float run = coastSurge(timing.x - .32 + 14.0 * shore);
-                float reach = coastReach(timing) * (.45 + run);
-                float distance = max(0.0, shore) * HEX_METRES;
-                float splash = steepBank * smoothstep(.13, .70, u_waterWind.z) * level
-                      * (1.0 - smoothstep(.0, reach + .19, distance));
-                surf = max(surf, splash * smoothstep(.15, .53, strands + .32 * run + .17 * river.rapid.g));
-            }
+            surf = max(surf, wallSplash * smoothstep(.15, .53, strands + foamLoad + .17 * river.rapid.g));
+            surf = max(surf, 2.7 * rebound * smoothstep(.10, .48, strands + .23 * river.rapid.g));
+            surf = max(surf, smoothstep(.012, .11, pressure.z) * smoothstep(.05, .35, strands + .17 * small.g));
+            // Break the residual foam into threads even after the last sheet drains away.
+            float residue = (1.0 - flowing) * smoothstep(.035, .39, carried.r);
+            surf = max(surf, .79 * residue * smoothstep(.03, .32, strands + .28 * carried.r));
             // The chop envelope survives when individual capillary waves are smaller than a pixel.
             // Let short opposing waves tear the moving crest into flecks of spray.
             float crestLoad = ripple.z + .38 * chop.z * fetchEnergy.y;
@@ -435,32 +591,50 @@ void main() {
             whitecap = max(whitecap, .87 * carriedFoam);
             foam = max(max(river.rapids, river.drift), max(landing, whitecap)) * churn * wash;
             foam = max(foam, min(1.0, surf * churn));
+            foam *= 1.0 - wetShore * .94;
             froth = mix(.78 + .34 * (small.b + .5), 1.25 + small.b, boil);
             aerated = max(agitation * mix(.10, .35, river.rapids) + channel * (.023 + .13 * river.milk),
                   boil * boil * .5) * churn * wash;
             aerated = max(aerated, max(.10 * carried.r + .025 * riffle, submergedAir) * wash);
             aerated = max(aerated, (.17 + .15 * rising) * standing * wash);
             vec2 footprint = (abs(dx) + abs(dy)) * (OCEAN_SIZE * WATER_WIDTH / (u_metre * WAVE_PATCHES.z));
-            rough = clamp(.16 + .04 * u_waterWind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
+            rough = clamp(.16 + .04 * localWind + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
             rough = waterSlopeRoughness(tilt, max(rough, .22 * running));
             rough = mix(rough, .52, submergedAir);
         }
+        vec3 poolNormal = N;
+        float poolRoughness = rough;
+        vec3 sheetNormal = N;
+        float sheetRoughness = rough;
         if (fall) {
-            N = normalize(mix(N, fallNormal(baseNormal, stream.ripple), spill));
+            sheetNormal = fallNormal(baseNormal, stream.ripple);
+            sheetRoughness = mix(.16, .45, stream.air);
+            N = normalize(mix(N, sheetNormal, spill));
             edge = stream.cover * mix(edge, 1.0, spill);
-            foam = mix(foam, stream.white, spill);
+            foam = mix(foam, stream.white * mix(.35, 1.0, u_waterEffects), spill);
             froth = mix(froth, stream.light, spill);
-            rough = mix(rough, mix(.16, .45, stream.air), spill);
+            rough = mix(rough, sheetRoughness, spill);
             light = mix(light, sheetLight, spill);
         }
         N = shadingNormal(N, face, V);
         rough = max(rough, boardRoughness(.16, variance));
         const vec3 f0 = vec3(.02037);
+        vec3 localGlint = vec3(0.0);
+        if (localLights()) {
+            // Walk the cell once for the pool and the falling sheet. Only the sun needs the orthographic glare cap.
+            vec3 sheetGlint;
+            vec3 ambient = lavaLighting(world, vec3(0.0, 0.0, 1.0), V, f0, fall ? 2 : 1,
+                  fall ? shadingNormal(poolNormal, face, V) : N, fall ? poolRoughness : rough, localGlint,
+                  shadingNormal(sheetNormal, face, V), sheetRoughness, sheetGlint);
+            if (fall) localGlint = mix(localGlint, sheetGlint, spill);
+            light += ambient;
+            sky += ambient;
+        }
         float fresnel = specularAlbedo(max(dot(N, V), 0.0), rough, f0).r;
         vec3 reflected = reflect(-V, N);
         vec3 ground = groundBounce(sunlight, L);
         vec3 reflection = environmentRadiance(reflected, rough, ground, sky);
-        if (u_cloudEnabled > .5 && reflected.z > .02) {
+        if (effects && u_cloudEnabled > .5 && reflected.z > .02) {
             float coverage = reflectedClouds(world, reflected, rough, wxWorld, wyWorld);
             // Isotropic scattering from sky, ground and the unoccluded source. Match the analytic
             // environment's upper-hemisphere fraction without shading the cloud by its own shadow.
@@ -472,7 +646,12 @@ void main() {
         if (pool && u_reflectionRange > 0.0 && foam < .96 && spill < .95) {
             // Fine capillaries broaden the light lobe. Let larger waves and the current steer its centre.
             vec3 mirror = normalize(mix(baseNormal, N, .32 + .42 * u_waterWind.z + .18 * running));
-            vec4 hit = waterReflection(reflect(-V, mirror), rough);
+            // Keep the full search along banks, at grazing angles and in contact with units.
+            // Use the underlying surface for this decision so individual ripples cannot flip it.
+            bool sparse = shore > .30 && dot(baseNormal, V) > .35 && wake.a <= 0.0
+                  && (u_waterWind.z * (1.0 - windLee) > WINDROW_START || waterOpen > 0.0
+                  || (u_wavePixels > 0.0 && u_wavePixels * gl_FragCoord.w < 64.0));
+            vec4 hit = waterReflection(reflect(-V, mirror), rough, sparse);
             reflection += (hit.rgb - hit.a * reflection) * (1.0 - spill);
         }
         float glint = pointReflectance(N, L, V, rough, f0).r;
@@ -519,9 +698,10 @@ void main() {
             vec3 kept = waterTransmission(palette, optical);
             waterBody(palette, optical, kept, waterScatter(palette), light, broad.r, crest, river.milk,
                   small.b, running, body, opacity);
+            body = mix(body, waterSediment(habitat) * light * opacity, wetShore);
             float behind = max(dot(normalize(-V.xy + 1e-5), normalize(L.xy + 1e-5)), 0.0);
             body += waterShallows(palette) * (sun * (.15 + .85 * behind * behind) * .6 + light * .25)
-                  * crest * max(opacity, .35);
+                  * crest * max(opacity, .35) * (1.0 - wetShore);
             // From directly above, alternating crests and troughs remain visible even with little reflection.
             body *= 1.0 + clamp(rainCrest, -1.0, 1.0) * .35;
             body = mix(body, white * .85, aerated);
@@ -530,7 +710,17 @@ void main() {
             // Apply the column tint once, across the entire visible bed.
             waterCoast = 0.0;
             vec3 transmission = waterBedTint(palette, optical);
-            column = body + bed * transmission * (1.0 - opacity);
+            // The turbulent sheet scatters light that otherwise draws a bright,
+            // stationary line of focused sunlight across the incoming crests.
+            float frothy = swash * (1.0 - smoothstep(.03, .34, optical));
+            column = body + bed * transmission * (1.0 - opacity) * (1.0 - .52 * frothy);
+            // Light scattered by air below the surface still crosses coloured water.
+            // Fade against a visible shallow bed instead of painting bubbles over it.
+            if (plume > .0) {
+                vec3 airLight = white * mix(waterShallows(palette), vec3(1.0), .42);
+                column = mix(column, airLight, .51 * plume * smoothstep(.0, .38, optical));
+            }
+            column += light * waterShallows(palette) * (.10 * frothy);
             float suspended = carried.g * smoothstep(.0, .2, optical);
             column = mix(column, light * vec3(.16, .124, .073), .28 * suspended);
         }
@@ -544,7 +734,7 @@ void main() {
             through = spill * clarity * (1.0 - foam) * (1.0 - fresnel);
             column = mix(column, scatter * light * (1.0 - clarity), spill);
         }
-        vec3 water = mix(column, reflection, fresnel) + sun * glint * float(dot(face, L) > 0.0);
+        vec3 water = mix(column, reflection, fresnel) + sun * glint * float(dot(face, L) > 0.0) + localGlint;
         vec3 lit = mix(water, white * froth, foam);
         if (pool) { lit *= mix(grid, 1.0, spill); }
         if (fall) {

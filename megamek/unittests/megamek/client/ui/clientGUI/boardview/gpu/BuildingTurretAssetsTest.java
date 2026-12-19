@@ -8,7 +8,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.common.Configuration;
@@ -25,7 +24,7 @@ class BuildingTurretAssetsTest {
                 if (!json.readTree(file.toFile()).has("mesh")) { continue; }
                 var descriptor = UnitModelDescriptor.read(file);
                 // As the game loads them: their albedo maps are board materials outside the turret folder.
-                var levels = RigidGlb.loadLods(new FileHandle(file.getParent().resolve(descriptor.mesh()).toFile()),
+                var levels = RigidGlb.loadLods(file.getParent().resolve(descriptor.mesh()).toFile(),
                       Configuration.dataDir().toPath().resolve("models"));
                 assertNotSame(levels.get(0), levels.get(1), file.toString());
                 Set<String> first = new HashSet<>(), second = new HashSet<>();

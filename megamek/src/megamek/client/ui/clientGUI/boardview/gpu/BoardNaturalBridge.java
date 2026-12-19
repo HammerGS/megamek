@@ -61,7 +61,7 @@ final class BoardNaturalBridge {
         var bridge = BoardBridge.feature(tile);
         float level = tile.elevation() + bridge.elevation();
         var center = BoardGeometry.center(tile.coords(), level);
-        int exits = bridge.bridgeExits();
+        int exits = bridge.connections();
         float space = clearance(tile, center.z);
         boolean[] levelBanks = new boolean[6];
         var bankTops = new Path2D.Float();
@@ -618,7 +618,7 @@ final class BoardNaturalBridge {
      * its arch.
      */
     static boolean overhang(BoardScene scene, BoardScene.Tile tile) {
-        int exits = BoardBridge.feature(tile).bridgeExits();
+        int exits = BoardBridge.feature(tile).connections();
         boolean loose = false;
         for (int d = 0; d < 6; d++) {
             var next = scene.tile(tile.coords().translated(d));
@@ -635,7 +635,7 @@ final class BoardNaturalBridge {
      */
     static boolean free(BoardScene scene, BoardScene.Tile tile, int direction) {
         var next = scene.tile(tile.coords().translated(direction));
-        if ((BoardBridge.feature(tile).bridgeExits() & (1 << direction)) == 0
+        if ((BoardBridge.feature(tile).connections() & (1 << direction)) == 0
               || BoardBridge.abutment(tile, next, direction) || BoardBridge.connected(tile, next, direction)) {
             return false;
         }
@@ -658,7 +658,7 @@ final class BoardNaturalBridge {
 
     /** The side in {@code direction} is one of an overhang's own edges: no exit, or a free end. */
     private static boolean open(BoardScene scene, BoardScene.Tile tile, int direction) {
-        return (BoardBridge.feature(tile).bridgeExits() & (1 << direction)) == 0 || free(scene, tile, direction);
+        return (BoardBridge.feature(tile).connections() & (1 << direction)) == 0 || free(scene, tile, direction);
     }
 
     /** The exit in {@code direction} rests on a bank or cliff. */
@@ -669,7 +669,7 @@ final class BoardNaturalBridge {
     /** Whether a natural span meets a higher anchor by a ramp instead of a cliff. */
     private static boolean rampLanding(BoardScene scene, BoardScene.Tile tile, int d) {
         var bridge = BoardBridge.standing(tile);
-        if (bridge == null || !natural(tile) || (bridge.bridgeExits() & (1 << d)) == 0) { return false; }
+        if (bridge == null || !natural(tile) || (bridge.connections() & (1 << d)) == 0) { return false; }
         var next = scene.tile(tile.coords().translated(d));
         return next != null && BoardBridge.bank(tile, next, d) && !cliff(next, d)
               && next.floor() > tile.elevation() + bridge.elevation();
@@ -719,7 +719,7 @@ final class BoardNaturalBridge {
     private static float slabEdge(BoardScene scene, BoardScene.Tile tile, int d, float wander) {
         var beyond = scene.tile(tile.coords().translated(d));
         if (wall(tile, beyond)) { return 1.06f + .04f * wander; }
-        if ((BoardBridge.feature(tile).bridgeExits() & (1 << d)) != 0) { return 1; }
+        if ((BoardBridge.feature(tile).connections() & (1 << d)) != 0) { return 1; }
         boolean rooted = false;
         for (int side : new int[] { 5, 1 }) {
             int e = (d + side) % 6;
@@ -973,7 +973,7 @@ final class BoardNaturalBridge {
      */
     private static void shoulder(BoardScene scene, BoardScene.Tile tile, int d, Vector3 center, List<List<Rim>> mouths,
           List<Rim> points) {
-        int e = (d + 1) % 6, exits = BoardBridge.feature(tile).bridgeExits();
+        int e = (d + 1) % 6, exits = BoardBridge.feature(tile).connections();
         int bank = (exits & (1 << e)) == 0 ? d : (exits & (1 << d)) == 0 ? e : -1;
         var ground = bank < 0 ? null : scene.tile(tile.coords().translated(bank));
         if (bank < 0 || !BoardBridge.abutment(tile, ground, bank) || !drops(scene, tile, bank == d ? e : d, bank)) { return; }
@@ -1057,7 +1057,7 @@ final class BoardNaturalBridge {
 
     /** The span in {@code direction} of {@code bank} that supports its rim, or null. */
     static BankJoin bankApproach(BoardScene scene, BoardScene.Tile bank, int direction) {
-        var span = scene.tile(bank.coords().translated(direction));
+        var span = scene.neighbor(bank, direction);
         // A fallen rock arch supports nothing.
         if (BoardBridge.standing(span) == null || !BoardBridge.bank(span, bank, (direction + 3) % 6)
               || BoardBridge.family(span) != BoardBridge.Family.NATURAL

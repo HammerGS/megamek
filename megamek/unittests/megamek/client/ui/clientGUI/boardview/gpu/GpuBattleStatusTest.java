@@ -794,7 +794,7 @@ class GpuBattleStatusTest {
     @Test
     void captureRefusesToReadTheGameOffTheSwingThread() {
         assertThrows(IllegalStateException.class, () -> new GpuBattleStatus().capture(new Game(), null, null,
-              Entity.NONE, entity -> true, entity -> true, entity -> null));
+              Entity.NONE, entity -> true, entity -> true, entity -> null, List.of()));
     }
 
     /**
@@ -826,7 +826,7 @@ class GpuBattleStatusTest {
                     game.setTurnIndex(index, Player.PLAYER_NONE);
                     GameTurn active = index == 0 ? null : game.getTurn();
                     GpuBattleStatus.Snapshot shown = status.capture(game, fixture.player, active, Entity.NONE,
-                          entity -> true, entity -> true, entity -> null);
+                          entity -> true, entity -> true, entity -> null, List.of());
                     waits.get().add(unit(shown, 2).deployWait());
                     waits.get().add(unit(shown, fixture.entity.getId()).deployWait());
                 }
@@ -866,7 +866,7 @@ class GpuBattleStatusTest {
                 for (int index = 0; index < 2; index++) {
                     game.setTurnIndex(index, Player.PLAYER_NONE);
                     GpuBattleStatus.Snapshot shown = status.capture(game, fixture.player, game.getTurn(),
-                          Entity.NONE, entity -> true, entity -> true, entity -> null);
+                          Entity.NONE, entity -> true, entity -> true, entity -> null, List.of());
                     waits.get().add(unit(shown, 2).deployWait());
                     waits.get().add(unit(shown, fixture.entity.getId()).deployWait());
                 }
@@ -939,7 +939,7 @@ class GpuBattleStatusTest {
     private static List<GpuBattleStatus.InitiativeSide> initiative(Game client) throws Exception {
         AtomicReference<List<GpuBattleStatus.InitiativeSide>> sides = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> sides.set(new GpuBattleStatus().capture(client, client.getPlayer(0), null,
-              Entity.NONE, entity -> true, entity -> true, entity -> null).initiative()));
+              Entity.NONE, entity -> true, entity -> true, entity -> null, List.of()).initiative()));
         return sides.get();
     }
 

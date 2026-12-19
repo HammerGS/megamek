@@ -1,28 +1,29 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.zip.Deflater;
+import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
+import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuEditorTerrainPreviews.Sample;
 import megamek.common.Configuration;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.logging.MMLogger;
@@ -34,7 +35,7 @@ import megamek.logging.MMLogger;
  * the one the editor kept in the user's folder when it first drew the card ({@link #cache}). The editor draws a card only
  * while it has neither ({@link GpuBoardEditor}).
  * <p>
- * {@link #main} draws the shipped pictures again, exactly as the editor draws a card without one: every model card, and
+ * {@link #bake} draws the shipped pictures again, exactly as the editor draws a card without one: every model card, and
  * the sample cards of the default theme. Nothing notices a model or a surface that changed after its picture was drawn:
  * run it (Gradle {@code bakeEditorThumbnails}) after changing what the palette shows, or the palette keeps the old
  * picture. Reload assets forgets the kept ones ({@link #clearCache}).
@@ -78,33 +79,44 @@ record GpuEditorThumbnail(String id, String asset) {
 
     /** Keeps the picture the editor drew for the card named, for the next time the card shows. */
     static void cache(String id, FrameBuffer drawn) {
-        try { write(drawn, file(cache(), id)); }
-        catch (RuntimeException failure) { LOGGER.warn(failure, "No kept editor picture of {}", id); }
+        int width = drawn.getWidth(), height = drawn.getHeight();
+        try {
+            drawn.bind();
+            byte[] rgba;
+            try { rgba = ScreenUtils.getFrameBufferPixels(0, 0, width, height, true); }
+            finally { FrameBuffer.unbind(); }
+            cache(id, rgba, width, height);
+        } catch (RuntimeException failure) { LOGGER.warn(failure, "No kept editor picture of {}", id); }
+    }
+
+    private static volatile int generation;
+
+    /** A queued save from before Reload must never recreate a stale card. */
+    static Runnable save(String id, byte[] rgba, int width, int height) {
+        int drawn = generation;
+        return () -> {
+            synchronized (GpuEditorThumbnail.class) {
+                if (drawn == generation) { cache(id, rgba, width, height); }
+            }
+        };
     }
 
     /** Vulkan readbacks already run top to bottom. Publish only complete PNGs to the palette. */
-    static void cache(String id, byte[] rgba, int width, int height) {
-        var file = file(cache(), id).toPath();
+    private static void cache(String id, byte[] rgba, int width, int height) {
         try {
-            Files.createDirectories(file.getParent());
-            var temporary = Files.createTempFile(file.getParent(), "card-", ".tmp");
-            try {
-                var image = new Pixmap(width, height, Pixmap.Format.RGBA8888);
-                try {
-                    image.getPixels().put(rgba).flip();
-                    PixmapIO.writePNG(new FileHandle(temporary.toFile()), image, Deflater.BEST_SPEED, false);
-                } finally { image.dispose(); }
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-            } finally { Files.deleteIfExists(temporary); }
+            write(file(cache(), id), rgba, width, height);
         } catch (IOException | RuntimeException failure) {
             LOGGER.warn(failure, "No kept editor picture of {}", id);
         }
     }
 
     /** Forgets the kept pictures: what they show may have changed. */
-    static void clearCache() { removeOthers(cache(), cache(), List.of()); }
+    static synchronized void clearCache() {
+        generation++;
+        removeOthers(cache(), cache(), List.of());
+    }
 
-    private static File shipped() { return new File(Configuration.dataDir(), "board-editor/thumbnails"); }
+    static File shipped() { return new File(Configuration.dataDir(), "board-editor/thumbnails"); }
 
     private static File cache() { return new File(Configuration.configDir(), "board-editor-thumbnails"); }
 
@@ -115,109 +127,82 @@ record GpuEditorThumbnail(String id, String asset) {
      * Writes the shipped pictures into the folder named (the data folder's, if none), and removes those of no card: the
      * model cards, the category tiles, the themes' cards and the default theme's presets, designs and default looks.
      */
-    public static void main(String[] args) {
-        File folder = (args.length > 0 ? new File(args[0]) : shipped()).getAbsoluteFile();
+    static void bake(GpuEditorPreviews renderer, File folder) throws IOException, InterruptedException {
+        record Drawing(int width, int height, int scale, Supplier<Future<byte[]>> request) { }
+        var cards = new LinkedHashMap<File, Drawing>();
         var blueprint = BoardEditorBlueprint.get();
-        boolean[] complete = new boolean[1];
-        var configuration = GpuBoardWindow.configuration(false);
-        configuration.useVsync(false); configuration.setForegroundFPS(0);
-        new Lwjgl3Application(new ApplicationAdapter() {
-            private Stage stage;
-            private GpuEditorModelPreviews models;
-            private GpuEditorTerrainPreviews samples;
-            private GpuTerrain terrain;
-            private final Map<String, Image> images = new LinkedHashMap<>();
+        Stream.concat(blueprint.assets().stream().map(GpuEditorThumbnail::of),
+              blueprint.variants().stream().map(GpuEditorThumbnail::of)).filter(Objects::nonNull)
+              .forEach(card -> cards.put(file(folder, card.id),
+                    new Drawing(GpuEditorModelPreviews.CARD_WIDTH, GpuEditorModelPreviews.CARD_HEIGHT,
+                          GpuEditorModelPreviews.SCALE, () -> renderer.model(card.asset, GpuEditorModelPreviews.STRAIGHT, 0, false))));
+        BiConsumer<String, Sample> terrain = (id, sample) -> cards.put(file(folder, id),
+              new Drawing(GpuEditorTerrainPreviews.WIDTH, GpuEditorTerrainPreviews.HEIGHT, 1,
+                    () -> sample.render(renderer)));
+        blueprint.categories().forEach(entry -> terrain.accept(category(entry.id()), Sample.category(entry)));
+        Stream.of(List.of("grass"), BoardArtwork.themes(), blueprint.specialThemes()).flatMap(List::stream).distinct()
+              .forEach(theme -> terrain.accept(sample(theme, "", ""), new Sample(theme, "", "")));
+        for (var component : blueprint.components()) {
+            String id = component.id();
+            Consumer<String> look = name -> terrain.accept(sample("", id, name), new Sample("", id, name));
+            component.presets().forEach(preset -> look.accept("preset:" + preset.id()));
+            var designs = blueprint.variants(id);
+            if (!designs.isEmpty()) { look.accept(""); }
+            designs.stream().filter(design -> design.thumbnail().isEmpty() && of(design) == null)
+                  .forEach(design -> look.accept(design.id()));
+        }
 
-            /** A preview is drawn for an image on a stage, as a card's is. */
-            private Image image(String id) {
-                Image image = new Image(); stage.addActor(image); images.put(id, image);
-                return image;
+        // The worker reuses one attachment set. Retire each card before requesting another.
+        int written = 0, missing = 0;
+        for (var entry : cards.entrySet()) {
+            var card = entry.getValue();
+            try {
+                // Live model cards render at double resolution. Keep the shipped palette at its native dimensions.
+                var pixels = card.request.get();
+                var image = new MaterialPixels(card.width * card.scale, card.height * card.scale, pixels.get());
+                var rgba = GpuLinearImage.resize(image, card.width, card.height, true, true);
+                if (write(entry.getKey(), rgba, card.width, card.height)) { written++; }
+            } catch (ExecutionException | IOException | RuntimeException failure) {
+                missing++;
+                LOGGER.warn(failure, "No picture of {}", entry.getKey());
             }
-
-            private void sample(String theme, String component, String look) {
-                samples.add(theme, component, look, image(GpuEditorThumbnail.sample(theme, component, look)));
-            }
-
-            @Override public void create() {
-                stage = new Stage(new ScreenViewport());
-                models = new GpuEditorModelPreviews(); samples = new GpuEditorTerrainPreviews();
-                // The samples draw with a board renderer's assets, as the editor's do with its board's.
-                terrain = new GpuTerrain(); terrain.setEditable(true);
-                List<GpuEditorThumbnail> cards = new ArrayList<>();
-                blueprint.assets().forEach(asset -> cards.add(of(asset)));
-                blueprint.variants().forEach(variant -> cards.add(of(variant)));
-                cards.removeIf(java.util.Objects::isNull);
-                cards.forEach(card -> models.add(card.asset(), image(card.id())));
-                blueprint.categories().forEach(category -> samples.add(category, image(category(category.id()))));
-                java.util.stream.Stream.of(List.of("grass"), BoardArtwork.themes(), blueprint.specialThemes())
-                      .flatMap(List::stream).distinct().forEach(theme -> sample(theme, "", ""));
-                for (var component : blueprint.components()) {
-                    component.presets().forEach(preset -> sample("", component.id(), "preset:" + preset.id()));
-                    var designs = blueprint.variants(component.id());
-                    if (!designs.isEmpty()) { sample("", component.id(), ""); }
-                    designs.stream().filter(design -> design.thumbnail().isEmpty() && of(design) == null)
-                          .forEach(design -> sample("", component.id(), design.id()));
-                }
-            }
-
-            @Override public void render() {
-                models.update(terrain.switches()); samples.update(terrain);
-                if (models.pending() + samples.pending() > 0) { return; }
-                int written = 0, missing = 0;
-                for (var entry : images.entrySet()) {
-                    FrameBuffer drawn = models.drawn(entry.getValue());
-                    if (drawn == null) { drawn = samples.drawn(entry.getValue()); }
-                    if (drawn == null) { missing++; System.out.println("No picture of " + entry.getKey()); }
-                    else if (write(drawn, file(folder, entry.getKey()))) { written++; }
-                }
-                int removed = removeOthers(folder, folder, images.keySet().stream().map(id -> file(folder, id)).toList());
-                System.out.println(images.size() + " cards in " + folder + ": " + written + " written, " + removed + " removed, "
-                      + missing + " without a picture");
-                complete[0] = missing == 0;
-                samples.dispose(); terrain.dispose(); models.dispose(); stage.dispose();
-                Gdx.app.exit();
-            }
-        }, configuration);
-        // A driver's thread teardown has hung at exit (GpuGlsl.SharedCompiler).
-        Runtime.getRuntime().halt(complete[0] ? 0 : 1);
+        }
+        int removed = removeOthers(folder, folder, cards.keySet());
+        System.out.println(cards.size() + " cards in " + folder + ": " + written + " written, " + removed + " removed, "
+              + missing + " without a picture");
+        if (missing != 0) { throw new IOException("Missing " + missing + " editor pictures"); }
     }
 
-    /** Writes the picture unless the file holds the same one already; whether it wrote. */
-    private static boolean write(FrameBuffer drawn, File file) {
-        int width = drawn.getWidth(), height = drawn.getHeight();
-        Pixmap picture = new Pixmap(width, height, Pixmap.Format.RGBA8888);
-        drawn.bind();
-        Gdx.gl.glPixelStorei(GL20.GL_PACK_ALIGNMENT, 1);
-        Gdx.gl.glReadPixels(0, 0, width, height, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, picture.getPixels());
-        FrameBuffer.unbind();
+    /** Publish a complete, upright RGBA card only when its pixels changed. */
+    static boolean write(File file, byte[] rgba, int width, int height) throws IOException {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        ByteBuffer.wrap(rgba).asIntBuffer().get(pixels);
+        for (int i = 0; i < pixels.length; i++) { pixels[i] = Integer.rotateRight(pixels[i], 8); }
+        if (file.isFile() && same(file, pixels, width, height)) { return false; }
+        var folder = Files.createDirectories(file.toPath().getParent());
+        var temporary = Files.createTempFile(folder, "card-", ".tmp");
         try {
-            if (file.isFile() && same(picture, file)) { return false; }
-            file.getParentFile().mkdirs();
-            // A framebuffer's rows run upward, a file's downward.
-            PixmapIO.writePNG(new FileHandle(file), picture, Deflater.BEST_COMPRESSION, true);
-            return true;
-        } finally { picture.dispose(); }
+            if (!ImageIO.write(image, "png", temporary.toFile())) { throw new IOException("No PNG writer"); }
+            Files.move(temporary, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temporary); }
+        return true;
     }
 
-    private static boolean same(Pixmap picture, File file) {
-        Pixmap stored = new Pixmap(new FileHandle(file));
-        try {
-            int width = picture.getWidth(), height = picture.getHeight();
-            if (stored.getWidth() != width || stored.getHeight() != height) { return false; }
-            for (int y = 0; y < height; y++) {
-                for (int x = 0; x < width; x++) {
-                    int now = picture.getPixel(x, height - 1 - y), before = stored.getPixel(x, y);
-                    for (int shift = 0; shift < 32; shift += 8) {
-                        if (Math.abs((now >>> shift & 0xff) - (before >>> shift & 0xff)) > SAME) { return false; }
-                    }
-                }
+    private static boolean same(File file, int[] pixels, int width, int height) throws IOException {
+        var stored = ImageIO.read(file);
+        if (stored == null || stored.getWidth() != width || stored.getHeight() != height) { return false; }
+        int[] before = stored.getRGB(0, 0, width, height, null, 0, width);
+        for (int i = 0; i < pixels.length; i++) {
+            for (int shift = 0; shift < 32; shift += 8) {
+                if (Math.abs((pixels[i] >>> shift & 255) - (before[i] >>> shift & 255)) > SAME) { return false; }
             }
-            return true;
-        } finally { stored.dispose(); }
+        }
+        return true;
     }
 
     /** Removes the pictures under {@code folder} that are none of {@code kept}, and the folders this empties; their number. */
-    private static int removeOthers(File root, File folder, List<File> kept) {
+    private static int removeOthers(File root, File folder, Collection<File> kept) {
         int removed = 0;
         File[] files = folder.listFiles();
         if (files == null) { return 0; }

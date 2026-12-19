@@ -9,11 +9,6 @@ import com.badlogic.gdx.utils.BufferUtils;
 
 /** CPU images store linear RGB or raw numerical channels; cutout filtering explicitly treats alpha as coverage. */
 final class GpuLinearImage {
-    private static final float[] LINEAR = new float[256];
-    static {
-        for (int i = 0; i < LINEAR.length; i++) { LINEAR[i] = GpuColor.linear(i / 255f); }
-    }
-
     final int width, height;
     private final float[] pixels;
 
@@ -36,11 +31,32 @@ final class GpuLinearImage {
                 int rgba = source.getPixel(x, y), index = (y * width + x) * 4;
                 for (int c = 0; c < 3; c++) {
                     int value = rgba >>> (24 - c * 8) & 255;
-                    pixels[index + c] = color ? LINEAR[value] : value / 255f;
+                    pixels[index + c] = color ? ColorMipmaps.linearCode((byte) value) : value / 255f;
                 }
                 pixels[index + 3] = (rgba & 255) / 255f;
             }
         }
+    }
+
+    /** Size a packed RGBA layer, keeping authored bytes when the layer already fits the upload. */
+    static byte[] resize(MaterialPixels image, int width, int height, boolean color, boolean cutout) {
+        if (image.width() == width && image.height() == height) { return image.bytes(); }
+        var source = new GpuLinearImage(image.width(), image.height());
+        for (int i = 0; i < source.pixels.length; i++) {
+            byte value = image.bytes()[i];
+            source.pixels[i] = color && (i & 3) != 3 ? ColorMipmaps.linearCode(value) : (value & 255) / 255f;
+        }
+        var scaled = new GpuLinearImage(width, height);
+        if (cutout) {
+            scaled.drawCutout(source, 0, 0, source.width, source.height, 0, 0, width, height);
+        } else {
+            scaled.draw(source, 0, 0, source.width, source.height, 0, 0, width, height);
+        }
+        byte[] rgba = new byte[scaled.pixels.length];
+        for (int i = 0; i < rgba.length; i++) {
+            rgba[i] = GpuColor.quantize(scaled.pixels[i], color && (i & 3) != 3);
+        }
+        return rgba;
     }
 
     void fill(float r, float g, float b, float a) {

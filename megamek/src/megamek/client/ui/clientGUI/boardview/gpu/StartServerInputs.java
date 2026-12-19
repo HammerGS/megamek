@@ -1,12 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.MMConstants;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiFormField;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.widgets.Table;
 
 /** The name, password and port inputs the Host, Resume, Connect and briefing pages share. */
 final class StartServerInputs {

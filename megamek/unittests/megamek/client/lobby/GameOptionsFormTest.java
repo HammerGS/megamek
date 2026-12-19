@@ -13,7 +13,6 @@ import java.util.Set;
 import java.util.Vector;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import megamek.client.ui.panels.GameOptionsCatalog;
 import megamek.client.ui.settings.SettingsForm.Page;
 import megamek.client.ui.settings.SettingsForm.Row;
 import megamek.client.ui.settings.SettingsForm.Section;

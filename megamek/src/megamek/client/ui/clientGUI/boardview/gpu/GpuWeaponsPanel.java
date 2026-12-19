@@ -12,25 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Attack;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Target;
@@ -40,6 +21,25 @@ import megamek.client.ui.gdx.UiFlow;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiList;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
 
@@ -207,7 +207,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         footer.row();
         alphaStrike = ui.button("hud", null, text("GpuBoard.hud.weapons.alphaStrike"), null);
         alphaStrike.setName("weapons-alpha-strike");
-        ui.tip(alphaStrike).getActor().setText(text("GpuBoard.hud.weapons.alphaStrikeTip"));
+        ui.tip(alphaStrike).setText(text("GpuBoard.hud.weapons.alphaStrikeTip"));
         onChange(alphaStrike, () -> {
             state.armedWeapon = -1;
             source.fire().assignAll(fire.focus().key());
@@ -227,7 +227,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         // The dragged row is temporarily on the stage, but still reserves its place in the panel.
         Table first = shown != null && shown.editable() && !shown.weapons().isEmpty()
               ? rows.get(shown.weapons().getFirst().eqNum())
-              : list.hasChildren() ? (Table) list.getChildren().first() : null;
+              : list.hasChildren() ? (Table) list.getChildren().getFirst() : null;
         return root.getMinHeight() + (first == null ? 0 : first.getPrefHeight());
     }
 
@@ -412,7 +412,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
             pill.addListener(GpuHudKit.UnitRow.menuOpener(menu, key.unitId(), state::presented));
         }
         if (target == null) {
-            ui.tip(pill).getActor().setText(text("GpuBoard.hud.weapons.assignTo", name));
+            ui.tip(pill).setText(text("GpuBoard.hud.weapons.assignTo", name));
         }
         return pill;
     }
@@ -457,7 +457,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
                 }
             }
         });
-        ui.tip(name).getActor().setText(text(view.sortable() ? "GpuBoard.hud.weapons.nameSortTip"
+        ui.tip(name).setText(text(view.sortable() ? "GpuBoard.hud.weapons.nameSortTip"
               : "GpuBoard.hud.weapons.nameTip"));
         Attack attack = attack(view.attacks(), eqNum);
         // H36: a weapon aims through its attack, or is assigned aimed where "+" would assign it.
@@ -469,7 +469,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         if (weapon.locationDestroyed()) {
             row.getColor().a = DEAD_ALPHA;
         }
-        row.addListener(new ClickListener(Input.Buttons.RIGHT) {
+        row.addListener(new ClickListener(Buttons.RIGHT) {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 menu.weapon(eqNum, fire.selectedWeapon() == eqNum, () -> toggle(eqNum), event.getStageX(),
@@ -631,7 +631,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
             tip = weapon.reason().isEmpty() ? text("GpuBoard.hud.weapons.noTarget") : weapon.reason();
         }
         slot.setName("weapons-slot-" + eqNum);
-        ui.tip(slot).getActor().setText(tip);
+        ui.tip(slot).setText(tip);
         return slot;
     }
 

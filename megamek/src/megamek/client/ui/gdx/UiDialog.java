@@ -4,28 +4,26 @@ package megamek.client.ui.gdx;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input.Keys;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
-import com.badlogic.gdx.scenes.scene2d.utils.Disableable;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Pools;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
+import megamek.client.ui.widgets.Disableable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TemporalAction;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The Token v0 dialog (tokens.md "Dialogs"): a card over a {@code surface.scrim} layer ({@link UiModal}) that blocks
@@ -77,12 +75,11 @@ public final class UiDialog {
         layer.setFillParent(true);
         card = kit.dialog(title, cancel, true);
         card.setName("dialog");
-        titleBar = card.getChildren().first();
+        titleBar = card.getChildren().getFirst();
         card.setTouchable(Touchable.enabled);
         body.top().left();
         scroll = kit.scrollList(body, true, false);
         scroll.setFadeScrollBars(false);
-        scroll.setScrollingDisabled(true, false);
         card.add(scroll).grow().minHeight(0).row();
         Table foot = kit.footer(card, true);
         // The buttons sit centred on the card while the leading side leaves them xxl clear; else they go right
@@ -119,12 +116,12 @@ public final class UiDialog {
             }
         });
         // A slider or a closing list drops the keyboard focus; the card takes it back so Escape still reaches it
-        layer.addAction(Actions.forever(Actions.run(() -> {
+        layer.addAction(Actions.eachFrame(() -> {
             Stage stage = layer.getStage();
             if (stage != null && stage.getKeyboardFocus() == null && UiModal.active(stage) == layer) {
                 stage.setKeyboardFocus(card);
             }
-        })));
+        }));
         layer.addCaptureListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
@@ -138,7 +135,7 @@ public final class UiDialog {
                     return false;
                 }
                 event.cancel();
-                cycle(Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT) ? -1 : 1);
+                cycle(event.getStage().host().shift() ? -1 : 1);
                 return true;
             }
         });
@@ -293,9 +290,6 @@ public final class UiDialog {
             @Override
             protected void update(float percent) {
                 card.setScaleY(FOLDED + (1 - FOLDED) * UiReveal.ease(percent, easing));
-                if (Gdx.graphics != null) {
-                    Gdx.graphics.requestRendering();
-                }
             }
 
             @Override
@@ -347,12 +341,7 @@ public final class UiDialog {
         if (button.isDisabled() || !button.isTouchable()) {
             return false;
         }
-        ChangeEvent change = Pools.obtain(ChangeEvent.class);
-        try {
-            button.fire(change);
-        } finally {
-            Pools.free(change);
-        }
+        button.fire(new ChangeEvent());
         return true;
     }
 

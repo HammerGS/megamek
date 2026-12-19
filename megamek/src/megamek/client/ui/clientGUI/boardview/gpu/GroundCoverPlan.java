@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.BitSet;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -391,9 +390,9 @@ final class GroundCoverPlan {
             var biome = BoardBiome.kind(hex);
             wetland |= biome == BoardScene.Biome.MARSH || biome == BoardScene.Biome.QUICKSAND;
             mud |= biome == BoardScene.Biome.MUD || hex.deckMud();
-            riverbed |= GpuTerrain.clearWater(hex) || hex.frozen() && hex.water();
+            riverbed |= TerrainShore.clearWater(hex) || hex.frozen() && hex.water();
             // Tinted lakes still need the bed profile and sublevel floor, even without a clear river.
-            boolean water = GpuTerrain.openWater(hex) != null;
+            boolean water = TerrainShore.openWater(hex) != null;
             if (water || BoardSurfaceBlend.natural(hex)) {
                 natural = true;
                 if (hex.floor() < 0) { lowerFamilies |= hex.groundCover().mask(); }

@@ -4,22 +4,39 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.lwjgl.glfw.GLFW.glfwSetWindowShouldClose;
 import static org.lwjgl.glfw.GLFW.glfwWindowShouldClose;
 
+import java.awt.Dialog;
+import java.awt.Window;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
+import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Slider;
+import megamek.common.Hex;
 import megamek.common.board.Board;
+import megamek.common.board.BoardFile;
 import megamek.common.board.Coords;
+import megamek.common.planetaryConditions.Light;
+import megamek.common.planetaryConditions.PlanetaryConditions;
+import megamek.common.planetaryConditions.Weather;
 import megamek.common.preference.PreferenceManager;
+import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** Advance the real Swing game only after the window has presented each publication. */
@@ -36,6 +53,9 @@ final class VulkanGameCheck {
     private int originalWidth, originalHeight;
     private long resizeDeadline;
     private long generation;
+    private int editFrames, presetFrames;
+    private long terrainDeadline;
+    private long modelDeadline;
 
     private VulkanGameCheck(VulkanUnitFixture fixture) {
         this.fixture = fixture;
@@ -50,7 +70,8 @@ final class VulkanGameCheck {
         SwingUtilities.invokeLater(opening);
         try {
             int installed = loop.run(filter, offsets, opening, UnitDisplayMode.MODELS);
-            if (check.step != Step.CLOSED || installed != 3 || !check.source.isClosed() || !window.pollEvents()) {
+            if (check.step != Step.CLOSED || installed != 3 || check.editFrames == 0 || check.presetFrames == 0
+                  || !check.source.isClosed() || !window.pollEvents()) {
                 throw new AssertionError("Unexpected game exit at " + check.step + " with " + installed + " installations");
             }
             System.out.println("Verified late board, declined close, saved and live resolution, SMAA and normal maps,"
@@ -61,6 +82,7 @@ final class VulkanGameCheck {
                 if (check.view != null) { check.view.close(); }
             });
         }
+        MapWindows.verify(fixture, filter, window, offsets);
     }
 
     private GpuBoardSource open() throws IOException {
@@ -87,11 +109,10 @@ final class VulkanGameCheck {
 
     private void checkResolution(VulkanBoardSession session, float saved) {
         var hud = session.input().battle();
-        var viewport = hud.stage().getViewport();
         var target = session.target();
         int w = session.window().width(), h = session.window().height();
-        if (target.width() != w || target.height() != h || viewport.getScreenWidth() != w
-              || viewport.getScreenHeight() != h) {
+        if (target.width() != w || target.height() != h || hud.stage().screenWidth() != w
+              || hud.stage().screenHeight() != h) {
             throw new AssertionError("Lost native HUD at " + step + " for " + w + "x" + h);
         }
         int percent = switch (step) {
@@ -147,7 +168,7 @@ final class VulkanGameCheck {
         display.<Slider>findActor("tuning-meadow-share").setValue(meadow);
         display.<CheckBox>findActor("tuning-high-shadows").toggle();
         display.<Slider>findActor("tuning-render-resolution").setValue(70);
-        display.<SelectBox<String>>findActor("tuning-anti-aliasing").setSelected("SMAA");
+        display.<TuningChoice<String>>findActor("tuning-anti-aliasing").setSelected("SMAA");
         display.<CheckBox>findActor("tuning-normal-maps").toggle();
         display.<CheckBox>findActor("tuning-depth-cues").toggle();
         display.<CheckBox>findActor("tuning-vignette").toggle();
@@ -165,6 +186,7 @@ final class VulkanGameCheck {
                     source.refresh();
                 });
                 step = Step.SAVED;
+                modelDeadline = System.nanoTime() + 30_000_000_000L;
                 return;
             }
             var scene = frame.scene();
@@ -172,7 +194,22 @@ final class VulkanGameCheck {
                 throw new AssertionError("Lost the deployed unit");
             }
             if (session.units().modelsDrawn() != 2) {
+                // The first interactive installation streams the rigs. Once present, keep checking
+                // them on every frame through the edit and preset replacement.
+                if (step == Step.SAVED && System.nanoTime() < modelDeadline) { return; }
                 throw new AssertionError("Expected two identified Atlas rigs, got " + session.units().modelsDrawn());
+            }
+            var progress = session.input().battle().tuning.terrainRows().<Label>findActor("terrain-build-progress");
+            if (!progress.getText().isEmpty()) {
+                // The previous ground remains visible and interactive under the progress line.
+                if (System.nanoTime() > terrainDeadline
+                      || !session.board().scene().tile(vacated).sameGeometry(scene.tile(vacated))) {
+                    throw new AssertionError("Lost or stalled ground while preparing " + step);
+                }
+                if (step == Step.EDITED) { editFrames++; }
+                else if (step == Step.PRESET) { presetFrames++; }
+                else { throw new AssertionError("Unexpected pending terrain at " + step); }
+                return;
             }
             checkDisplay(session);
             if (step == Step.SAVED) {
@@ -205,6 +242,7 @@ final class VulkanGameCheck {
                     board.setHex(vacated.getX(), vacated.getY(), hex);
                     source.refresh();
                 });
+                terrainDeadline = System.nanoTime() + 120_000_000_000L;
                 step = Step.EDITED;
             } else {
                 if (scene.tile(vacated).elevation() != fixture.after().tile(vacated).elevation() + 1) {
@@ -216,8 +254,9 @@ final class VulkanGameCheck {
                           ? BoardSwitches.Preset.MEDIUM : BoardSwitches.Preset.HIGH;
                     expected = BoardSwitches.of(preset);
                     var display = session.input().battle().tuning.displayRows();
-                    display.<SelectBox<BoardSwitches.Preset>>findActor("tuning-quality").setSelected(preset);
+                    display.<TuningChoice<BoardSwitches.Preset>>findActor("tuning-quality").setSelected(preset);
                     VulkanUiCheck.onSwing(() -> { });
+                    terrainDeadline = System.nanoTime() + 120_000_000_000L;
                     step = Step.PRESET;
                 } else if (step == Step.PRESET) {
                     var display = session.input().battle().tuning.displayRows();
@@ -233,6 +272,326 @@ final class VulkanGameCheck {
             }
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
+        }
+    }
+
+    /**
+     * The map preview, the 3D editor and a starting game take turns in the one native window, opened from a launcher
+     * frame. The window thread hands each scene to the main thread, which owns the check's window and plays it there.
+     */
+    private static final class MapWindows implements GpuHost.DesktopRenderer {
+        private enum Phase {
+            LOADING, FILE, BROWSED, MOVED, CONDITIONS, COPY, SHEET, OPENED, LOBBY, START, GAME, CLOSING
+        }
+
+        private record Request(GpuBoardWindow scene, CountDownLatch done) { }
+
+        private static final Coords AT = new Coords(3, 4);
+        private final VulkanUnitFixture fixture;
+        private final String filter;
+        private final VulkanWindow window;
+        private final boolean offsets;
+        private final Board browsed = Board.createEmptyBoard(7, 9);
+        private final SynchronousQueue<Request> requests = new SynchronousQueue<>();
+        private volatile boolean finished;
+        private Path file;
+        private JFrame launcher;
+        private JPanel panel;
+        private BoardClientState game;
+        private Phase phase;
+        private int plays, phasePlay, waited;
+        private GpuBoardWindow current;
+        private boolean closeSent;
+        private long generation;
+        private Vector3 focus;
+        private float zoom;
+
+        private MapWindows(VulkanUnitFixture fixture, String filter, VulkanWindow window, boolean offsets) {
+            this.fixture = fixture;
+            this.filter = filter;
+            this.window = window;
+            this.offsets = offsets;
+        }
+
+        static void verify(VulkanUnitFixture fixture, String filter, VulkanWindow window, boolean offsets)
+              throws IOException {
+            var check = new MapWindows(fixture, filter, window, offsets);
+            var previous = GpuHost.desktopRenderer;
+            GpuHost.desktopRenderer = check;
+            try {
+                check.run();
+            } finally {
+                check.finished = true;
+                GpuHost.desktopRenderer = previous;
+            }
+            System.out.println("Verified map preview of the asked file, browsing and new conditions in the same window"
+                  + " without a board or camera reset, 3D editor of a browsed copy and of the file, close box and"
+                  + " return to the launcher, close while loading, and game start closing the preview");
+        }
+
+        private void run() throws IOException {
+            var directory = Files.createTempDirectory("vulkan-map-windows-");
+            file = directory.resolve("preview.board2");
+            try {
+                var sheet = Board.createEmptyBoard(8, 8);
+                sheet.setHex(AT, new Hex(2));
+                BoardFile.save(sheet, file);
+                byte[] saved = Files.readAllBytes(file);
+                browsed.setHex(AT, new Hex(3));
+                VulkanUiCheck.onSwing(() -> {
+                    launcher = new JFrame("Map windows");
+                    // Displayable but hidden: only a closed editor shows it.
+                    launcher.pack();
+                    panel = new JPanel();
+                    var played = fixture.input().game();
+                    try {
+                        game = new BoardClientState(played, null, null, 0, null);
+                    } catch (IOException failure) {
+                        throw new UncheckedIOException(failure);
+                    }
+                    game.setLocalPlayer(played.getEntity(fixture.id()).getOwner());
+                });
+                chain(Phase.LOADING, 1, 1, () -> GpuBoardWindow.openEditor(launcher, file.toFile(), false));
+                chain(Phase.FILE, 2, 3, () -> GpuBoardWindow.openPreview(launcher, file.toFile()));
+                chain(Phase.SHEET, 4, 5, () -> GpuBoardWindow.openPreview(launcher, file.toFile()));
+                if (!Arrays.equals(saved, Files.readAllBytes(file))) {
+                    throw new AssertionError("Previewing and editing changed the board file");
+                }
+                var night = new PlanetaryConditions();
+                night.setLight(Light.FULL_MOON);
+                var lobby = Board.createEmptyBoard(6, 5);
+                chain(Phase.LOBBY, 6, 6, () -> GpuBoardWindow.openPreview(launcher, lobby, night));
+                chain(Phase.START, 7, 8, () -> GpuBoardWindow.openPreview(launcher, lobby, night));
+                long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
+                while (GpuHost.isOpen()) {
+                    if (System.nanoTime() > deadline) { throw new AssertionError("The window thread stayed open"); }
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+                }
+            } finally {
+                VulkanUiCheck.onSwing(() -> {
+                    GpuBoardWindow.closeFor((ClientGUI) null);
+                    if (game != null) { game.close(); }
+                    if (launcher != null) { launcher.dispose(); }
+                });
+                Files.deleteIfExists(file);
+                Files.deleteIfExists(directory);
+            }
+        }
+
+        /** Opens the first scene of a chain, plays its scenes and waits until the last has closed. */
+        private void chain(Phase first, int firstPlay, int last, Runnable open) throws IOException {
+            next(first, firstPlay);
+            VulkanUiCheck.onSwing(open);
+            long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(3);
+            while (plays < last || GpuBoardWindow.isActiveFor((ClientGUI) null)) {
+                if (System.nanoTime() > deadline) {
+                    throw new AssertionError("Map windows stalled at " + phase + " after " + plays + " scenes");
+                }
+                Request request;
+                try {
+                    request = requests.poll(20, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(interrupted);
+                }
+                if (request != null) { play(request); }
+            }
+            if (plays != last) { throw new AssertionError("Expected " + last + " scenes, got " + plays); }
+            VulkanUiCheck.onSwing(() -> {
+                if (!launcher.isVisible()) { throw new AssertionError("Closing " + first + " hid the launcher"); }
+                for (Window shown : Window.getWindows()) {
+                    if (shown instanceof Dialog dialog && dialog.isShowing()) {
+                        throw new AssertionError("Unexpected message after " + first + ": " + dialog.getTitle());
+                    }
+                }
+            });
+        }
+
+        private void next(Phase next, int play) {
+            phase = next;
+            phasePlay = play;
+            waited = 0;
+        }
+
+        @Override
+        public void render(GpuHost.Root root) { throw new AssertionError("Unexpected desktop"); }
+
+        @Override
+        public void close() { }
+
+        /** The window thread: waits while the main thread plays the scene, or returns once the check has ended. */
+        @Override
+        public void play(GpuBoardWindow scene) {
+            var request = new Request(scene, new CountDownLatch(1));
+            try {
+                while (!finished) {
+                    if (requests.offer(request, 20, TimeUnit.MILLISECONDS)) {
+                        request.done().await();
+                        return;
+                    }
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        private void play(Request request) throws IOException {
+            current = request.scene();
+            plays++;
+            try {
+                var loop = new VulkanBoardLoop(window, -1, System.nanoTime());
+                loop.onPresented(this::presented);
+                if (phase == Phase.LOADING) { loop.lighting(this::closeWhileLoading); }
+                try (var gpu = window.openDevice(filter); var cache = new VulkanPipelineCache(gpu, Path.of("cache"))) {
+                    var mode = current.map() ? null : UnitDisplayMode.DEFAULT;
+                    int installed = loop.play(current, gpu, cache, offsets, mode);
+                    if (phase == Phase.LOADING && (!closeSent || installed != 0)) {
+                        throw new AssertionError("The editor did not close while loading");
+                    }
+                }
+            } finally {
+                request.done().countDown();
+            }
+        }
+
+        /** The close box, answered before the editor's first terrain build can finish. */
+        private BoardAtmosphere.Settings closeWhileLoading(BoardAtmosphere.Settings settings) {
+            if (!closeSent) {
+                closeSent = true;
+                current.closeRequested();
+                swing(() -> { });
+            }
+            return settings;
+        }
+
+        private void presented(VulkanBoardSession session, BoardSource.Frame frame) {
+            if (phase == Phase.CLOSING || plays < phasePlay) { return; }
+            if (plays > phasePlay) { throw new AssertionError(phase + " moved to another window"); }
+            if (++waited > 300) { throw new AssertionError("Map window stalled at " + phase); }
+            var battle = session.input().battle();
+            var scene = frame.scene();
+            switch (phase) {
+                case LOADING -> throw new AssertionError("The editor finished loading after its close");
+                case FILE -> {
+                    // The browser's preview shows the chosen file and leaves the browser open.
+                    board(scene, 8, 8, 2);
+                    generation = frame.boardGeneration();
+                    swing(() -> {
+                        if (!launcher.isVisible()) { throw new AssertionError("The preview hid the map browser"); }
+                        GpuBoardWindow.openPreview(launcher, browsed);
+                    });
+                    next(Phase.BROWSED, plays);
+                }
+                case BROWSED -> {
+                    if (scene.width() != browsed.getWidth()) { return; }
+                    board(scene, 7, 9, 3);
+                    if (frame.boardGeneration() == generation) { throw new AssertionError("Browsing kept the board"); }
+                    generation = frame.boardGeneration();
+                    // Off its fit, the camera shows whether the coming conditions reset it.
+                    battle.camera.zoom(.7f);
+                    battle.camera.pan(20, 15);
+                    next(Phase.MOVED, plays);
+                }
+                case MOVED -> {
+                    focus = battle.camera.focus.cpy();
+                    zoom = battle.camera.camera.zoom;
+                    var rain = new PlanetaryConditions();
+                    rain.setWeather(Weather.HEAVY_RAIN);
+                    swing(() -> GpuBoardWindow.updatePreviewConditions(launcher, rain));
+                    next(Phase.CONDITIONS, plays);
+                }
+                case CONDITIONS -> {
+                    if (battle.tuning.atmosphere().effects().rain() == 0) { return; }
+                    if (frame.boardGeneration() != generation || scene.width() != browsed.getWidth()
+                          || !focus.epsilonEquals(battle.camera.focus, .001f) || battle.camera.camera.zoom != zoom) {
+                        throw new AssertionError("New conditions replaced the preview's board or camera");
+                    }
+                    edit(frame);
+                    next(Phase.COPY, plays + 1);
+                }
+                case COPY -> {
+                    // A browsed map opens as an unsaved copy, never as the file shown before it.
+                    String name = documentName(battle);
+                    if (name.isEmpty()) { return; }
+                    editor(scene, 7, 9, 3);
+                    if (!name.startsWith("*") || name.contains(file.getFileName().toString())) {
+                        throw new AssertionError("The browsed map opened as " + name);
+                    }
+                    swing(() -> GpuBoardWindow.closeFor((ClientGUI) null));
+                    next(Phase.CLOSING, plays);
+                }
+                case SHEET -> {
+                    board(scene, 8, 8, 2);
+                    edit(frame);
+                    next(Phase.OPENED, plays + 1);
+                }
+                case OPENED -> {
+                    String name = documentName(battle);
+                    if (name.isEmpty()) { return; }
+                    editor(scene, 8, 8, 2);
+                    if (!name.equals(file.getFileName().toString())) {
+                        throw new AssertionError("The file's preview opened as " + name);
+                    }
+                    // The close box: an unchanged document closes without asking.
+                    glfwSetWindowShouldClose(session.window().handle(), true);
+                    next(Phase.CLOSING, plays);
+                }
+                case LOBBY -> {
+                    float hour = battle.tuning.atmosphere().hour();
+                    if (hour > 4 && hour < 20) { throw new AssertionError("The lobby's preview shows hour " + hour); }
+                    glfwSetWindowShouldClose(session.window().handle(), true);
+                    next(Phase.CLOSING, plays);
+                }
+                case START -> {
+                    swing(() -> GpuBoardWindow.open(game, () -> panel));
+                    next(Phase.GAME, plays + 1);
+                }
+                case GAME -> {
+                    if (scene == null) { return; }
+                    if (current.map() || scene.units().stream().noneMatch(unit -> unit.id() == fixture.id())) {
+                        throw new AssertionError("The battle window does not show the game");
+                    }
+                    swing(() -> GpuBoardWindow.closeFor(game));
+                    next(Phase.CLOSING, plays);
+                }
+                default -> { }
+            }
+        }
+
+        private void board(BoardScene scene, int width, int height, int level) {
+            if (scene == null || scene.width() != width || scene.height() != height
+                  || scene.tile(AT).elevation() != level) {
+                throw new AssertionError(phase + " shows " + (scene == null ? "no board"
+                      : scene.width() + "x" + scene.height() + " at level " + scene.tile(AT).elevation()));
+            }
+        }
+
+        /** The editor took the window from its preview and hid the launcher meanwhile. */
+        private void editor(BoardScene scene, int width, int height, int level) {
+            if (!current.map() || current.preview()) { throw new AssertionError(phase + " opened no 3D editor"); }
+            board(scene, width, height, level);
+            swing(() -> {
+                if (launcher.isVisible()) { throw new AssertionError("The launcher stayed over the editor"); }
+            });
+        }
+
+        /** The preview's menu entry for the 3D editor. */
+        private static void edit(BoardSource.Frame frame) {
+            frame.globalCommands().stream().filter(command -> command.id().equals("boardEdit3D")).findFirst()
+                  .orElseThrow(() -> new AssertionError("The preview offers no 3D editor")).action().run();
+        }
+
+        private static String documentName(VulkanBattleHud battle) {
+            Label name = battle.stage().getRoot().findActor("editor-document-name");
+            return name == null ? "" : name.getText();
+        }
+
+        private static void swing(Runnable task) {
+            try {
+                VulkanUiCheck.onSwing(task);
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
         }
     }
 }

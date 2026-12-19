@@ -483,11 +483,10 @@ height, including their height labels, so their decks stay at the original absol
 level. Rendering, picking and support use
 this same snapshot after the existing terrain rebuild publishes it. Returning
 to air and positive gravity restores the source terrain; game hexes remain unchanged.
-Waves travel downwind at their deep-water speed; the smoke test checks
-the direction. The choppy displacement gathers the surface towards each crest, the
-more so the stronger the wind, so crests are sharp and troughs broad; the smoke
-test checks that compression, and therefore foam, sits on crests and that a gale
-reaches the configured height.
+Waves travel downwind at their deep-water speed. The choppy displacement gathers
+the surface towards each crest, the more so the stronger the wind, so crests are
+sharp and troughs broad; that compression, and therefore foam, sits on crests, and
+a gale reaches the configured height.
 
 A change of wind never replaces the sea. `ocean-initial.frag` generates the new
 spectrum on the GPU in one draw, from normal deviates fixed for the session, and
@@ -519,7 +518,7 @@ each frame a one-pixel pass (`ocean-foam.frag`) compares its mean, the smallest
 mipmap level, with the target and moves the crest compression at which the
 swell's and the chop's foam seed, both together. The share follows a change of
 wind within about twenty seconds and holds whatever `MAX_WAVE_HEIGHT`, gravity
-or choppiness; the smoke test checks it at half and full wind. The shader draws
+or choppiness. The shader draws
 foam dense where it is fresh and frays it into lace; from afar the lace fades
 rather than hardening into patches. Detail maps stay fixed in the world: turning them with the wind would
 sweep them across the whole board whenever it changed.

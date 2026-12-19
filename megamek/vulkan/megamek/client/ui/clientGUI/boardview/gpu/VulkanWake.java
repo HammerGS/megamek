@@ -18,7 +18,6 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanCrossSection;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanDynamicImage;
-import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** A drifting board-wide trail and the sharper intersection of each posed model with the local surface. */
@@ -37,23 +36,27 @@ final class VulkanWake implements AutoCloseable {
     private final Map<Coords, BoardFlow.Current> currents;
     private final List<Pose> poses = new ArrayList<>();
     private final GpuWaders waders = new GpuWaders();
-    private final BoardWaterWake field = new BoardWaterWake();
+    private final BoardWaterWake field;
     private final int[] owners = new int[GpuWaders.MAX];
     private final IntArray[] parts = new IntArray[GpuWaders.MAX];
     private int poseCount;
     private boolean redraw;
-    // World mapping, contact count and three vec4s per contact (tile, wind and relative flow).
-    private final float[] parameters = new float[8 + GpuWaders.MAX * 12];
+    final VulkanSplashes splashes;
+    // World mapping, counts, then three vec4s per cross-section followed by the active impact rings.
+    private final float[] parameters = new float[8 + (GpuWaders.MAX + VulkanSplashes.MAX) * 12];
     private VulkanDynamicImage trail;
     private VulkanCrossSection cuts;
     private boolean changed;
     private float previous = Float.NaN, observed = Float.NaN;
 
-    VulkanWake(VulkanDevice gpu, long cache, VulkanScene.Revision revision) {
+    VulkanWake(VulkanDevice gpu, long cache, VulkanScene.Revision revision, BoardWaterWake field) {
         this.gpu = gpu;
         this.cache = cache;
+        this.field = field;
+        field.invalidateUpload();
         scene = revision.picking().scene();
         currents = revision.currents();
+        splashes = new VulkanSplashes(currents);
     }
 
     void reset() {
@@ -78,7 +81,7 @@ final class VulkanWake implements AutoCloseable {
     }
 
     void update(VkCommandBuffer cmd, VulkanMaterials materials, Vector3 wind, float time,
-          List<VulkanUnitRun> runs, VulkanIndexedBatch batch) {
+          List<VulkanUnitRun> runs) {
         if (time < previous) {
             changed = true;
             waders.begin();
@@ -106,28 +109,37 @@ final class VulkanWake implements AutoCloseable {
             redraw |= previousCount != waders.count;
             changed = false;
         }
-        if (waders.count == 0 && !field.active()) { return; }
+        if (waders.count == 0 && !field.active()) {
+            if (splashes.count() > 0) { contacts(materials, wind, time); }
+            return;
+        }
         field.update(scene, currents, waders, wind.z, wind.x, wind.y, time, delta);
         if (!field.dirty.isEmpty()) {
             if (trail == null) { trail = new VulkanDynamicImage(gpu, field.width(), field.height()); }
             trail.upload(cmd, field.dirty, field.pixels());
         }
         if (redraw && waders.count > 0) {
-            intersect(cmd, runs, batch);
+            intersect(cmd, runs);
             redraw = false;
         }
-        if (!field.active()) { return; }
+        if (field.active() || splashes.count() > 0) { contacts(materials, wind, time); }
+    }
+
+    private void contacts(VulkanMaterials materials, Vector3 wind, float time) {
         System.arraycopy(field.mapping, 0, parameters, 0, 4);
+        if (!field.active()) { parameters[0] = 0; }
         parameters[4] = waders.count;
+        parameters[5] = splashes.count();
         for (int i = 0; i < waders.count; i++) {
             int at = 8 + 12 * i;
             waders.cutParameters(i, wind.z, wind.x, wind.y, time, parameters, at, parameters, at + 4);
             System.arraycopy(waders.flows, i * 4, parameters, at + 8, 4);
         }
+        splashes.pack(parameters, 8 + waders.count * 12);
         materials.waterContacts(trail, cuts, parameters);
     }
 
-    private void intersect(VkCommandBuffer cmd, List<VulkanUnitRun> runs, VulkanIndexedBatch batch) {
+    private void intersect(VkCommandBuffer cmd, List<VulkanUnitRun> runs) {
         if (cuts == null) {
             try {
                 cuts = new VulkanCrossSection(gpu, cache, shader("unit-shadow.vert"), shader("fov.vert"),
@@ -166,7 +178,7 @@ final class VulkanWake implements AutoCloseable {
                 var group = parts[j];
                 for (int part = 0; part < group.size; part += 2) {
                     var run = runs.get(group.get(part));
-                    batch.drawSource(cmd, run.start, run.length, run.first + group.get(part + 1), run.vertex);
+                    run.page.batch.drawSource(cmd, run.start, run.length, run.first + group.get(part + 1), run.vertex);
                 }
             }
         }

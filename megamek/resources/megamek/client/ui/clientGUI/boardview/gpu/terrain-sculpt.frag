@@ -198,7 +198,7 @@ vec3 groundBounceFor(float f) {
     if (abs(f - DESERT_FAMILY) < .5) return vec3(.35, .23, .13);
     if (abs(f - MARS_FAMILY) < .5) return vec3(.34, .14, .07);
     if (abs(f - VOLCANO_FAMILY) < .5) return vec3(.14, .16, .19);
-    if (abs(f - TROPICAL_FAMILY) < .5) return vec3(.13, .15, .065);
+    if (abs(f - TROPICAL_FAMILY) < .5) return TROPICAL_GROUND;
     if (abs(f - 3.0) < .5 || abs(f - LUNAR_FAMILY) < .5) return vec3(.22, .21, .19);
     if (abs(f - FUNGUS_FAMILY) < .5) return vec3(.23, .20, .28);
     if (abs(f - 4.0) < .5) return vec3(.30, .29, .27);
@@ -633,6 +633,10 @@ void main() {
     if (ground && !shore && face.z > .85 && lunar > 0.0) {
         lunarCraters(world, pixelMetres, stepClear, stepGradient, lunar * smoothstep(.85, .97, face.z), albedo,
               normal, cavity);
+    }
+    // The spare distance on an exposed riverbed carries its sediment. No water optics remain.
+    if (ground && !shore && u_gravity <= 0.0 && surfaceUV.x > 99.0) {
+        albedo *= 1.0 - lunar * clamp(surfaceUV.x - 99.0, 0.0, 1.0);
     }
     // biomeMaskFlag: the board has biomes or liquids of two palettes (GpuBiomeSurface); without them this stage
     // finds no cover and leaves everything as it is.

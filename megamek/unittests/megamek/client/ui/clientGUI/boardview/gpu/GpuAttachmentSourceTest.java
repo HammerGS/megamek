@@ -291,8 +291,11 @@ class GpuAttachmentSourceTest {
             assertTrue(playback.attachment().embarking());
             playback.advance(UnitAttachmentMotion.DURATION / UnitMotion.Speed.NORMAL.rate, UnitMotion.Speed.NORMAL);
             assertTrue(playback.attachment().progress() < 1, "A squad takes longer through a door than off a hull");
-            assertEquals(spot, playback.present(loaded.scene()).units().stream()
-                  .filter(unit -> unit.id() == armor.getId()).findFirst().orElseThrow().location().coords());
+            var walking = playback.present(loaded.scene()).units().stream()
+                  .filter(unit -> unit.id() == armor.getId()).findFirst().orElseThrow();
+            assertEquals(spot, walking.location().coords());
+            assertFalse(UnitPlacement.placingPreview(walking, loaded.status()),
+                  "A squad already aboard walks in solid, not as the ghost of a unit to place");
             playback.advance(20, UnitMotion.Speed.NORMAL);
             assertFalse(playback.busy());
             assertTrue(playback.present(loaded.scene()).units().stream().noneMatch(unit -> unit.id() == armor.getId()));

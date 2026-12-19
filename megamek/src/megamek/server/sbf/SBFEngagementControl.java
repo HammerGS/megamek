@@ -49,9 +49,9 @@ import megamek.common.strategicBattleSystems.SBFEngagementOrders.EndPair;
 import megamek.common.strategicBattleSystems.SBFEngagementOrders.Exchange;
 import megamek.common.strategicBattleSystems.SBFEngagementOrders.Order;
 import megamek.common.strategicBattleSystems.SBFFormation;
-import megamek.common.strategicBattleSystems.SBFVisibilityStatus;
 import megamek.common.strategicBattleSystems.SBFGame;
 import megamek.common.strategicBattleSystems.SBFMovePath;
+import megamek.common.strategicBattleSystems.SBFVisibilityStatus;
 
 /** Standard Engagement Control and Ending Engagements (IO:BF pp. 167–168, 172). */
 record SBFEngagementControl(SBFGameManager manager, IntSupplier dice) {

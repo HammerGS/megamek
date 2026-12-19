@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -13,30 +14,27 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.ButtonGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Scaling;
 import megamek.client.lobby.PlanetaryConditionsForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiSliderInput;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.ButtonGroup;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 
 /**
- * The board view's presentation settings as a model of Scene2D controls: the rows of a Board and an Atmosphere page,
+ * The board view's presentation settings as a model of HUD controls: the rows of a Board and an Atmosphere page,
  * and Defaults. Each control holds its value and applies it when set; GpuTuningPanel shows the rows in the hud look
  * and never draws these widgets. Geometry is shared with picking; the other settings belong to this GPU window.
  */
@@ -98,6 +96,8 @@ final class GpuBoardTuning {
     private final Table display;
     private final Table general;
     private final Table atmospheric;
+    /** Only the visible controls in GpuTuningPanel need tooltip widgets. */
+    private final Map<Actor, String> descriptions = new IdentityHashMap<>();
     private final Table terrain;
     private final TextButton reset;
     private final BoardCamera camera;
@@ -110,10 +110,10 @@ final class GpuBoardTuning {
     private final CheckBox dramaticDeath;
     private final List<Control> cameraFieldOfView;
     private final CheckBox normalMaps;
-    private final SelectBox<UnitDisplayMode> unitDisplayMode;
+    private final TuningChoice<UnitDisplayMode> unitDisplayMode;
     private final CheckBox vsync;
     /** Windowed or Fullscreen; the view switches the window and shows its state here every frame. */
-    private final SelectBox<String> displayMode;
+    private final TuningChoice<String> displayMode;
     private Consumer<Boolean> displayModeChange = fullscreen -> { };
     private Consumer<Boolean> vsyncChange = enabled -> { };
     private final TextButton conditions;
@@ -127,10 +127,10 @@ final class GpuBoardTuning {
     /** The UI scale last saved: the slider's value once no button is held (see {@link #saveUiScale()}). */
     private float uiScaleSaved;
     /** The quality preset the switches' values are (Custom for any other set); picking one sets the switches. */
-    private final SelectBox<BoardSwitches.Preset> quality;
-    private final SelectBox<String> antiAliasing;
+    private final TuningChoice<BoardSwitches.Preset> quality;
+    private final TuningChoice<String> antiAliasing;
     /** Optional OpenGL overdraw optimization. */
-    private SelectBox<String> reliefPrepass;
+    private TuningChoice<String> reliefPrepass;
     private final Map<BoardSwitch, CheckBox> switchBoxes = new EnumMap<>(BoardSwitch.class);
     private final Map<BoardSwitch, Control> switchSliders = new EnumMap<>(BoardSwitch.class);
     /** The set picking Custom restores: the last Custom set shown or saved, or null before there is one. */
@@ -141,7 +141,7 @@ final class GpuBoardTuning {
     private final CheckBox vignette;
     private final CheckBox impactShake;
     /** The graphics card rows; null on computers without two cards to choose from. */
-    private SelectBox<GpuGraphicsCard> graphicsCard;
+    private TuningChoice<GpuGraphicsCard> graphicsCard;
     private Label cardInUse;
     private Label cardPending;
     private final List<Control> geometry;
@@ -150,12 +150,11 @@ final class GpuBoardTuning {
     private final CheckBox transitions;
     private final CheckBox grass;
     private final List<Control> grassHeight;
-    private final CheckBox waterEffects;
     private final Label terrainProgress;
     private int terrainPercent = -1;
     private final CheckBox cliffsIntoWater;
     private final CheckBox containmentWalls;
-    private final SelectBox<BoardRelief.StepOutline> stepOutline;
+    private final TuningChoice<BoardRelief.StepOutline> stepOutline;
     private final List<Control> familySizes;
     private final CheckBox zoomScaling;
     private final List<Control> zoomScale;
@@ -178,8 +177,8 @@ final class GpuBoardTuning {
     private final CheckBox lightingSky;
     private Label environmentStatus;
     private final CheckBox moonlight;
-    private final SelectBox<Atmosphere> pressure;
-    private final SelectBox<AtmosphericTaint> atmosphericTaint;
+    private final TuningChoice<Atmosphere> pressure;
+    private final TuningChoice<AtmosphericTaint> atmosphericTaint;
     private final List<Control> temperature;
     private final List<Control> gravity;
     private final List<Control> weather;
@@ -187,7 +186,7 @@ final class GpuBoardTuning {
     private final List<Control> effects;
     private final List<Control> rendering;
     private final CheckBox overrideDamage;
-    private final SelectBox<UnitDamageDisplay.Location> damageLocation;
+    private final TuningChoice<UnitDamageDisplay.Location> damageLocation;
     private final List<Control> damage;
     private BoardAtmosphere.Settings atmosphere = BoardAtmosphere.DEFAULTS;
     private BoardAtmosphere.Settings lastScenario;
@@ -210,7 +209,7 @@ final class GpuBoardTuning {
     }
 
     GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera) {
-        this(skin, source, camera, Gdx.graphics != null && GpuWireframe.supported());
+        this(skin, source, camera, GpuWireframe.supported());
     }
 
     GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean supportsWireframe) {
@@ -226,17 +225,17 @@ final class GpuBoardTuning {
         cameraRows = rows;
         rows.top().defaults().pad(0, 3, 0, 3);
         dramaticDeath = checkbox(skin, Messages.getString("GpuBoard.dramaticDeath"), "camera-dramatic-death");
-        dramaticDeath.setChecked(GpuBattleView.DRAMATIC_DEATH);
-        dramaticDeath.addListener(new TextTooltip(Messages.getString("GpuBoard.dramaticDeathHelp"), skin, "menu"));
+        dramaticDeath.setChecked(UnitSlowMotion.DRAMATIC_DEATH);
+        descriptions.put(dramaticDeath, Messages.getString("GpuBoard.dramaticDeathHelp"));
         firstPerson = checkbox(skin, "Free Flight", "tuning-free-flight");
-        firstPerson.addListener(new TextTooltip("Fly freely: WASD moves, Q/E lowers/raises, Shift speeds up, "
+        descriptions.put(firstPerson, "Fly freely: WASD moves, Q/E lowers/raises, Shift speeds up, "
               + "right drag pans, middle drag looks around, Shift swaps the drags, and the wheel moves forward/back. "
-              + "Turn off to restore the tactical view.", skin, "menu"));
+              + "Turn off to restore the tactical view.");
         cameraFieldOfView = controls(skin, List.of(new Knob("Vertical FOV",BoardCamera.MIN_FIELD_OF_VIEW,
               BoardCamera.MAX_FIELD_OF_VIEW, 1, "%.0f\u00b0")), this::applyCamera, 0);
         cameraFieldOfView.getFirst().slider().setName("tuning-camera-fov");
-        cameraFieldOfView.getFirst().slider().addListener(new TextTooltip(
-              "Vertical field of view in degrees. Larger angles show more of the board. Requires Free Flight.", skin, "menu"));
+        descriptions.put(cameraFieldOfView.getFirst().slider(),
+              "Vertical field of view in degrees. Larger angles show more of the board. Requires Free Flight.");
         firstPerson.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -245,7 +244,7 @@ final class GpuBoardTuning {
         });
         // Read by the board view each frame; the HUD's wireframe utility switches the same box.
         wireframe = checkbox(skin, Messages.getString("GpuBoard.wireframe"), "camera-wireframe");
-        wireframe.addListener(new TextTooltip(Messages.getString("GpuBoard.wireframeHelp"), skin, "menu"));
+        descriptions.put(wireframe, Messages.getString("GpuBoard.wireframeHelp"));
         wireframe.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -258,22 +257,22 @@ final class GpuBoardTuning {
         section(skin, "Geometry");
         geometry = controls(skin, KNOBS, this::applyGeometry, 0);
         unitDisplayMode = choice(skin, "Unit display", "tuning-unit-display", UnitDisplayMode.values(), () -> { });
-        unitDisplayMode.addListener(new TextTooltip("All Meeples: troops use meeple figures, every other unit an extruded artwork token. "
+        descriptions.put(unitDisplayMode, "All Meeples: troops use meeple figures, every other unit an extruded artwork token. "
               + "Mek Meeples: only Meks use tokens; other units use 3D models. "
-              + "3D Models: use the existing models for all units.", skin, "menu"));
+              + "3D Models: use the existing models for all units.");
         // The Display page: the window's output, from its mode to the graphics card.
         display = rows = new Table();
         rows.top().defaults().pad(0, 3, 0, 3);
         quality = choice(skin, "Quality", "tuning-quality", BoardSwitches.Preset.values(), this::applyPreset);
-        quality.addListener(new TextTooltip("High enables more detailed lighting and materials. Medium reduces "
-              + "terrain detail and grass density. Low also hides grass blades and reduces field plants. "
-              + "Select Custom to restore your last set of adjustments.", skin, "menu"));
+        descriptions.put(quality, "High enables more detailed lighting and materials. Medium reduces "
+              + "terrain detail and grass density. Low also disables water effects, hides grass blades and "
+              + "reduces field plants. "
+              + "Select Custom to restore your last set of adjustments.");
         displayMode = choice(skin, "Display mode", "tuning-display-mode", new String[] { "Windowed", "Fullscreen" },
               this::applyDisplayMode);
         vsync = checkbox(skin, "VSync", "tuning-vsync");
         vsync.setChecked(GpuBoardWindow.DEFAULT_VSYNC);
-        vsync.addListener(new TextTooltip("Synchronize with the monitor's refresh rate.",
-              skin, "menu"));
+        descriptions.put(vsync, "Synchronize with the monitor's refresh rate.");
         vsync.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -284,18 +283,18 @@ final class GpuBoardTuning {
               this::applyRenderResolution, 0);
         Slider resolution = renderResolution.getFirst().slider();
         resolution.setName("tuning-render-resolution");
-        resolution.addListener(new TextTooltip("The 3D scene renders at this share of the window's pixels and is then "
+        descriptions.put(resolution, "The 3D scene renders at this share of the window's pixels and is then "
               + "scaled up to the window: lower is faster and softer. Overlays, labels and the HUD keep the window's "
-              + "resolution. The choice is saved for the next session.", skin, "menu"));
+              + "resolution. The choice is saved for the next session.");
         renderSize = new Label("", skin, "small");
         renderSize.setName("tuning-render-size");
         rows.add(renderSize).colspan(3).left().height(18).row();
         uiScale = controls(skin, List.of(new Knob("UI scale", 50, 100, 5, "%.0f%%")), this::applyUiScale, 0);
         Slider scale = uiScale.getFirst().slider();
         scale.setName("tuning-ui-scale");
-        scale.addListener(new TextTooltip("The size of the HUD and the board's labels, as a share of the size the "
+        descriptions.put(scale, "The size of the HUD and the board's labels, as a share of the size the "
               + "window takes from the display scale and its own size. The board's zoom follows. A drag applies when "
-              + "released; the choice is saved for the next session.", skin, "menu"));
+              + "released; the choice is saved for the next session.");
         antiAliasing = choice(skin, "Anti-aliasing", "tuning-anti-aliasing", new String[] { "Off", "SMAA" },
               this::applyAntiAliasing);
         // The saved choice (Off until one is saved). Like the graphics card it persists, and Defaults leaves it alone.
@@ -303,15 +302,15 @@ final class GpuBoardTuning {
         syncing = true;
         antiAliasing.setSelectedIndex("SMAA".equalsIgnoreCase(savedAntiAliasing) ? 1 : 0);
         syncing = false;
-        antiAliasing.addListener(new TextTooltip("SMAA smooths the jagged edges of the 3D scene after its lighting and "
+        descriptions.put(antiAliasing, "SMAA smooths the jagged edges of the 3D scene after its lighting and "
               + "atmosphere, before overlays, labels and the HUD. Off shows the scene as rendered. The choice is "
-              + "saved for the next session.", skin, "menu"));
+              + "saved for the next session.");
         normalMaps = checkbox(skin, "Normal maps", "tuning-normal-maps");
         // The saved choice (on until one is saved); like anti-aliasing, Defaults leaves it alone.
         normalMaps.setChecked(GUIPreferences.getInstance().getBoardNormalMaps());
-        normalMaps.addListener(new TextTooltip("Shades surfaces with their materials' fine relief, and gives buildings,"
+        descriptions.put(normalMaps, "Shades surfaces with their materials' fine relief, and gives buildings,"
               + " props and roads their parallax. Off is flatter and a little faster. The choice is saved for the next"
-              + " session.", skin, "menu"));
+              + " session.");
         normalMaps.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -327,9 +326,9 @@ final class GpuBoardTuning {
         depthCues = checkbox(skin, "Depth cues", "tuning-depth-cues");
         // The saved choice (off until one is saved); like anti-aliasing, Defaults leaves it alone.
         depthCues.setChecked(GUIPreferences.getInstance().getBoardDepthCues());
-        depthCues.addListener(new TextTooltip("Separates nearer terrain from farther terrain without fog: a light"
+        descriptions.put(depthCues, "Separates nearer terrain from farther terrain without fog: a light"
               + " haze over what lies behind the middle of the view, following the camera. The Tactical View keeps"
-              + " clear air. The choice is saved for the next session.", skin, "menu"));
+              + " clear air. The choice is saved for the next session.");
         depthCues.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -340,8 +339,8 @@ final class GpuBoardTuning {
         vignette = checkbox(skin, "Vignette", "tuning-vignette");
         // The saved choice (off until one is saved); like anti-aliasing, Defaults leaves it alone.
         vignette.setChecked(GUIPreferences.getInstance().getBoardVignette());
-        vignette.addListener(new TextTooltip("Darkens the corners of the view a little, as a camera lens does. Prints"
-              + " never take it. The choice is saved for the next session.", skin, "menu"));
+        descriptions.put(vignette, "Darkens the corners of the view a little, as a camera lens does. Prints"
+              + " never take it. The choice is saved for the next session.");
         vignette.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -351,8 +350,8 @@ final class GpuBoardTuning {
         });
         impactShake = checkbox(skin, "Impact shake", "tuning-impact-shake");
         impactShake.setChecked(saved.getBoardImpactShake());
-        impactShake.addListener(new TextTooltip("Briefly shake the board on impacts of "
-              + (int) ImpactShake.MIN_DAMAGE + " damage or more. Heavier hits give a stronger kick.", skin, "menu"));
+        descriptions.put(impactShake, "Briefly shake the board on impacts of "
+              + (int) ImpactShake.MIN_DAMAGE + " damage or more. Heavier hits give a stronger kick.");
         impactShake.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -363,8 +362,8 @@ final class GpuBoardTuning {
         grass = checkbox(skin, "Grass blades", "tuning-grass");
         // The saved choice (on until one is saved); like anti-aliasing, Defaults leaves it alone.
         grass.setChecked(GUIPreferences.getInstance().getBoardGrass());
-        grass.addListener(new TextTooltip("Show wind-blown grass blades on the ground. Uncheck to remove the blades; "
-              + "fields' crops stay. Low quality draws none. The choice is saved for the next session.", skin, "menu"));
+        descriptions.put(grass, "Show wind-blown grass blades on the ground. Uncheck to remove the blades; "
+              + "fields' crops stay. Low quality draws none. The choice is saved for the next session.");
         grass.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -376,19 +375,18 @@ final class GpuBoardTuning {
         String renderer = vulkan ? "Vulkan " + vulkanVersion : GpuGlsl.description();
         Label graphics = new Label("Graphics: " + renderer, skin, "small");
         graphics.setName("tuning-graphics");
-        graphics.addListener(new TextTooltip(vulkan
+        descriptions.put(graphics, vulkan
               ? "The selected device supports this Vulkan version. The renderer targets Vulkan 1.1."
               : "Detected when the board opens: the board compiles its shaders for the newest "
-                    + "shading language the graphics driver offers, from GLSL 3.30 up to 4.60.", skin, "menu"));
+                    + "shading language the graphics driver offers, from GLSL 3.30 up to 4.60.");
         rows.add(graphics).colspan(3).left().height(18).row();
-        if (!vulkan && !GpuGraphicsCard.cards().isEmpty()) {
+        if ((!vulkan || !GpuGraphicsCard.vulkanDeviceOverride()) && !GpuGraphicsCard.cards().isEmpty()) {
             graphicsCard = choice(skin, "Graphics card", "tuning-graphics-card", GpuGraphicsCard.values(),
                   this::applyGraphicsCard);
             syncing = true;
             graphicsCard.setSelected(GpuGraphicsCard.preferred());
             syncing = false;
-            graphicsCard.addListener(new TextTooltip("The card the board draws with. Windows keeps a program on the "
-                  + "card it started with, so a change applies the next time MegaMek starts.", skin, "menu"));
+            descriptions.put(graphicsCard, "Choose the graphics card MegaMek should use on its next start.");
         }
         if (vulkan || graphicsCard != null) {
             cardInUse = new Label(vulkan ? "In use: " + gpuName : "", skin, "small");
@@ -409,23 +407,21 @@ final class GpuBoardTuning {
         for (int index = 0; index < familySizes.size(); index++) {
             var slider = familySizes.get(index).slider();
             slider.setName("tuning-size-" + UnitFamilyScale.values()[index].name());
-            slider.addListener(new TextTooltip("Uniform size multiplier; 1.00 draws the authored size. "
+            descriptions.put(slider, "Uniform size multiplier; 1.00 draws the authored size. "
                   + "Infantry and battle armor start at 1.80: their canonical figures, drawn larger to read "
                   + "on the board. Stacks with Unit scale. Mek weight classes also multiply All Meks; "
-                  + "ultralight Meks use Light Meks.", skin, "menu"));
+                  + "ultralight Meks use Light Meks.");
         }
         section(skin, "Zoom-out unit scaling");
         zoomScaling = checkbox(skin, "Scale units up when zoomed out", "tuning-zoom-scaling");
-        zoomScaling.addListener(new TextTooltip("Zoomed out past the threshold, 3D units grow on every axis so they "
+        descriptions.put(zoomScaling, "Zoomed out past the threshold, 3D units grow on every axis so they "
               + "keep their size on screen, up to the maximum; picking and labels follow. Tactical View icons keep "
-              + "their size in the hex.", skin, "menu"));
+              + "their size in the hex.");
         zoomScale = controls(skin, List.of(new Knob("Threshold hex px", 16, 256, 2, "%.0f"),
               new Knob("Max zoom-out scale", 1, 4, 0.05f, "%.2f")), this::applyZoomScaling, 0);
-        zoomScale.getFirst().slider().addListener(new TextTooltip("Units grow while a hex is narrower on screen than "
-              + "this many HUD pixels (window pixels over the display scale): half that width doubles them.", skin,
-              "menu"));
-        zoomScale.get(1).slider().addListener(new TextTooltip("The largest growth; 1.00 keeps units at their size.",
-              skin, "menu"));
+        descriptions.put(zoomScale.getFirst().slider(), "Units grow while a hex is narrower on screen than "
+              + "this many HUD pixels (window pixels over the display scale): half that width doubles them.");
+        descriptions.put(zoomScale.get(1).slider(), "The largest growth; 1.00 keeps units at their size.");
         zoomScaling.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -434,16 +430,15 @@ final class GpuBoardTuning {
         });
         section(skin, "Route pulse");
         routePulse = checkbox(skin, "Pulse the planned route", "tuning-route-pulse");
-        routePulse.addListener(new TextTooltip("In the movement turn a glow runs along the plotted route from the unit "
-              + "to its destination, where the ghost surges and a ring ripples out; then it rests and runs again.",
-              skin, "menu"));
+        descriptions.put(routePulse, "In the movement turn a glow runs along the plotted route from the unit "
+              + "to its destination, where the ghost surges and a ring ripples out; then it rests and runs again.");
         pulse = controls(skin, List.of(new Knob("Pulse speed", .25f, 3, .05f, "%.2f"),
               new Knob("Pulse intensity", 0, 2, .05f, "%.2f")), this::applyPulse, 0);
-        pulse.getFirst().slider().addListener(new TextTooltip(String.format(Locale.ROOT, "How fast the glow "
+        descriptions.put(pulse.getFirst().slider(), String.format(Locale.ROOT, "How fast the glow "
               + "travels: at 1.00 it takes %.2f s a hex, %.1f s at least and %.1f s at most.",
-              GpuRoutePulse.SECONDS_PER_HEX, GpuRoutePulse.MIN_TRAVEL, GpuRoutePulse.MAX_TRAVEL), skin, "menu"));
-        pulse.get(1).slider().addListener(new TextTooltip("The brightness of the glow, its trail, the ripple and the "
-              + "ghost's surge; 0 hides them.", skin, "menu"));
+              GpuRoutePulse.SECONDS_PER_HEX, GpuRoutePulse.MIN_TRAVEL, GpuRoutePulse.MAX_TRAVEL));
+        descriptions.put(pulse.get(1).slider(), "The brightness of the glow, its trail, the ripple and the "
+              + "ghost's surge; 0 hides them.");
         routePulse.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -452,9 +447,9 @@ final class GpuBoardTuning {
         });
         section(skin, "ECM pulse");
         ecmPulse = checkbox(skin, "Pulse the open ECM field", "tuning-ecm-pulse");
-        ecmPulse.addListener(new TextTooltip("Hovering or selecting an ECM or ECCM unit sends one glow from the unit "
+        descriptions.put(ecmPulse, "Hovering or selecting an ECM or ECCM unit sends one glow from the unit "
               + "across the hexes only its field covers, flashing at the border; hovering and selecting the same "
-              + "unit share it, and the field stays open until it completes.", skin, "menu"));
+              + "unit share it, and the field stays open until it completes.");
         ecmPulseKnobs = controls(skin, List.of(new Knob("ECM pulse intensity", 0, 2, .05f, "%.2f"),
               new Knob("ECM pulse duration s", 1, 5, .05f, "%.2f")), this::applyEcmPulse, 0);
         ecmPulse.addListener(new ChangeListener() {
@@ -476,16 +471,16 @@ final class GpuBoardTuning {
         conditions.setName("tuning-planetary-conditions");
         conditions.setDisabled(source == null || vulkan);
         conditions.setProgrammaticChangeEvents(false);
-        conditions.addListener(new TextTooltip("Edit the active visual planetary conditions. Apply always restores their values "
-              + "and resets the extra atmosphere effects to their constants, even when conditions are unchanged.", skin, "menu"));
+        descriptions.put(conditions, "Edit the active visual planetary conditions. Apply always restores their values "
+              + "and resets the extra atmosphere effects to their constants, even when conditions are unchanged.");
         conditions.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
                 conditions.setChecked(false);
                 if (source == null || conditionsEditor == null) { return; }
                 conditions.setDisabled(true);
-                var application = Gdx.app;
-                source.editPlanetaryConditions(conditionsEditor, settings -> application.postRunnable(() -> {
+                var window = GpuHost.host().tasks();
+                source.editPlanetaryConditions(conditionsEditor, settings -> window.execute(() -> {
                     if (source.isClosed()) { return; }
                     conditions.setDisabled(false);
                     if (settings != null) { applyConditions(settings); }
@@ -498,7 +493,7 @@ final class GpuBoardTuning {
             TextButton button = new TextButton(preset.label, skin, "menu-control");
             button.setName("atmosphere-" + preset.name());
             button.setProgrammaticChangeEvents(false);
-            button.addListener(new TextTooltip(preset.description(), skin, "menu"));
+            descriptions.put(button, preset.description());
             button.addListener(new ChangeListener() {
                 @Override
                 public void changed(ChangeEvent event, Actor actor) {
@@ -507,7 +502,7 @@ final class GpuBoardTuning {
                 }
             });
             presets.add(button).width(94).height(22).padRight(2);
-            if (presets.getChildren().size % 3 == 0) { presets.row(); }
+            if (presets.getChildren().size() % 3 == 0) { presets.row(); }
         }
         rows.add(presets).colspan(3).left().padBottom(2).row();
         section(skin, "Lighting");
@@ -547,20 +542,18 @@ final class GpuBoardTuning {
               new Knob("Tint", -1, 1, 0.01f, "%+.2f"),
               new Knob("Saturation", 0, 2, 0.01f, "%.2f"),
               new Knob("Contrast", .5f, 1.5f, 0.01f, "%.2f")), this::applyRendering, 0);
-        colorGrading.get(0).slider().addListener(new TextTooltip(
+        descriptions.put(colorGrading.get(0).slider(),
               "Cooler blue to the left, warmer amber to the right. 0 is neutral. "
-                    + "Adjusts the whole scene, including sky and effects; HUD colors stay unchanged.", skin, "menu"));
-        colorGrading.get(1).slider().addListener(new TextTooltip(
-              "Green to the left, magenta to the right. 0 is neutral; complements white balance.", skin, "menu"));
-        colorGrading.get(2).slider().addListener(new TextTooltip(
-              "Color intensity: 0 is grayscale, 1 is unchanged, 2 boosts color. Applies after the time-of-day palette.",
-              skin, "menu"));
-        colorGrading.get(3).slider().addListener(new TextTooltip(
-              "Contrast around display mid-gray: 1 is unchanged. Higher values deepen shadows and brighten highlights.",
-              skin, "menu"));
+                    + "Adjusts the whole scene, including sky and effects; HUD colors stay unchanged.");
+        descriptions.put(colorGrading.get(1).slider(),
+              "Green to the left, magenta to the right. 0 is neutral; complements white balance.");
+        descriptions.put(colorGrading.get(2).slider(),
+              "Color intensity: 0 is grayscale, 1 is unchanged, 2 boosts color. Applies after the time-of-day palette.");
+        descriptions.put(colorGrading.get(3).slider(),
+              "Contrast around display mid-gray: 1 is unchanged. Higher values deepen shadows and brighten highlights.");
         moonlight = checkbox(skin, "Moonlight at night", "tuning-moonlight");
-        moonlight.addListener(new TextTooltip("Enable the directional moon at night. Moonless and Pitch Black disable it; "
-              + "Exposure (EV) controls their darkness. This never disables daytime sunlight.", skin, "menu"));
+        descriptions.put(moonlight, "Enable the directional moon at night. Moonless and Pitch Black disable it; "
+              + "Exposure (EV) controls their darkness. This never disables daytime sunlight.");
         moonlight.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -568,49 +561,47 @@ final class GpuBoardTuning {
             }
         });
         fixedSun = checkbox(skin, "Fixed sun/moon", "tuning-fixed-sun");
-        fixedSun.addListener(new TextTooltip("Keep the light at the same position on screen when rotating or tilting the board. "
-              + "Time of day still sets its color and strength; Moonless and Pitch Black have no moonlight.", skin, "menu"));
-        daylight.getFirst().slider().addListener(new TextTooltip(
+        descriptions.put(fixedSun, "Keep the light at the same position on screen when rotating or tilting the board. "
+              + "Time of day still sets its color and strength; Moonless and Pitch Black have no moonlight.");
+        descriptions.put(daylight.getFirst().slider(),
               "Starts at a random minute within the scenario's daylight, dawn/dusk or night window. "
-                    + "It stays fixed during combat; adjust here to override. Defaults restores the scenario's choice.", skin, "menu"));
-        daylight.get(1).slider().addListener(new TextTooltip(
+                    + "It stays fixed during combat; adjust here to override. Defaults restores the scenario's choice.");
+        descriptions.put(daylight.get(1).slider(),
               "Visual brightness offset. The Moonless preset uses -0.3 EV; Pitch Black uses -1 EV, both without moonlight. "
-                    + "Glare/Solar Flare use +0.6/+1.2 EV. Time of day also sets the base exposure.", skin, "menu"));
+                    + "Glare/Solar Flare use +0.6/+1.2 EV. Time of day also sets the base exposure.");
         section(skin, "Planet properties");
         gravity = controls(skin, List.of(new Knob("Gravity (g)", 0, 10, 0.01f, "%.2f")), this::applyAtmosphere, 0);
-        gravity.getFirst().slider().addListener(new TextTooltip(
+        descriptions.put(gravity.getFirst().slider(),
               "Visual gravity controls water waves, waterfall spray, and the height and timing of new jump animations. "
                     + "At zero gravity or in vacuum, vegetation disappears and the surface becomes lunar; "
                     + "in vacuum, water freezes and magma stays molten. At zero gravity, all liquids disappear and "
                     + "liquid depth lowers the ground level, loose stones disappear, rough ground becomes bedrock "
                     + "outcrops, air pressure becomes Vacuum and all weather effects are disabled. "
-                    + "Moves and gameplay rules stay unchanged; an airborne jump finishes its existing arc.", skin, "menu"));
+                    + "Moves and gameplay rules stay unchanged; an airborne jump finishes its existing arc.");
         pressure = choice(skin, "Air pressure", "tuning-atmosphere-pressure", Atmosphere.values(), this::applyAtmosphere);
-        pressure.addListener(new TextTooltip("Visual atmosphere pressure: controls sky scattering, clouds and permitted weather. "
+        descriptions.put(pressure, "Visual atmosphere pressure: controls sky scattering, clouds and permitted weather. "
               + "Vacuum clears atmospheric effects and makes the surface lunar, without vegetation and with frozen water; "
-              + "changing pressure never changes the game's rules.", skin, "menu"));
+              + "changing pressure never changes the game's rules.");
         temperature = controls(skin, List.of(new Knob("Temperature (C)", -200, 200, 1, "%.0f")), this::applyAtmosphere, 0);
-        temperature.getFirst().slider().addListener(new TextTooltip(
-              "Scenario temperature controls rain wetness: freezing or colder keeps the ground dry. Visual preview only.", skin, "menu"));
+        descriptions.put(temperature.getFirst().slider(),
+              "Scenario temperature controls rain wetness: freezing or colder keeps the ground dry. Visual preview only.");
         atmosphericTaint = choice(skin, "Atmospheric taint", "tuning-atmospheric-taint", AtmosphericTaint.values(), this::applyAtmosphere);
-        atmosphericTaint.addListener(new TextTooltip("Select the atmospheric palette to preview. Taint strength scales its color. "
-              + "This does not change gameplay exposure, fire or damage rules.", skin, "menu"));
+        descriptions.put(atmosphericTaint, "Select the atmospheric palette to preview. Taint strength scales its color. "
+              + "This does not change gameplay exposure, fire or damage rules.");
         section(skin, "Clouds and ground air");
         weather = controls(skin, ATMOSPHERE_KNOBS, this::applyAtmosphere, 0);
-        weather.getFirst().slider().addListener(new TextTooltip(
-              "Moving cloud shadows and a soft sky gradient. Thin air gives lighter shade; trace atmosphere and vacuum disable clouds.",
-              skin, "menu"));
+        descriptions.put(weather.getFirst().slider(),
+              "Moving cloud shadows and a soft sky gradient. Thin air gives lighter shade; trace atmosphere and vacuum disable clouds.");
         rows.add(new Label(String.format(Locale.ROOT, "Fog + haze opacity cap: %.0f%%",
               BoardAtmosphere.MAX_FOG_OPACITY * 100), skin, "small")).colspan(3).left().height(18).row();
         section(skin, "Weather effects");
         effects = controls(skin, EFFECT_KNOBS, this::applyAtmosphere, 5);
         if (vulkan) {
-            effects.get(4).slider().addListener(new TextTooltip(
-                  "Higher values make strikes brighter and more frequent. Set to 0 to stop lightning flashes.",
-                  skin, "menu"));
+            descriptions.put(effects.get(4).slider(),
+                  "Higher values make strikes brighter and more frequent. Set to 0 to stop lightning flashes.");
         }
-        effects.get(5).slider().addListener(new TextTooltip(
-              "Clouds and fog keep drifting even when wind strength is zero.", skin, "menu"));
+        descriptions.put(effects.get(5).slider(),
+              "Clouds and fog keep drifting even when wind strength is zero.");
         section(skin, "Light and fog effects");
         rendering = controls(skin, List.of(new Knob("God rays", 0, 2, 0.05f, "%.2f"),
               new Knob("Cloud shadow min", 0, 1, 0.05f, "%.2f"),
@@ -621,53 +612,50 @@ final class GpuBoardTuning {
               new Knob("Moon shadow contrast", 0, 1, 0.05f, "%.2f"),
               new Knob("Taint strength", 0, 10, 0.05f, "%.2f"),
               new Knob("Fog calm drift", 0, 2, 0.01f, "%.2f")), this::applyRendering, 0);
-        rendering.get(0).slider().addListener(new TextTooltip(
-              "Sunlight scattered through cloud openings. 0 disables shafts; haze and viewing angle affect visibility.", skin, "menu"));
-        rendering.get(1).slider().addListener(new TextTooltip(
-              "Cloud-patch opacity at sparse cover. Strength rises with cover toward the maximum; density stays at 0.25.",
-              skin, "menu"));
-        rendering.get(2).slider().addListener(new TextTooltip(
-              "Cloud-patch opacity at full cover. Cannot be lower than the minimum; ambient light remains in shadow.",
-              skin, "menu"));
-        rendering.get(3).slider().addListener(new TextTooltip(
+        descriptions.put(rendering.get(0).slider(),
+              "Sunlight scattered through cloud openings. 0 disables shafts; haze and viewing angle affect visibility.");
+        descriptions.put(rendering.get(1).slider(),
+              "Cloud-patch opacity at sparse cover. Strength rises with cover toward the maximum; density stays at 0.25.");
+        descriptions.put(rendering.get(2).slider(),
+              "Cloud-patch opacity at full cover. Cannot be lower than the minimum; ambient light remains in shadow.");
+        descriptions.put(rendering.get(3).slider(),
               "Golden glare and lens reflections when facing the sun, strongest near dawn/dusk. "
                     + "Clouds, fog and source occlusion reduce it. "
-                    + "0 disables it; this lens effect also works without an atmosphere.", skin, "menu"));
-        effects.get(0).slider().addListener(new TextTooltip(
-              "Rain also wets exposed ground above freezing in sufficiently dense air.", skin, "menu"));
-        effects.get(3).slider().addListener(new TextTooltip(String.format(Locale.ROOT,
+                    + "0 disables it; this lens effect also works without an atmosphere.");
+        descriptions.put(effects.get(0).slider(),
+              "Rain also wets exposed ground above freezing in sufficiently dense air.");
+        descriptions.put(effects.get(3).slider(), String.format(Locale.ROOT,
               "Wind-driven dust above the board, with at most %.0f%% opacity even at full strength. "
                     + "Ground layer height controls its falloff; the solid map base stays clear.",
-              GpuAtmosphere.MAX_SAND_OPACITY * 100), skin, "menu"));
-        weather.get(2).slider().addListener(new TextTooltip(
-              "Shared fog and sand falloff height above the board baseline, in terrain levels.", skin, "menu"));
-        rendering.get(4).slider().addListener(new TextTooltip(
-              "Maximum height deviation of drifting fog banks, in terrain levels. 0 gives a constant height.", skin, "menu"));
-        rendering.get(5).slider().addListener(new TextTooltip(
+              GpuAtmosphere.MAX_SAND_OPACITY * 100));
+        descriptions.put(weather.get(2).slider(),
+              "Shared fog and sand falloff height above the board baseline, in terrain levels.");
+        descriptions.put(rendering.get(4).slider(),
+              "Maximum height deviation of drifting fog banks, in terrain levels. 0 gives a constant height.");
+        descriptions.put(rendering.get(5).slider(),
               "Thins the gaps between wind-driven fog banks. 0 gives uniform density; 1 permits clear gaps. "
-                    + "The fog opacity cap still applies.", skin, "menu"));
-        rendering.get(6).slider().addListener(new TextTooltip(
+                    + "The fog opacity cap still applies.");
+        descriptions.put(rendering.get(6).slider(),
               "Strengthens Full Moon shadows while preserving the brightness of lit level ground. "
-                    + "0 restores the original softer shadows. Moonless and Pitch Black have no moonlight.", skin, "menu"));
-        rendering.get(7).slider().addListener(new TextTooltip(
+                    + "0 restores the original softer shadows. Moonless and Pitch Black have no moonlight.");
+        descriptions.put(rendering.get(7).slider(),
               "Scale the selected taint's palette across the sky, existing fog and the board itself; "
                     + "0 disables the tint. Keeps brightness and fog density unchanged. Fades at dawn and dusk, "
-                    + "weaker in thin air, and disabled in vacuum or breathable air.",
-              skin, "menu"));
-        rendering.get(8).slider().addListener(new TextTooltip(
+                    + "weaker in thin air, and disabled in vacuum or breathable air.");
+        descriptions.put(rendering.get(8).slider(),
               "Intrinsic fog speed in hex widths per second when calm. A gently changing vector blends into the wind. "
-                    + "0 disables calm drift; wind still moves the fog.", skin, "menu"));
+                    + "0 disables calm drift; wind still moves the fog.");
         rows = general;
         section(skin, "Unit damage");
         overrideDamage = checkbox(skin, "Override visible unit damage", "tuning-override-damage");
         damageLocation = choice(skin, "Damage location", "tuning-damage-location", UnitDamageDisplay.Location.values(), this::applyDamage);
-        damageLocation.addListener(new TextTooltip("Applies to matching model locations across the board. Models without locations "
-              + "always use All locations. Other locations keep their actual damage.", skin, "menu"));
+        descriptions.put(damageLocation, "Applies to matching model locations across the board. Models without locations "
+              + "always use All locations. Other locations keep their actual damage.");
         damage = controls(skin, List.of(new Knob("Display damage", 0, 1, 0.01f, "%.2f")), this::applyDamage, 0);
-        damage.getFirst().slider().addListener(new TextTooltip(
+        descriptions.put(damage.getFirst().slider(),
               "Non-Meks: linear damage. Meks: 0-0.50 removes armor; 0.50-1 damages structure. "
                     + "Infantry: proportion of troops fallen (rounded to visible figures). "
-                    + "Destroyed parts take priority. Visual preview only.", skin, "menu"));
+                    + "Destroyed parts take priority. Visual preview only.");
         overrideDamage.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -685,8 +673,8 @@ final class GpuBoardTuning {
             TextButton palette = new TextButton("Material palette...", skin, "menu-control");
             palette.setName("tuning-material-palette");
             palette.setProgrammaticChangeEvents(false);
-            palette.addListener(new TextTooltip("Every board material side by side on a tile, a cube or a sphere, as the "
-                  + "game draws it from the files on disk.", skin, "menu"));
+            descriptions.put(palette, "Every board material side by side on a tile, a cube or a sphere, as the "
+                  + "game draws it from the files on disk.");
             palette.addListener(new ChangeListener() {
                 @Override public void changed(ChangeEvent event, Actor actor) {
                     palette.setChecked(false);
@@ -699,9 +687,8 @@ final class GpuBoardTuning {
         }
         section(skin, "Hex joins");
         transitions = checkbox(skin, "Hex transitions", "tuning-transitions");
-        transitions.addListener(new TextTooltip("Steps between hexes take room on both sides of their edge: slopes up to "
-              + "two levels, deep cliffs above a talus from three. Visual only; the game's levels and hexes are unchanged.",
-              skin, "menu"));
+        descriptions.put(transitions, "Steps between hexes take room on both sides of their edge: slopes up to "
+              + "two levels, deep cliffs above a talus from three. Visual only; the game's levels and hexes are unchanged.");
         transitions.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -714,14 +701,14 @@ final class GpuBoardTuning {
         syncing = true;
         stepOutline.setSelected(BoardRelief.tuning().stepOutline());
         syncing = false;
-        stepOutline.addListener(new TextTooltip("How the slopes between levels run round a hill: along each hex's "
+        descriptions.put(stepOutline, "How the slopes between levels run round a hill: along each hex's "
               + "edges, with every hex corner rounded, or smooth, the hill's edge running as one curve along its "
-              + "row of hexes. Visual only; the game's levels and hexes are unchanged.", skin, "menu"));
+              + "row of hexes. Visual only; the game's levels and hexes are unchanged.");
         section(skin, "Water");
         cliffsIntoWater = checkbox(skin, "Cliffs directly into water", "tuning-cliffs-into-water");
-        cliffsIntoWater.addListener(new TextTooltip("Keep more flat land above waterside cliffs and let their rock face "
+        descriptions.put(cliffsIntoWater, "Keep more flat land above waterside cliffs and let their rock face "
               + "continue down to the riverbed, without a dry beach. Applies to drops of three or more levels, counting "
-              + "water depth. Turn off to restore the beach and rubble slope.", skin, "menu"));
+              + "water depth. Turn off to restore the beach and rubble slope.");
         cliffsIntoWater.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -731,9 +718,9 @@ final class GpuBoardTuning {
         section(skin, "Roads");
         containmentWalls = checkbox(skin, "Containment walls", "tuning-containment-walls");
         containmentWalls.setChecked(BoardRelief.tuning().containmentWalls());
-        containmentWalls.addListener(new TextTooltip("Where a road cuts into a natural slope, keep the slope's foot behind "
+        descriptions.put(containmentWalls, "Where a road cuts into a natural slope, keep the slope's foot behind "
               + "a low precast wall at the road's edge, so the slope above gives up less ground. Uncheck to let the whole "
-              + "slope recede from the road instead.", skin, "menu"));
+              + "slope recede from the road instead.");
         containmentWalls.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
@@ -742,19 +729,15 @@ final class GpuBoardTuning {
         });
         section(skin, "Terrain detail");
         grassHeight = controls(skin, List.of(new Knob("Grass height", 50, 200, 10, "%.0f%%")), this::applyGrassHeight, 0);
-        grassHeight.getFirst().slider().addListener(new TextTooltip("How tall grass blades stand, as a share of their "
-              + "normal height. Fields' crops keep their height.", skin, "menu"));
-        waterEffects = checkbox(skin, "Water effects", "tuning-water-effects");
-        waterEffects.addListener(new TextTooltip("Animate water: waves, currents, foam, ripples, glitter and the "
-              + "light patterns on riverbeds, with cloud reflections. Uncheck for calm water with simpler sunlight "
-              + "reflection; sky reflection remains.", skin, "menu"));
+        descriptions.put(grassHeight.getFirst().slider(), "How tall grass blades stand, as a share of their "
+              + "normal height. Fields' crops keep their height.");
         reloadAssets = new TextButton("Reload assets", skin, "menu-control");
         reloadAssets.setName("tuning-reload-assets");
         reloadAssets.setDisabled(source == null);
         reloadAssets.setProgrammaticChangeEvents(false);
-        reloadAssets.addListener(new TextTooltip("Copy changed files from a sibling mm-data/data/models directory, when available, then reload "
-              + "textures, GLB meshes, model descriptors, tilesets and shaders from disk. "
-              + "Save your edited files first. The board rebuilds with your current camera and tuning settings.", skin, "menu"));
+        descriptions.put(reloadAssets, "Copy changed files from a sibling mm-data/data/models directory, when available, then reload "
+              + "textures, GLB meshes, model descriptors, tilesets and " + (vulkan ? "built SPIR-V" : "GLSL") + " shaders from disk. "
+              + "Save your edited files first. The board rebuilds with your current camera and tuning settings.");
         assetReloadStatus = new Label("", skin, "small");
         assetReloadStatus.setName("tuning-reload-status");
         assetReloadStatus.setEllipsis(true);
@@ -767,10 +750,9 @@ final class GpuBoardTuning {
         });
         reset = new TextButton("Defaults", skin, "menu-control");
         reset.setName("tuning-defaults");
-        reset.addListener(new TextTooltip("Restore all tabs but Display: camera projection, geometry, terrain, "
+        descriptions.put(reset, "Restore all tabs but Display: camera projection, geometry, terrain, "
               + "water, family sizes, visibility, light/fog effects, the game's current planetary conditions, and "
-              + "disable damage preview. The Display settings are saved choices and stay as they are.",
-              skin, "menu"));
+              + "disable damage preview. The Display settings are saved choices and stay as they are.");
         reset.setProgrammaticChangeEvents(false);
         reset.addListener(new ChangeListener() {
             @Override
@@ -787,8 +769,8 @@ final class GpuBoardTuning {
         editShaders.setDisabled(shaderEdits == null);
         editShaders.setProgrammaticChangeEvents(false);
         if (!vulkan) {
-            editShaders.addListener(new TextTooltip("Edit GLSL with live preview on this board. "
-                  + "Invalid edits keep the last working shaders; save only when you are ready.", skin, "menu"));
+            descriptions.put(editShaders, "Edit GLSL with live preview on this board. "
+                  + "Invalid edits keep the last working shaders; save only when you are ready.");
         }
         editShaders.addListener(new ChangeListener() {
             @Override
@@ -865,22 +847,15 @@ final class GpuBoardTuning {
     private CheckBox checkbox(Skin skin, String label, String name) {
         CheckBox checkbox = new CheckBox(label, skin, "menu");
         checkbox.setName(name);
-        checkbox.getImage().setScaling(Scaling.fit);
+        checkbox.getImage().setScaling(Scaling.FIT);
         checkbox.getImageCell().size(14).padRight(5);
         rows.add(checkbox).colspan(3).left().height(20).row();
         return checkbox;
     }
 
-    private <T> SelectBox<T> choice(Skin skin, String label, String name, T[] values, Runnable apply) {
-        SelectBox<T> choice = new SelectBox<>(skin, "menu");
-        choice.setName(name);
-        choice.setItems(values);
-        choice.setMaxListCount(7);
-        choice.addListener(new ChangeListener() {
-            @Override
-            public void changed(ChangeEvent event, Actor actor) {
-                if (!syncing) { apply.run(); }
-            }
+    private <T> TuningChoice<T> choice(Skin skin, String label, String name, T[] values, Runnable apply) {
+        var choice = new TuningChoice<>(name, values, () -> {
+            if (!syncing) { apply.run(); }
         });
         rows.add(new Label(label, skin, "menu")).left().width(LABEL_WIDTH);
         rows.add(choice).colspan(2).minWidth(0).growX().height(24).row();
@@ -896,7 +871,7 @@ final class GpuBoardTuning {
             button.setUserObject(style);
             group.add(button);
             modes.add(button).width(92).height(22).padRight(2);
-            if (modes.getChildren().size % 3 == 0) { modes.row(); }
+            if (modes.getChildren().size() % 3 == 0) { modes.row(); }
         }
         rows.add(modes).colspan(3).left().padBottom(2).row();
         return group;
@@ -905,7 +880,7 @@ final class GpuBoardTuning {
     private List<Control> controls(Skin skin, List<Knob> knobs, Runnable apply, int toggleCount) {
         List<Control> result = new ArrayList<>();
         for (Knob knob : knobs) {
-            Slider slider = new Slider(knob.min(), knob.max(), knob.step(), false, skin, "menu");
+            Slider slider = new Slider(knob.min(), knob.max(), knob.step(), skin, "menu");
             slider.setName(knob.name());
             Label reading = new Label("", skin, "small");
             reading.setAlignment(Align.right);
@@ -938,7 +913,7 @@ final class GpuBoardTuning {
                 help.setName("tuning-help-" + knob.name());
                 help.setWrap(true);
                 rows.add(help).colspan(3).minWidth(0).growX().padBottom(9).row();
-                slider.addListener(new TextTooltip(knob.help(), skin, "menu"));
+                descriptions.put(slider, knob.help());
             }
         }
         return result;
@@ -1011,7 +986,7 @@ final class GpuBoardTuning {
      * anti-aliasing choices saved preferences, not board values, so a reset leaves them alone.
      */
     private void restoreDefaults() {
-        dramaticDeath.setChecked(GpuBattleView.DRAMATIC_DEATH);
+        dramaticDeath.setChecked(UnitSlowMotion.DRAMATIC_DEATH);
         camera.setReturnAfterPlayback(true);
         syncing = true;
         firstPerson.setChecked(false);
@@ -1021,7 +996,6 @@ final class GpuBoardTuning {
         unitDisplayMode.setSelected(UnitDisplayMode.DEFAULT);
         setValues(grassHeight, new float[] { 100 });
         applyGrassHeight();
-        waterEffects.setChecked(true);
         boolean fixedSunKept = fixedSun.isChecked();
         BoardGeometry.Tuning defaults = BoardGeometry.DEFAULTS;
         float[] values = { defaults.hexScale(), defaults.unitScale(), defaults.unitHeightScale(),
@@ -1118,12 +1092,12 @@ final class GpuBoardTuning {
         if (chooseEnvironment.isDisabled()) { return; }
         chooseEnvironment.setDisabled(true);
         int request = ++environmentRequest;
-        var application = Gdx.app;
+        var window = GpuHost.host().tasks();
         environmentStatus.setText("Preparing " + file.getFileName());
         CompletableFuture.supplyAsync(() -> {
             try { return GpuLightingEnvironment.load(file); }
             catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
-        }).whenComplete((image, failure) -> application.postRunnable(() -> {
+        }).whenComplete((image, failure) -> window.execute(() -> {
             if (request != environmentRequest || source != null && source.isClosed()) { return; }
             chooseEnvironment.setDisabled(false);
             if (failure == null) { setEnvironmentImage(image); }
@@ -1161,7 +1135,7 @@ final class GpuBoardTuning {
 
     /** Build the form on the EDT and resolve the owning window's card on its render thread. */
     void conditionsEditor(Supplier<LobbyNativeDialogs> dialogs) {
-        var application = Gdx.app;
+        var window = GpuHost.host().tasks();
         conditionsEditor((initial, confirmed, closed) -> {
             PlanetaryConditionsForm form = new PlanetaryConditionsForm(initial);
             LobbyConditionsView.Host host = new LobbyConditionsView.Host() {
@@ -1176,12 +1150,12 @@ final class GpuBoardTuning {
                         try {
                             work.run();
                         } finally {
-                            application.postRunnable(then);
+                            window.execute(then);
                         }
                     });
                 }
             };
-            application.postRunnable(() -> {
+            window.execute(() -> {
                 LobbyNativeDialogs cards = dialogs.get();
                 if (cards == null) {
                     closed.run();
@@ -1267,14 +1241,14 @@ final class GpuBoardTuning {
             if (!s.available(vulkan)) { continue; }
             String name = "tuning-" + s.name().toLowerCase(Locale.ROOT).replace('_', '-');
             String label = s.label(vulkan);
-            TextTooltip tip = new TextTooltip(s.help(vulkan), skin, "menu");
+            String tip = s.help(vulkan);
             if (s == BoardSwitch.RELIEF_PREPASS) {
                 reliefPrepass = choice(skin, label, name, new String[] { "Required only", "Optimize overdraw" },
                       () -> applySwitch(s));
-                reliefPrepass.addListener(tip);
+                descriptions.put(reliefPrepass, tip);
             } else if (s.toggle()) {
                 CheckBox box = checkbox(skin, label, name);
-                box.addListener(tip);
+                descriptions.put(box, tip);
                 box.addListener(new ChangeListener() {
                     @Override
                     public void changed(ChangeEvent event, Actor actor) {
@@ -1286,7 +1260,7 @@ final class GpuBoardTuning {
                 Knob knob = new Knob(label, s.min, s.max, s.step, s.step < 1 ? "%.2f" : "%.0f");
                 Control control = controls(skin, List.of(knob), () -> applySwitch(s), 0).getFirst();
                 control.slider().setName(name);
-                control.slider().addListener(tip);
+                descriptions.put(control.slider(), tip);
                 switchSliders.put(s, control);
             }
         }
@@ -1301,7 +1275,7 @@ final class GpuBoardTuning {
         }
         switchBoxes.forEach((s, box) -> box.setChecked(set.on(s)));
         for (var entry : switchSliders.entrySet()) { entry.getValue().slider().setValue(set.get(entry.getKey())); }
-        quality.setSelected(set.preset());
+        quality.setSelected(set.displayedPreset(vulkan));
         syncing = false;
         updateReadings(List.copyOf(switchSliders.values()));
     }
@@ -1323,10 +1297,9 @@ final class GpuBoardTuning {
         } else {
             activeSwitches = activeSwitches.with(changed, switchSliders.get(changed).slider().getValue());
         }
-        BoardSwitches.Preset preset = activeSwitches.preset();
-        if (preset == BoardSwitches.Preset.CUSTOM) { custom = activeSwitches; }
+        if (activeSwitches.preset() == BoardSwitches.Preset.CUSTOM) { custom = activeSwitches; }
         syncing = true;
-        quality.setSelected(preset);
+        quality.setSelected(activeSwitches.displayedPreset(vulkan));
         syncing = false;
         updateReadings(List.copyOf(switchSliders.values()));
         updateSwitchOptions();
@@ -1348,6 +1321,7 @@ final class GpuBoardTuning {
         if (vulkan) {
             boolean secondLayer = switches().on(BoardSwitch.GROUND_SECOND_LAYER);
             switchBoxes.get(BoardSwitch.GROUND_WEAR_THROUGH).setDisabled(!secondLayer);
+            switchBoxes.get(BoardSwitch.WATER_REFLECTIONS).setDisabled(!switches().on(BoardSwitch.WATER_EFFECTS));
         } else {
             switchBoxes.get(BoardSwitch.TESSELLATION).setDisabled(!GpuTessellation.available());
             reliefPrepass.setDisabled(switches().on(BoardSwitch.AMBIENT_OCCLUSION));
@@ -1374,7 +1348,7 @@ final class GpuBoardTuning {
      */
     void saveUiScale() {
         float value = value(uiScale, 0) / 100;
-        if (value != uiScaleSaved && !Gdx.input.isTouched()) {
+        if (value != uiScaleSaved && !GpuHost.host().touched()) {
             uiScaleSaved = value;
             SwingUtilities.invokeLater(() -> GUIPreferences.getInstance().setBoardUiScale(value));
         }
@@ -1406,10 +1380,6 @@ final class GpuBoardTuning {
     /** The height of grass blades, as a multiple of their normal height. */
     float grassHeight() {
         return value(grassHeight, 0) / 100;
-    }
-
-    boolean waterEffects() {
-        return waterEffects.isChecked();
     }
 
     boolean fixedSun() {
@@ -1513,9 +1483,11 @@ final class GpuBoardTuning {
     }
 
     private void updateGraphicsCard() {
-        // Drivers append their bus and instruction set: "NVIDIA GeForce RTX 4070 Laptop GPU/PCIe/SSE2".
-        String renderer = GpuGlsl.renderer().split("/")[0];
-        cardInUse.setText(renderer.isEmpty() ? "" : "In use: " + renderer);
+        if (!vulkan) {
+            // OpenGL drivers append their bus and instruction set, for example "/PCIe/SSE2".
+            String renderer = GpuGlsl.renderer().split("/")[0];
+            cardInUse.setText(renderer.isEmpty() ? "" : "In use: " + renderer);
+        }
         cardPending.setVisible(graphicsCard.getSelected() != GpuGraphicsCard.applied());
     }
 
@@ -1568,8 +1540,9 @@ final class GpuBoardTuning {
     }
 
     private void applyFamilySizes() {
+        var families = UnitFamilyScale.values();
         for (int index = 0; index < familySizes.size(); index++) {
-            UnitFamilyScale.values()[index].UNIT_SCALE = value(familySizes, index);
+            families[index].tune(value(familySizes, index));
         }
         updateReadings(familySizes);
     }
@@ -1620,6 +1593,8 @@ final class GpuBoardTuning {
                     value(effects, 4), value(effects, 5), value(effects, 6)), pressure.getSelected(),
               Math.round(value(temperature, 0)), moonlight.isChecked(), atmosphericTaint.getSelected(), value(gravity, 0)));
     }
+
+    String help(Actor control) { return descriptions.get(control); }
 
     private static void updateReadings(List<Control> controls) {
         for (Control control : controls) {

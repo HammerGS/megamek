@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,14 +16,13 @@ import java.util.Set;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.GdxNativesLoader;
-import com.badlogic.gdx.utils.JsonReader;
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.common.units.EntityMovementMode;
@@ -33,23 +33,38 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /** Exercises socket selection, node ownership and damage together without allocating GPU buffers. */
 class UnitEquipmentAssemblyTest {
+    private static JsonNode recipe(String json) {
+        return assertDoesNotThrow(() -> UnitModelDescriptor.RECIPES.readTree(json));
+    }
+
     @BeforeAll
     static void loadMathNatives() { GdxNativesLoader.load(); }
 
     @Test
     void weaponsSharingAHardPointKeepTheStandardGapUnlessTheChassisSetsItsOwn() {
-        assertEquals(.4f, UnitEquipmentAssembly.stackGap(new JsonReader().parse("{}")), 1e-6);
-        assertEquals(-.2f, UnitEquipmentAssembly.stackGap(new JsonReader().parse("{\"stackGap\":-0.2}")), 1e-6);
+        assertEquals(.4f, UnitEquipmentAssembly.stackGap(recipe("{}")), 1e-6);
+        assertEquals(-.2f, UnitEquipmentAssembly.stackGap(recipe("{\"stackGap\":-0.2}")), 1e-6);
+    }
+
+    @Test
+    void customAssembliesKeepDecimalShorthandAndNullDefaults() {
+        var placement = recipe("""
+              {"rowWidth":+3.,"stackGap":-.25}
+              """);
+        assertEquals(3f, UnitEquipmentAssembly.rowWidth(placement, 5f));
+        assertEquals(-.25f, UnitEquipmentAssembly.stackGap(placement));
+        assertEquals(.4f, UnitEquipmentAssembly.stackGap(recipe("{\"stackGap\":null}")));
+        assertEquals(2f, UnitEquipmentAssembly.rowWidth(recipe("{\"rowWidth\":\"2\"}"), 5f));
     }
 
     @Test
     void armVentSpotsAreNeverTheAuthorsDefaultVents() {
         // A variant with no slotted heat sinks keeps the author's torso vents; the arm's spot is not one of them.
-        JsonValue vents = new JsonReader().parse("""
+        JsonNode vents = recipe("""
               [{"node": "LA#vent-rear-0", "location": "LA", "side": "rear", "authored": true},
                {"node": "LT#vent-rear-1", "location": "LT", "side": "rear", "authored": true},
                {"node": "RT#vent-rear-2", "location": "RT", "side": "rear", "authored": true}]""");
-        JsonValue descriptor = new JsonReader().parse("{}");
+        JsonNode descriptor = recipe("{}");
         assertEquals(List.of("LT", "RT"), UnitEquipmentAssembly.ventLocations(descriptor, vents, "rear", Map.of()));
         // With sinks slotted, the torso holding them takes the face's vents; the arm spot plays no part.
         assertEquals(List.of("LT", "LT"),
@@ -58,8 +73,8 @@ class UnitEquipmentAssemblyTest {
 
     @Test
     void rowsRunTheFaceWidthUnlessTheChassisSetsARowWidth() {
-        assertEquals(5f, UnitEquipmentAssembly.rowWidth(new JsonReader().parse("{}"), 5f), 1e-6);
-        assertEquals(3.4f, UnitEquipmentAssembly.rowWidth(new JsonReader().parse("{\"rowWidth\":3.4}"), 5f), 1e-6);
+        assertEquals(5f, UnitEquipmentAssembly.rowWidth(recipe("{}"), 5f), 1e-6);
+        assertEquals(3.4f, UnitEquipmentAssembly.rowWidth(recipe("{\"rowWidth\":3.4}"), 5f), 1e-6);
     }
 
     @ParameterizedTest
@@ -82,13 +97,13 @@ class UnitEquipmentAssemblyTest {
             assertEquals(1, binding.emitters().size());
             assertTrue(binding.emitters().getFirst().node().startsWith(arm + "-equipment-7-"));
 
-            var damaged = new ModelInstance(model.instance.model);
-            model.showEquipment(damaged, new UnitModelState.Appearance(Set.of(7), false, null));
+            var damaged = new GpuUnitInstance(model.instance.model);
+            model.showEquipment(damaged.pose(), new UnitModelState.Appearance(Set.of(7), false, null));
             assertTrue(damaged.getNode(binding.emitters().getFirst().node()).parts.first().material.id
                   .endsWith(UnitDamageDisplay.WRECKED_SUFFIX), "A critical hit still finds the gun by its original index");
             assertFalse(damaged.getNode(torsoBinding.emitters().getFirst().node()).parts.first().material.id
                   .endsWith(UnitDamageDisplay.WRECKED_SUFFIX));
-            UnitDamageDisplay.show(damaged, new BoardScene.LocationDamage(Set.of(arm), Set.of()));
+            UnitDamageDisplay.show(damaged.pose(), new BoardScene.LocationDamage(Set.of(arm), Set.of()));
             assertFalse(damaged.getNode(binding.emitters().getFirst().node()).parts.first().enabled,
                   "A blown-off arm cannot leave its split gun floating behind");
             assertTrue(damaged.getNode(torsoBinding.emitters().getFirst().node()).parts.first().enabled);
@@ -153,7 +168,7 @@ class UnitEquipmentAssemblyTest {
     private static GpuUnitModel assembleHeld(UnitModelState.MekAnatomy anatomy,
           List<UnitModelEquipment.Mount> equipment) {
         var library = mock(GpuUnitModels.class);
-        when(library.descriptor("equipment.json")).thenReturn(new JsonReader().parse("""
+        when(library.descriptor("equipment.json")).thenReturn(recipe("""
               {"schema":2,"equipment":{"Gun":{"model":"gun.json","profiles":{"held":"gun.json"}},
                "Box":{"model":"box.json"}},"fallbacks":{"weapon":"gun.json"}}
               """));
@@ -170,7 +185,7 @@ class UnitEquipmentAssemblyTest {
                     List.of(0f, 0f, 0f, 1f), List.of(8f, 20f, 8f), .5f, 1f, List.of("weapon")),
               new UnitModelDescriptor.Hardpoint("RA@hand:missile-0", "RA", "front", "RA", List.of(0f, 0f, 0f),
                     List.of(0f, 0f, 0f, 1f), List.of(8f, 20f, 8f), .5f, 1f, List.of("weapon")));
-        var recipe = new JsonReader().parse("""
+        var recipe = recipe("""
               {"equipment":"equipment.json","mounts":[
                {"hardpoint":"RA-hand","form":"hand","profile":"held"},
                {"hardpoint":"RA@hand:missile-0","family":"missile","form":"hand"}]}
@@ -192,6 +207,7 @@ class UnitEquipmentAssemblyTest {
         Node root = node("barrel");
         MeshPart mesh = new MeshPart();
         mesh.mesh = mock(Mesh.class);
+        mesh.size = 3;
         root.parts.add(new NodePart(mesh, new Material("paint")));
         shape.nodes.add(root);
         var emitter = new UnitModelDescriptor.Emitter("muzzle", "barrel", List.of(0f, 2f, 0f), List.of(0f, 1f, 0f),
@@ -217,7 +233,7 @@ class UnitEquipmentAssemblyTest {
     private static GpuUnitModel assemble(UnitModelState.MekAnatomy anatomy, List<UnitModelEquipment.Mount> equipment,
           int gunTriangles) {
         var library = mock(GpuUnitModels.class);
-        when(library.descriptor("equipment.json")).thenReturn(new JsonReader().parse("""
+        when(library.descriptor("equipment.json")).thenReturn(recipe("""
               {"schema":2,"equipment":{"Gun":{"model":"gun.json"}},"fallbacks":{"weapon":"gun.json"}}
               """));
         var bounds = new UnitModelDescriptor.Bounds(List.of(-1f, 0f, -1f), List.of(1f, 2f, 1f));
@@ -225,6 +241,7 @@ class UnitEquipmentAssemblyTest {
         Node barrel = node("barrel");
         MeshPart mesh = new MeshPart();
         mesh.mesh = mock(Mesh.class);
+        mesh.size = 3 * gunTriangles;
         barrel.parts.add(new NodePart(mesh, new Material("paint")));
         gun.nodes.add(barrel);
         var emitter = new UnitModelDescriptor.Emitter("muzzle", "barrel", List.of(0f, 2f, 0f), List.of(0f, 1f, 0f),
@@ -236,7 +253,8 @@ class UnitEquipmentAssemblyTest {
 
         Model assembled = new Model();
         List<UnitModelDescriptor.Hardpoint> points = new ArrayList<>();
-        var recipe = new JsonReader().parse("{\"equipment\":\"equipment.json\",\"mounts\":[]}");
+        var recipe = JsonNodeFactory.instance.objectNode().put("equipment", "equipment.json");
+        var mounts = recipe.putArray("mounts");
         for (String location : List.of("CT", "LT", "RT", "LA", "RA")) {
             Node part = node(location);
             assembled.nodes.add(part);
@@ -245,8 +263,7 @@ class UnitEquipmentAssemblyTest {
                 if (!form.isEmpty()) { part.addChild(node(id)); }
                 points.add(new UnitModelDescriptor.Hardpoint(id, location, "front", id,
                       List.of(0f, 0f, 0f), List.of(0f, 0f, 0f, 1f), List.of(20f, 20f, 20f), .5f, 1f, List.of("weapon")));
-                JsonValue preference = new JsonReader().parse("{\"hardpoint\":\"" + id + "\",\"form\":\"" + form + "\"}");
-                recipe.get("mounts").addChild(preference);
+                mounts.addObject().put("hardpoint", id).put("form", form);
             }
         }
         assembled.calculateTransforms();

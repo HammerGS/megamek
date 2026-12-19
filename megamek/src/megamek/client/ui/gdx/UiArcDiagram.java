@@ -3,16 +3,15 @@ package megamek.client.ui.gdx;
 
 import java.util.function.DoubleFunction;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.WidgetGroup;
 
 /**
  * A ring of arcs around a centre picture in the Token v0 look (docs/design-system/tokens.md, Charts), such as a unit's
@@ -256,19 +255,11 @@ public final class UiArcDiagram extends WidgetGroup {
     @Override
     public void act(float delta) {
         super.act(delta);
-        boolean moving = false;
         if (revealing) {
             revealed += delta;
             revealing = revealed < UiReveal.delay(names.length - 1, step) + duration;
-            moving = true;
         }
-        if (glided < duration) {
-            glided += delta;
-            moving = true;
-        }
-        if (moving && Gdx.graphics != null) {
-            Gdx.graphics.requestRendering();
-        }
+        if (glided < duration) { glided += delta; }
     }
 
     @Override

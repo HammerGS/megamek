@@ -118,6 +118,27 @@ class UnitDefensePlaybackTest {
         assertNull(motion.waterImpact(water));
     }
 
+    @Test
+    void waterContactClockIsContinuousThroughFormationSettleAndExpiresWithTheRing() {
+        var start = unit(1, 1, -1, ProneCause.NONE);
+        var end = unit(1, 1, -1, ProneCause.FORCED);
+        var water = scene(end);
+        var motion = new UnitMotion(start.location());
+        motion.append(List.of(start.location(), end.location()), EntityMovementType.MOVE_NONE, 0, false, 0, 2);
+        assertNull(motion.waterImpact(water, 2));
+        motion.advance(motion.remainingSeconds() - .01, 1);
+        var before = motion.waterImpact(water, 2);
+        assertNotNull(before);
+        motion.advance(.02, 1);
+        var after = motion.waterImpact(water, 2);
+        assertEquals(before.age() + .02, after.age(), .0001);
+        assertEquals(before.position(), after.position());
+        motion.advance(0, 1);
+        assertEquals(after, motion.waterImpact(water, 2));
+        motion.advance(2, 1);
+        assertNull(motion.waterImpact(water, 2));
+    }
+
     static BoardScene.Combat combat(BoardScene.Unit source, BoardScene.Unit target, ResolvedAttack.Shot shot) {
         var raw = UnitPlaybackFixture.attack(source, target, ResolvedAttack.Kind.SHOT, true).result();
         var result = new ResolvedAttack(raw.id(), raw.kind(), raw.attacker(), raw.target(), raw.targetType(), 0,

@@ -1,140 +1,188 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 
-import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.PixmapIO;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
-import com.badlogic.gdx.utils.ScreenUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TestBatch;
+import megamek.client.ui.widgets.TestWindow;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Vector2;
 
 /**
- * The toolkit's test harness, and the helpers every native view's smoke test shares. {@link #run} opens a hidden
- * 1920 x 1080 window with a UiTheme from data/fonts, a UiKit and a Stage of one unit per back-buffer pixel, as the
- * prototype's CSS pixels. The helpers check GL texture ownership and missing message keys, and write captures and
- * crops beside the hud-v3 mock. All calls run on the GL thread.
+ * The toolkit's test harness, and the helpers every native view's test shares. {@link #run} gives its body a window
+ * without a renderer, 1920 x 1080 at one stage unit a pixel as the prototype's CSS pixels, with a UiTheme from
+ * data/fonts, a UiKit and a Stage. Nothing is drawn: a frame acts the stage and walks its widgets, so layout, input
+ * and commands run as in a real window. A run fails when a texture page made in it outlives it.
  */
 public final class UiTestStage {
-    /** Where the captures go. */
-    public static final File OUTPUT = new File(System.getProperty("megamek.gpu.screenshots",
-          "build/gpu-board-review"));
-    /** The hud-v3 screenshots, by default from the sibling checkout; comparisons are skipped without them. */
-    public static final File MOCK = new File(System.getProperty("megamek.gpu.hudMock",
-          "../../megamek_temp/docs/design/claude-ui-concepts/hud-v3"));
     /** MegaMek's fonts directory, as the tests run in the game's directory. */
     public static final File FONTS = new File("data", "fonts");
-    private static final int MARGIN = 8;
 
-    /** The test body; it runs on the GL thread with the harness it receives. */
+    /** The test body, with the harness it receives. */
     public interface Body {
         void run(UiTestStage ui) throws Exception;
     }
 
-    /** Work that runs on the GL thread of a test window. */
-    public interface Check {
-        void run() throws Exception;
-    }
-
+    /** The window: its held keys, pointer, clipboard and size are the test's to set. */
+    public final TestWindow host;
     public final UiTheme theme = new UiTheme(FONTS);
     public final UiKit kit = new UiKit(theme.skin);
-    public final Stage stage = new Stage(new ScreenViewport());
+    public final Stage stage;
     /** The window's area: a group of the stage's size, in which {@link #place} lays out actors from the top left. */
     public final Group window = new Group();
 
-    private UiTestStage() {
-        // Units per logical pixel = back-buffer pixels per logical pixel, so one unit is one back-buffer pixel.
-        float density = Gdx.graphics.getBackBufferWidth() / (float) Gdx.graphics.getWidth();
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(density);
-        stage.getViewport().update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+    private UiTestStage(TestWindow host) {
+        this.host = host;
+        stage = stage(host);
         window.setTransform(false);
         window.setSize(stage.getWidth(), stage.getHeight());
         stage.addActor(window);
     }
 
-    /** Opens the hidden window, runs {@code body} on its GL thread and disposes the stage, then the theme. */
+    /** Runs {@code body} with a stage in a window without a renderer, then disposes the stage and the theme. */
     public static void run(Body body) {
-        // As the battle window's configuration: no macOS JVM relaunch, no audio.
-        Lwjgl3ApplicationConfiguration.useGlfwAsync();
-        Lwjgl3ApplicationConfiguration configuration = new Lwjgl3ApplicationConfiguration();
-        configuration.setTitle(UiTestStage.class.getSimpleName());
-        configuration.setWindowedMode(1920, 1080);
-        configuration.setInitialVisible(false);
-        configuration.disableAudio(true);
-        onGl(configuration, () -> {
-            UiTestStage ui = new UiTestStage();
+        try (Headless headless = new Headless()) {
+            UiTestStage ui = new UiTestStage(headless.window);
             try {
                 body.run(ui);
             } finally {
                 ui.stage.dispose();
                 ui.theme.dispose();
             }
-        });
-    }
-
-    /**
-     * Opens a window with {@code configuration}, runs {@code check} on its GL thread, closes the window and rethrows
-     * a failure. The run fails when a GL texture made during the check outlives it or GL reports an error.
-     */
-    public static void onGl(Lwjgl3ApplicationConfiguration configuration, Check check) {
-        AtomicReference<Throwable> failure = new AtomicReference<>();
-        new Lwjgl3Application(new ApplicationAdapter() {
-            @Override
-            public void create() {
-                try {
-                    System.out.println("GL renderer " + Gdx.gl.glGetString(GL20.GL_RENDERER));
-                    Set<Integer> before = liveTextures();
-                    check.run();
-                    Set<Integer> leaked = liveTextures();
-                    leaked.removeAll(before);
-                    assertTrue(leaked.isEmpty(), "GL textures left after disposal: " + leaked);
-                    assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
-                } catch (Throwable error) {
-                    failure.set(error);
-                } finally {
-                    Gdx.app.exit();
-                }
-            }
-        }, configuration);
-        if (failure.get() != null) {
-            throw new AssertionError("HUD harness failed", failure.get());
+        } catch (RuntimeException | Error failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new AssertionError(failure);
         }
     }
 
     /**
-     * GL texture names alive now. A name is a texture from its first bind until it is deleted; the scan reaches well
-     * past the next free name, so textures made and kept under reused names are found as well.
+     * A 1920 x 1080 window without a renderer: its texture pages have no GPU copy. Closing it fails when one of them
+     * was not disposed. {@link #run} opens one; a test that sets up before each method holds its own.
      */
-    public static Set<Integer> liveTextures() {
-        int next = Gdx.gl.glGenTexture();
-        Gdx.gl.glDeleteTexture(next);
-        Set<Integer> live = new HashSet<>();
-        for (int name = 1; name < next + (1 << 16); name++) {
-            if (Gdx.gl.glIsTexture(name)) {
-                live.add(name);
-            }
+    public static final class Headless implements AutoCloseable {
+        public final TestWindow window = new TestWindow(1920, 1080);
+        private final Set<Texture> pages = Collections.synchronizedSet(
+              Collections.newSetFromMap(new IdentityHashMap<>()));
+
+        public Headless() {
+            UiPixels.maker((width, height, format, pixels, filter, levels, anisotropy, kept) -> {
+                UiPixels.Page page = new UiPixels.Page() {
+                    @Override public int getWidth() { return width; }
+                    @Override public int getHeight() { return height; }
+                    @Override public Filter getFilter() { return filter; }
+                    @Override public void changed(int top, int rows) { }
+                    @Override public void dispose() { pages.remove(this); }
+                };
+                pages.add(page);
+                return page;
+            });
         }
-        return live;
+
+        @Override
+        public void close() {
+            UiPixels.maker(null);
+            assertTrue(pages.isEmpty(), pages.size() + " texture pages left after disposal");
+        }
+    }
+
+    /** A stage that covers {@code window} and draws nothing. */
+    public static Stage stage(TestWindow window) {
+        return new Stage(new TestBatch(window), window);
+    }
+
+    /**
+     * One frame: the window runs its queued work, the stage acts and walks its widgets as it would to draw them.
+     * Fails when a label then shows a missing message key.
+     */
+    public void draw() {
+        host.frame();
+        stage.act(0);
+        stage.draw();
+        assertTexts(stage.getRoot());
+    }
+
+    /**
+     * Scrolls {@code actor} into view where a panel holds it, as a player does to reach a control below the fold, then
+     * moves the pointer to its middle, clicks the left button there and draws a frame.
+     */
+    public void click(Actor actor) {
+        assertNotNull(actor, "The control is in the view");
+        if (scrollIntoView(actor)) {
+            draw();
+        }
+        click(stage, actor, Buttons.LEFT);
+        draw();
+    }
+
+    /** Types {@code text} into what has the keyboard and draws a frame. */
+    public void type(String text) {
+        for (char typed : text.toCharArray()) {
+            stage.keyTyped(typed);
+        }
+        draw();
+    }
+
+    /** Presses and releases a {@link megamek.client.ui.widgets.Keys} key and draws a frame. */
+    public void key(int key) {
+        stage.keyDown(key);
+        stage.keyUp(key);
+        draw();
+    }
+
+    /** Moves the pointer to the middle of {@code actor} and draws a frame, which fires its enter and exit. */
+    public void move(Actor actor) {
+        move(stage, actor);
+        draw();
+    }
+
+    /**
+     * Moves the pointer to the middle of {@code actor}, then presses and releases {@code button} there; the window
+     * reports the button as held meanwhile.
+     */
+    public static void click(Stage stage, Actor actor, int button) {
+        Vector2 point = move(stage, actor);
+        TestWindow window = stage.host() instanceof TestWindow test ? test : null;
+        if (window != null) { window.buttons.add(button); }
+        stage.touchDown((int) point.x, (int) point.y, 0, button);
+        if (window != null) { window.buttons.remove(button); }
+        stage.touchUp((int) point.x, (int) point.y, 0, button);
+    }
+
+    /**
+     * Moves the pointer to the middle of {@code actor}; the stage fires enter and exit when it next acts.
+     *
+     * @return where that is, in the pixels of the window's pointer events, y down
+     */
+    public static Vector2 move(Stage stage, Actor actor) {
+        assertNotNull(actor, "The control is in the view");
+        Vector2 point = stage.stageToScreenCoordinates(
+              actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
+        point.set(Math.round(point.x), Math.round(point.y));
+        if (stage.host() instanceof TestWindow window) {
+            window.pointerX = (int) point.x;
+            window.pointerY = (int) point.y;
+        }
+        stage.mouseMoved((int) point.x, (int) point.y);
+        return point;
     }
 
     /**
@@ -161,31 +209,6 @@ public final class UiTestStage {
         return false;
     }
 
-    /** Clears to a mid-tone olive, roughly the grass behind the prototype's panels, and draws one frame. */
-    public void draw() {
-        ScreenUtils.clear(.42f, .5f, .3f, 1, true);
-        stage.getViewport().apply(true);
-        stage.act(0);
-        stage.draw();
-    }
-
-    /**
-     * Writes the window to {name}.png after checking that no label shows a missing message key; the caller disposes
-     * the returned image.
-     */
-    public Pixmap capture(String name) {
-        assertTexts(stage.getRoot());
-        return capture(name, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
-    }
-
-    /** Writes the back buffer's lower left {@code width} x {@code height} pixels to {name}.png. */
-    public static Pixmap capture(String name, int width, int height) {
-        assertTrue(OUTPUT.isDirectory() || OUTPUT.mkdirs());
-        Pixmap image = Pixmap.createFromFrameBuffer(0, 0, width, height);
-        PixmapIO.writePNG(new FileHandle(new File(OUTPUT, name + ".png")), image, -1, true);
-        return image;
-    }
-
     /** Messages renders a missing key as "!key!". */
     public static void assertTexts(Actor actor) {
         if (actor instanceof Label label) {
@@ -196,38 +219,54 @@ public final class UiTestStage {
         }
     }
 
-    /**
-     * Writes {name}-vs-mock.png: the actor's area of {@code captured} beside the area of the same size whose top-left
-     * corner is ({@code x}, {@code y}) in the named mock screenshot, each with a margin of 8 pixels.
-     */
-    public static void compare(String name, Pixmap captured, Actor actor, String mock, int x, int y) {
-        File file = new File(MOCK, mock);
-        if (!file.isFile()) {
-            System.out.println("No mock screenshot at " + file.getAbsolutePath() + "; " + name + "-vs-mock skipped");
-            return;
-        }
-        Rectangle area = bounds(actor);
-        int left = Math.round(area.x) - MARGIN;
-        int bottom = Math.round(area.y) - MARGIN;
-        int cropWidth = Math.round(area.width) + 2 * MARGIN;
-        int cropHeight = Math.round(area.height) + 2 * MARGIN;
-        Pixmap reference = new Pixmap(new FileHandle(file));
-        Pixmap result = new Pixmap(2 * cropWidth + MARGIN, cropHeight, Pixmap.Format.RGBA8888);
-        try {
-            result.setBlending(Pixmap.Blending.None);
-            result.setColor(0, 0, 0, 1);
-            result.fill();
-            // The back buffer's rows run bottom up; the result's run top down.
-            for (int row = 0; row < cropHeight; row++) {
-                result.drawPixmap(captured, left, bottom + cropHeight - 1 - row, cropWidth, 1, 0, row, cropWidth, 1);
+    /** Whether the actor is on a stage and shown: it and every group above it are visible. */
+    public static boolean shown(Actor actor) {
+        for (Actor each = actor; each != null; each = each.getParent()) {
+            if (!each.isVisible()) {
+                return false;
             }
-            result.drawPixmap(reference, x - MARGIN, y - MARGIN, cropWidth, cropHeight, cropWidth + MARGIN, 0,
-                  cropWidth, cropHeight);
-            PixmapIO.writePNG(new FileHandle(new File(OUTPUT, name + "-vs-mock.png")), result);
-        } finally {
-            result.dispose();
-            reference.dispose();
         }
+        return actor != null && actor.getStage() != null;
+    }
+
+    /** The texts of the visible, non-empty labels at or below {@code actor}, depth first; none for null. */
+    public static List<String> texts(Actor actor) {
+        List<String> texts = new ArrayList<>();
+        if (actor != null && actor.isVisible()) {
+            if (actor instanceof Label label && label.getText().length() > 0) {
+                texts.add(label.getText().toString());
+            }
+            if (actor instanceof Group group) {
+                group.getChildren().forEach(child -> texts.addAll(texts(child)));
+            }
+        }
+        return texts;
+    }
+
+    /**
+     * Scrolls the scrolling panels that hold {@code actor} until it is in view, as a player scrolls to a control below
+     * the fold; true when one of them moved. A scroll pane places its widget when it is drawn next.
+     */
+    public static boolean scrollIntoView(Actor actor) {
+        boolean moved = false;
+        for (Actor parent = actor.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof ScrollPane scroll) {
+                scroll.validate();
+                float x = scroll.getScrollX(), y = scroll.getScrollY();
+                Vector2 position = actor.localToAscendantCoordinates(scroll.getActor(), new Vector2());
+                scroll.scrollTo(position.x, position.y, actor.getWidth(), actor.getHeight(), false, true);
+                scroll.updateVisualScroll();
+                moved |= x != scroll.getScrollX() || y != scroll.getScrollY();
+            }
+        }
+        return moved;
+    }
+
+    /** Whether one actor's bounds lie within another's. */
+    public static boolean contains(Actor outer, Actor inner) {
+        Rectangle around = bounds(outer), box = bounds(inner);
+        return box.x >= around.x && box.y >= around.y && box.x + box.width <= around.x + around.width
+              && box.y + box.height <= around.y + around.height;
     }
 
     /** The actor's bounds in stage units, y up; the window's lower left corner is the stage's. */

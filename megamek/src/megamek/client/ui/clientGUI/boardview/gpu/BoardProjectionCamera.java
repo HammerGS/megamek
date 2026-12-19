@@ -1,16 +1,14 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.math.Matrix4;
 
 /** One render-owned camera retaining the same pose when its projection changes. */
 final class BoardProjectionCamera extends Camera {
-    public float zoom = 1;
-    boolean perspective;
     /** How far the orbit pivot lies ahead along the view; BoardCamera sets it as it places the camera. */
     float pivotDepth;
-    float fieldOfView = BoardCamera.DEFAULT_FIELD_OF_VIEW;
+
+    BoardProjectionCamera() { fieldOfView = BoardCamera.DEFAULT_FIELD_OF_VIEW; }
 
     /**
      * The perspective camera's distance from its orbit pivot: where its field of view spans as many world units per
@@ -22,12 +20,7 @@ final class BoardProjectionCamera extends Camera {
     }
 
     @Override
-    public void update() {
-        update(true);
-    }
-
-    @Override
-    public void update(boolean updateFrustum) {
+    void update(boolean updateFrustum) {
         update(updateFrustum, 0, 0);
     }
 
@@ -52,7 +45,14 @@ final class BoardProjectionCamera extends Camera {
         if (updateFrustum) {
             invProjectionView.set(combined);
             Matrix4.inv(invProjectionView.val);
-            frustum.update(invProjectionView);
+            updateFrustum();
         }
+    }
+
+    /** Editor previews and side views need both the pick inverse and frustum after positioning their camera. */
+    static void updateForPicking(Camera camera) {
+        camera.update(false);
+        camera.invProjectionView.set(camera.combined).inv();
+        camera.updateFrustum();
     }
 }

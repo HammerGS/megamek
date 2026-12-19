@@ -7,11 +7,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.WidgetGroup;
+
 
 /**
  * Equal cards in a fixed number of columns that fill the grid's width, scrolling vertically inside a

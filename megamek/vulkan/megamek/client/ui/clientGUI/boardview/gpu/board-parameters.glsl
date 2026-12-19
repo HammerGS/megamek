@@ -41,7 +41,7 @@ layout(std140, binding=5) uniform Board {
     float u_reflectionRange; // World units, zero under tactical masks.
     float u_transportMix; // Interpolation between the two fixed-time slices. Negative for still basins.
     float u_wavePixels; // Projected hex width at unit clip W, zero for tactical and weightless views.
-    float u_shoreTime; // Gravity-adjusted terrain clock. Diagnostic captures can freeze it independently.
+    float u_waterEffects;
     float u_bladePixels; // Hex pixels at unit clip W, zero when the ground carries the full sward.
     float u_daylight;
     vec4 u_aoDepth; // Far, near - far, pivot and reversed perspective scale.
@@ -49,9 +49,11 @@ layout(std140, binding=5) uniform Board {
     float u_reflectionTop; // Highest opaque surface that can intersect a rising reflection ray.
     float u_searchlightCount;
     float u_gridShade;
+    int u_lightFrame; // Offset to the visibility bits and moving light bins, zero if both are absent.
     mat4 u_reflectionView; // Extended opaque projection for off-screen water reflections.
     vec4 u_searchlights[3 * MAX_SEARCHLIGHTS];
     vec4 u_lightning; // Low end of the return stroke, exposed power.
+    float u_environmentGain; // A negative gain uses the analytic sky. The next vec4 starts on a std140 boundary.
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;

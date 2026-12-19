@@ -1,6 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef SOIL_PASS
-float bedDepth = 0.0, caustic = 0.0, terrainCavity = 1.0;
+float bedDepth = 0.0, caustic = 0.0, waterBounce = 0.0, terrainCavity = 1.0;
 #endif
 #ifdef CRUST_PASS
 float volcanic = 0.0;
@@ -32,6 +32,7 @@ vec3 sunlightAt(vec3 position) {
 }
 
 float contactVisibility = 1.0;
+vec3 groundReflectance = GROUND_ALBEDO;
 float skyOcclusion = 1.0;
 
 #if defined(VK_BOARD) && !defined(CRYSTAL_PASS) && (defined(ROAD_PASS) || defined(THIN_LIGHTING))
@@ -84,14 +85,14 @@ vec3 directLight(vec3 sunlight, float incidence) {
 }
 
 vec3 groundBounce(vec3 sunlight, vec3 light) {
-    return GROUND_ALBEDO * (u_illumination[1].rgb + sunlight * max(light.z, 0.0));
+    return groundReflectance * (u_illumination[1].rgb + sunlight * max(light.z, 0.0));
 }
 
 // When relief blocks the sky, substitute a shaded wall reflecting ambient light. Ground bounce below
 // the horizon is unchanged. Evaluate the diffuse and reflected directions separately on glossy surfaces.
 vec3 shelteredSky(vec3 position, vec3 direction, vec3 ground, vec3 open) {
     float visible = skyVisibility(position, direction);
-    vec3 hidden = mix(ground, GROUND_ALBEDO * u_illumination[1].rgb, .5 + .5 * direction.z);
+    vec3 hidden = mix(ground, groundReflectance * u_illumination[1].rgb, .5 + .5 * direction.z);
     return mix(min(open, hidden), open, visible);
 }
 
@@ -164,7 +165,7 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     // Match the analytic sky on dry terrain. Water films and metal still reflect the view-dependent sky.
     vec3 radiance = openSky;
 #if defined(SOIL_PASS) || defined(COVER_PASS)
-    if (u_directionalSky > .5 || film > .01 || metal > .01)
+    if (u_directionalSky > .5 || u_environmentGain >= 0.0 || film > .01 || metal > .01)
 #endif
     {
         vec3 reflected = reflect(-V, N);
@@ -242,7 +243,7 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
         indirect += vec3(.47, .68, 1.0) * reflected * (pulse / (.5 + d2));
     }
 #ifdef LOCAL_LIGHTS
-    if (u_lightGrid.w > 0.0) {
+    if (localLights()) {
         vec3 glint;
         vec3 local = lavaIrradiance(world, N, V, rough, f0, glint);
         indirect += local * diffuse * (1.0 - specular) + glint * compensation;
@@ -261,10 +262,11 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     if (bedDepth > 0.0) {
         // A bank shadows direct light on the bed. Scattered daylight comes from the water column,
         // so applying the same shadow to it would outline the bed triangles through the water.
-        float focus = 1.0 + caustic;
-        vec3 scattered = sky * occlusion + sunlight * max(L.z, 0.0) * focus;
-        return submergedLight(indirect + sun * focus * (matte + sheen), base, scattered, bedDepth);
+        vec3 scattered = sky * occlusion + (sunlight + sun * caustic) * max(L.z, 0.0);
+        return submergedLight(indirect + sun * (1.0 + caustic) * (matte + sheen), base, scattered, bedDepth);
     }
+    indirect += sunlight * diffuse * vec3(.73, .95, 1.0) * (waterBounce * occlusion);
+    sun *= 1.0 + caustic;
 #endif
     return indirect + sun * (matte + sheen);
 #endif

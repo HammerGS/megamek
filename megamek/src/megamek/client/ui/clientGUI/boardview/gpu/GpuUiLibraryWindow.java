@@ -15,23 +15,6 @@ import java.util.function.Supplier;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.ApplicationListener;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.SplitPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.MegaMek;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -42,6 +25,7 @@ import megamek.client.ui.design.DesignTokens.ColorToken;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.DesignTokens.Palette;
 import megamek.client.ui.design.DesignTokens.Presentation;
+import megamek.client.ui.design.HudFonts.Face;
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.gdx.UiAngleDial;
 import megamek.client.ui.gdx.UiButton;
@@ -61,6 +45,19 @@ import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiSliderInput;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.SplitPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Configuration;
 import megamek.logging.MMLogger;
 
@@ -71,7 +68,7 @@ import megamek.logging.MMLogger;
  * native window ({@link GpuHost}): it replaces a map preview, refuses beside a board or editor, and ends when a board
  * opens.
  */
-public final class GpuUiLibraryWindow extends ApplicationAdapter {
+public final class GpuUiLibraryWindow implements GpuHost.Screen {
     private static final MMLogger LOGGER = MMLogger.create(GpuUiLibraryWindow.class);
     private static final String[] TABS = { "colors", "buttons", "selection", "inputs", "lists", "containers",
                                            "status", "hud" };
@@ -152,14 +149,13 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
     private DesignTokens tokens = DesignTokens.shipped();
     /** The palette when the gallery opened, put back when it closes. */
     private final Palette previousPalette = DesignTokens.palette();
-    private final GpuDisplayScale displayScale = new GpuDisplayScale();
     private final Table[] pages = new Table[TABS.length];
     private volatile boolean closeRequested;
     /** What runs on the EDT once the gallery has ended. */
     private Runnable afterClose;
     private final GpuHost.Scene scene = new GpuHost.Scene() {
         @Override
-        public ApplicationListener listener() {
+        public GpuHost.Screen screen() {
             return GpuUiLibraryWindow.this;
         }
 
@@ -260,7 +256,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         kit.presentation(Presentation.GAME);
         stage = GpuHost.stage(false);
         kit.cutTips(stage);
-        Gdx.input.setInputProcessor(stage);
+        stage.host().input(stage);
         sprite = loadSprite();
 
         Table root = new Table();
@@ -349,7 +345,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
 
     /** Applies a change after this event, as the rebuilt pages replace the actors under the pointer. */
     private void rebuildPages(Runnable change) {
-        Gdx.app.postRunnable(() -> {
+        GpuHost.host().tasks().execute(() -> {
             change.run();
             float scrollY = scroll.getScrollY();
             Arrays.fill(pages, null);
@@ -363,10 +359,9 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
 
     @Override
     public void resize(int width, int height) {
-        float scale = DisplayScale.read(preference, displayScale.contentScale());
+        float scale = DisplayScale.read(stage.host(), preference);
         boardSkin.uiTheme().wantScale(scale);
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / scale);
-        stage.getViewport().update(width, height, true);
+        stage.resize(width, height, 1 / scale);
         confirmation.resize(stage.getWidth(), stage.getHeight());
         tokenConfirmation.resize(stage.getWidth(), stage.getHeight());
     }
@@ -377,7 +372,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
         var surface = color(tokens.color("surface.base", Mode.DARK));
         GpuHost.clear(surface.r, surface.g, surface.b);
-        stage.act(Gdx.graphics.getDeltaTime());
+        stage.act(stage.host().delta());
         hud.update(sprite == null ? Set.of() : Set.of(sprite));
         stage.draw();
     }
@@ -505,7 +500,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         page.add(stateRow(70, 6, states)).left().row();
         List<String> styles = new ArrayList<>();
         List<String> elsewhere = new ArrayList<>();
-        kit.skin.getAll(TextButton.TextButtonStyle.class).keys().forEach(style -> {
+        kit.skin.getAll(TextButton.TextButtonStyle.class).keySet().forEach(style -> {
             if (style.startsWith("hud")) {
                 (SHOWN_ELSEWHERE.contains(style) ? elsewhere : styles).add(style);
             }
@@ -656,7 +651,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
     }
 
     private Slider slider(Slider.SliderStyle style) {
-        Slider slider = new Slider(0, 100, 1, false, style);
+        Slider slider = new Slider(0, 100, 1, style);
         slider.setValue(40);
         slider.addListener(new UiSliderInput(slider));
         return slider;
@@ -696,7 +691,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         compare(page, "UiChoiceGrid", new Container<>(choiceGrid("hud", 420)).width(420),
               new Container<>(choiceGrid("button-secondary", 400)).width(400));
         compare(page, "hud-split", new Container<>(split(false)).size(320, 120),
-              new Container<>(kit.tokenSplit(split(true))).size(320, 120));
+              new Container<>(split(true)).size(320, 120));
     }
 
     /** Three list rows in {@code rowStyle}, the second selected, reorderable in a {@link UiList} of {@code style}. */
@@ -745,7 +740,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         top.add(kit.label(text("UiLibrary.gdx.splitTop"), "hud-body", token ? 13 : 12.5f, ink));
         Table bottom = new Table();
         bottom.add(kit.label(text("UiLibrary.gdx.splitBottom"), "hud-body", token ? 13 : 12.5f, ink));
-        return new SplitPane(top, bottom, true, kit.skin, "hud-split");
+        return new SplitPane(top, bottom, kit.skin, token ? UiTheme.TOKEN_SPLIT : "hud-split");
     }
 
     private void containers(Table page) {
@@ -797,9 +792,9 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         UiKit.onChange(tokenAsk, () -> tokenConfirmation.toggle(tokenAsk, () -> { }));
         compare(page, "UiConfirmation", ask, topLeft(tokenAsk));
         UiButton tipped = kit.button("hud", "info", text("UiLibrary.gdx.hoverTip"), null);
-        kit.tip(tipped).getActor().setText(text("UiLibrary.gdx.tipText"));
+        kit.tip(tipped).setText(text("UiLibrary.gdx.tipText"));
         UiButton tokenTipped = kit.button("button-secondary", "info", text("UiLibrary.gdx.hoverTip"), null);
-        kit.tip(tokenTipped, true).getActor().setText(text("UiLibrary.gdx.tokenTipText"));
+        kit.tip(tokenTipped, true).setText(text("UiLibrary.gdx.tokenTipText"));
         compare(page, "UiKit.tip", tipped, topLeft(tokenTipped));
         heading(page, "UiLibrary.gdx.text");
         UiFlow flow = new UiFlow(kit, 12.5f, 17);
@@ -1323,11 +1318,11 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
     private Table roleSample(String role, String line, float width) {
         DesignTokens.TypeStyle style = tokens.roleStyle(role);
         boolean condensed = kit.condensed(role);
-        int instance = condensed ? UiTheme.CONDENSED_MEDIUM : typeStyle(style.name()).instance();
+        Face face = condensed ? Face.CONDENSED_MEDIUM : typeStyle(style.name()).face();
         Table sample = new Table();
         sample.left().top();
         sample.add(kit.label(String.format(Locale.ROOT, "%s (%s)  %s / %s", role, style.name(), trim(style.size()),
-              weight(instance)), "hud-small", 11, UiTheme.MUTED)).left().row();
+              weight(face)), "hud-small", 11, UiTheme.MUTED)).left().row();
         Label label = kit.roleTypeLabel(role, line, "text.primary");
         label.setEllipsis(true);
         sample.add(label).width(width).left().padTop(2);
@@ -1339,7 +1334,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         Table sample = new Table();
         sample.left().top();
         sample.add(kit.label(String.format(Locale.ROOT, "%s  %s / %s", name, trim(font.size()),
-              weight(font.instance())), "hud-small", 11, UiTheme.MUTED)).left().row();
+              weight(font.face())), "hud-small", 11, UiTheme.MUTED)).left().row();
         Label label = new Label(line, kit.skin, style);
         label.setEllipsis(true);
         sample.add(label).width(width).left().padTop(2);
@@ -1356,15 +1351,8 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         return new Color((argb << 8) | (argb >>> 24));
     }
 
-    private static String weight(int instance) {
-        return switch (instance) {
-            case UiTheme.REGULAR -> "400";
-            case UiTheme.MEDIUM -> "500";
-            case UiTheme.CONDENSED_MEDIUM -> "condensed 500";
-            case UiTheme.CONDENSED_SEMIBOLD -> "condensed 600";
-            case UiTheme.CONDENSED_BOLD -> "condensed 700";
-            default -> "instance " + instance;
-        };
+    private static String weight(Face face) {
+        return (face.condensed ? "condensed " : "") + face.weight;
     }
 
     private static String trim(float value) {

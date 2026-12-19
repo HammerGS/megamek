@@ -14,8 +14,8 @@ public final class InstancePass {
     public static final int COMMAND_WORDS = 5;
     public static final int SOURCE = 0, TARGET = 1, JOBS = 2, COMMANDS = 3, PARTS = 5, BOUNDS = 6;
     public static final int PLANE_FLOATS = 16;
-    /** Phase followed by the four components of the optional wind field. */
-    public static final int WIND_FLOATS = 5;
+    /** Phase, four wind coefficients and the number of active fronts at the end of the bounds table. */
+    public static final int WIND_FLOATS = 6;
     public static final int CULL_BYTES = (PLANE_FLOATS + 2 + WIND_FLOATS) * Float.BYTES + 7 * Integer.BYTES;
     private static final int MAX_GROUPS = 65535;
     private static final float SWAY_ROOM = 1.5f;
@@ -81,7 +81,7 @@ public final class InstancePass {
         if (target == Target.VULKAN) {
             // The phase at byte 92 brings the final vec4 to its std430 alignment at byte 96.
             parameters += "\nint u_currentMask, u_previousMask;\nfloat u_began;\nint u_levelBase;"
-                  + "\nfloat u_phase;\nvec4 u_windField;\nuint u_firstCommand, u_singles;";
+                  + "\nfloat u_phase;\nvec4 u_windField;\nfloat u_frontCount;\nuint u_firstCommand, u_singles;";
             code = "#define INSTANCE_LEVEL_MASKS\n" + code;
         }
         return source(target, code, parameters).replace("INSTANCE_PLACE", placement);
@@ -145,8 +145,29 @@ public final class InstancePass {
 
           bool visible(int at, vec4 sphere, int mask, inout float stamp) {
               vec4 place = source[at], turn = source[at + 1];
-              vec3 centre = placePoint(place, turn, sphere.xyz);
-              float radius = sphere.w * max(abs(place.w), turn.z) * (source[at + 3].x > 0.5 ? SWAY_ROOM : 1.0);
+              vec3 centre;
+              float radius;
+          #ifdef INSTANCE_AFFINE
+              if (fullPose(source[at + 3])) {
+                  mat3 pose = linearPose(place, turn, source[at + 2], source[at + 3]);
+                  centre = pose * sphere.xyz + place.xyz;
+                  // The Frobenius norm bounds even a sheared, nonuniform replacement pose.
+                  radius = sphere.w * sqrt(dot(pose[0], pose[0]) + dot(pose[1], pose[1]) + dot(pose[2], pose[2]));
+              } else
+          #endif
+              {
+          #ifdef INSTANCE_LEVEL_MASKS
+                  // Disabling both scales suppresses a sparse placement in every Vulkan pass, including shadows.
+                  if (place.w == 0.0 && turn.z == 0.0) { return false; }
+          #endif
+                  centre = placePoint(place, turn, sphere.xyz);
+                  float motion = source[at + 3].x;
+                  bool sways = motion > 0.5;
+          #ifdef INSTANCE_SWAY
+                  sways = sways || (motion > 0.0 && u_frontCount > 0.0);
+          #endif
+                  radius = sphere.w * max(abs(place.w), turn.z) * (sways ? SWAY_ROOM : 1.0);
+              }
               bool shown = radius >= u_minRadius;
               for (int p = 0; p < 4; p++) { shown = shown && dot(u_planes[p].xyz, centre) + u_planes[p].w >= -radius; }
           #ifdef INSTANCE_LEVEL_MASKS
@@ -171,12 +192,10 @@ public final class InstancePass {
               vec4 extra = source[at + 2];
               vec4 record = source[at + 3];
           #ifdef INSTANCE_SWAY
-              if (record.x > 0.5) {
+              if (record.x > 0.0 && record.x <= 1.0) {
                   // A masked source may carry a chunk index where the camera expects Y lean.
                   if (mask != 0) { record.w = 0.0; }
-                  if (any(notEqual(u_windField.xy, vec2(0.0)))) {
-                      windRecord(source[at], record, extra);
-                  }
+                  windRecord(source[at], record, extra);
               }
           #endif
               target[to + 2] = extra;

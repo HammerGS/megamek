@@ -16,7 +16,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
@@ -151,8 +150,6 @@ final class TerrainFalls {
     /** The transition whose kit structures were taken for their pieces, and whether they have begun to give way. */
     private BoardScene.TileTransition fallsFor;
     private boolean fallsStarted;
-    /** A building's hexes give way one after another, this many playback seconds a hex from where it was hit. */
-    private static final float FALL_CHAIN_SECONDS = .06f, FALL_CHAIN_LIMIT = 1.5f;
 
     /**
      * Takes the kit structures {@code transition} brings down from their chunks as it begins, in the cuts that are in
@@ -194,11 +191,9 @@ final class TerrainFalls {
         if (progress > 0 && !fallsStarted) {
             fallsStarted = true;
             // From where a unit's weight brought it down, else from the hardest hit.
-            var first = transition.collapses().stream().max(Comparator.comparing(
-                  (BoardScene.TileTransition.Collapse collapse) -> !collapse.loads().isEmpty())
-                  .thenComparingDouble(BoardScene.TileTransition.Collapse::strength)).orElseThrow().coords();
+            var first = FallForm.first(transition);
             for (var collapse : transition.collapses()) {
-                destruction.start(collapse.coords(), Math.min(FALL_CHAIN_LIMIT, FALL_CHAIN_SECONDS * first.distance(collapse.coords())));
+                destruction.start(collapse.coords(), FallForm.delay(first, collapse.coords()));
             }
         }
     }
@@ -218,7 +213,7 @@ final class TerrainFalls {
         // (#supplyFalls), before its first piece moves, and it stands in its chunk meanwhile; else they are made now.
         Array<Renderable> pieces = fallsPreparing.contains(at) ? null : destruction.preparedPieces(at, mesh);
         // By identity: an assembly's own hash reads its every placement, and a city's take met each thousands of times.
-        Set<GpuBuilding.Assembly> buildings = assemblies();
+        Set<GpuGlBuilding.Assembly> buildings = assemblies();
         BoundingBox bounds = new BoundingBox().inf();
         if (pieces != null && !pieces.isEmpty()) {
             fallPieces(mesh, at, true, null, buildings, bounds);
@@ -239,13 +234,7 @@ final class TerrainFalls {
         if (pieces != null && pieces.isEmpty()) { return null; }
         var middle = BoardGeometry.center(at, change.before().elevation());
         var push = new Vector2();
-        int flags = change.loads().isEmpty() ? 0 : GpuDestruction.LOADED;
-        if (change.from() != null && change.strength() > 0) {
-            var from = BoardGeometry.center(change.from().coords(), change.from().elevation());
-            // From above (a death from above) it drives the structure down; else it pushes it away, level.
-            if (from.z > bounds.max.z) { flags |= GpuDestruction.LOADED; }
-            else { push.set(middle.x - from.x, middle.y - from.y).nor().scl(blast > 0 ? blast : change.strength()); }
-        }
+        int flags = FallForm.push(change, middle, bounds.max.z, blast, push);
         // Its pieces come down to the hex's ground: a hex inside a wide building holds its roof alone.
         bounds.min.z = Math.min(bounds.min.z, middle.z);
         // Where a fragment of it shows, the rule its cuts are asked by, its pieces land as bodies.
@@ -262,11 +251,11 @@ final class TerrainFalls {
      * down; else the same pieces as it would fall in now, for their list to be written ahead (#prepareLists).
      * {@code pieces} null: the take of pieces prepared before, which only does what the take does besides.
      */
-    /** A set of kit assemblies by identity (GpuBuilding.Assembly's own hash reads its every placement). */
-    static Set<GpuBuilding.Assembly> assemblies() { return java.util.Collections.newSetFromMap(new IdentityHashMap<>()); }
+    /** A set of kit assemblies by identity (GpuGlBuilding.Assembly's own hash reads its every placement). */
+    static Set<GpuGlBuilding.Assembly> assemblies() { return java.util.Collections.newSetFromMap(new IdentityHashMap<>()); }
 
     private void fallPieces(TileMesh mesh, Coords at, boolean taking, Array<Renderable> pieces,
-          Set<GpuBuilding.Assembly> buildings, BoundingBox bounds) {
+          Set<GpuGlBuilding.Assembly> buildings, BoundingBox bounds) {
         Map<Material, Material> copies = fallCopies;
         for (Prop prop : mesh.props) {
             if (!structure(prop)) { continue; }
@@ -845,21 +834,8 @@ final class TerrainFalls {
      * its front from where it landed, as a scheduled strike's does, not at the phase's end.
      */
     void strike(megamek.common.ResolvedAttack result, Coords landing) {
-        var stats = GpuArtilleryBlast.nuclearStats(result.shot());
-        var ground = terrain.coverScene == null ? null : terrain.coverScene.tile(landing);
-        if (stats == null || ground == null) { return; }
-        // At the hex's level: the round's impact height adds its target's, which would drive the structures down.
-        var record = new megamek.common.NuclearDetonation(result.id(), terrain.coverScene.boardId(), landing,
-              ground.elevation(), stats.baseDamage, stats.degradation, stats.secondaryRadius, stats.craterDepth);
-        List<BoardScene.TileTransition.Collapse> falls = new ArrayList<>();
-        for (var at : result.collapses()) {
-            var tile = at.boardId() == terrain.coverScene.boardId() ? terrain.coverScene.tile(at.coords()) : null;
-            if (tile != null && BoardScene.TileTransition.structure(tile)) {
-                falls.add(BoardScene.TileTransition.collapse(terrain.coverScene, tile,
-                      BoardScene.TileTransition.blast(record, at.coords())));
-            }
-        }
-        if (!falls.isEmpty()) { strike(new BoardScene.Detonation(record, falls)); }
+        var detonation = GpuArtilleryBlast.strike(terrain.coverScene, result, landing);
+        if (detonation != null) { strike(detonation); }
     }
 
     /**
@@ -1080,7 +1056,7 @@ final class TerrainFalls {
                     sources.add(new MeepleShatter.Source(span, copies.computeIfAbsent(material, TerrainFalls::pieceMaterial),
                           frame, 0));
                 }
-            } else if (range.material().has(GpuRoads.Mask.TYPE)) {
+            } else if (range.material().has(GpuRoadMaterial.Mask.TYPE)) {
                 coats.put(range, material);
             }
         }
@@ -1088,7 +1064,7 @@ final class TerrainFalls {
 
             Map<BoardScene.Pixels, BoardScene.Pixels> pixels = new HashMap<>();
             for (TileRange range : coats.keySet()) {
-                var data = range.material().get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE).data.pixels();
+                var data = range.material().get(GpuRoadMaterial.Mask.class, GpuRoadMaterial.Mask.TYPE).data.pixels();
                 pixels.put(data, data);
             }
             masks = terrain.roadMasks().use(pixels.keySet());
@@ -1113,8 +1089,8 @@ final class TerrainFalls {
                 return null;
             }
             var caps = new MeepleShatter.Caps(
-                  GpuTerrain.material(assets.material(GpuTerrain.BRIDGE_CONCRETE), false),
-                  MeshBatch.STANDARD, BoardGeometry.width() / 5 * assets.coverage(GpuTerrain.BRIDGE_CONCRETE));
+                  GpuTerrain.material(assets.material(TerrainPanels.BRIDGE_CONCRETE), false),
+                  MeshBatch.STANDARD, BoardGeometry.width() / 5 * assets.coverage(TerrainPanels.BRIDGE_CONCRETE));
             // Their programs are made ready now, ahead of its fall, as any material the terrain is about to draw.
             for (var source : sources) { terrain.prepareTerrainMaterial(source.material(), source.part().mesh.getVertexAttributes()); }
             terrain.prepareTerrainMaterial(caps.material(), caps.attributes());
@@ -1257,14 +1233,14 @@ final class TerrainFalls {
      */
     private static MeepleShatter.Source coatSource(TileRange range, Material drawn, GpuRoadMaskAtlas.Use masks,
           Matrix4 frame, Map<List<Object>, Material> materials, List<Mesh> owned, Predicate<Vector3[]> carried) {
-        var mask = range.material().get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE);
+        var mask = range.material().get(GpuRoadMaterial.Mask.class, GpuRoadMaterial.Mask.TYPE);
         var place = masks.place(mask.data.pixels());
         var points = new com.badlogic.gdx.utils.FloatArray();
         var indices = kept(points, copied(range, points), range.mesh().getVertexAttributes(), carried);
         if (indices.isEmpty()) { return null; }
         float[] vertices = points.toArray();
         var attributes = range.mesh().getVertexAttributes();
-        GpuRoads.relocate(vertices, new GpuRoads.Mask(place, mask.data), attributes);
+        GpuRoadMaterial.relocate(vertices, new GpuRoadMaterial.Mask(place, mask.data), attributes);
         var copy = new Mesh(Mesh.VertexDataType.VertexArray, false, vertices.length / (attributes.vertexSize / Float.BYTES),
               indices.size, attributes);
         copy.setVertices(vertices);
@@ -1349,12 +1325,7 @@ final class TerrainFalls {
         bounds.min.z = Math.min(floor, bounds.max.z - 1);
         var middle = bounds.getCenter(new Vector3());
         var push = new Vector2();
-        int flags = change.loads().isEmpty() ? 0 : GpuDestruction.LOADED;
-        if (change.from() != null && change.strength() > 0) {
-            var from = BoardGeometry.center(change.from().coords(), change.from().elevation());
-            if (from.z > bounds.max.z) { flags |= GpuDestruction.LOADED; }
-            else { push.set(middle.x - from.x, middle.y - from.y).nor().scl(change.strength()); }
-        }
+        int flags = FallForm.push(change, middle, bounds.max.z, 0, push);
         // Its dust rises from where it stood, its spray from the water's surface.
         float dust = span.water() ? BoardGeometry.waterZ(before) : middle.z;
         destruction.takeModel(change.coords(), model, span.masks(), bounds, middle.x, middle.y, push, flags, span.water(), dust);

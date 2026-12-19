@@ -53,8 +53,7 @@ public final class TacticalStyle {
     public static final Color ROUTE_OUTLINE_COLOR = new Color(40, 40, 40, 220);
     public static final BasicStroke ROUTE_OUTLINE_STROKE = new BasicStroke(1.5f);
 
-    /** Half the width of a C3 link's and a fly-over route's band. */
-    public static final int C3_LINE_WIDTH = 1;
+    /** Half the width of a fly-over route's band. */
     public static final int FLY_OVER_LINE_WIDTH = 3;
 
     /** The sensor range brackets of {@link TacticalMark.SensorRange}. */

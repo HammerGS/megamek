@@ -47,17 +47,17 @@ import java.util.stream.IntStream;
 import megamek.common.Player;
 import megamek.common.alphaStrike.BattleForceSUA;
 import megamek.common.compute.Compute;
-import megamek.common.strategicBattleSystems.SBFScenarioProgress.LossCause;
 import megamek.common.options.SBFRuleOptions;
 import megamek.common.strategicBattleSystems.BaseFormationConverter;
 import megamek.common.strategicBattleSystems.SBFEngagementOrders.ContactHit;
 import megamek.common.strategicBattleSystems.SBFFormation;
-import megamek.common.strategicBattleSystems.SBFMovementMode;
 import megamek.common.strategicBattleSystems.SBFGame;
 import megamek.common.strategicBattleSystems.SBFGame.Allocation;
 import megamek.common.strategicBattleSystems.SBFGame.FormationLosses;
 import megamek.common.strategicBattleSystems.SBFGame.PendingHit;
+import megamek.common.strategicBattleSystems.SBFMovementMode;
 import megamek.common.strategicBattleSystems.SBFReportEntry;
+import megamek.common.strategicBattleSystems.SBFScenarioProgress.LossCause;
 import megamek.common.strategicBattleSystems.SBFUnit;
 
 /** Records ground combat damage during firing and applies it in the End Phase (IO:BF pp. 170-172). */

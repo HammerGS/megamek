@@ -6,36 +6,18 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Disposable;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
@@ -43,6 +25,26 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Scaling;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
 
@@ -102,7 +104,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
         pad(0);
         float gap = DesignTokens.shipped().space().get("md");
         image.setName("map-inspection-image");
-        image.setScaling(Scaling.stretch);
+        image.setScaling(Scaling.STRETCH);
         image.setTouchable(Touchable.enabled);
         camera.terrainHit = ray -> scene == null || terrain == null ? null : terrain.selectionHit(scene, ray);
         loading = new GpuLoadingPanel(kit.skin, Messages.getString("GpuBoard.previewLoading"));
@@ -210,7 +212,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             lastX = startX = x;
             lastY = startY = y;
             button = pressed;
-            modifiers = GpuBattleView.modifiers();
+            modifiers = GpuBoardKeys.modifiers();
             dragged = false;
             orbiting = BoardCameraControls.cameraButton(pressed) && BoardCameraControls.orbits(pressed, modifiers);
             hover(x, y);
@@ -228,7 +230,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             }
             float fraction = 1;
             if (orbiting) {
-                Vector2 at = cursor.trusted(x, y);
+                var at = cursor.trusted(x, y);
                 x = at.x;
                 y = at.y;
                 if (!dragged) { fraction = BoardCameraControls.orbitFraction(x - lastX, y - lastY, 1); }
@@ -292,10 +294,10 @@ final class LobbyBoardPreview extends Table implements Disposable {
             if (!interactive()) { return false; }
             focus();
             if (dragged && orbiting) {
-                camera.zoom(GpuBattleView.wheelZoom(amountY));
+                camera.zoom(BoardCameraControls.wheelZoom(amountY));
                 return true;
             }
-            camera.zoomAt(GpuBattleView.wheelZoom(amountY), x * camera.camera.viewportWidth / image.getWidth(),
+            camera.zoomAt(BoardCameraControls.wheelZoom(amountY), x * camera.camera.viewportWidth / image.getWidth(),
                   y * camera.camera.viewportHeight / image.getHeight());
             return true;
         }
@@ -303,9 +305,9 @@ final class LobbyBoardPreview extends Table implements Disposable {
         @Override
         public boolean keyDown(InputEvent event, int keycode) {
             if (!interactive() || getStage().getKeyboardFocus() != image) { return false; }
-            int awt = GpuBattleView.awtKey(keycode);
-            int modifiers = GpuBattleView.modifiers();
-            if (keycode == Input.Keys.ESCAPE && (menu.cancel() || los.cancel())) { return true; }
+            int awt = GpuBoardKeys.awtKey(keycode);
+            int modifiers = GpuBoardKeys.modifiers();
+            if (keycode == Keys.ESCAPE && (menu.cancel() || los.cancel())) { return true; }
             var binds = KeyCommandBind.getAllBindsByKey(awt, modifiers);
             if (binds.contains(KeyCommandBind.LOS_SETTING) || binds.contains(KeyCommandBind.HEX_COORDS)) {
                 source.key(awt, true, modifiers);
@@ -368,6 +370,9 @@ final class LobbyBoardPreview extends Table implements Disposable {
         Pick pick(int x, int y);
         boolean update(BoardSource.Frame frame, BoardSource.UiPreferences preferences, float scale, float delta,
               Coords hovered, float height, GpuLoadingPanel loading, Image image);
+
+        /** Whether the inset was built for other ground than {@code frame}'s, such as a board now in vacuum. */
+        boolean outdated(BoardSource.Frame frame);
     }
 
     private Pick pick(float x, float y) {
@@ -375,9 +380,8 @@ final class LobbyBoardPreview extends Table implements Disposable {
         if (inset != null) {
             return inset.pick((int) px, (int) ((image.getHeight() - y) * camera.camera.viewportHeight / image.getHeight()));
         }
-        // Camera.unproject flips against the window height, even for a smaller, offscreen viewport.
-        float py = Gdx.graphics.getHeight() - y * camera.camera.viewportHeight / image.getHeight();
-        var ray = camera.camera.getPickRay(px, py, 0, 0, camera.camera.viewportWidth, camera.camera.viewportHeight);
+        var ray = camera.camera.pickRay(px, y * camera.camera.viewportHeight / image.getHeight(),
+              camera.camera.viewportWidth, camera.camera.viewportHeight);
         var hit = terrain.selectionHit(scene, ray);
         if (hit == null) { return null; }
         var floor = terrain.walkableHit(scene, ray);
@@ -390,11 +394,11 @@ final class LobbyBoardPreview extends Table implements Disposable {
         Pick hit = pick(x, y);
         if (hit == null) { source.setHover(null); return; }
         float z = hit.height();
-        if (button == Input.Buttons.LEFT) {
+        if (button == Buttons.LEFT) {
             source.setHover(hit.coords(), z);
             source.measure(hit.coords(), modifiers, z);
         }
-        else if (button == Input.Buttons.RIGHT) {
+        else if (button == Buttons.RIGHT) {
             source.inspect(hit.coords());
             UiMenuList list = new UiMenuList(kit);
             long generation = frame.boardGeneration();
@@ -451,7 +455,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
                     GpuGlsl.offscreen(() -> render(delta));
                 } finally {
                     FrameBuffer.unbind();
-                    getStage().getViewport().apply();
+                    GpuHost.windowViewport(getStage());
                     Gdx.gl.glDepthMask(true);
                     Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
                     Gdx.gl.glDisable(GL20.GL_CULL_FACE);
@@ -467,7 +471,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
     }
 
     private void render(float delta) {
-        float scale = Gdx.graphics.getBackBufferWidth() / getStage().getViewport().getWorldWidth();
+        float scale = getStage().host().pixelWidth() / getStage().getWidth();
         int width = Math.max(1, Math.round(image.getWidth() * scale));
         int height = Math.max(1, Math.round(image.getHeight() * scale));
         if (GpuHost.desktop != null) {
@@ -476,6 +480,14 @@ final class LobbyBoardPreview extends Table implements Disposable {
             }
             updateCamera(delta);
             var preferences = source.uiPreferences();
+            if (inset != null && inset.outdated(frame)) {
+                // New ground needs a new build; the camera stays where the player left it.
+                inset.dispose();
+                inset = null;
+                image.setDrawable(null);
+                loading.reset(Messages.getString("GpuBoard.previewLoading"));
+                loading.setVisible(true);
+            }
             if (inset == null) { inset = GpuHost.desktop.preview(camera, frame, preferences); }
             if (!inset.update(frame, preferences, scale, delta, hovered, hoverZ, loading, image)) { return; }
         } else if (!renderGl(width, height, scale, delta)) {
@@ -491,7 +503,8 @@ final class LobbyBoardPreview extends Table implements Disposable {
         }
         camera.advance(delta);
         if (interactive() && getStage().getKeyboardFocus() == image) {
-            BoardCameraControls.move(camera, cameraKeys.values(), delta * BoardCameraControls.speed(GpuBattleView.modifiers()));
+            BoardCameraControls.move(camera, cameraKeys.values(),
+                  delta * BoardCameraControls.speed(GpuBoardKeys.modifiers()));
         }
         if (interactive() && input.hovering) { input.hover(input.hoverX, input.hoverY); }
     }
@@ -526,7 +539,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             image.setDrawable(null);
             if (target != null) { target.dispose(); }
             target = GpuAtmosphere.buffer(width, height, true);
-            target.getColorBufferTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            target.getColorBufferTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
             camera.resize(width, height, scene, scale);
         }
         updateCamera(delta);
@@ -567,7 +580,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             target.end();
         }
         if (image.getDrawable() == null) {
-            TextureRegion region = new TextureRegion(target.getColorBufferTexture());
+            TextureRegion region = new TextureRegion(new GdxTexture(target.getColorBufferTexture()));
             region.flip(false, true);
             image.setDrawable(new TextureRegionDrawable(region));
         }

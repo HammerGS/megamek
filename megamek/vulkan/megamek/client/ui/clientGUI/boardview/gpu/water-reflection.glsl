@@ -10,10 +10,14 @@ float mirrorDepth(bool wide, vec2 pixel) {
     return texelFetch(u_depth, ivec2(pixel), 0).r;
 }
 
+float reflectionTap(bool wide, float reach, float fraction) {
+    return reach * fraction * (wide ? (1.5 - .5 * fraction) : fraction * (2.2 - 1.2 * fraction));
+}
+
 // Along a screen ray reversed depth is linear in pixels, even in the flight camera.
 // Return premultiplied radiance and confidence, plus the world distance at which
 // the wider view can take over if this interval runs out of screen.
-vec4 traceReflection(bool wide, vec3 ray, float from, out float resume) {
+vec4 traceReflection(bool wide, vec3 ray, float from, bool sparse, out float resume) {
     resume = u_reflectionRange;
     vec2 size = vec2(wide ? textureSize(sampler2D(u_mirrorDepth, mirrorNearest), 0) : textureSize(u_depth, 0));
     vec2 halfSize = vec2(.5, -.5) * size;
@@ -47,18 +51,38 @@ vec4 traceReflection(bool wide, vec3 ray, float from, out float resume) {
     float hi = 0.0;
     float surface = 0.0;
     // Keep steps short along the bank. All taps, including refinement, stay inside the copied rectangle.
+    // Open water probes every other tap. Recover the skipped one only at a crossing
+    // so refinement follows the same interval as the full search.
     int steps = wide ? 10 : 14;
-    for (int i = 1; i <= steps; i++) {
-        float fraction = float(i) / float(steps);
-        hi = reach * fraction * (wide ? (1.5 - .5 * fraction) : fraction * (2.2 - 1.2 * fraction));
+    int stride = sparse ? 2 : 1;
+    float next = reflectionTap(wide, reach, float(stride) / float(steps));
+    float ahead = mirrorDepth(wide, start.xy + stepRay.xy * next);
+    for (int i = stride; i <= steps; i += stride) {
+        hi = next;
         vec3 q = start.xyz + stepRay * hi;
         if (q.z <= 0.0 || q.z >= 1.0) return vec4(0.0);
         float last = surface;
-        surface = mirrorDepth(wide, q.xy);
-        if (surface > q.z) break;
+        surface = ahead;
+        // Queue the next independent depth read before waiting for this one.
+        if (i < steps) {
+            next = reflectionTap(wide, reach, float(i + stride) / float(steps));
+            ahead = mirrorDepth(wide, start.xy + stepRay.xy * next);
+        }
+        if (surface > q.z) {
+            if (sparse) {
+                float t = reflectionTap(false, reach, float(i - 1) / float(steps));
+                vec3 p = start.xyz + stepRay * t;
+                float z = mirrorDepth(false, p.xy);
+                if (z > p.z) {
+                    hi = t;
+                    surface = z;
+                } else lo = t;
+            }
+            break;
+        }
         // A deck can enter and leave the ray within one step. Check the near side
         // of a jump toward the viewer before passing over its front edge.
-        if (stepRay.z < 0.0 && surface > last && i > 1) {
+        if (stepRay.z < 0.0 && surface > last && i > stride) {
             float t = (lo + hi) * .5;
             vec3 p = start.xyz + stepRay * t;
             float z = mirrorDepth(wide, p.xy);
@@ -106,15 +130,15 @@ vec4 traceReflection(bool wide, vec3 ray, float from, out float resume) {
     return vec4(light, 1.0) * confidence;
 }
 
-vec4 waterReflection(vec3 ray, float roughness) {
+vec4 waterReflection(vec3 ray, float roughness, bool sparse) {
     float confidence = smoothstep(.01, .09, ray.z) * (1.0 - smoothstep(.36, .56, roughness));
     if (confidence < .01) return vec4(0.0);
 
     float resume;
-    vec4 hit = traceReflection(false, ray, 0.0, resume);
+    vec4 hit = traceReflection(false, ray, 0.0, sparse, resume);
     if (resume < u_reflectionRange) {
         float unused;
-        hit += (1.0 - hit.a) * traceReflection(true, ray, resume, unused);
+        hit += (1.0 - hit.a) * traceReflection(true, ray, resume, false, unused);
     }
     return hit * confidence;
 }

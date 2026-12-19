@@ -10,16 +10,15 @@ import java.util.function.ToDoubleFunction;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 
 /**
@@ -93,13 +92,13 @@ final class GpuHexTip implements GpuHud.Component {
     public void update(GpuHud.Inputs inputs) {
         Coords hex = inputs.view().hovered();
         Stage stage = root.getStage();
-        if (hex == null || stage == null || Gdx.input.isTouched() || menu.isOpen() || inputs.dialog() != null
+        if (hex == null || stage == null || stage.host().touched() || menu.isOpen() || inputs.dialog() != null
               || state.dialog != GpuHudState.Dialog.NONE) {
             restHex = null;
             hide();
             return;
         }
-        stage.screenToStageCoordinates(pointer.set(Gdx.input.getX(), Gdx.input.getY()));
+        stage.screenToStageCoordinates(pointer.set(stage.host().pointerX(), stage.host().pointerY()));
         GpuBattleStatus.Snapshot status = inputs.frame().status();
         boolean placing = status.myTurn() && status.phase().isDeployment();
         GpuBattleStatus.UnitStatus peeked = state.presented(inputs.view().hoveredUnit());
@@ -131,7 +130,7 @@ final class GpuHexTip implements GpuHud.Component {
             rested = 0;
             return;
         }
-        rested += Gdx.graphics.getDeltaTime();
+        rested += stage.host().delta();
         String lines = rested < DELAY ? null : GpuContextMenu.hexLines(inputs.frame(), hex);
         if (lines != null) {
             show(text("GpuBoard.hud.context.hex", hex.getBoardNum()), lines, null, stage);

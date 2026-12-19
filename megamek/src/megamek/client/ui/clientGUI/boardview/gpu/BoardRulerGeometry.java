@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.common.board.Coords;
@@ -16,7 +15,25 @@ final class BoardRulerGeometry {
         void line(float x1, float y1, float x2, float y2, float width, int rgba);
     }
 
+    interface Stem {
+        void line(Vector3 top, float ground);
+    }
+
     private BoardRulerGeometry() { }
+
+    /** A raised endpoint stands on its hex. These lines use scene depth, unlike the screen-space ruler. */
+    static void stems(BoardScene scene, BoardTactical.Ruler ruler, Stem ink) {
+        if (ruler == null) { return; }
+        stem(scene, ruler.start(), ruler.startHeight(), ink);
+        if (ruler.end() != null) { stem(scene, ruler.end(), ruler.endHeight(), ink); }
+    }
+
+    private static void stem(BoardScene scene, Coords coords, int height, Stem ink) {
+        var tile = scene.tile(coords);
+        if (tile != null && height > tile.elevation()) {
+            ink.line(BoardGeometry.center(coords, height), tile.elevation() * BoardGeometry.level());
+        }
+    }
 
     /** Coordinates use the camera's lower-left origin. */
     static GpuCardPlacement.Line draw(Camera camera, BoardTactical.Ruler ruler, float scale, Stroke ink) {

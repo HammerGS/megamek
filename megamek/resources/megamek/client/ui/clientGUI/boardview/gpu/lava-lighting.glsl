@@ -9,6 +9,23 @@ layout(std430, binding=19) readonly buffer LocalLights {
     ivec4 lightData[];
 };
 int lightWord(int at) { return lightData[at >> 2][at & 3]; }
+bool localLights() { return u_lightGrid.w > 0.0 || u_lightFrame != 0; }
+
+// Each bit references one point or beam, stored once after the frame's two-word cells.
+uvec2 effectLights(vec2 position, int motion, out int sources) {
+    sources = 0;
+    if (motion == 0) return uvec2(0);
+    int grid = u_lightFrame + motion;
+    ivec4 header = lightData[grid];
+    vec3 transform = intBitsToFloat(header.xyz);
+    ivec2 cell = ivec2(floor((position - transform.xy) * transform.z));
+    ivec2 size = lightData[grid + 1].xy;
+    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, size))) return uvec2(0);
+    sources = grid + header.w;
+    int at = cell.y * size.x + cell.x;
+    uvec4 pair = uvec4(lightData[grid + 2 + (at >> 1)]);
+    return (at & 1) == 0 ? pair.xy : pair.zw;
+}
 #else
 // LAVA_LIGHTS
 uniform vec3 u_lavaGrid;        // world XY of the grid's corner, cells per world unit
@@ -81,37 +98,62 @@ vec3 lavaLighting(vec3 position, vec3 normal, vec3 view, vec3 f0, int facets, ve
     specular = vec3(0.0);
     specular2 = vec3(0.0);
 #ifdef VK_BOARD
-    ivec2 cell = ivec2(floor(position.xy * vec2(u_lightGrid.z, -u_lightGrid.z) + 1.0));
-    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(u_lightGrid.xy)))) return vec3(0.0);
-    int directory = 4 * int(u_lightGrid.w) + cell.y * int(u_lightGrid.x) + cell.x;
-    int first = lightWord(directory), end = lightWord(directory + 1);
+    int first = 0, end = 0;
+    if (u_lightGrid.w > 0.0) {
+        ivec2 cell = ivec2(floor(position.xy * vec2(u_lightGrid.z, -u_lightGrid.z) + 1.0));
+        if (all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, ivec2(u_lightGrid.xy)))) {
+            int directory = 4 * int(u_lightGrid.w) + cell.y * int(u_lightGrid.x) + cell.x;
+            first = lightWord(directory);
+            end = lightWord(directory + 1);
+        }
+    }
+    ivec2 frame = u_lightFrame != 0 ? lightData[u_lightFrame].xy : ivec2(-1, 0);
+    int sources;
+    uvec2 effects = effectLights(position.xy, frame.y, sources);
+    int limit = end + bitCount(effects.x) + bitCount(effects.y);
 #else
     ivec2 cell = ivec2(floor((position.xy - u_lavaGrid.xy) * u_lavaGrid.z));
     if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, u_lavaCells))) return vec3(0.0);
     vec2 list = texelFetch(u_lavaLights, lavaTexel(cell.y * u_lavaCells.x + cell.x), 0).xy;
-    int first = int(list.x), end = int(list.y);
+    int first = int(list.x), limit = int(list.y);
 #endif
-    if (first == end) return vec3(0.0);
+    if (first == limit) return vec3(0.0);
     if (facets == 0) facet = normal;
     // Rough dry dielectrics show no highlight worth a second lobe per light.
     bool metal = max(f0.r, max(f0.g, f0.b)) > .1;
     bool glossy = roughness < .75 || metal, glossy2 = facets == 2 && (roughness2 < .75 || metal);
     float energy = 0.0, energy1 = 0.0, energy2 = 0.0;
     vec3 illumination = vec3(0.0);
-    for (int at = first; at < end;) {
+    for (int at = first; at < limit;) {
 #ifdef VK_BOARD
-        int record = lightWord(at++);
-        int index = record & 0xffffff;
-        vec4 point = intBitsToFloat(lightData[index]);
-        vec4 pigment = intBitsToFloat(lightData[int(u_lightGrid.w) - int(uint(record) >> 24)]);
+        vec4 light, color;
         vec4 far = vec4(0.0, 0.0, 0.0, -1.0);
-        if (point.w < 0.0) {
-            if (u_daylight >= 1.0) continue;
-            far = intBitsToFloat(lightData[index + 1]);
-            pigment.w *= 1.0 - u_daylight;
+        if (at < end) {
+            int record = lightWord(at++);
+            int index = record & 0xffffff;
+            if (frame.x >= 0) {
+                int bit = index - frame.x;
+                int hidden = lightWord(4 * (u_lightFrame + 1) + (bit >> 5));
+                if ((hidden & (1 << (bit & 31))) != 0) continue;
+            }
+            vec4 point = intBitsToFloat(lightData[index]);
+            vec4 pigment = intBitsToFloat(lightData[int(u_lightGrid.w) - int(uint(record) >> 24)]);
+            if (point.w < 0.0) {
+                if (u_daylight >= 1.0) continue;
+                far = intBitsToFloat(lightData[index + 1]);
+                pigment.w *= 1.0 - u_daylight;
+            }
+            light = vec4(point.xyz, far.w < 0.0 ? pigment.w : -pigment.w);
+            color = vec4(pigment.rgb, abs(point.w));
+        } else {
+            at++;
+            int word = effects.x != 0u ? 0 : 1;
+            int index = sources + 3 * (32 * word + findLSB(effects[word]));
+            effects[word] &= effects[word] - 1u;
+            light = intBitsToFloat(lightData[index]);
+            color = intBitsToFloat(lightData[index + 1]);
+            if (light.w < 0.0) far = intBitsToFloat(lightData[index + 2]);
         }
-        vec4 light = vec4(point.xyz, far.w < 0.0 ? pigment.w : -pigment.w);
-        vec4 color = vec4(pigment.rgb, abs(point.w));
 #else
         ivec2 texel = lavaTexel(at);
         vec4 light = texelFetch(u_lavaLights, texel, 0);

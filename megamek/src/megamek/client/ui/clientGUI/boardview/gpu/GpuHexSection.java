@@ -10,33 +10,33 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.DirectionalLightsAttribute;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.ScissorStack;
-import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.boardeditor.BoardEditorSession.Level;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiNumber;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.Widget;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.Coords;
@@ -68,7 +68,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private final DoubleSupplier azimuth;
     private final Function<BoardDecoration, String> objectLabel;
     private final BoardEditorBlueprint blueprint = BoardEditorBlueprint.get();
-    private final OrthographicCamera camera = new OrthographicCamera();
+    private final Camera camera = Camera.orthographic();
     private final Label hint, ghostText;
     /** Labels reused by the ruler and the pills; their texts change only when the layout does. */
     private final List<Label> tickLabels = new ArrayList<>(), pillLabels = new ArrayList<>();
@@ -76,18 +76,18 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private final List<Pill> pills = new ArrayList<>();
     private BoardEditorSession.Snapshot snapshot, laidOut;
     private long generation;
-    private List<GpuTerrain.EditorObject> objects = List.of();
+    private List<BoardEditorGeometry.ObjectShape> objects = List.of();
     interface SideView {
-        GpuTerrain.EditorSectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate);
+        BoardEditorGeometry.SectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate);
         com.badlogic.gdx.math.collision.BoundingBox roof(Coords at);
-        void draw(Batch batch, OrthographicCamera camera, Coords at, String isolate, boolean changed,
+        void draw(Batch batch, Camera camera, Coords at, String isolate, boolean changed,
               float left, float bottom, float width, float height);
         boolean bed(Batch batch, List<Vector2> cut, float left, float bottom, float margin, float pixelsPerLevel, float alpha);
     }
 
     record Installed(BoardScene scene, TerrainSettings settings,
           java.util.Map<Coords, BoardTacticalGeometry.Surface> surfaces,
-          Function<Coords, List<GpuTerrain.EditorObject>> objects, SideView view) { }
+          Function<Coords, List<BoardEditorGeometry.ObjectShape>> objects, SideView view) { }
     private Installed installed;
     List<BoardConcrete.Cut> cuts() {
         return installed == null ? List.of() : BoardConcrete.of(installed.scene()).cuts();
@@ -98,7 +98,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         stale = true;
     }
 
-    List<GpuTerrain.EditorObject> placed(Coords at) {
+    List<BoardEditorGeometry.ObjectShape> placed(Coords at) {
         return installed == null || at == null ? List.of() : installed.objects().apply(at);
     }
     private FrameBuffer buffer, sceneBuffer;
@@ -177,7 +177,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
                 if (pointer == -1 && (toActor == null || !toActor.isDescendantOf(GpuHexSection.this))) { hover(List.of()); ghost = null; }
             }
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                return button == Input.Buttons.LEFT && press(x, y);
+                return button == Buttons.LEFT && press(x, y);
             }
             @Override public void touchDragged(InputEvent event, float x, float y, int pointer) { dragTo(y); }
             @Override public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
@@ -186,7 +186,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         });
     }
 
-    void update(BoardEditorSession.Snapshot state, long boardGeneration, List<GpuTerrain.EditorObject> installedObjects,
+    void update(BoardEditorSession.Snapshot state, long boardGeneration, List<BoardEditorGeometry.ObjectShape> installedObjects,
           boolean placed) {
         if (boardGeneration != generation || snapshot != null && !Objects.equals(snapshot.selected(), state.selected())) { drag = null; }
         snapshot = state; generation = boardGeneration; objects = installedObjects; stale |= placed;
@@ -207,9 +207,11 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private Coords shown() { return snapshot == null ? null : snapshot.selected(); }
 
     /** A pill's centre in widget coordinates, or null when no pill shows {@code key}. */
-    Vector2 pill(String key) {
+    megamek.client.ui.widgets.Vector2 pill(String key) {
         for (Pill pill : pills) {
-            if (pill.has(key)) { return new Vector2(getWidth() - PILLS + pill.width / 2, pill.y + PILL_H / 2); }
+            if (pill.has(key)) {
+                return new megamek.client.ui.widgets.Vector2(getWidth() - PILLS + pill.width / 2, pill.y + PILL_H / 2);
+            }
         }
         return null;
     }
@@ -226,7 +228,10 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         return object != null && snapshot.tool() == BoardEditorSession.Tool.PAINT && !megamek.common.board.RailRoute.isRoute(object);
     }
 
-    private static boolean ctrl() { return Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT); }
+    private boolean ctrl() {
+        var window = getStage().host();
+        return window.keyPressed(Keys.CONTROL_LEFT) || window.keyPressed(Keys.CONTROL_RIGHT);
+    }
 
     private Level level(String key) {
         return snapshot.levels().stream().filter(level -> level.key().equals(key)).findFirst().orElse(null);
@@ -273,7 +278,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     /** The level of the geometry under the pointer: a placed object, a picked structure, or the ground cut. */
     private String geometryKey(float x, float y) {
         if (x > plotRight()) { return null; }
-        var ray = camera.getPickRay(x, Gdx.graphics.getHeight() - y, 0, 0, getWidth(), getHeight());
+        var ray = camera.pickRay(x, y, getWidth(), getHeight());
         var hit = installed != null ? installed.view().hit(shown(), ray, reveal ? snapshot.object() : "")
               : terrain.get() == null ? null : terrain.get().editorSectionHit(shown(), ray);
         if (hit != null) { return hit.object().isEmpty() ? hit.component() : hit.object(); }
@@ -605,7 +610,8 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         Vector3 centre = new Vector3(BoardGeometry.centerX(shown()), BoardGeometry.centerY(shown()),
               (lo + (height / 2f - BOTTOM) / ppl) * level).mulAdd(right, offset);
         camera.position.set(centre).mulAdd(look, -10000);
-        camera.up.set(Vector3.Z); camera.lookAt(centre); camera.near = 1; camera.far = 20000; camera.update();
+        camera.up.set(Vector3.Z); camera.lookAt(centre); camera.near = 1; camera.far = 20000;
+        BoardProjectionCamera.updateForPicking(camera);
     }
 
     /** Renders the hex into the framebuffer and projects the ground cut. */
@@ -613,8 +619,8 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         render = false;
         int width = Math.max(1, (int) getWidth()), height = Math.max(1, (int) getHeight());
         batch.end();
-        // Scene2D owns clipping here. Querying GL synchronously waits for the entire board render on some drivers.
-        boolean scissor = ScissorStack.peekScissors() != null;
+        // The HUD stage owns clipping here. Querying GL synchronously waits for the entire board render on some drivers.
+        boolean scissor = getStage() != null && getStage().isClipped();
         Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
         try {
             if (buffer == null || buffer.getWidth() != width || buffer.getHeight() != height) {
@@ -623,7 +629,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
                 buffer = GpuAtmosphere.buffer(width, height, true);
                 try { sceneBuffer = GpuHeatGlow.buffer(width, height, true); }
                 catch (RuntimeException failure) { buffer.dispose(); buffer = null; throw failure; }
-                image = new TextureRegion(buffer.getColorBufferTexture()); image.flip(false, true);
+                image = new TextureRegion(new GdxTexture(buffer.getColorBufferTexture())); image.flip(false, true);
             }
             if (display == null) { display = new GpuSceneDisplay(); }
             aim(width, height);
@@ -642,7 +648,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
             profile = reveal ? List.of() : cut(false, width, height);
             solid = reveal ? List.of() : cut(true, width, height);
         } finally {
-            getStage().getViewport().apply();
+            GpuHost.windowViewport(getStage());
             if (scissor) { Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST); }
             batch.begin();
         }

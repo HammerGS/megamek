@@ -7,19 +7,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.DragListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.DragListener;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
+import megamek.client.ui.widgets.WidgetGroup;
 
 /**
  * A vertical list of rows (.list; the prototype's draggable .or rows): any actors, each as wide as the list at its
@@ -127,12 +126,12 @@ public final class UiList extends WidgetGroup {
      */
     public boolean move(int index, int delta) {
         Actor row = lifted != null ? (index == from ? lifted : null)
-              : index >= 0 && index < getChildren().size ? getChildren().get(index) : null;
+              : index >= 0 && index < getChildren().size() ? getChildren().get(index) : null;
         if (moved == null || dragging || held >= 0 || row == null || !handles.containsKey(row) || getStage() == null) {
             return false;
         }
         int at = order.indexOf(row);
-        int to = MathUtils.clamp(at + delta, 0, order.size() - 1);
+        int to = at + delta < 0 ? 0 : Math.min(at + delta, order.size() - 1);
         if (to == at) {
             return false;
         }
@@ -332,7 +331,7 @@ public final class UiList extends WidgetGroup {
             min = Math.max(min, getHeight() - high.y);
             max = Math.min(max, getHeight() - low.y - lifted.getHeight());
         }
-        return MathUtils.clamp(top, min, Math.max(min, max));
+        return Math.max(min, Math.min(top, Math.max(min, max)));
     }
 
     /**
@@ -384,7 +383,7 @@ public final class UiList extends WidgetGroup {
 
     /** Lifts a row out of the list onto its layer above the stage, where it starts in its place. */
     private void lift(Actor row) {
-        from = getChildren().indexOf(row, true);
+        from = getChildren().indexOf(row);
         Spring spring = tops.remove(row);
         float top = spring == null ? 0 : spring.value;
         ghostTop.snap(top);

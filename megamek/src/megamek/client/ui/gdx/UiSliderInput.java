@@ -1,15 +1,15 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.scenes.scene2d.Action;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
+import megamek.client.ui.widgets.Action;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Stage;
 
 /** Click focus and arrow-key steps for a slider, including held keys and blur on an outside press. */
 public final class UiSliderInput extends InputListener {
@@ -35,13 +35,13 @@ public final class UiSliderInput extends InputListener {
     /** Runs only while focused; hidden or disabled controls must release the keyboard too. */
     private final Action focused = new Action() {
         @Override
-        public boolean act(float delta) {
+        public boolean act(Actor owner, float delta) {
             if (slider.isDisabled() || !slider.ascendantsVisible()) {
                 focusedStage.setKeyboardFocus(null);
                 return true;
             }
             if (heldKey != -1) {
-                if (!Gdx.input.isKeyPressed(heldKey)) {
+                if (!focusedStage.host().keyPressed(heldKey)) {
                     stopRepeating();
                 } else {
                     repeatIn -= delta;
@@ -89,7 +89,7 @@ public final class UiSliderInput extends InputListener {
 
     @Override
     public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-        if (pointer == 0 && button == Input.Buttons.LEFT && !slider.isDisabled()) {
+        if (pointer == 0 && button == Buttons.LEFT && !slider.isDisabled()) {
             slider.getStage().setKeyboardFocus(slider);
         }
         return false;
@@ -129,8 +129,8 @@ public final class UiSliderInput extends InputListener {
 
     private static int direction(int key) {
         return switch (key) {
-            case Input.Keys.LEFT, Input.Keys.DOWN -> -1;
-            case Input.Keys.RIGHT, Input.Keys.UP -> 1;
+            case Keys.LEFT, Keys.DOWN -> -1;
+            case Keys.RIGHT, Keys.UP -> 1;
             default -> 0;
         };
     }

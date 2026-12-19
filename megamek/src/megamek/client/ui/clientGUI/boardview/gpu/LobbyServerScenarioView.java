@@ -38,14 +38,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.BiConsumer;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.scenario.ScenarioSummary;
 import megamek.logging.MMLogger;
 
@@ -175,7 +175,7 @@ final class LobbyServerScenarioView {
             body.add(kit.typeLabel(Messages.getString("ScenarioChooser.serverPassword"), "body", "text.primary"))
                   .left().padTop(12).row();
             password = kit.password(false);
-            kit.tip(password, true).getActor().setText(Messages.getString("ScenarioChooser.serverPassword.tooltip"));
+            kit.tip(password, true).setText(Messages.getString("ScenarioChooser.serverPassword.tooltip"));
             body.add(password).growX().left().row();
         }
         UiTextField typed = password;

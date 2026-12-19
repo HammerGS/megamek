@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static de.javagl.jgltf.model.GltfConstants.GL_TRIANGLES;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -9,14 +11,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import jakarta.annotation.Nullable;
 
 /** Schema 2: independent rigid assets, +Y forward / +Z up, with no legacy Z compression. No GL resources. */
@@ -24,6 +27,12 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
           Map<String, String> joints, Map<String, String> locations, List<Hardpoint> hardpoints, List<Emitter> emitters,
           List<LandingSupport> landingSupports, Map<String, String> legBends, @Nullable String detail) {
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** Custom assembly recipes accept decimal shorthand. The rigid asset schema stays strict. */
+    static final ObjectReader RECIPES = JSON.readerFor(JsonNode.class).withFeatures(
+          JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS,
+          JsonReadFeature.ALLOW_TRAILING_DECIMAL_POINT_FOR_NUMBERS,
+          JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS,
+          JsonReadFeature.ALLOW_LEADING_ZEROS_FOR_NUMBERS);
     /**
      * A sanity ceiling for one asset level, not an art budget. With LOD levels the engine has no triangle budget of
      * its own; the art budget per level ({@link #UNIT_TRIANGLE_BUDGETS}) is enforced for bodies and equipment pieces
@@ -124,18 +133,13 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
             }
         }
         for (var meshData : data.meshes) {
-            long attributes = new VertexAttributes(meshData.attributes).getMask();
-            long expected = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
-                  | VertexAttributes.Usage.ColorUnpacked | VertexAttributes.Usage.TextureCoordinates;
-            require((attributes == expected) && (meshData.attributes.length == 4),
-                  "Modular meshes need POSITION, NORMAL, COLOR and TEXCOORD0");
-            int stride = new VertexAttributes(meshData.attributes).vertexSize / Float.BYTES;
+            int stride = RigidGlb.modularStride(meshData);
             require(meshData.vertices.length % stride == 0, "Incomplete vertex");
             for (float vertex : meshData.vertices) {
                 require(Float.isFinite(vertex), "Non-finite mesh vertex");
             }
             for (var part : meshData.parts) {
-                require(part.primitiveType == GL20.GL_TRIANGLES, "Expected triangle mesh parts");
+                require(part.primitiveType == GL_TRIANGLES, "Expected triangle mesh parts");
                 require(part.indices.length % 3 == 0, "Incomplete triangle");
                 for (short index : part.indices) {
                     require(Short.toUnsignedInt(index) < meshData.vertices.length / stride, "Invalid vertex index");
@@ -297,6 +301,17 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
             require(Set.of("laser", "ppc", "energy", "bullet", "missile", "cluster", "flame", "spray", "screen", "bomb", "mine",
                         "lamp", "exhaust", "melee", "none")
                   .contains(effect), "Unknown emitter effect");
+        }
+
+        void world(UnitPose pose, Vector3 origin, Vector3 forward) {
+            world(pose, pose.joint(node), origin, forward);
+        }
+
+        /** Formation members may share a node ID. Resolve within the member before placing its emitter. */
+        void world(UnitPose pose, UnitPose.Joint joint, Vector3 origin, Vector3 forward) {
+            origin.set(position.get(0), position.get(1), position.get(2)).mul(joint.globalTransform).mul(pose.transform);
+            forward.set(direction.get(0), direction.get(1), direction.get(2))
+                  .rot(joint.globalTransform).rot(pose.transform).nor();
         }
     }
 

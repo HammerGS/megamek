@@ -21,7 +21,7 @@ class BoardLightingSkyTest {
                   settings(hour, true, Atmosphere.STANDARD, AtmosphericTaint.BREATHABLE)).skySource());
             var image = GpuLightingEnvironment.generated(sky);
             var atlas = FloatBuffer.allocate(512 * 512 * 4);
-            image.write(atlas, 512);
+            image.write(atlas, 512, GpuLightingEnvironment.TOP);
             float[] budget = { sky.upward().r, sky.upward().g, sky.upward().b };
             for (int x = 0; x < 128; x++) {
                 for (int c = 0; c < 3; c++) {

@@ -7,6 +7,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Matrix4;
@@ -20,11 +21,12 @@ import megamek.common.board.Coords;
 
 /** Editor-only links from the installed pick triangles to the document objects that own them. */
 final class VulkanEditorObjects {
-    record Item(Coords owner, BoardDecoration object, GpuTerrain.EditorObject geometry) {
+    record Item(Coords owner, BoardDecoration object, BoardEditorGeometry.ObjectShape geometry, VulkanLod.Group detail) {
         Selection selection() { return new Selection(owner, object.id()); }
+        boolean shown() { return geometry.shown() && (detail == null || !detail.hidden); }
 
         boolean contains(Ray ray) {
-            if (geometry.decal()) { return false; }
+            if (geometry.decal() || !shown()) { return false; }
             var box = geometry.outline();
             var local = new Ray(ray.origin, ray.direction).mul(new Matrix4(box.getTransform()).inv());
             return Intersector.intersectRayBoundsFast(local, box.getBounds());
@@ -32,14 +34,134 @@ final class VulkanEditorObjects {
     }
 
     VulkanSection.Index section;
+    Set<String> pinned = Set.of();
+    final VulkanEditorInstances instances = new VulkanEditorInstances();
     private final Map<String, Item> items = new LinkedHashMap<>();
     private final Map<VulkanBuildingPick, Item> owners = new IdentityHashMap<>();
     private final List<Paint> paint = new ArrayList<>();
-    private final Map<Coords, List<GpuTerrain.EditorObject>> byHex = new HashMap<>();
+    private final Map<Coords, List<BoardEditorGeometry.ObjectShape>> byHex = new HashMap<>();
+    private List<VulkanBuildingPick> plants = List.of();
+    private List<VulkanBuildingPick.Group> plantGroups = List.of();
+
+    private BoardScene shown;
+    private Motion motion;
+
+    BoardScene shown(BoardScene installed) { return shown == null ? installed : shown; }
+
+    List<VulkanBuildingPick> parts(VulkanScene.Picking picking) {
+        return motion == null ? picking.buildings() : motion.parts;
+    }
+
+    List<VulkanBuildingPick.Group> groups(VulkanScene.Picking picking) {
+        return motion == null ? picking.structures() : motion.groups;
+    }
+
+    /** Resolve a new publication once. Unchanged tiles and ordinary camera frames do no placement work. */
+    void preview(VulkanScene.Picking picking, BoardScene next) {
+        var installed = picking.scene();
+        if (next == null || next.width() != installed.width() || next.height() != installed.height()) { return; }
+        var previous = shown(installed);
+        shown = next;
+        if (items.isEmpty() || previous.tiles() == next.tiles()) { return; }
+        var changes = BoardEditorGeometry.changedPlacements(previous.tiles(), next.tiles());
+        picking.settings().run(() -> changes.forEach((id, placement) -> {
+            if (!items.containsKey(id) || !instances.contains(id)) { return; }
+            if (motion == null) { motion = new Motion(picking); }
+            motion.move(id, placement);
+        }));
+    }
+
+    private static Matrix4 buildingFrame(Coords at, BoardDecoration object, double base) {
+        float scale = BoardGeometry.hexScale();
+        return new Matrix4().setToScaling(scale, scale, scale).mul(GpuAuthoredBuilding.frame(at, object, base));
+    }
+
+    /** Pick and draw the same borrowed meshes. Workers reading the installed support triangles never see edits. */
+    private final class Motion {
+        private record Part(int index, VulkanBuildingPick.Group group) { }
+
+        private final VulkanScene.Picking picking;
+        private final Map<Coords, List<VulkanBuildingPick>> supports;
+        private final Map<String, List<Part>> pieces = new HashMap<>();
+        private final List<VulkanBuildingPick> parts;
+        private final List<VulkanBuildingPick.Group> groups;
+
+        Motion(VulkanScene.Picking picking) {
+            this.picking = picking;
+            supports = VulkanProps.supports(picking.buildings());
+            parts = new ArrayList<>(picking.buildings());
+            groups = VulkanBuildingPick.groups(parts);
+            for (var group : groups) {
+                for (int i = group.first(); i < group.end(); i++) {
+                    var item = owners.get(parts.get(i));
+                    if (item != null) {
+                        pieces.computeIfAbsent(item.object().id(), ignored -> new ArrayList<>()).add(new Part(i, group));
+                    }
+                }
+            }
+        }
+
+        void move(String id, BoardEditorGeometry.Placement placement) {
+            var affected = pieces.get(id);
+            if (affected == null) { return; }
+            var base = owners.get(picking.buildings().get(affected.getFirst().index()));
+            var old = base.object();
+            var owner = placement == null ? base.owner() : placement.coords();
+            var object = placement == null ? old : placement.feature().decoration();
+            if (!old.asset().equals(object.asset()) || old.levels() != object.levels()
+                  || !old.colours().equals(object.colours()) || !old.billboard().equals(object.billboard())) { return; }
+            var initial = base.geometry().outline();
+            var pose = initial.getTransform();
+            if (placement != null) {
+                var feature = placement.feature();
+                if (BoardRail.route(feature)) { return; }
+                pose = GpuAuthoredBuilding.supports(feature) ? buildingFrame(owner, object, feature.elevation())
+                      : VulkanProps.pose(picking.scene(), owner, feature, picking.surfaces(), picking.bridges(), supports);
+                if (pose == null) { return; }
+            }
+            var current = items.get(id);
+            if (owner.equals(current.owner()) && object.equals(current.object())
+                  && java.util.Arrays.equals(pose.val, current.geometry().outline().getTransform().val)) { return; }
+            boolean reset = owner.equals(base.owner()) && object.equals(old)
+                  && java.util.Arrays.equals(pose.val, initial.getTransform().val);
+            var delta = reset ? null : new Matrix4(pose).mul(new Matrix4(initial.getTransform()).inv());
+            instances.move(id, delta, VulkanScene.id(picking.scene(), owner));
+            var bounds = new BoundingBox().inf();
+            var anchor = pose.getTranslation(new Vector3());
+            var item = reset ? base : new Item(owner, object, new BoardEditorGeometry.ObjectShape(id, bounds,
+                  new OrientedBoundingBox(initial.getBounds(), pose), anchor.z / BoardGeometry.level(), anchor,
+                  object.placement(), true, false), base.detail());
+            for (var piece : affected) {
+                var original = picking.buildings().get(piece.index());
+                var previous = parts.get(piece.index());
+                if (previous != original) { owners.remove(previous); }
+                var next = reset ? original : new VulkanBuildingPick(owner, new Matrix4(delta).mul(original.transform()),
+                      original.receiver(), new BoundingBox(original.bounds()).mul(delta), original.shell(),
+                      original.roof(), null, original.terrainOwned(), original.detail());
+                parts.set(piece.index(), next);
+                owners.put(next, item);
+                bounds.ext(next.bounds());
+                var group = piece.group();
+                // The broad phase also covers any other parts sharing this group.
+                group.bounds().ext(next.bounds());
+            }
+            byHex.get(current.owner()).remove(current.geometry());
+            add(item);
+        }
+    }
+
+    /** The nearer of {@code surface} and a terrain plant on the ray. Board picking looks through these crowns. */
+    BoardGeometry.Hit plant(VulkanScene.Picking picking, Ray ray, BoardGeometry.Hit surface) {
+        var nearest = surface;
+        for (var group : plantGroups) {
+            nearest = group.pick(picking.scene(), plants, ray, VulkanBuildingPick.Query.IMPACT, nearest, null);
+        }
+        return nearest;
+    }
 
     Item get(String id) { return items.get(id); }
 
-    List<GpuTerrain.EditorObject> at(Coords at) { return byHex.getOrDefault(at, List.of()); }
+    List<BoardEditorGeometry.ObjectShape> at(Coords at) { return byHex.getOrDefault(at, List.of()); }
 
     private void add(Item item) {
         items.put(item.object().id(), item);
@@ -86,39 +208,39 @@ final class VulkanEditorObjects {
             var p = new Vector3();
             for (var point : points) { local.ext(p.set(point).mul(toLocal)); }
             var outline = new OrientedBoundingBox(local, toLocal.inv());
-            return new Item(stamp.owner(), object, new GpuTerrain.EditorObject(object.id(), world, outline,
-                  anchor.z / BoardGeometry.level(), anchor, object.placement(), true, true));
+            return new Item(stamp.owner(), object, new BoardEditorGeometry.ObjectShape(object.id(), world, outline,
+                  anchor.z / BoardGeometry.level(), anchor, object.placement(), true, true), null);
         }
     }
 
     /** Intersect only what the side camera shows. Empty corners of an object's box remain clickable. */
-    GpuTerrain.EditorSectionHit sectionHit(VulkanScene.Picking picking, Coords at, Ray ray, String isolate) {
+    BoardEditorGeometry.SectionHit sectionHit(VulkanScene.Picking picking, Coords at, Ray ray, String isolate) {
         var scene = picking.scene();
         if (scene.tile(at) == null) { return null; }
-        GpuTerrain.EditorSectionHit result = null;
+        BoardEditorGeometry.SectionHit result = null;
         float nearest = Float.POSITIVE_INFINITY;
         if (isolate.isEmpty()) {
             var ground = BoardGeometry.hit(scene, ray, List.of(scene.tile(at)), picking.floor(), picking.surfaces()::get);
             if (ground != null) {
                 nearest = ground.distance();
-                result = new GpuTerrain.EditorSectionHit("", "ground");
+                result = new BoardEditorGeometry.SectionHit("", "ground");
             }
             var span = picking.bridges().get(at);
             float distance = span == null ? Float.POSITIVE_INFINITY : span.hit(ray);
             if (distance < nearest) {
                 nearest = distance;
-                result = new GpuTerrain.EditorSectionHit("", "bridge");
+                result = new BoardEditorGeometry.SectionHit("", "bridge");
             }
         }
         var inverse = new Matrix4();
         var local = new Ray();
         var point = new Vector3();
-        for (var group : picking.structures()) {
-            var parts = picking.buildings();
-            if (!parts.get(group.first()).owner().equals(at)
-                  || !Intersector.intersectRayBoundsFast(ray, group.bounds())) { continue; }
+        var parts = parts(picking);
+        for (var group : groups(picking)) {
+            if (!Intersector.intersectRayBoundsFast(ray, group.bounds())) { continue; }
             for (int i = group.first(); i < group.end(); i++) {
                 var part = parts.get(i);
+                if (!part.owner().equals(at)) { continue; }
                 var owner = owners.get(part);
                 String id = owner == null ? "" : owner.object().id();
                 if (!isolate.isEmpty() && !isolate.equals(id) || !Intersector.intersectRayBoundsFast(ray, part.bounds())) {
@@ -134,17 +256,26 @@ final class VulkanEditorObjects {
                 if (distance >= nearest) { continue; }
                 nearest = distance;
                 String component = "industrial".equals(part.receiver()) ? "industry" : part.receiver();
-                result = new GpuTerrain.EditorSectionHit(id, component);
+                result = new BoardEditorGeometry.SectionHit(id, component);
+            }
+        }
+        // Each plant group holds one hex's plants.
+        for (var group : isolate.isEmpty() ? plantGroups : List.<VulkanBuildingPick.Group>of()) {
+            if (!plants.get(group.first()).owner().equals(at)) { continue; }
+            var plant = group.pick(scene, plants, ray, VulkanBuildingPick.Query.IMPACT, null, null);
+            if (plant != null && plant.distance() < nearest) {
+                nearest = plant.distance();
+                result = new BoardEditorGeometry.SectionHit("", "vegetation");
             }
         }
         for (var decal : paint) {
             String id = decal.stamp.object().id();
             if (!decal.stamp.owner().equals(at) || !isolate.isEmpty() && !id.equals(isolate)
                   || !Intersector.intersectRayBoundsFast(ray, decal.world)) { continue; }
-            float t = VulkanBuildingPick.Faces.distance(ray, null, decal.points);
+            float t = BoardGeometry.meshDistance(ray, decal.points);
             if (Float.isFinite(t) && t * t <= nearest) {
                 nearest = t * t;
-                result = new GpuTerrain.EditorSectionHit(id, "");
+                result = new BoardEditorGeometry.SectionHit(id, "");
             }
         }
         return result;
@@ -155,7 +286,7 @@ final class VulkanEditorObjects {
         float distance = support == null ? Float.POSITIVE_INFINITY : (float) Math.sqrt(support.distance());
         for (var decal : paint) {
             if (!Intersector.intersectRayBoundsFast(ray, decal.world)) { continue; }
-            float depth = VulkanBuildingPick.Faces.distance(ray, null, decal.points);
+            float depth = BoardGeometry.meshDistance(ray, decal.points);
             // Different clips triangulate the same supporting plane differently. Resolve roundoff in painter order.
             if (Float.isFinite(depth) && depth <= distance + 4 * Math.ulp(depth)) {
                 distance = Math.min(distance, depth);
@@ -205,21 +336,30 @@ final class VulkanEditorObjects {
 
             Item item() {
                 var anchor = transform.getTranslation(new Vector3());
-                return new Item(owner, object, new GpuTerrain.EditorObject(object.id(), world,
+                return new Item(owner, object, new BoardEditorGeometry.ObjectShape(object.id(), world,
                       new OrientedBoundingBox(local, transform), anchor.z / BoardGeometry.level(), anchor,
-                      object.placement(), true, false));
+                      object.placement(), true, false), parts.isEmpty() ? null : parts.getFirst().detail());
             }
         }
 
         private final Map<String, ObjectParts> parts = new LinkedHashMap<>();
         private final Map<VulkanFlags.Flag, ObjectParts> flags = new IdentityHashMap<>();
         private final Map<BoardDecals.Stamp, Paint> paint = new java.util.TreeMap<>(BoardDecals.ORDER);
+        private final List<VulkanBuildingPick> plants = new ArrayList<>();
         private ObjectParts current;
+        boolean route;
+        String authored;
         final List<String> identifiers = new ArrayList<>();
 
         int identifier() {
-            if (current == null) { return 0; }
-            String id = current.object.id();
+            return identifier(current);
+        }
+
+        int cloth(VulkanFlags.Flag flag) { return identifier(flags.get(flag)); }
+
+        private int identifier(ObjectParts parts) {
+            String id = parts == null ? authored : parts.object.id();
+            if (id == null) { return 0; }
             if (identifiers.isEmpty() || !identifiers.getLast().equals(id)) { identifiers.add(id); }
             return identifiers.size();
         }
@@ -238,13 +378,13 @@ final class VulkanEditorObjects {
         }
 
         void building(GpuAuthoredBuilding.Layout layout, VulkanBuildingPick part) {
-            float scale = BoardGeometry.hexScale();
-            var pose = new Matrix4().setToScaling(scale, scale, scale);
-            pose.mul(GpuAuthoredBuilding.frame(layout.anchor(), layout.object(), layout.base()));
+            var pose = buildingFrame(layout.anchor(), layout.object(), layout.base());
             begin(layout.anchor(), layout.object(), pose);
             include(part, null);
             end();
         }
+
+        void plant(VulkanBuildingPick part) { plants.add(part); }
 
         void flag(VulkanFlags.Flag flag) {
             if (current != null) { flags.put(flag, current); }
@@ -255,7 +395,11 @@ final class VulkanEditorObjects {
             if (owner != null) { owner.include(part, null); }
         }
 
-        void end() { current = null; }
+        void end() {
+            current = null;
+            authored = null;
+            route = false;
+        }
 
         VulkanEditorObjects build() {
             var result = new VulkanEditorObjects();
@@ -269,6 +413,8 @@ final class VulkanEditorObjects {
                 result.add(decal.item());
                 result.paint.add(decal);
             }
+            result.plants = List.copyOf(plants);
+            result.plantGroups = VulkanBuildingPick.groups(result.plants);
             return result;
         }
     }

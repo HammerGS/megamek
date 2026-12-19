@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Configuration;
@@ -28,7 +27,7 @@ class BoardMetalDepositsTest {
     void authoredMineralGlbsHaveRealTextureMapsAndBoundedCrystalGeometry() {
         File root = new File(Configuration.dataDir(), "models/board");
         for (int variant = 0; variant < BoardMetalDeposits.VARIANTS; variant++) {
-            var file = new FileHandle(new File(root, "minerals/deposit-" + variant + ".glb"));
+            var file = new File(root, "minerals/deposit-" + variant + ".glb");
             var levels = RigidGlb.loadLods(file, root.toPath());
             assertEquals(RigidGlb.LEVELS, levels.size());
             assertSame(levels.get(1), levels.get(2), "Only LOD0 and LOD1 are authored; farther slots reuse LOD1");

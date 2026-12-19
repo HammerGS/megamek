@@ -3,13 +3,13 @@ package megamek.client.ui.gdx;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.utils.Align;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Skin;
 
 /**
  * A filter chip ({@link UiTheme#TOKEN_FILTER_CHIP}): a chip that toggles a filter on and off, control.sm high. At rest it

@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
@@ -48,14 +47,14 @@ final class GpuStarShells implements Disposable {
      * An even light it adds for each unit of gain, so a near-black surface rises visibly too: brightening alone leaves
      * black black.
      */
-    private static final float LIFT = .02f;
+    static final float LIFT = .02f;
     /** Near-white and a touch warm, so the colours of what it lights stay true. */
-    private static final Color LIGHT = GpuColor.linear(1, .96f, .9f);
+    static final Color LIGHT = GpuColor.linear(1, .96f, .9f);
     private static final int CORE = 0, HALO = 1, RAY = 2, SMOKE = 4;
     private static final int RAYS = 4;
     private static final int SMOKE_PUFFS = 5;
     /** Flares lit in one pass; flare-light.frag holds as many. */
-    private static final int MAX_LIGHTS = 16;
+    static final int MAX_LIGHTS = 16;
 
     private final GpuEffectBatch quads = new GpuEffectBatch(256, "starshell");
     private final List<Shown> shown = new ArrayList<>();
@@ -67,6 +66,12 @@ final class GpuStarShells implements Disposable {
     private ShaderProgram lightShader;
     private Mesh box;
     private float clock;
+
+    /** A different board must not inherit drifting or sputtering flares. */
+    void clear() {
+        shown.clear();
+        clock = 0;
+    }
 
     /** One flare on screen, matched across scenes so it can glide when it moves and sputter when it is gone. */
     private static final class Shown {
@@ -90,6 +95,7 @@ final class GpuStarShells implements Disposable {
      */
     void update(BoardScene scene, Map<Coords, Vector3> openings, float seconds) {
         clock += seconds;
+        if (shown.isEmpty() && scene.starShells().isEmpty()) { return; }
         List<Shown> unmatched = new ArrayList<>(shown);
         unmatched.removeIf(flare -> flare.sputter >= 0);
         List<Shown> next = new ArrayList<>();
@@ -224,7 +230,6 @@ final class GpuStarShells implements Disposable {
             return;
         }
         prepareLight();
-        float gain = MathUtils.lerp(NIGHT_GAIN, DAY_GAIN, MathUtils.clamp(daylight, 0, 1));
         Texture scene = depth.capture();
         scene.bind(0);
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
@@ -240,29 +245,17 @@ final class GpuStarShells implements Disposable {
             lightShader.setUniformf("u_viewport", depth.x, depth.y, depth.width, depth.height);
             lightShader.setUniformi("u_depth", 0);
             lightShader.setUniformf("u_hexSize", BoardGeometry.width(), BoardGeometry.height());
-            int count = 0;
+            int count = lights(daylight);
             float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
-            for (Shown flare : shown) {
-                float strength = brightness(flare) * gain;
-                if (strength <= 0 || count == MAX_LIGHTS) {
-                    continue;
-                }
-                Coords hex = flare.shell.coords();
-                int radius = flare.shell.radius();
-                Vector3 ground = BoardGeometry.center(hex, 0);
-                Vector3 at = position(flare);
-                flareHexes[count * 3] = hex.getX();
-                flareHexes[count * 3 + 1] = hex.getY();
-                flareHexes[count * 3 + 2] = radius;
-                flareCenters[count * 2] = at.x;
-                flareCenters[count * 2 + 1] = at.y;
-                flareStrengths[count] = strength;
+            for (int light = 0; light < count; light++) {
+                int radius = (int) flareHexes[light * 3 + 2];
+                Vector3 ground = BoardGeometry.center(new Coords((int) flareHexes[light * 3],
+                      (int) flareHexes[light * 3 + 1]), 0);
                 float reachX = BoardGeometry.width() * .75f * (radius + 2), reachY = BoardGeometry.height() * (radius + 2);
                 minX = Math.min(minX, ground.x - reachX);
                 maxX = Math.max(maxX, ground.x + reachX);
                 minY = Math.min(minY, ground.y - reachY);
                 maxY = Math.max(maxY, ground.y + reachY);
-                count++;
             }
             if (count > 0) {
                 // One box around every pool, lit once: where pools overlap the brightest flare wins, so two flares
@@ -293,23 +286,71 @@ final class GpuStarShells implements Disposable {
     }
 
     /**
+     * The pools of the flares lighting the scene now, at most {@link #MAX_LIGHTS}: each one's hex and radius in
+     * {@link #lightHexes()} (three floats), the point it hangs over in {@link #lightCenters()} (two) and how strongly it
+     * lights in {@link #lightStrengths()}, as flare-light.frag reads them.
+     *
+     * @param daylight 0 at night to 1 in full daylight: the light is strong at night and barely there by day
+     * @return how many flares light
+     */
+    int lights(float daylight) {
+        float gain = MathUtils.lerp(NIGHT_GAIN, DAY_GAIN, MathUtils.clamp(daylight, 0, 1));
+        int count = 0;
+        for (Shown flare : shown) {
+            float strength = brightness(flare) * gain;
+            if (strength <= 0 || count == MAX_LIGHTS) {
+                continue;
+            }
+            Coords hex = flare.shell.coords();
+            Vector3 at = position(flare);
+            flareHexes[count * 3] = hex.getX();
+            flareHexes[count * 3 + 1] = hex.getY();
+            flareHexes[count * 3 + 2] = flare.shell.radius();
+            flareCenters[count * 2] = at.x;
+            flareCenters[count * 2 + 1] = at.y;
+            flareStrengths[count] = strength;
+            count++;
+        }
+        return count;
+    }
+
+    float[] lightHexes() { return flareHexes; }
+
+    float[] lightCenters() { return flareCenters; }
+
+    float[] lightStrengths() { return flareStrengths; }
+
+    /**
      * The flares themselves: the parachutes, then the smoke wisps, then the glowing point, halo and starburst over them.
      *
      * @param daylight 0 at night to 1 in full daylight, for the light on the parachutes' crowns
      */
     void renderFlares(Camera camera, float daylight) {
+        int soft = collectFlares(camera, daylight);
+        canopies.render(camera);
+        if (quads.size() > 0) {
+            quads.render(camera, soft);
+        }
+    }
+
+    /**
+     * Queues the parachutes ({@link #canopies()}), then the flares' smoke wisps and over them their glowing points,
+     * halos and starbursts ({@link #flareVertices()}); the Vulkan board draws both itself.
+     *
+     * @return how many of the queued quads are smoke, alpha blended; the rest add their light
+     */
+    int collectFlares(Camera camera, float daylight) {
+        canopies.begin();
+        quads.begin();
         if (shown.isEmpty()) {
-            return;
+            return 0;
         }
         float hex = BoardGeometry.height();
         float ambient = .22f + .7f * MathUtils.clamp(daylight, 0, 1);
-        canopies.begin();
         for (Shown flare : shown) {
             float fade = flare.sputter < 0 ? 1 : Math.max(0, 1 - flare.sputter / SPUTTER_SECONDS);
             canopies.add(camera, position(flare), flare.seed, clock, brightness(flare), ambient, fade);
         }
-        canopies.render(camera);
-        quads.begin();
         for (Shown flare : shown) {
             Vector3 at = position(flare);
             float fade = flare.sputter < 0 ? 1 : Math.max(0, 1 - flare.sputter / SPUTTER_SECONDS);
@@ -338,8 +379,15 @@ final class GpuStarShells implements Disposable {
                 quads.ribbon(camera, at, point, hex * .012f, RAY, .8f * glow);
             }
         }
-        quads.render(camera, soft);
+        return soft;
     }
+
+    GpuFlareCanopies canopies() { return canopies; }
+
+    /** The quads {@link #collectFlares} queued, borrowed until it next runs. */
+    float[] flareVertices() { return quads.vertices(); }
+
+    int flareQuads() { return quads.size(); }
 
     /** The hex a point on the board lies in: the nearest of the hex centres around it, as flare-light.frag finds it. */
     static Coords hexAt(float x, float y) {

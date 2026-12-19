@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.File;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Board;
@@ -90,8 +90,8 @@ class BoardTropicalTest {
         var tile = scene.tile(new Coords(1, 1));
         var surface = new BoardSurface(scene, tile);
         var faces = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
-        var groups = GpuSurfaceBlend.prepare(scene, tile, faces, p -> new MeshPartBuilder.VertexInfo()
-              .setPos(p).setNor(Vector3.Z).setCol(1, 0, 0, .3f).setUV(99, 99));
+        var groups = TerrainBlend.prepare(scene, tile, faces, p ->
+              new TerrainVertex(p, Vector3.Z, 99, 99, new Color(1, 0, 0, .3f)));
         assertFalse(groups.isEmpty());
         for (var entry : groups.entrySet()) {
             assertEquals(BoardScene.Surface.TROPICAL.ordinal(), entry.getKey().base());

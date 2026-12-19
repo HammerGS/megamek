@@ -8,10 +8,10 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
 import megamek.client.bot.AIType;
 import megamek.client.lobby.LanceRoleForm;
 import megamek.client.ui.Messages;
+import megamek.client.ui.widgets.Actor;
 import megamek.common.OffBoardDirection;
 import megamek.common.orders.ContactRule;
 import megamek.common.orders.FormationOrder;

@@ -17,14 +17,6 @@ import java.util.function.Consumer;
 import javax.swing.ImageIcon;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.MMConstants;
 import megamek.client.lobby.CamoCatalog;
@@ -41,6 +33,14 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.PlayerColour;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.game.Game;
@@ -363,7 +363,6 @@ final class StartBriefingPage {
                 return;
             }
             Texture texture = GpuStartScreen.texture(image, true);
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
             frame.setMap(texture);
         });
     }

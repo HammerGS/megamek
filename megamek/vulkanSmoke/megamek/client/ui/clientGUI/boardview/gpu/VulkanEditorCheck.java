@@ -19,6 +19,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.common.Hex;
 import megamek.common.board.Board;
+import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -51,6 +52,9 @@ final class VulkanEditorCheck {
 
     static void verify(String device, boolean offsets) throws Exception {
         verifyTops();
+        verifyCityImpact();
+        verifyTunnelImpact();
+        VulkanFallCheck.verify(device, offsets);
         VulkanEditorObjectCheck.verify(device, offsets);
         VulkanDecalCheck.verify(device, offsets);
         VulkanStructureCheck.verify(device, offsets);
@@ -74,9 +78,9 @@ final class VulkanEditorCheck {
         try {
             var check = new VulkanEditorCheck(source);
             VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, check.camera,
-                  ignored -> check.revision(), true, offsets, null, check::sample);
+                  empty -> check.revision(empty.assets().palette), true, offsets, null, check::sample);
             System.out.println("Verified Vulkan editor depth and picks through sculpt, undo, redo and Ctrl-click,"
-                  + " plus cache parity for interior, corner and FAR builds");
+                  + " plus cache parity for interior, corner and FAR builds and sealed tunnel mouths in both modes");
         } finally {
             SwingUtilities.invokeAndWait(source::close);
         }
@@ -174,7 +178,7 @@ final class VulkanEditorCheck {
         }
     }
 
-    private VulkanScene.Revision revision() throws IOException {
+    private VulkanScene.Revision revision(VulkanScene.Palettes installed) throws IOException {
         // Wait for the queued pointer and its release to finish before taking the next publication.
         try {
             SwingUtilities.invokeAndWait(source::refresh);
@@ -187,7 +191,17 @@ final class VulkanEditorCheck {
         timeline.take(source, 0);
         var load = new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere());
         if (step == 9 || step == 12) { return load.build(); }
+        if (step == 8) { load.palette = installed; }
+        if (step == 10 && installed != VulkanScene.Palettes.EMPTY) {
+            throw new AssertionError("Fresh build kept a stale palette");
+        }
         var revision = load.build(cache);
+        if (step == 8 && (!revision.textures().resident() || revision.textures().palette != installed.board()
+              || installed.board().beds().isEmpty() || revision.textures().metal() != null
+              || revision.magma() == null || !revision.magma().maps().resident()
+              || revision.magma().maps().palette() != installed.lava())) {
+            throw new AssertionError("Repeated editor build repacked the installed materials or lost the section bed");
+        }
         if ((step == 1 || step == 7) && cache.reused() <= 0) {
             throw new AssertionError("Interior sculpt did not reuse any distant terrain chunks");
         }
@@ -204,14 +218,217 @@ final class VulkanEditorCheck {
         return revision;
     }
 
-    private void compare(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
+    /** A crater cuts a road. A surviving street inside the very same chunk must keep its installed support. */
+    private static void verifyCityImpact() {
+        var board = Board.createEmptyBoard(18, 5);
+        var falling = new Coords(15, 2);
+        var remote = new Coords(4, 2);
+        var street = new Coords(9, 2);
+        var span = new Coords(12, 2);
+        var crossing = new Coords(14, 2);
+        // A live bridge in the street's chunk borrows its banks while other dry hexes stay installed.
+        board.setHex(span, new Hex(0, "bridge:2:9;bridge_elev:2;bridge_cf:40", ""));
+        board.setHex(span.translated(0), new Hex(2));
+        board.setHex(span.translated(3), new Hex(2));
+        for (var at : java.util.List.of(falling, remote)) {
+            board.setHex(at, new Hex(0, "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40", ""));
+        }
+        // Two hexes in one chunk must share their decoration bounds and detail group even on a partial replay.
+        for (int x : new int[] { 2, 6 }) {
+            board.getHex(x, 2).setDecorations(java.util.List.of(new BoardDecoration("car" + x, "prop",
+                  "scenery/vehicles/car", null, 0, 0, 30, false, 1, BoardDecoration.Placement.ground(), 0, false)));
+        }
+        for (int x : new int[] { 5, street.getX(), crossing.getX() }) {
+            for (int y = 0; y < board.getHeight(); y++) {
+                // One burn is at the flat end of a ramp. The other severs a ramp halfway down.
+                int level = x == crossing.getX() && (y == 0 || y > crossing.getY()) ? 1 : 0;
+                board.setHex(new Coords(x, y), new Hex(level, "pavement:1;road:1:9", ""));
+            }
+        }
+        var camera = new BoardCamera();
+        camera.resize(WIDTH, HEIGHT);
+        camera.camera.zoom = BoardGeometry.width() / 54;
+        camera.center(BoardGeometry.center(falling, 0));
+        var state = new GpuBoardState();
+        var cache = new VulkanScene.EditCache();
+        var original = GpuEditorTerrainPreviews.scene(board);
+        var before = new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache).picking();
+        var frame = before.buildings().stream().filter(p -> p.owner().equals(remote)).findFirst().orElseThrow();
+        new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        int streets = cache.keptRoads();
+        if (streets < 15) { throw new AssertionError("Missing original street coats " + streets); }
+        board.setHex(falling, new Hex(-3, "rough:1", ""));
+        board.setHex(span.translated(3), new Hex(1));
+        var lost = board.getHex(crossing);
+        lost.destroyRoad(board::getHex);
+        lost.removeAllTerrains();
+        lost.setLevel(-2);
+        board.setHex(crossing, lost);
+        var changed = GpuEditorTerrainPreviews.scene(board);
+        if (changed.tile(crossing).road() != BoardRoad.Kind.NONE || changed.tile(crossing.translated(0)).roadCuts() != 8
+              || changed.tile(crossing.translated(3)).roadCuts() != 1 || changed.tile(street).roadCuts() != 0) {
+            throw new AssertionError("Only the two approaches to the crater should have burnt ends");
+        }
+        verifyClassicStreets(original, changed, camera, crossing);
+        var load = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false);
+        var cached = load.build(cache);
+        var fresh = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false).build();
+        verifyBurnedEnds(cached, changed, crossing);
+        // Both outside walls get deeper, but the two whole streets still keep their end hexes.
+        if (cache.reused() == 0 || cache.keptRoads() != streets - 1
+              || cached.picking().surfaces().get(remote) != before.surfaces().get(remote)
+              || cached.picking().surfaces().get(street) != before.surfaces().get(street)
+              || !cached.picking().bridges().get(span).facets().equals(fresh.picking().bridges().get(span).facets())
+              || cached.picking().floor() >= before.floor()
+              || cached.picking().buildings().stream().noneMatch(p -> p.owner().equals(remote)
+                    && p != frame && p.shell().indices() == frame.shell().indices())
+              || cached.picking().buildings().stream().anyMatch(p -> p.owner().equals(falling))
+              || cached.masks() == null || cached.firstRoad() == cached.afterRoad()) {
+            throw new AssertionError("City crater reused " + cache.reused() + " sections, with "
+                  + (cached.afterRoad() - cached.firstRoad()) + " road draws and "
+                  + cached.picking().buildings().size() + " building parts");
+        }
+        compareBatch(cached, fresh);
+        compareBatch(cached, new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, true).build());
+    }
+
+    private static void verifyClassicStreets(BoardScene original, BoardScene changed, BoardCamera camera, Coords crossing) {
+        // Classic repacks the artwork pages but keeps its fitted road meshes, including the half ramp.
+        var columns = new VulkanScene.EditCache();
+        var classicState = new GpuBoardState();
+        var initial = BoardScene.Landscape.of(original, BoardAtmosphere.DEFAULTS, null);
+        var damaged = BoardScene.Landscape.of(changed, BoardAtmosphere.DEFAULTS, initial);
+        new VulkanScene.Load(initial, camera, BoardAtmosphere.DEFAULTS, classicState, false,
+              BoardSwitches.BASE, true).build(columns);
+        var result = new VulkanScene.Load(damaged, camera, BoardAtmosphere.DEFAULTS, classicState, false,
+              BoardSwitches.BASE, true).build(columns);
+        verifyBurnedEnds(result, changed, crossing);
+        if (columns.keptRoads() != 14) {
+            throw new AssertionError("Classic retained " + columns.keptRoads() + " of 14 intact street hexes");
+        }
+        compareBatch(result, new VulkanScene.Load(damaged, camera, BoardAtmosphere.DEFAULTS, classicState, true,
+              BoardSwitches.BASE, true).build());
+    }
+
+    private static void verifyBurnedEnds(VulkanScene.Revision revision, BoardScene changed, Coords crossing) {
+        int burned = 0;
+        var batch = revision.batch();
+        for (int draw = revision.firstRoad(); draw < revision.afterRoad(); draw++) {
+            int offset = batch.jobs()[draw * InstancePass.JOB_WORDS] * InstancePass.INSTANCE_FLOATS;
+            var owner = changed.tiles().get((int) batch.instances()[offset + 13] - 1);
+            if (owner.coords().equals(crossing) || batch.instances()[offset + 10] != owner.roadCuts()) {
+                throw new AssertionError("Misplaced road or burned end at " + owner.coords());
+            }
+            if (owner.roadCuts() == 0) { continue; }
+            if (batch.instances()[offset + 8] != BoardGeometry.centerX(owner.coords())
+                  || batch.instances()[offset + 9] != BoardGeometry.centerY(owner.coords())) {
+                throw new AssertionError("Wrong origin for broken road at " + owner.coords());
+            }
+            burned++;
+        }
+        if (burned != 2) { throw new AssertionError("Expected two burned approaches, got " + burned); }
+    }
+
+    /** A wet chunk meets a dry street through two high hexes. The far exit controls both halves of the bore. */
+    private static void verifyTunnelImpact() {
+        var board = Board.createEmptyBoard(5, 13);
+        var pond = new Coords(1, 2);
+        var near = new Coords(2, 8);
+        var far = near.translated(3, 3);
+        board.setHex(pond, new Hex(0, "water:1", ""));
+        board.setHex(near, new Hex(0, "road:1:8", ""));
+        board.setHex(near.translated(3), new Hex(5, "", ""));
+        board.setHex(near.translated(3, 2), new Hex(5, "", ""));
+        board.setHex(far, new Hex(1, "road:1:1", ""));
+        var camera = new BoardCamera();
+        camera.resize(WIDTH, HEIGHT);
+        camera.camera.zoom = BoardGeometry.width() / 54;
+        camera.center(BoardGeometry.center(near, 0));
+        var state = new GpuBoardState();
+        var cache = new VulkanScene.EditCache();
+        var original = GpuEditorTerrainPreviews.scene(board);
+        var before = new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        for (int stage = 0; stage < 3; stage++) {
+            boolean open = stage != 1;
+            if (stage > 0) { board.setHex(far, new Hex(1, open ? "road:1:1" : "", "")); }
+            var scene = stage == 0 ? original : GpuEditorTerrainPreviews.scene(board);
+            if (BoardTunnel.entrances(scene, scene.tile(near)).getFirst().bore().open() != open) {
+                throw new AssertionError("Expected tunnel open = " + open);
+            }
+            var retained = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+            var supports = retained.picking().surfaces();
+            var first = before.picking().surfaces();
+            if (stage == 0 && (supports.get(near) != first.get(near) || supports.get(pond) != first.get(pond)
+                  || supports.get(far) != first.get(far))) {
+                throw new AssertionError("Rebuilt unchanged tunnel supports");
+            }
+            var fresh = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS, state, false).build();
+            if (retained.masks() == null || !retained.water().field().equals(fresh.water().field())) {
+                throw new AssertionError("Cached tunnel approach or nearby water differs at stage " + stage);
+            }
+            compareBatch(retained, fresh);
+            verifyPortals(fresh, scene);
+        }
+        verifyPortals(new VulkanScene.Load(BoardScene.Landscape.of(original, BoardAtmosphere.DEFAULTS, null), camera,
+              BoardAtmosphere.DEFAULTS, null, false, BoardSwitches.BASE, true).build(), original);
+    }
+
+    /** Each tunnel mouth seals its cliff cut with one portal model, placed at the mouth's own origin. */
+    private static void verifyPortals(VulkanScene.Revision revision, BoardScene scene) {
+        var batch = revision.batch();
+        var instances = batch.instances();
+        int mouths = 0;
+        for (var tile : scene.tiles()) {
+            for (var mouth : BoardTunnel.entrances(scene, tile)) {
+                mouths++;
+                var origin = mouth.transform().getTranslation(new Vector3());
+                int owner = VulkanScene.id(scene, tile.coords()), placed = 0;
+                for (int draw = revision.afterRoad(); draw < revision.meshDraws(); draw++) {
+                    int job = draw * InstancePass.JOB_WORDS, here = 0;
+                    for (int i = 0; i < batch.jobs()[job + 2]; i++) {
+                        int record = (batch.jobs()[job] + i) * InstancePass.INSTANCE_FLOATS;
+                        if ((int) instances[record + 13] == owner && instances[record] == origin.x
+                              && instances[record + 1] == origin.y && instances[record + 2] == origin.z) {
+                            here++;
+                        }
+                    }
+                    if (here > 1) { throw new AssertionError("Duplicate tunnel portal at " + tile.coords()); }
+                    placed += here;
+                }
+                if (placed == 0) { throw new AssertionError("Unsealed tunnel mouth at " + tile.coords()); }
+            }
+        }
+        if (mouths == 0) { throw new AssertionError("No tunnel mouth to seal"); }
+    }
+
+    private static void compareBatch(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
+        var roads = cached.masks();
+        var masks = fresh.masks();
+        if (roads != masks && (roads == null || masks == null || roads.width() != masks.width()
+              || roads.height() != masks.height() || roads.layers() != masks.layers()
+              || !roads.pixels().equals(masks.pixels()))) {
+            throw new AssertionError("Cached road mask layout or BC4 data differs from fresh build");
+        }
+        var sky = cached.sky();
+        var other = fresh.sky();
+        if (sky != other && (sky == null || other == null || sky.width() != other.width()
+              || sky.height() != other.height() || sky.layers() != other.layers()
+              || !equalBits(new float[] { sky.x(), sky.y(), sky.z(), sky.cell(), sky.layer() },
+                    new float[] { other.x(), other.y(), other.z(), other.cell(), other.layer() })
+              || !equalBits(sky.heights(), other.heights()) || !equalBits(sky.floors(), other.floors()))) {
+            throw new AssertionError("Cached sky heights, floors or placement differ from fresh build");
+        }
         var a = cached.batch();
         var b = fresh.batch();
         if (!equalBits(a.vertices(), b.vertices()) || !sameTriangles(a, b)
               || !equalBits(a.instances(), b.instances()) || !Arrays.equals(a.jobs(), b.jobs())
               || !Arrays.equals(a.parts(), b.parts()) || !equalBits(a.bounds(), b.bounds())) {
-            throw new AssertionError("Cached batch differs from fresh build at step " + step);
+            throw new AssertionError("Cached batch differs from fresh build");
         }
+    }
+
+    private void compare(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
+        compareBatch(cached, fresh);
         var actual = cached.textures();
         var expected = fresh.textures();
         if (!cached.hasCrust() || cached.plainGround().length == 0) {

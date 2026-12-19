@@ -21,6 +21,107 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class BoardFileTest {
+    @Test
+    void nativeRooftopDebrisRoundTripsWithTheSurvivingBuilding() throws Exception {
+        var board = Board.createEmptyBoard(1, 1);
+        var hex = new Hex(0, "building:2:0;bldg_cf:25;bldg_elev:6;pavement:1", "");
+        hex.setStandingFloors(2);
+        board.setHex(0, 0, hex);
+        assertTrue(board.requiresNativeFormat());
+        var text = encode(board);
+        var restored = BoardFile.readNative(text);
+        assertNotNull(restored.getBuildingAt(new Coords(0, 0)));
+        for (var copy : List.of(hex.duplicate(), restored.getHex(0, 0), BoardFile.fromClipboard(BoardFile.clipboard(hex)))) {
+            assertEquals(2, copy.terrainLevel(Terrains.BLDG_ELEV));
+            assertEquals(6, copy.originalBuildingHeight());
+            assertEquals(2, copy.roofRubble(2).getLevel());
+            assertFalse(copy.containsTerrain(Terrains.RUBBLE));
+            copy.setStandingFloors(6);
+            assertFalse(copy.hasRuins());
+            assertFalse(copy.hasRoofRubble());
+            assertEquals(6, copy.terrainLevel(Terrains.BLDG_ELEV));
+        }
+        assertEquals(2, hex.terrainLevel(Terrains.BLDG_ELEV));
+        assertThrows(IllegalArgumentException.class, () -> hex.setStandingFloors(7));
+        assertThrows(IllegalArgumentException.class, () -> hex.setStandingFloors(-1));
+    }
+
+    @Test
+    void legacyRuinsUseTheStandingHeightAndConstructionUntilCollapse() throws Exception {
+        String text = """
+              size 1 3
+              hex 0101 0 "rubble:2;building:3:8;bldg_cf:45;bldg_elev:3;bldg_basement_type:1;pavement:1" ""
+              hex 0102 0 "building:3:1;bldg_cf:45;bldg_elev:2" ""
+              hex 0103 0 "rubble:1" ""
+              end
+              """;
+        var board = new Board();
+        board.load(text, null);
+        assertFalse(board.requiresNativeFormat());
+        var legacy = new ByteArrayOutputStream();
+        board.save(legacy, false);
+        var exported = new Board();
+        exported.load(legacy.toString(StandardCharsets.UTF_8), null);
+        String saved = encode(board);
+        var preview = BoardFile.readTerrain(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+        var at = new Coords(0, 0);
+        for (var loaded : List.of(board, preview, exported, BoardFile.readNative(saved))) {
+            var hex = loaded.getHex(at);
+            assertNotNull(loaded.getBuildingAt(at));
+            assertSame(loaded.getBuildingAt(at), loaded.getBuildingAt(new Coords(0, 1)));
+            assertEquals(3, hex.terrainLevel(Terrains.BLDG_ELEV));
+            assertEquals(45, hex.terrainLevel(Terrains.BLDG_CF));
+            assertEquals(8, hex.getTerrain(Terrains.BUILDING).getExits());
+            assertTrue(hex.containsTerrain(Terrains.PAVEMENT));
+            assertFalse(hex.containsTerrain(Terrains.RUBBLE));
+            assertNull(hex.roofRubble(0));
+            assertNull(hex.roofRubble(2));
+            assertEquals(3, hex.roofRubble(3).getLevel());
+            assertEquals(4, hex.originalBuildingHeight());
+            assertFalse(loaded.getHex(0, 1).hasRoofRubble());
+            assertEquals(1, loaded.getHex(0, 2).terrainLevel(Terrains.RUBBLE));
+            assertFalse(loaded.getHex(0, 2).hasRuins());
+
+            var copy = BoardFile.fromClipboard(BoardFile.clipboard(hex));
+            assertEquals(3, copy.roofRubble(3).getLevel());
+            copy.setStandingFloors(4);
+            assertFalse(copy.hasRuins());
+
+            loaded.collapseBuilding(at);
+            assertNull(loaded.getBuildingAt(at));
+            assertNotNull(loaded.getBuildingAt(new Coords(0, 1)));
+            assertEquals(3, hex.terrainLevel(Terrains.RUBBLE));
+            assertNull(hex.getRuin(Terrains.RUBBLE));
+            assertEquals(4, hex.originalBuildingHeight());
+        }
+    }
+
+    @Test
+    void rubbleMarksDamageOnOneFloorButAWallHasNoRoof() {
+        var board = new Board();
+        board.load("""
+              size 1 2
+              hex 0101 0 "building:1:0;bldg_cf:15;bldg_elev:1;rubble:3" ""
+              hex 0102 0 "building:5:0;bldg_cf:120;bldg_elev:2;rubble:2" ""
+              end
+              """, null);
+        assertEquals(1, board.getHex(0, 0).terrainLevel(Terrains.BLDG_ELEV));
+        assertEquals(1, board.getHex(0, 0).roofRubble(1).getLevel());
+        var wall = board.getHex(0, 1);
+        assertFalse(wall.containsTerrain(Terrains.BUILDING));
+        assertEquals(5, wall.terrainLevel(Terrains.RUBBLE));
+        assertEquals(5, wall.getRuin(Terrains.BUILDING).getLevel());
+    }
+
+    @Test
+    void nativeBuildingsWithSeparateRubbleRemainExplicit() throws Exception {
+        var board = Board.createEmptyBoard(1, 1);
+        board.setHex(0, 0, new Hex(0, "building:2:0;bldg_cf:25;bldg_elev:3;rubble:1", ""));
+        var hex = BoardFile.readNative(encode(board)).getHex(0, 0);
+        assertTrue(hex.containsAllTerrainsOf(Terrains.BUILDING, Terrains.RUBBLE));
+        assertFalse(hex.hasRuins());
+    }
+
     @Test void destroyedRoadConnectionsSurviveBoardClipboardAndSaveSnapshots() throws Exception {
         Board board = Board.createEmptyBoard(1, 3);
         for (int y = 0; y < 3; y++) { board.setHex(0, y, new Hex(0, "road:1", "")); }

@@ -43,11 +43,10 @@ class GpuWaterCoverageTest {
         }
         var face = new BoardSurface.Face(new Vector3(-1, -1, 0), new Vector3(18, -1, 0),
               new Vector3(-1, 18, 0), BoardSurface.Finish.TOP);
-        var polygons = new ArrayList<List<com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo>>();
+        var polygons = new ArrayList<List<TerrainVertex>>();
         var cover = GpuWaterCover.coveringWaters(scene, water, Map.of(tile.coords(), water));
         GpuWaterCover.coveredPolygons(water, face, cover, Integer.MAX_VALUE,
-              p -> new com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo().setPos(p)
-                    .setNor(Vector3.Z).setUV(2, 3).setCol(new Color(1, 0, 0, .35f)), polygons::add);
+              p -> new TerrainVertex(p, Vector3.Z, 2, 3, new Color(1, 0, 0, .35f)), polygons::add);
         float wet = 0, total = 0;
         int wetPieces = 0;
         for (var polygon : polygons) {
@@ -68,6 +67,36 @@ class GpuWaterCoverageTest {
         assertEquals(island ? 60 : 64, wet, .001f);
         assertEquals(area(face.a(), face.b(), face.c()), total, .001f, "No terrain is lost or overlapped");
         if (!island) { assertEquals(1, wetPieces, "Internal water diagonals must not subdivide this flat face"); }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void aSubmergedFaceKeepsOnlyTheCutsWhereTheWaterSlopeChanges(boolean bent) {
+        var tile = BoardScenes.tile(new Coords(0, 0), BoardScene.Surface.GRASS, 0, 1, 0);
+        var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
+        var water = new BoardSurface(scene, tile);
+        water.waterFaces.clear();
+        var middle = new Vector3(4, 0, bent ? 6 : 2);
+        var tip = new Vector3(4, 8, 2);
+        water.waterFaces.add(new BoardSurface.Face(new Vector3(0, 0, 1), middle, tip, BoardSurface.Finish.TOP));
+        water.waterFaces.add(new BoardSurface.Face(middle, new Vector3(8, 0, 3), tip, BoardSurface.Finish.TOP));
+
+        var face = new BoardSurface.Face(new Vector3(2, 1, 0), new Vector3(6, 1, 0),
+              new Vector3(2, 3, 0), BoardSurface.Finish.BED);
+        var cover = GpuWaterCover.coveringWaters(scene, water, Map.of(tile.coords(), water));
+        var pieces = new ArrayList<List<TerrainVertex>>();
+        GpuWaterCover.coveredPolygons(water, face, cover, Integer.MAX_VALUE,
+              p -> new TerrainVertex(p, Vector3.Z, 2, 3, new Color(1, 0, 0, .35f)), pieces::add);
+
+        assertEquals(bent ? 2 : 1, pieces.size());
+        // One eighth of the way from the midpoint to the tip, both pieces must encode the ridge's height.
+        var seam = pieces.stream().flatMap(List::stream).filter(v -> v.position.epsilonEquals(4, 1, 0, .001f)).toList();
+        assertEquals(bent ? 2 : 0, seam.size());
+        var expected = TerrainShore.waterColor(1, 5.5f, 0);
+        for (var vertex : seam) {
+            assertEquals(expected.g, vertex.color.g, .00001f);
+            assertEquals(expected.b, vertex.color.b, .00001f);
+        }
     }
 
     @ParameterizedTest
@@ -213,8 +242,8 @@ class GpuWaterCoverageTest {
         Vector3 point = BoardGeometry.center(surface.tile.coords(), surface.tile.elevation());
         for (var kind : new BoardRelief.Kind[] { BoardRelief.Kind.GROUND, BoardRelief.Kind.SUBMERGED_CLIFF }) {
             var shade = new BoardRelief.Shade(Vector3.Z, kind, .6f, surface.tile.elevation(), 2.25f, 7.5f, .4f);
-            var dry = GpuTerrain.sculptVertex(point, shade, Float.NaN, surface);
-            var wet = GpuTerrain.sculptVertex(point, shade, GpuWaterShader.palette(surface.tile.liquid()), surface);
+            var dry = TerrainSculpt.sculptVertex(point, shade, Float.NaN, surface);
+            var wet = TerrainSculpt.sculptVertex(point, shade, WaterField.palette(surface.tile.liquid()), surface);
             assertEquals(shade.rim(), dry.uv.x, 0);
             assertEquals(shade.foot(), dry.uv.y, 0);
             boolean ground = kind == BoardRelief.Kind.GROUND;
@@ -275,15 +304,13 @@ class GpuWaterCoverageTest {
 
     @ParameterizedTest
     @ValueSource(ints = { 0, 1 })
-    void unshadedBedVerticesKeepTheShallowFlagAndTheirNeutralRim(int depth) throws ReflectiveOperationException {
+    void unshadedBedVerticesKeepTheShallowFlagAndTheirNeutralRim(int depth) {
         var scene = raisedPool(depth);
         var surface = new BoardSurface(scene, scene.tile(new Coords(4, 4)));
         Vector3 point = BoardGeometry.center(surface.tile.coords(), surface.tile.elevation() - depth);
         assertNull(surface.relief.shade(point), "Exercise a bed point without a ground shade");
-        var encode = GpuTerrain.class.getDeclaredMethod("bedVertex", Vector3.class, BoardSurface.class, Map.class, float.class);
-        encode.setAccessible(true);
-        var wet = (com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo) encode.invoke(null,
-              point, surface, Map.of(point, Vector3.Z), GpuWaterShader.palette(surface.tile.liquid()));
+        var wet = TerrainSculpt.bedVertex(point, surface, Map.of(point, Vector3.Z),
+              WaterField.palette(surface.tile.liquid()));
         assertEquals(depth == 0, wet.uv.y < 0);
         assertEquals(99, wet.uv.x, 0);
         assertEquals(99, shoreRim(wet.uv.y), 0, "Encoding depth must not create a rim on the flat bed");
@@ -298,8 +325,8 @@ class GpuWaterCoverageTest {
         Color water = null;
         for (float tint : new float[] { 0, .5f, 1 }) {
             var shade = new BoardRelief.Shade(Vector3.Z, BoardRelief.Kind.ROCK, .6f, 5, 2.25f, 7.5f, tint);
-            var dry = GpuTerrain.sculptVertex(point, shade, Float.NaN, surface);
-            var wet = GpuTerrain.sculptVertex(point, shade, GpuWaterShader.palette(surface.tile.liquid()), surface);
+            var dry = TerrainSculpt.sculptVertex(point, shade, Float.NaN, surface);
+            var wet = TerrainSculpt.sculptVertex(point, shade, WaterField.palette(surface.tile.liquid()), surface);
             assertEquals(shade.occlusion(), dry.color.r, 0);
             assertEquals(shade.occlusion(), wet.color.r, 0, "Wet rock pigment must not attenuate geometric occlusion");
             assertEquals(tint, dry.color.a, 0);
@@ -506,7 +533,7 @@ class GpuWaterCoverageTest {
             if (cliffs) {
                 assertTrue(wetCliffs > 0, "Converted cliff faces must keep neutral rock pigment");
                 assertFalse(water.cliffWater.isEmpty());
-                var pools = new GpuWaterShader.Pools(scene, Map.of(), Map.of(water.tile.coords(), water));
+                var pools = new WaterField.Pools(scene, Map.of(), Map.of(water.tile.coords(), water));
                 for (var face : water.cliffWater) {
                     Vector3 point = new Vector3(face.a()).add(face.b()).add(face.c()).scl(1f / 3);
                     assertNotNull(pools.sample(point.x, point.y, new float[4]),

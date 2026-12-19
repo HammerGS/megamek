@@ -7,13 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -91,8 +90,8 @@ class BoardAridSurfaceTest {
         for (var lod : TerrainLod.values()) {
             var surface = new BoardSurface(after, tile, lod);
             var tops = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
-            var ground = GpuSurfaceBlend.prepare(after, tile, tops, p -> new MeshPartBuilder.VertexInfo()
-                  .setPos(p).setNor(Vector3.Z).setCol(1, 0, 0, .3f).setUV(99, 99), GpuSurfaceBlend.spacing(lod));
+            var ground = TerrainBlend.prepare(after, tile, tops, p ->
+                  new TerrainVertex(p, Vector3.Z, 99, 99, new Color(1, 0, 0, .3f)), TerrainBlend.spacing(lod));
             assertEquals(6, ground.values().stream().mapToInt(List::size).sum(), theme + " at " + lod);
             assertEquals(1, ground.size(), "One shared material group for homogeneous SAND");
             assertTrue(ground.values().stream().flatMap(List::stream)

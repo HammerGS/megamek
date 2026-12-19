@@ -48,6 +48,17 @@ final class BoardPlanting {
         remove(scene);
     }
 
+    /** A shot in flight can be skipped or superseded. Only a released checkpoint may permanently remove plants. */
+    BoardPlanting(BoardPlanting current) {
+        scene = current.scene;
+        paint = current.paint;
+        previous = current.previous;
+        removed.addAll(current.removed);
+        uprooted.addAll(current.uprooted);
+        current.remaining.forEach((at, features) -> remaining.put(at, new HashSet<>(features)));
+        poses.putAll(current.poses);
+    }
+
     /** Destruction can remove a planting, including a crater's unsupported roots, but cannot restore it. */
     void remove(BoardScene current) {
         for (var tile : current.tiles()) {
@@ -57,7 +68,7 @@ final class BoardPlanting {
             if (tile.elevation() != original.elevation() || tile.waterDepth() != original.waterDepth()) {
                 uprooted.add(tile.coords());
             }
-            if (tile != previous.get(tile.coords().getX() * scene.height() + tile.coords().getY())) {
+            if (tile != previous.get(scene.index(tile.coords()))) {
                 remaining.computeIfAbsent(tile.coords(), key -> new HashSet<>(features(scene, original)))
                       .retainAll(features(current, tile));
             }
@@ -75,6 +86,11 @@ final class BoardPlanting {
               key -> new HashSet<>(features(scene, scene.tile(key)))).contains(feature);
     }
 
+    static boolean naturalPlant(BoardScene.Feature feature) {
+        return feature.kind() == BoardScene.FeatureKind.TREE && !feature.authoredPlacement()
+              || feature.kind() == BoardScene.FeatureKind.SCATTER && BoardFungus.asset(feature.asset());
+    }
+
     /** Window-thread filter for captured trees and scatter. Generated garden trees require a dome receiver. */
     List<BoardScene.Feature> retainedFeatures(BoardScene.Tile tile) {
         var at = tile.coords();
@@ -83,7 +99,7 @@ final class BoardPlanting {
             return tile.features();
         }
         var visible = tile.features().stream().filter(feature ->
-              (!GpuTerrain.naturalPlant(feature) && feature.kind() != BoardScene.FeatureKind.SCATTER)
+              (!naturalPlant(feature) && feature.kind() != BoardScene.FeatureKind.SCATTER)
                     || allows(at, feature)).toList();
         return visible.size() == tile.features().size() ? tile.features() : visible;
     }
@@ -91,6 +107,10 @@ final class BoardPlanting {
     /** Build a full-detail support on the original ground without retaining its mesh. */
     BoardSurface support(Coords at) {
         return new BoardSurface(scene, scene.tile(at));
+    }
+
+    float floor(TerrainSettings settings) {
+        return floors.computeIfAbsent(settings, each -> each.call(() -> BoardGeometry.floor(scene)));
     }
 
     boolean cleared(Coords at) { return removed.contains(at); }
@@ -105,7 +125,7 @@ final class BoardPlanting {
 
     /**
      * Whether a model of a hex already has its pose: it stands there again whatever the detail, so its support is not
-     * read again (GpuTerrain#plantSupports).
+     * read again (PreparedTerrain#plantSupports).
      */
     boolean posed(Coords at, BoardScene.Feature feature) {
         var placed = poses.get(at);
@@ -132,7 +152,7 @@ final class BoardPlanting {
             if (held != null) { result.put(tile.coords(), held); } else { needed.add(tile); }
         }
         if (needed.isEmpty()) { return result; }
-        float floor = floors.computeIfAbsent(settings, each -> each.call(() -> BoardGeometry.floor(scene)));
+        float floor = floor(settings);
         Map<Coords, BoardSurface> surfaces = new ConcurrentHashMap<>();
         var obstacles = new BoardObstacles.Cache(scene);
         needed.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {

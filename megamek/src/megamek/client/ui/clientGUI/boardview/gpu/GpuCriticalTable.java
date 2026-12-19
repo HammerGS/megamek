@@ -10,21 +10,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuRecordSheet.Density;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
 
 /**
  * The Mek critical table (unit panel design 5.6; user corrections 14c, 15 and 17): the record sheet's slots of every
@@ -293,7 +293,7 @@ final class GpuCriticalTable {
             }
             if (label.getPrefWidth() > room - dotsWidth) {
                 label.setEllipsis(true);
-                ui.tip(label).getActor().setText(name);
+                ui.tip(label).setText(name);
             }
         }
         line.left().padLeft(RAIL_ROOM);
@@ -371,8 +371,8 @@ final class GpuCriticalTable {
             }
             box.add(marks).left().growX().padTop(top).row();
             if (!row.tip().isEmpty()) {
-                ui.tip(label).getActor().setText(row.tip());
-                ui.tip(marks).getActor().setText(row.tip());
+                ui.tip(label).setText(row.tip());
+                ui.tip(marks).setText(row.tip());
             }
         }
         return box;
@@ -415,7 +415,7 @@ final class GpuCriticalTable {
             Color line = strike == Strike.RED ? RED_LINE : GREY_LINE;
             float previous = batch.getPackedColor();
             batch.setColor(line.r, line.g, line.b, line.a * getColor().a * parentAlpha);
-            float width = Math.min(getGlyphLayout().width, getWidth());
+            float width = Math.min(getTextLayout().width(), getWidth());
             float y = UiTheme.snap(getY() + getHeight() / 2 - 1, UiTheme.pixelScale(batch));
             batch.draw(white, getX(), y, width, 1);
             batch.setPackedColor(previous);

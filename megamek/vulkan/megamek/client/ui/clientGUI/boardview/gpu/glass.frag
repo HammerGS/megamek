@@ -19,18 +19,29 @@ void main() {
     bool clampLayer = fract(surface.w) >= .5;
     bool edge = clampLayer || surface.z == -1.0;
     vec3 uv = vec3(texCoord, surface.w - (clampLayer ? .5 : 0.0));
-    vec4 base = edge ? texture(sampler2DArray(albedoMap, edgeFilter), uv)
-                     : texture(sampler2DArray(albedoMap, meshFilter), uv);
-    base *= tint;
-    vec2 finish = edge ? texture(sampler2DArray(finishMap, edgeFilter), uv).rg
-                       : texture(sampler2DArray(finishMap, meshFilter), uv).rg;
+    vec4 base;
+    vec2 finish;
+    if (surface.y == 1.75) {
+        // The whole current or fall wraps within one padded atlas frame, never into the next one.
+        float span = tint.z - 6.0 / float(textureSize(sampler2DArray(albedoMap, meshFilter), 0).x);
+        uv.xy = tint.xy + (fract(texCoord) - .5) * span;
+        base = textureGrad(sampler2DArray(albedoMap, meshFilter), uv, dFdx(texCoord) * span, dFdy(texCoord) * span);
+        base.a = tint.a;
+        finish = vec2(1.0);
+    } else {
+        base = edge ? texture(sampler2DArray(albedoMap, edgeFilter), uv)
+                    : texture(sampler2DArray(albedoMap, meshFilter), uv);
+        base *= tint;
+        finish = edge ? texture(sampler2DArray(finishMap, edgeFilter), uv).rg
+                      : texture(sampler2DArray(finishMap, meshFilter), uv).rg;
+    }
     vec3 V = towardEye(world);
     vec3 face = visibleFace(dFdx(world), dFdy(world), V);
     vec3 N = shadingNormal(normalize(direction), face, V);
     float variance = specularVariance(N);
     float rough = boardRoughness(clamp(finish.g * surface.x, MIN_ROUGHNESS, 1.0), variance);
     // Glass reflects at full strength through a transparent pane. Bare patches of a stencil reflect nothing.
-    bool paint = surface.z < 0.0;
+    bool paint = surface.z < 0.0 || surface.y > 1.0;
     float opacity = surface.z == -2.0 ? 1.0 : base.a;
     vec3 lit = boardSurface(base.rgb * (paint ? 1.0 : opacity), N, face, V, rough, 0.0, finish.r, 0.0);
     outColor = vec4(exposed(lit) * (paint ? opacity : 1.0), opacity);

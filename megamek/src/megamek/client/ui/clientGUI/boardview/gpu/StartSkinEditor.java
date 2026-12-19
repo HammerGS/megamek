@@ -26,11 +26,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiChoice;
@@ -44,6 +39,11 @@ import megamek.client.ui.widget.SkinSpecification;
 import megamek.client.ui.widget.SkinSpecification.UIComponents;
 import megamek.client.ui.widget.SkinXMLHandler;
 import megamek.client.ui.widget.UnitDisplaySkinSpecification;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
 import megamek.common.Configuration;
 import megamek.common.preference.PreferenceManager;
 import megamek.common.util.fileUtils.MegaMekFile;
@@ -383,7 +383,7 @@ final class StartSkinEditor {
         UiButton browse = kit.button("button-quiet-compact", "folder", null, null);
         browse.setName("skin-browse-" + name);
         Path root = Configuration.widgetsDir().toPath().toAbsolutePath().normalize();
-        kit.tip(browse, true).getActor().setText(text("SkinEditor.imagePath", root));
+        kit.tip(browse, true).setText(text("SkinEditor.imagePath", root));
         UiKit.onChange(browse, () -> choose(new UiFileDialog.Options(text("FileDialog.open"),
               UiFileDialog.Mode.OPEN, "skin-images", root, "", IMAGES), file -> {
                   Path absolute = file.toAbsolutePath().normalize();

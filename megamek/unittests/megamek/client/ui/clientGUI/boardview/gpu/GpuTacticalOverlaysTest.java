@@ -7,39 +7,29 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
 
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Files;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Graphics;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.EventListener;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardSource.UiPreferences.Overlays;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.TestBatch;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
@@ -49,7 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * The Tactical View's Overlays panel in the real HUD, without a GL context: the panel shows only in the Tactical View,
+ * The Tactical View's Overlays panel in the real HUD: the panel shows only in the Tactical View,
  * H and the header switch its remembered open state, and the layout places it at the top right, left of the right
  * column's top panel or at the right edge, as the header alone while a card beside the right column needs the room.
  */
@@ -59,12 +49,7 @@ class GpuTacticalOverlaysTest {
           ClientGUI.VIEW_TOGGLE_FOV_DARKEN, ClientGUI.VIEW_TOGGLE_SENSOR_RANGE, ClientGUI.VIEW_TOGGLE_HEX_COORDS,
           ClientGUI.VIEW_TOGGLE_HEX_TYPES, ClientGUI.VIEW_TOGGLE_FOV_HIGHLIGHT);
 
-    private Application application;
-    private Files files;
-    private Graphics graphics;
-    private GL20 gl;
-    private GL20 gl20;
-    private Input input;
+    private GpuHudTestStage.Window window;
     private final GpuBoardSource source = mock(GpuBoardSource.class);
     private GpuBoardSkin theme;
     private GpuHud hud;
@@ -76,40 +61,20 @@ class GpuTacticalOverlaysTest {
 
     @BeforeEach
     void createHud() {
-        application = Gdx.app;
-        files = Gdx.files;
-        graphics = Gdx.graphics;
-        gl = Gdx.gl;
-        gl20 = Gdx.gl20;
-        input = Gdx.input;
-        // As GpuHudInputTest: Scene2D and the HUD skin read these statics; nothing is drawn.
-        Gdx.app = mock(Application.class);
-        Gdx.files = mock(Files.class);
-        when(Gdx.files.classpath(anyString())).thenAnswer(call -> new Lwjgl3Files().classpath(call.getArgument(0)));
-        Gdx.graphics = mock(Graphics.class, withSettings().stubOnly());
-        Gdx.gl = mock(GL20.class);
-        AtomicInteger textures = new AtomicInteger();
-        when(Gdx.gl.glGenTexture()).thenAnswer(call -> textures.incrementAndGet());
-        Gdx.gl20 = Gdx.gl;
-        Gdx.input = mock(Input.class);
+        window = new GpuHudTestStage.Window();
         when(source.record()).thenReturn(mock(GpuUnitRecord.class));
         theme = new GpuBoardSkin();
-        hud = new GpuHud(source, theme.skin, mock(Batch.class), new BoardCamera(), mock(GpuBoardTuning.class),
+        hud = new GpuHud(source, theme.skin, new TestBatch(window.host), new BoardCamera(), mock(GpuBoardTuning.class),
               new GpuPlaybackHistory(new UnitPlayback()));
     }
 
     @AfterEach
-    void restoreGdx() {
+    void closeHud() {
         try {
             hud.dispose();
             theme.dispose();
         } finally {
-            Gdx.app = application;
-            Gdx.files = files;
-            Gdx.graphics = graphics;
-            Gdx.gl = gl;
-            Gdx.gl20 = gl20;
-            Gdx.input = input;
+            window.close();
         }
     }
 
@@ -124,23 +89,23 @@ class GpuTacticalOverlaysTest {
             String view = tactical ? "the Tactical View" : "the 3D view";
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertFalse(shown(panel()), view + ": closed until asked for");
-            assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0), view + ": H is the HUD's");
-            hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0), view + ": H is the HUD's");
+            hud.keyUp(Keys.H, KeyEvent.VK_H);
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertTrue(shown(panel()), view + ": H opens the popover");
             assertTrue(expanded("overlay-envelope"), view + ": with its rows");
             assertEquals(tactical ? 1 : .45f, find("overlay-statusBadges").getColor().a, .01f,
                   view + ": status badges, a Tactical-only setting");
             assertEquals(1, find("overlay-envelope").getColor().a, .01f, view + ": the envelope, a View row");
-            assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0));
-            hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+            hud.keyUp(Keys.H, KeyEvent.VK_H);
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertFalse(shown(panel()), view + ": H closes it");
             click(find("utility-overlays"));
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertTrue(shown(panel()), view + ": so does its button");
-            assertTrue(hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0), view + ": Esc is the HUD's");
-            hud.keyUp(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+            assertTrue(hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0), view + ": Esc is the HUD's");
+            hud.keyUp(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertFalse(shown(panel()), view + ": Esc closes it first");
         }
@@ -175,8 +140,8 @@ class GpuTacticalOverlaysTest {
                 show(size[0], size[1], true, phase, Overlays.DEFAULTS, minimap, contacts);
                 String column = phase.isFiring() ? "weapons-panel" : contacts ? "contacts-panel" : null;
                 Rectangle before = column == null ? null : bounds(find(column));
-                assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0));
-                hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+                assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+                hud.keyUp(Keys.H, KeyEvent.VK_H);
                 show(size[0], size[1], true, phase, Overlays.DEFAULTS, minimap, contacts);
                 assertTrue(shown(panel()), "open at " + at);
                 Rectangle button = bounds(find("utility-overlays"));
@@ -191,8 +156,8 @@ class GpuTacticalOverlaysTest {
                 if (before != null) {
                     assertEquals(before, bounds(find(column)), column + " keeps its place at " + at);
                 }
-                assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0));
-                hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+                assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+                hud.keyUp(Keys.H, KeyEvent.VK_H);
             }
         }
     }
@@ -209,14 +174,14 @@ class GpuTacticalOverlaysTest {
             Actor initiative = find("initiative-card");
             assertTrue(shown(initiative), "the initiative card at " + at);
             Rectangle card = bounds(initiative);
-            assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0));
-            hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+            hud.keyUp(Keys.H, KeyEvent.VK_H);
             show(size[0], size[1], true, GamePhase.INITIATIVE_REPORT, Overlays.DEFAULTS, true, true);
             assertTrue(shown(panel()) && expanded("overlay-envelope"), "the popover with its rows at " + at);
             assertEquals(card, bounds(find("initiative-card")), "the card keeps its place at " + at);
             assertTrue(layer(panel()) > layer(initiative), "the popover over the card at " + at);
-            assertTrue(hud.keyDown(Input.Keys.H, KeyEvent.VK_H, 0));
-            hud.keyUp(Input.Keys.H, KeyEvent.VK_H);
+            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+            hud.keyUp(Keys.H, KeyEvent.VK_H);
         }
     }
 
@@ -226,14 +191,13 @@ class GpuTacticalOverlaysTest {
         while (top.getParent() != hud.stage.getRoot()) {
             top = top.getParent();
         }
-        return hud.stage.getRoot().getChildren().indexOf(top, true);
+        return hud.stage.getRoot().getChildren().indexOf(top);
     }
 
-    /** Runs the button's click as a pointer's click would, through its ClickListener. */
-    private static void click(Actor actor) {
-        for (EventListener listener : actor.getListeners()) {
-            if (listener instanceof ClickListener click) { click.clicked(new InputEvent(), 0, 0); }
-        }
+    /** A frame lays the HUD out, then a left click with the pointer on the middle of {@code actor}. */
+    private void click(Actor actor) {
+        hud.draw();
+        UiTestStage.click(hud.stage, actor, Buttons.LEFT);
     }
 
     private void show(int width, int height, boolean tactical, GamePhase phase, Overlays overlays, boolean minimap) {

@@ -1,11 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.awt.image.BufferedImage;
 import java.util.Random;
@@ -13,7 +13,6 @@ import java.util.Random;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
@@ -67,6 +66,32 @@ class GpuCutoutTest {
         checkUvs(mesh.caps(), image);
         assertTrue(hit(mesh.caps(), 0, 0, 100, 0, 0, -1));
         assertTrue(hit(mesh.sides(), 100, 0, 16, -1, 0, 0));
+    }
+
+    @Test
+    void standeeKeepsSeparateCapsAndTheSameWallIndicesAsTheMarker() {
+        var image = new BufferedImage(24, 16, BufferedImage.TYPE_INT_ARGB);
+        assertNull(GpuStandee.build(image, 32));
+        for (int y = 1; y < 14; y++) {
+            for (int x = 2; x < 20; x++) {
+                if (x < 5 || y < 8) { image.setRGB(x, y, 0xff338844); }
+            }
+        }
+        var shape = GpuStandee.build(image, 32);
+        var gl = extrude(image, false);
+        assertArrayEquals(indices(gl.caps()), shape.front().indices());
+        assertArrayEquals(indices(gl.sides()), shape.walls().indices());
+        assertArrayEquals(vertices(gl.sides()), shape.walls().vertices());
+        float[] front = shape.front().vertices(), back = shape.back().vertices();
+        assertEquals(front.length, back.length);
+        for (int i = 0; i < front.length; i += GpuStandee.STRIDE) {
+            assertEquals(32, front[i + 2]);
+            assertEquals(0, back[i + 2]);
+            assertEquals(1, front[i + 5]);
+            assertEquals(-1, back[i + 5]);
+            assertEquals(front[i] / 24 + .5f, front[i + 6], .00001f);
+            assertEquals(.5f - front[i + 1] / 16, front[i + 7], .00001f);
+        }
     }
 
     @Test
@@ -179,13 +204,10 @@ class GpuCutoutTest {
         caps.begin(attributes, GL20.GL_TRIANGLES);
         sides.begin(attributes, GL20.GL_TRIANGLES);
         under.begin(attributes, GL20.GL_TRIANGLES);
-        var region = mock(TextureRegion.class);
-        when(region.getU()).thenReturn(.2f);
-        when(region.getU2()).thenReturn(.6f);
-        when(region.getV()).thenReturn(.3f);
-        when(region.getV2()).thenReturn(.9f);
-        int count = GpuCutout.extrude(new BoardScene.Pixels(image), region, Vector3.Zero, 1, 32, caps, sides,
-              bottom ? caps : under);
+        caps.setUVRange(.2f, .3f, .6f, .9f);
+        var faces = new GpuMeshWriter(caps);
+        int count = GpuCutout.extrude(new BoardScene.Pixels(image), 32, faces, new GpuMeshWriter(sides),
+              bottom ? faces : new GpuMeshWriter(under));
         assertEquals(caps.getNumVertices() + sides.getNumVertices() + under.getNumVertices(), count);
         return new Extrusion(caps, sides);
     }

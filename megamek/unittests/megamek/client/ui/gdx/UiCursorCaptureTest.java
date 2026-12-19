@@ -5,31 +5,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.withSettings;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Graphics;
+import megamek.client.ui.widgets.Host;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /** The wrap keeps the cursor inside the window, and one drag holds the pointer at a time. */
 class UiCursorCaptureTest {
-    private final Graphics originalGraphics = Gdx.graphics;
     private final UiCursorCapture cursor = new UiCursorCapture();
-
-    /** Without this, a window an earlier test left behind would get the GLFW calls. */
-    @BeforeEach
-    void setUp() {
-        Gdx.graphics = mock(Graphics.class, withSettings().stubOnly());
-    }
+    /** A window with no desktop cursor to move. */
+    private final Host window = mock(Host.class);
 
     @AfterEach
     void tearDown() {
         cursor.release();
-        Gdx.graphics = originalGraphics;
     }
 
     @ParameterizedTest
@@ -40,9 +31,9 @@ class UiCursorCaptureTest {
 
     @Test
     void anotherOwnersCaptureIsNeitherTakenOverNorReleased() {
-        cursor.capture(100, 100, 1, 1);
+        cursor.capture(100, 100, 1, 1, window);
         UiCursorCapture other = new UiCursorCapture();
-        other.capture(100, 100, 1, 1);
+        other.capture(100, 100, 1, 1, window);
         assertEquals(130, other.trusted(130, 140).x);
         assertEquals(140, other.trusted(130, 140).y);
         other.release();

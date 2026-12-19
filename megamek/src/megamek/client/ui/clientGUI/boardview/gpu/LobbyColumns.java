@@ -1,8 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.WidgetGroup;
+
 
 /**
  * The lobby's three columns under its top bar ({@link LobbyLayout}): the players, the centre, and the battlefield or,

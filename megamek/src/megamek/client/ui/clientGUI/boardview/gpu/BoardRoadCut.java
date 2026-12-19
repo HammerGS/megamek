@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.geom.Area;
+import java.awt.geom.Path2D;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
@@ -66,6 +67,7 @@ final class BoardRoadCut {
     private final List<Piece> pieces = new ArrayList<>();
     private final List<Segment> segments = new ArrayList<>();
     private final Area reserved = new Area();
+    private Path2D reservedPath;
     /** The outline of all the ground the grades reserve: the road's edge, where natural ground meets it. */
     private final List<Segment> edge = new ArrayList<>();
     /**
@@ -267,8 +269,11 @@ final class BoardRoadCut {
               || BoardRoadGrade.ground(piece.grade().tile()) * BoardGeometry.level() != level);
     }
 
-    /** The whole ground the grades reserve, beyond this hex too. */
-    Area region() { return new Area(reserved); }
+    /** Probe the merged polygon's straight sides directly. Keep the double coordinates of the original union. */
+    private Path2D region() {
+        if (reservedPath == null) { reservedPath = new Path2D.Double(reserved); }
+        return reservedPath;
+    }
 
     /** The grade reserving a point; null where none does. */
     private BoardRoadGrade grade(float x, float y) {
@@ -568,7 +573,7 @@ final class BoardRoadCut {
      */
     List<BoardSurface.Face> clip(List<BoardSurface.Face> faces, BoardRelief relief, WallBuilder wall,
           WallBuilder concrete, List<BoardSurface.Face> road, BoardRoadBank bank, boolean natural, boolean shore) {
-        Area region = region();
+        var region = region();
         Rectangle2D bounds = region.getBounds2D();
         List<BoardSurface.Face> result = new ArrayList<>();
         // Cut points are computed in each face's own frame; weld the copies two neighbouring faces make of one point.
@@ -897,7 +902,7 @@ final class BoardRoadCut {
     private static final int KEPT = 0, RESERVED = 1;
 
     /** {@code under}: the face keeps what passes under the road (a slope or cliff, see #clip). */
-    private void clipFace(BoardSurface.Face face, List<Segment> chords, Area region, Reserved reserved, BoardRelief relief,
+    private void clipFace(BoardSurface.Face face, List<Segment> chords, Path2D region, Reserved reserved, BoardRelief relief,
           List<BoardSurface.Face> result, WallBuilder wall, WallBuilder concrete, Map<List<Long>, Vector3> welded,
           List<BoardSurface.Face> road, boolean natural, boolean under) {
         Vector3 a = face.a(), b = face.b(), c = face.c();
@@ -1035,7 +1040,7 @@ final class BoardRoadCut {
      * the ground and the road beside it are both natural.
      * Beside a road built in concrete it is {@code concrete}'s; beside a bridge's ramp only where it lies under the road.
      */
-    private void curtain(Vector3 p, Vector3 q, Vector3 toward, Area region, WallBuilder wall, WallBuilder concrete,
+    private void curtain(Vector3 p, Vector3 q, Vector3 toward, Path2D region, WallBuilder wall, WallBuilder concrete,
           List<BoardSurface.Face> road, boolean fill, boolean natural) {
         float dx = q.x - p.x, dy = q.y - p.y, length = (float) Math.hypot(dx, dy);
         if (length < epsilon) { return; }
@@ -1141,7 +1146,7 @@ final class BoardRoadCut {
     void containmentWalls(List<BoardSurface.Face> ground, List<BoardSurface.Face> road, BoardRelief relief,
           List<BoardSurface.Face> into) {
         float m = BoardRelief.metres(1), probe = .1f * BoardGeometry.hexScale();
-        Area region = region();
+        var region = region();
         PathIterator path = region.getPathIterator(null, .02f * BoardGeometry.hexScale());
         float[] point = new float[6];
         List<float[]> loop = new ArrayList<>();

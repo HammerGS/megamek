@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 
 import java.awt.image.BufferedImage;
+import java.nio.IntBuffer;
 import java.util.List;
 import java.util.Map;
 
@@ -28,6 +29,27 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 
 class MinimapTerrainTest {
+    @Test
+    void minimapClipsRoundedEdgesWithoutWrappingIntoTheNextRow() {
+        int p = 0x12345678;
+        var pixels = IntBuffer.allocate(6 * 4);
+        GpuMinimap.hexRows(pixels, 6, new int[] { 6, 5, 1, 0, 1, 5 }, new int[] { 2, 0, 0, 2, 4, 4 }, p);
+        assertArrayEquals(new int[] {
+              0, p, p, p, p, p,
+              0, p, p, p, p, p,
+              p, p, p, p, p, p,
+              0, p, p, p, p, p }, pixels.array());
+    }
+
+    @Test
+    void collapsedHexesDoNotPaintOverTheirNeighbours() {
+        var pixels = IntBuffer.allocate(4 * 3);
+        int[] flat = { 1, 1, 1, 1, 1, 1 };
+        GpuMinimap.hexRows(pixels, 4, flat, new int[] { 1, 0, 0, 1, 2, 2 }, -1);
+        GpuMinimap.hexRows(pixels, 4, new int[] { 3, 2, 1, 0, 1, 2 }, flat, -1);
+        assertArrayEquals(new int[12], pixels.array());
+    }
+
     @Test
     void bothThumbnailsMatchTheGameForLegacyAndNativeTerrain() {
         Board board = variedBoard();

@@ -13,7 +13,8 @@ void main() {
     vec2 corner = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
     vec2 point;
     if (bounds.x < 0.0) {
-        point = rect.xy + corner.x * rect.zw + (corner.y - .5) * bounds.yz;
+        float taper = mix(1.0, -bounds.x, corner.x);
+        point = rect.xy + corner.x * rect.zw + (corner.y - .5) * taper * bounds.yz;
         uv = vec2(bounds.w);
     } else {
         point = rect.xy + corner * rect.zw;

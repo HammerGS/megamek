@@ -17,7 +17,6 @@ import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
 import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
@@ -36,8 +35,13 @@ class GpuSurfaceBlendTest {
         // Dry ground beside the ford: its edge shared with the water stays fixed, its own bank curves.
         var tile = scene.tile(7, 6);
         var surface = new BoardSurface(scene, tile);
-        var plan = GpuTerrain.prepareSculpt(scene, tile, surface, BoardGeometry.floor(scene), TerrainLod.FULL,
-              new java.util.HashMap<>());
+        var plan = TerrainSculpt.prepare(scene, tile, surface, BoardGeometry.floor(scene), TerrainLod.FULL,
+              new java.util.HashMap<>(), false);
+        var indexed = TerrainSculpt.prepare(scene, tile, surface, BoardGeometry.floor(scene), TerrainLod.FULL,
+              new java.util.HashMap<>(), true);
+        assertTrue(plan.supports().isEmpty());
+        assertFalse(indexed.supports().isEmpty());
+        assertEquals(List.copyOf(plan.blended().keySet()), List.copyOf(indexed.blended().keySet()));
         int pinned = 0, curved = 0;
         var groups = new ArrayList<>(plan.blended().entrySet());
         for (var group : groups) {
@@ -50,13 +54,19 @@ class GpuSurfaceBlendTest {
             tessellated.begin(GpuTessellation.contacts(attributes), GL20.GL_TRIANGLES);
             Map<GpuTessellation.Values, Short> plainVertices = new java.util.HashMap<>();
             Map<GpuTessellation.Values, Short> contactVertices = new java.util.HashMap<>();
-            for (var triangle : group.getValue()) {
+            var supported = indexed.blended().get(group.getKey());
+            assertEquals(group.getValue().size(), supported.size());
+            for (int index = 0; index < supported.size(); index++) {
+                var triangle = group.getValue().get(index);
+                var curvedTriangle = supported.get(index);
                 if (blended) {
-                    triangle.write(plain, group.getKey(), null, plainVertices);
-                    triangle.write(tessellated, group.getKey(), surface, contactVertices);
+                    GpuSurfaceBlend.write(plain, triangle, group.getKey(), null, plainVertices);
+                    GpuSurfaceBlend.write(tessellated, curvedTriangle, group.getKey(), surface, contactVertices);
                 } else {
                     for (var point : List.of(triangle.a(), triangle.b(), triangle.c())) {
-                        plain.vertex(point.vertex());
+                        GpuMeshWriter.terrain(plain, point.vertex());
+                    }
+                    for (var point : List.of(curvedTriangle.a(), curvedTriangle.b(), curvedTriangle.c())) {
                         GpuTessellation.vertex(tessellated, point.vertex(), surface);
                     }
                 }
@@ -88,8 +98,8 @@ class GpuSurfaceBlendTest {
               c.equals(center) ? 0 : level, c.equals(center) ? 1 : -1, 0));
         var water = scene.tile(center);
         var surface = new BoardSurface(scene, water);
-        var plan = GpuTerrain.prepareSculpt(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
-              new java.util.HashMap<>());
+        var plan = TerrainSculpt.prepare(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
+              new java.util.HashMap<>(), false);
         int checked = 0;
         for (var triangle : BoardScenes.blendedTriangles(plan)) {
             for (var point : List.of(triangle.a(), triangle.b(), triangle.c())) {
@@ -136,8 +146,8 @@ class GpuSurfaceBlendTest {
               : BoardScenes.tile(c, BoardScene.Surface.ROCK, 3, 2, 0));
         var water = scene.tile(center);
         var surface = new BoardSurface(scene, water);
-        var plan = GpuTerrain.prepareSculpt(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
-              new java.util.HashMap<>());
+        var plan = TerrainSculpt.prepare(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
+              new java.util.HashMap<>(), false);
         int checked = 0;
         for (var triangle : BoardScenes.blendedTriangles(plan)) {
             for (var point : List.of(triangle.a(), triangle.b(), triangle.c())) {
@@ -166,8 +176,8 @@ class GpuSurfaceBlendTest {
         var water = scene.tile(center);
         var land = scene.tile(center.translated(0));
         var surface = new BoardSurface(scene, water);
-        var plan = GpuTerrain.prepareSculpt(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
-              new java.util.HashMap<>());
+        var plan = TerrainSculpt.prepare(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
+              new java.util.HashMap<>(), false);
         assertTrue(plan.bed().isEmpty(), "Every natural bed sector must use the shared field, including water-to-water edges");
         int checked = 0;
         for (var triangle : BoardScenes.blendedTriangles(plan)) {
@@ -198,8 +208,8 @@ class GpuSurfaceBlendTest {
                 faces.add(new BoardSurface.Face(center, BoardGeometry.corner(tile.coords(), 0, edge),
                       BoardGeometry.corner(tile.coords(), 0, edge + 1), BoardSurface.Finish.TOP));
             }
-            var groups = GpuSurfaceBlend.prepare(scene, tile, faces, p -> new MeshPartBuilder.VertexInfo()
-                  .setPos(p).setNor(Vector3.Z).setCol(1, 0, 0, .3f).setUV(99, 99), GpuSurfaceBlend.spacing(lod));
+            var groups = TerrainBlend.prepare(scene, tile, faces, p ->
+                  new TerrainVertex(p, Vector3.Z, 99, 99, new Color(1, 0, 0, .3f)), TerrainBlend.spacing(lod));
             assertEquals(6, groups.values().stream().mapToInt(List::size).sum(),
                   family + " must keep its flat top budget in the emitted material mesh at " + lod);
             assertEquals(1, groups.size(), "Uniform ground needs one material group");
@@ -221,8 +231,8 @@ class GpuSurfaceBlendTest {
             var tile = scene.tile(center);
             var surface = new BoardSurface(scene, tile, lod);
             var tops = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
-            var ground = GpuSurfaceBlend.prepare(scene, tile, tops, p -> new MeshPartBuilder.VertexInfo()
-                  .setPos(p).setNor(Vector3.Z).setCol(1, 0, 0, 1).setUV(0, 0), GpuSurfaceBlend.spacing(lod));
+            var ground = TerrainBlend.prepare(scene, tile, tops, p ->
+                  new TerrainVertex(p, Vector3.Z, 0, 0, new Color(1, 0, 0, 1)), TerrainBlend.spacing(lod));
             assertEquals(6, ground.values().stream().mapToInt(List::size).sum(),
                   "Concrete beside a higher cliff must not regain a dense material mesh");
             assertTrue(ground.values().stream().flatMap(List::stream)
@@ -230,11 +240,11 @@ class GpuSurfaceBlendTest {
                   "The poured surface must retain its concrete cover");
             if (level == 0) { continue; }
             var panels = surface.walls(scene, -BoardGeometry.level());
-            var walls = GpuSurfaceBlend.prepare(scene, tile, panels, p -> {
+            var walls = TerrainBlend.prepare(scene, tile, panels, p -> {
                 var shade = surface.relief.shade(p);
-                return new MeshPartBuilder.VertexInfo().setPos(p).setNor(shade.normal())
-                      .setCol(1, shade.level(), .5f, shade.tint()).setUV(shade.rim(), shade.foot());
-            }, GpuSurfaceBlend.spacing(lod));
+                return new TerrainVertex(p, shade.normal(), shade.rim(), shade.foot(),
+                      new Color(1, shade.level(), .5f, shade.tint()));
+            }, TerrainBlend.spacing(lod));
             assertEquals(panels.size(), walls.values().stream().mapToInt(List::size).sum(),
                   "Material sampling preserves the complete concrete panels without subdivision");
         }
@@ -257,11 +267,11 @@ class GpuSurfaceBlendTest {
         var faces = steps.stream()
               .filter(f -> surface.relief.shade(f.a()) != null
                     && surface.relief.shade(f.a()).kind() == BoardRelief.Kind.CLIFF).toList();
-        var groups = GpuSurfaceBlend.prepare(scene, tile, faces, p -> {
+        var groups = TerrainBlend.prepare(scene, tile, faces, p -> {
             var shade = surface.relief.shade(p);
-            return new MeshPartBuilder.VertexInfo().setPos(p).setNor(shade.normal())
-                  .setUV(shade.rim(), shade.foot()).setCol(1, shade.level(), .5f, shade.tint());
-        }, GpuSurfaceBlend.spacing(lod));
+            return new TerrainVertex(p, shade.normal(), shade.rim(), shade.foot(),
+                  new Color(1, shade.level(), .5f, shade.tint()));
+        }, TerrainBlend.spacing(lod));
         var triangles = groups.values().stream().flatMap(List::stream).toList();
         double before = faces.stream().mapToDouble(f -> area(f.a(), f.b(), f.c())).sum();
         double after = triangles.stream().mapToDouble(t -> area(t.a().vertex().position,
@@ -274,12 +284,12 @@ class GpuSurfaceBlendTest {
 
     @Test
     void subdividingASlopingRiverbedPreservesWaterHeightInThePackedMesh() {
-        var groups = new java.util.HashMap<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>>();
+        var groups = new java.util.HashMap<TerrainBlend.Palette, List<TerrainBlend.Triangle>>();
         var polygon = List.of(new Vector3(-1, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0)).stream()
-              .map(p -> new MeshPartBuilder.VertexInfo().setPos(p).setNor(Vector3.Z).setUV(0, 0)
-                    .setCol(GpuTerrain.waterColor(1, p.x * .2f * BoardGeometry.level() - BoardGeometry.hexScale(),
-                          GpuTerrain.shoreTint(0, 0)))).toList();
-        GpuSurfaceBlend.appendPolygon(groups, BoardScene.Surface.SAND, polygon,
+              .map(p -> new TerrainVertex(p, Vector3.Z, 0, 0,
+                    TerrainShore.waterColor(1, p.x * .2f * BoardGeometry.level() - BoardGeometry.hexScale(),
+                          TerrainShore.shoreTint(0, 0)))).toList();
+        TerrainBlend.appendPolygon(groups, BoardScene.Surface.SAND, polygon,
               p -> BoardSurfaceBlend.solid(p.x < 0 ? BoardScene.Surface.SAND : BoardScene.Surface.GRASS), .4f);
         int interior = 0;
         for (var triangles : groups.values()) {
@@ -309,8 +319,8 @@ class GpuSurfaceBlendTest {
         var cliff = new BoardSurface.Face(new Vector3(a), new Vector3(b), new Vector3(c), BoardSurface.Finish.CAP);
         for (var p : List.of(ground.a(), ground.b(), ground.c())) { roles.put(p, 0f); }
         for (var p : List.of(cliff.a(), cliff.b(), cliff.c())) { roles.put(p, .5f); }
-        var groups = GpuSurfaceBlend.prepare(scene, tile, List.of(ground, cliff), p -> new MeshPartBuilder.VertexInfo()
-              .setPos(p).setNor(Vector3.Z).setUV(0, 0).setCol(1, 0, roles.get(p), 1));
+        var groups = TerrainBlend.prepare(scene, tile, List.of(ground, cliff), p ->
+              new TerrainVertex(p, Vector3.Z, 0, 0, new Color(1, 0, roles.get(p), 1)));
         var triangles = groups.values().stream().flatMap(List::stream).toList();
         assertTrue(triangles.stream().anyMatch(t -> t.a().vertex().color.b == 0));
         assertTrue(triangles.stream().anyMatch(t -> t.a().vertex().color.b == .5f));
@@ -335,10 +345,10 @@ class GpuSurfaceBlendTest {
             var faces = surface.walls(scene, -BoardGeometry.level()).stream()
                   .filter(f -> surface.relief.shade(f.a()) != null
                         && surface.relief.shade(f.a()).kind() == BoardRelief.Kind.CLIFF).toList();
-            var groups = GpuSurfaceBlend.prepare(scene, tile, faces, p -> {
+            var groups = TerrainBlend.prepare(scene, tile, faces, p -> {
                 var shade = surface.relief.shade(p);
-                return new MeshPartBuilder.VertexInfo().setPos(p).setNor(shade.normal())
-                      .setUV(shade.rim(), shade.foot()).setCol(1, shade.level(), .5f, shade.tint());
+                return new TerrainVertex(p, shade.normal(), shade.rim(), shade.foot(),
+                      new Color(1, shade.level(), .5f, shade.tint()));
             });
             assertTrue(!groups.isEmpty());
             assertTrue(groups.values().stream().mapToInt(List::size).sum() < faces.size() * 8,
@@ -358,10 +368,10 @@ class GpuSurfaceBlendTest {
             var faces = surface.walls(scene, -BoardGeometry.level()).stream()
                   .filter(f -> surface.relief.shade(f.a()) != null
                         && surface.relief.shade(f.a()).kind() == BoardRelief.Kind.CLIFF).toList();
-            var groups = GpuSurfaceBlend.prepare(scene, tile, faces, p -> {
+            var groups = TerrainBlend.prepare(scene, tile, faces, p -> {
                 var shade = surface.relief.shade(p);
-                return new MeshPartBuilder.VertexInfo().setPos(p).setNor(shade.normal())
-                      .setUV(shade.rim(), shade.foot()).setCol(1, shade.level(), .5f, shade.tint());
+                return new TerrainVertex(p, shade.normal(), shade.rim(), shade.foot(),
+                      new Color(1, shade.level(), .5f, shade.tint()));
             });
             assertTrue(!groups.isEmpty());
             for (var group : groups.entrySet()) {
@@ -394,8 +404,8 @@ class GpuSurfaceBlendTest {
             var tile = scene.tile(coords);
             var surface = new BoardSurface(scene, tile);
             var faces = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
-            var palettes = GpuSurfaceBlend.prepare(scene, tile, faces, p -> new MeshPartBuilder.VertexInfo()
-                  .setPos(p).setNor(Vector3.Z).setCol(Color.WHITE).setUV(0, 0));
+            var palettes = TerrainBlend.prepare(scene, tile, faces, p ->
+                  new TerrainVertex(p, Vector3.Z, 0, 0, Color.WHITE));
             double before = faces.stream().mapToDouble(f -> area(f.a(), f.b(), f.c())).sum();
             double after = 0;
             original += faces.size();
@@ -455,8 +465,8 @@ class GpuSurfaceBlendTest {
             var surface = new BoardSurface(scene, tile);
             var faces = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
             assertEquals(6, faces.size());
-            var triangles = GpuSurfaceBlend.prepare(scene, tile, faces, p -> new MeshPartBuilder.VertexInfo()
-                  .setPos(p).setNor(Vector3.Z).setCol(Color.WHITE).setUV(0, 0)).values().stream().flatMap(List::stream).toList();
+            var triangles = TerrainBlend.prepare(scene, tile, faces, p ->
+                  new TerrainVertex(p, Vector3.Z, 0, 0, Color.WHITE)).values().stream().flatMap(List::stream).toList();
             var anchor = BoardGeometry.center(center, 0);
             var boundary = new Vector3(anchor).lerp(BoardGeometry.center(neighbor, 0), .5f);
             float maxError = 0;
@@ -559,7 +569,7 @@ class GpuSurfaceBlendTest {
               new float[][] { tiles, tiles, tiles, tiles }, new float[][] { layers, layers, layers, layers });
     }
 
-    private static float interpolatedCover(List<GpuSurfaceBlend.Triangle> triangles, Vector3 p, BoardScene.Surface family) {
+    private static float interpolatedCover(List<TerrainBlend.Triangle> triangles, Vector3 p, BoardScene.Surface family) {
         for (var triangle : triangles) {
             var a = triangle.a().vertex().position;
             var b = triangle.b().vertex().position;

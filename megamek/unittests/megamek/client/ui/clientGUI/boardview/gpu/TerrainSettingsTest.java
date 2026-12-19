@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,7 +21,7 @@ class TerrainSettingsTest {
     @Test
     void shutdownCancelsGeometryInsideARunningTerrainTask() throws Exception {
         TerrainSettings settings = TerrainSettings.capture();
-        var scene = GpuTerrainReliefSmokeTest.scene(BoardScene.Surface.SAND);
+        var scene = BoardScenes.reliefTerraces(BoardScene.Surface.SAND);
         var tile = scene.tile(new Coords(4, 4));
         CountDownLatch started = new CountDownLatch(1), resume = new CountDownLatch(1);
         try (var workers = TerrainSettings.workers(2)) {
@@ -53,7 +54,7 @@ class TerrainSettingsTest {
             BoardGeometry.tune(geometry.withGridShade(shade));
             // Vulkan compares the revision and OpenGL the settings before rebuilding a board.
             assertEquals(installed.revision(), BoardGeometry.liveRevision());
-            assertTrue(GpuTerrain.sameSettings(installed, TerrainSettings.capture()));
+            assertTrue(TerrainEdits.sameSettings(installed, TerrainSettings.capture()));
             float drawn = installed.call(BoardGeometry::gridShade);
             assertEquals(shade, drawn, "The installed build's programs draw the new shade");
         } finally {
@@ -62,10 +63,53 @@ class TerrainSettingsTest {
     }
 
     @Test
+    void unitSlidersApplyToExistingPosesAndOnlyFallenLimbsDependOnTheirWidth() {
+        var installed = TerrainSettings.capture();
+        var g = installed.geometry();
+        try (var ignored = TerrainSettings.use(installed)) {
+            BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale(), g.unitHeightScale() * .75f,
+                  g.levelHeight(), g.gridShade(), g.multiHexUnitScale() * .8f, g.transitions(), g.padding()));
+            assertTrue(TerrainEdits.sameSettings(installed, TerrainSettings.capture()));
+            assertEquals(installed.revision(), BoardGeometry.liveRevision());
+            assertTrue(installed.geometryCurrent(true));
+            assertEquals(g.unitHeightScale() * .75f, BoardGeometry.unitHeightScale());
+            assertEquals(g.multiHexUnitScale() * .8f, BoardGeometry.multiHexUnitScale());
+
+            BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale() * 1.2f, g.unitHeightScale(),
+                  g.levelHeight(), g.gridShade(), g.multiHexUnitScale(), g.transitions(), g.padding()));
+            assertTrue(installed.geometryCurrent(false));
+            assertFalse(installed.geometryCurrent(true));
+            assertEquals(g.unitScale() * 1.2f, BoardGeometry.unitScale());
+            assertEquals(g.unitScale(), BoardGeometry.tuning().unitScale(), "Limb packing uses its captured width");
+            assertEquals(installed.revision(), BoardGeometry.liveRevision());
+        } finally {
+            BoardGeometry.tune(g);
+        }
+    }
+
+    @Test
+    void pendingBoardDimensionsLeavePoseGrowthAndLevelHeightOnTheInstalledMesh() {
+        var installed = TerrainSettings.capture();
+        var g = installed.geometry();
+        try (var ignored = TerrainSettings.use(installed)) {
+            float pixels = UnitScreenScale.hexPixels(.75f, 1);
+            float level = BoardGeometry.level();
+            BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale() * 1.5f, g.unitScale(), g.unitHeightScale(),
+                  g.levelHeight() + 4, g.gridShade(), g.multiHexUnitScale(), g.transitions(), g.padding()));
+            assertNotEquals(installed.revision(), BoardGeometry.liveRevision());
+            assertFalse(installed.geometryCurrent(false));
+            assertEquals(pixels, UnitScreenScale.hexPixels(.75f, 1));
+            assertEquals(level, BoardGeometry.level());
+        } finally {
+            BoardGeometry.tune(g);
+        }
+    }
+
+    @Test
     void aRunningBuildKeepsItsGeometryWhenControlsChangeAndReleasesItsScope() throws Exception {
         GdxNativesLoader.load();
         TerrainSettings original = TerrainSettings.capture();
-        var scene = GpuTerrainReliefSmokeTest.scene(BoardScene.Surface.SAND);
+        var scene = BoardScenes.reliefTerraces(BoardScene.Surface.SAND);
         var tile = scene.tile(new Coords(4, 4));
         var expected = new BoardSurface(scene, tile, TerrainLod.COARSE).faces;
         CountDownLatch entered = new CountDownLatch(1), changed = new CountDownLatch(1);

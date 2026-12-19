@@ -6,7 +6,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
@@ -23,18 +22,18 @@ final class GpuWaterImpacts implements Disposable {
     private final Map<Integer, Contact> contacts = new HashMap<>();
     private final UnitPicking surfaces = new UnitPicking();
     private int ripples;
-    private UnitAttachmentMotion attachment;
-    private final Map<String, Burst> suitEntries = new HashMap<>();
 
     int particleCount() { return spray.size(); }
     int rippleCount() { return ripples; }
     Vector3 contact(int unit) { return contacts.containsKey(unit) ? contacts.get(unit).bursts().getLast().origin().cpy() : null; }
 
-    void render(Camera camera, BoardScene scene, Map<Integer, UnitMotion> motions, Map<String, ModelInstance> instances, Color light) {
+    void render(Camera camera, BoardScene scene, Map<Integer, UnitMotion> motions,
+          Map<String, ? extends ModelInstance> instances, Color light) {
         render(camera, scene, motions, instances, light, null);
     }
 
-    void render(Camera camera, BoardScene scene, Map<Integer, UnitMotion> motions, Map<String, ModelInstance> instances,
+    void render(Camera camera, BoardScene scene, Map<Integer, UnitMotion> motions,
+          Map<String, ? extends ModelInstance> instances,
           Color light, UnitAttachmentMotion release) {
         spray.begin();
         ripples = 0;
@@ -46,7 +45,7 @@ final class GpuWaterImpacts implements Disposable {
                   || unit.model().state().structure().anatomy() == null) { continue; }
             var motion = motions.get(unit.id());
             var impact = motion == null ? null : motion.waterImpact(scene);
-            var instance = instances.get(unit.id() + ":" + unit.part());
+            var instance = GpuUnitInstance.pose(instances, unit);
             if (impact == null || instance == null) { contacts.remove(unit.id()); continue; }
             var contact = contacts.get(unit.id());
             if (contact == null || contact.sequence() != motion.sample().sequence()) {
@@ -58,8 +57,8 @@ final class GpuWaterImpacts implements Disposable {
             while (contact.bursts().size() < 4 && (contact.bursts().isEmpty()
                   || age >= contact.bursts().getFirst().start() + contact.bursts().size() * .05f)) {
                 var origin = new Vector3();
-                var torso = instance.getNode("CT");
-                var bounds = torso == null ? UnitBounds.world(instance) : UnitBounds.subtree(torso).mul(instance.transform);
+                var torso = instance.joint("CT");
+                var bounds = torso == null ? instance.world() : torso.bounds().mul(instance.transform);
                 if (bounds.min.z > level) { break; }
                 if (!surfaces.waterline(instance, "CT", level, origin)) {
                     // A large playback step can pass the whole entry. Use the actual submerged torso's footprint.
@@ -72,7 +71,7 @@ final class GpuWaterImpacts implements Disposable {
                 contact.bursts().add(new Burst(origin, start));
                 contacts.put(unit.id(), contact);
             }
-            var body = UnitBounds.world(instance);
+            var body = instance.world();
             boolean crossesSurface = body.min.z < level && body.max.z > level;
             for (int burst = 0; burst < contact.bursts().size(); burst++) {
                 var emission = contact.bursts().get(burst);
@@ -93,28 +92,13 @@ final class GpuWaterImpacts implements Disposable {
         spray.render(camera, spray.size());
     }
 
-    private void suitSplashes(Camera camera, BoardScene scene, Map<String, ModelInstance> instances, UnitAttachmentMotion release) {
-        if (attachment != release) { suitEntries.clear(); attachment = release; }
+    private void suitSplashes(Camera camera, BoardScene scene,
+          Map<String, ? extends ModelInstance> instances, UnitAttachmentMotion release) {
         if (release == null || release.boarding() || release.bay()) { return; }
-        var unit = release.event.before();
-        var instance = instances.get(unit.id() + ":" + unit.part());
-        if (instance != null) {
-            for (var member : instance.nodes) {
-                var bounds = UnitBounds.subtree(member).mul(instance.transform);
-                if (!bounds.isValid()) { continue; }
-                var center = bounds.getCenter(new Vector3());
-                var tile = BoardGeometry.tile(scene, center.x, center.y);
-                if (tile == null || tile.waterDepth() <= 0 || tile.frozen() || tile.liquid().molten()) { continue; }
-                float level = tile.elevation() * BoardGeometry.level();
-                if (bounds.min.z <= level && !suitEntries.containsKey(member.id)) {
-                    center.z = level + .25f;
-                    suitEntries.put(member.id, new Burst(center, release.seconds));
-                }
-            }
-        }
-        for (var entry : suitEntries.entrySet()) {
+        var instance = GpuUnitInstance.pose(instances, release.event.before());
+        for (var entry : release.waterEntries(scene, instance).entrySet()) {
             var burst = entry.getValue();
-            float age = release.seconds - burst.start(), fade = Math.max(0, 1 - age / LIFETIME);
+            float age = release.seconds - burst.start(), fade = Math.max(0, 1 - age / UnitAttachmentMotion.SPLASH_SECONDS);
             if (fade <= 0) { continue; }
             float radius = 2 + age * 12;
             point.set(burst.origin());
@@ -139,7 +123,7 @@ final class GpuWaterImpacts implements Disposable {
         }
     }
 
-    void clear() { contacts.clear(); surfaces.clear(); suitEntries.clear(); attachment = null; }
+    void clear() { contacts.clear(); surfaces.clear(); }
 
     @Override
     public void dispose() { clear(); spray.dispose(); }

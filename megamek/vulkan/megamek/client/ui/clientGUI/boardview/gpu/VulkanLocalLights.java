@@ -1,12 +1,20 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.IntConsumer;
+
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.ByteArray;
 import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
+import megamek.client.ui.clientGUI.boardview.BoardFieldOfView;
+import org.megamek.render.vulkan.VulkanMaterials;
 
 /**
- * Finite lights fixed to the installed board. A cell holds indices into one packed source list.
- * The camera, wind and visual LOD never rebuild that list. Molten lights can move within their reserved reach.
+ * A board cell references one installed list. Molten lights can move within their reserved reach.
+ * A separate small grid bins the current effects without rebuilding the board's list.
  */
 final class VulkanLocalLights {
     // Bound the index in each in-flight storage buffer. A denser board can use larger cells
@@ -16,6 +24,7 @@ final class VulkanLocalLights {
     private final FloatArray points = new FloatArray();
     private final FloatArray palette = new FloatArray();
     private final ByteArray colours = new ByteArray();
+    private final IntArray owners = new IntArray();
 
     void add(GpuLavaLighting.Source source, boolean night) {
         var p = source.position();
@@ -23,9 +32,11 @@ final class VulkanLocalLights {
         // Negative size marks a night lamp. Its second vector stores the endpoint and normalized tube
         // radius used by lava-lighting.glsl. A negative radius distinguishes a point from a segment.
         points.add(p.x, p.y, p.z, night ? -size : size);
+        owners.add(source.tile());
         if (night) {
             var end = source.end() == null ? p : source.end();
             points.add(end.x, end.y, end.z, source.end() == null ? -1 : source.radius() / size);
+            owners.add(-1); // The shader addresses lights by vector. A lamp's second vector is never a source.
         }
         var c = source.color();
         colours.add(swatch(c.x, c.y, c.z, source.power()));
@@ -57,8 +68,8 @@ final class VulkanLocalLights {
     }
 
     /** One prefix sum over the board, then write the immutable lists straight into the surface buffer. */
-    void pack(BoardScene scene, VulkanTextures textures, float[] terrain) {
-        if (points.size == 0) { return; }
+    Visibility pack(BoardScene scene, VulkanTextures textures, float[] terrain) {
+        if (points.size == 0) { return null; }
         float lightsPerTile = (float) colours.size / (scene.width() * scene.height());
         float scale = Math.max(1, Math.min(4, (float) Math.sqrt(12 * lightsPerTile))) / BoardGeometry.width();
         int width, height, entries;
@@ -93,10 +104,99 @@ final class VulkanLocalLights {
         bins(starts, width, height, scale, storage.items, data, sources);
         storage.addAll(points);
         // The last vector between the twelve retention values and the terrain palette.
-        terrain[20] = width;
-        terrain[21] = height;
-        terrain[22] = scale;
-        terrain[23] = index / 4;
+        int grid = VulkanMaterials.LIGHT_GRID_OFFSET;
+        terrain[grid] = width;
+        terrain[grid + 1] = height;
+        terrain[grid + 2] = scale;
+        terrain[grid + 3] = index / 4;
+        return new Visibility(scene, sources / STRIDE, owners.toArray());
+    }
+
+    /** Keep the spatial index immutable. The client's line-of-sight changes only a bit per installed vector. */
+    static final class Visibility {
+        private final int width, height, first;
+        private final int[] owners;
+        private BoardFieldOfView field;
+        private int[] mask;
+
+        private Visibility(BoardScene scene, int first, int[] owners) {
+            width = scene.width();
+            height = scene.height();
+            this.first = first;
+            this.owners = owners;
+        }
+
+        int[] hidden(BoardFieldOfView next) {
+            if (field == next) { return mask; }
+            field = next;
+            mask = null;
+            // An inactive field contains only NONE, which never blocks a light.
+            if (next.width() == width && next.height() == height) {
+                for (int i = 0; i < owners.length; i++) {
+                    if (owners[i] < 0 || next.hexes().get(owners[i]).hasLineOfSight()) { continue; }
+                    if (mask == null) {
+                        mask = new int[4 + 4 * ((owners.length + 127) / 128)];
+                        mask[0] = first;
+                    }
+                    mask[4 + (i >> 5)] |= 1 << (i & 31);
+                }
+            }
+            return mask;
+        }
+    }
+
+    /**
+     * The moving list is independent of the fixed board bins. Two 32-bit words select the brightest 64 emitters
+     * touching a cell. Each point or beam is packed once, even when it covers the entire view.
+     */
+    static final class Effects implements IntConsumer {
+        private static final int HEADER = 8;
+        private static final int SOURCE = 12;
+        private int[] data;
+        private int word, bit;
+
+        void write(VulkanMaterials materials, int[] hidden, List<GpuLavaLighting.Source> sources) {
+            if (sources.isEmpty()) {
+                materials.localLights(hidden, null, 0);
+                return;
+            }
+            if (sources.size() > 2 * Integer.SIZE) { throw new IllegalArgumentException("Too many effect lights"); }
+            // Bound the moving directory to 128 KiB even when distant attacks span thousands of hexes.
+            var grid = GpuLavaLighting.Grid.covering(sources, 127);
+            int first = HEADER + ((2 * grid.columns() * grid.rows() + 3) & ~3);
+            int size = first + sources.size() * SOURCE;
+            if (data == null || data.length < size) { data = new int[Integer.highestOneBit(size - 1) * 2]; }
+            else { Arrays.fill(data, HEADER, first, 0); }
+            data[0] = Float.floatToRawIntBits(grid.originX());
+            data[1] = Float.floatToRawIntBits(grid.originY());
+            data[2] = Float.floatToRawIntBits(1 / grid.cell());
+            data[3] = first / 4;
+            data[4] = grid.columns();
+            data[5] = grid.rows();
+            for (int i = 0; i < sources.size(); i++) {
+                var source = sources.get(i);
+                word = HEADER + (i >> 5);
+                bit = 1 << (i & 31);
+                grid.overlapped(source, this);
+                int at = first + i * SOURCE;
+                vector(at, source.position(), source.end() == null ? source.power() : -source.power());
+                vector(at + 4, source.color(), source.size());
+                if (source.end() != null) {
+                    vector(at + 8, source.end(), source.radius() / Math.max(.001f, source.size()));
+                }
+            }
+            materials.localLights(hidden, data, size);
+        }
+
+        private void vector(int at, Vector3 p, float w) {
+            data[at] = Float.floatToRawIntBits(p.x);
+            data[at + 1] = Float.floatToRawIntBits(p.y);
+            data[at + 2] = Float.floatToRawIntBits(p.z);
+            data[at + 3] = Float.floatToRawIntBits(w);
+        }
+
+        @Override
+        public void accept(int cell) { data[2 * cell + word] |= bit; }
     }
 
     private int bins(int[] starts, int width, int height, float scale, float[] output, int data, int sources) {

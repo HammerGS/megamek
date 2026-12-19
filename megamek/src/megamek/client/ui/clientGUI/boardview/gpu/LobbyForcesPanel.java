@@ -13,31 +13,6 @@ import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Cursor.SystemCursor;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.DragAndDrop;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.UIUtils;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyForces.Formation;
@@ -58,6 +33,30 @@ import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Cursor;
+import megamek.client.ui.widgets.DragAndDrop;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
+import megamek.client.ui.widgets.Widget;
 import megamek.common.force.Force;
 
 /**
@@ -139,7 +138,7 @@ final class LobbyForcesPanel {
     private final UiButton compactToggle;
     /** Keeps the units of each formation together in the units view, or sorts them as one list. */
     private final UiButton groupToggle;
-    private final TextTooltip groupTip;
+    private final UiTip groupTip;
 
     private final UiButton collapseAll;
     private final UiButton expandAll;
@@ -147,7 +146,7 @@ final class LobbyForcesPanel {
     private final Table list = new RowList();
     private final ScrollPane scroll;
     private final Table dropStrip;
-    private final DragAndDrop dragAndDrop = new DragAndDrop();
+    private final DragAndDrop<Drag> dragAndDrop = new DragAndDrop<>();
     /** The unit menu and the forces column's ⋮ menu; a submenu opens in its place, not beside it. */
     private final UiPopover menu;
     /** The open unit menu's entries and header, and the submenu it shows as indices into the entries. */
@@ -174,12 +173,12 @@ final class LobbyForcesPanel {
     /** The formations view's shown rows and their cards, in list order, for the gaps a drag reorders in. */
     private final List<Row> shownRows = new ArrayList<>();
     private final List<Table> rowActors = new ArrayList<>();
-    private final List<Cell<?>> rowCells = new ArrayList<>();
+    private final List<Cell<Actor>> rowCells = new ArrayList<>();
     /** The unit or formation a drag lifted out of the formations view, from the drag until its rows rest again. */
     private Lift lift;
     /** Whether the drag's pointer is over a place that takes the drop, and the pointer the panel last showed. */
     private boolean dragValid;
-    private SystemCursor cursor = SystemCursor.Arrow;
+    private Cursor cursor = Cursor.ARROW;
     /** The card a Shift click runs from: a unit id, or a formation id as its negation less one. */
     private Integer anchor;
     private MenuAnchor pendingMenu;
@@ -194,15 +193,15 @@ final class LobbyForcesPanel {
         panel = kit.panel(true);
         UiButton randomArmy = kit.button("button-secondary" + UiTheme.COMPACT, null,
               Messages.getString("Lobby.forces.randomArmy"), null);
-        kit.tip(randomArmy, true).getActor().setText(Messages.getString("Lobby.forces.randomArmyTip"));
+        kit.tip(randomArmy, true).setText(Messages.getString("Lobby.forces.randomArmyTip"));
         UiKit.onChange(randomArmy, () -> actions.command(Command.RANDOM_ARMY));
         UiButton addUnit = kit.button("button-primary" + UiTheme.COMPACT, "add",
               Messages.getString("Lobby.forces.addUnit"), null);
-        kit.tip(addUnit, true).getActor().setText(Messages.getString("Lobby.forces.addUnitTip"));
+        kit.tip(addUnit, true).setText(Messages.getString("Lobby.forces.addUnitTip"));
         UiKit.onChange(addUnit, () -> actions.command(Command.ADD_UNIT));
         UiButton more = kit.button("button-icon" + UiTheme.COMPACT, "more-vert", null, null);
         more.setName("forces-menu");
-        kit.tip(more, true).getActor().setText(Messages.getString("Lobby.forces.menu"));
+        kit.tip(more, true).setText(Messages.getString("Lobby.forces.menu"));
         UiKit.onChange(more, () -> openForcesMenu(more));
         Table header = kit.header(Messages.getString("Lobby.forcesTitle"), "", true, randomArmy, addUnit, more);
         unitCount = header.findActor(UiKit.HEADER_COUNT);
@@ -212,7 +211,7 @@ final class LobbyForcesPanel {
               Messages.getString("Lobby.forces.formations"));
         UiKit.onChange(views, this::viewChanged);
         compactToggle = kit.button("button-toggle" + UiTheme.COMPACT, "list", null, null);
-        kit.tip(compactToggle, true).getActor().setText(Messages.getString("Lobby.forces.compact"));
+        kit.tip(compactToggle, true).setText(Messages.getString("Lobby.forces.compact"));
         // A UiButton never toggles itself, so the click flips the panel's own state and shows it on the button
         UiKit.onChange(compactToggle, () -> compact(!compact));
         groupToggle = kit.button("button-toggle" + UiTheme.COMPACT, "account-tree", null, null);
@@ -225,13 +224,13 @@ final class LobbyForcesPanel {
         });
 
         collapseAll = kit.button("button-icon" + UiTheme.COMPACT, "unfold-less", null, null);
-        kit.tip(collapseAll, true).getActor().setText(Messages.getString("Lobby.forces.collapse"));
+        kit.tip(collapseAll, true).setText(Messages.getString("Lobby.forces.collapse"));
         UiKit.onChange(collapseAll, () -> {
             shown.formations().forEach(formation -> collapsed.add(formation.id()));
             fill();
         });
         expandAll = kit.button("button-icon" + UiTheme.COMPACT, "unfold-more", null, null);
-        kit.tip(expandAll, true).getActor().setText(Messages.getString("Lobby.forces.expand"));
+        kit.tip(expandAll, true).setText(Messages.getString("Lobby.forces.expand"));
         UiKit.onChange(expandAll, () -> {
             collapsed.clear();
             fill();
@@ -260,7 +259,7 @@ final class LobbyForcesPanel {
         panel.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (event.isHandled() || keycode != Input.Keys.FORWARD_DEL || event.getTarget() instanceof TextField
+                if (event.isHandled() || keycode != Keys.FORWARD_DEL || event.getTarget() instanceof TextField
                       || (selectedUnits.isEmpty() && selectedFormations.isEmpty())) {
                     return false;
                 }
@@ -404,7 +403,7 @@ final class LobbyForcesPanel {
         LobbyForces.Grouping grouping = shown.grouping();
         groupToggle.setChecked(grouping.on());
         groupToggle.setDisabled(grouping.forced());
-        groupTip.getActor().setText(Messages.getString(grouping.forced() ? "Lobby.forces.groupForced"
+        groupTip.setText(Messages.getString(grouping.forced() ? "Lobby.forces.groupForced"
               : (grouping.on() ? "Lobby.forces.groupOn" : "Lobby.forces.groupOff")));
         refreshViewTools();
     }
@@ -516,7 +515,7 @@ final class LobbyForcesPanel {
         Label above = kit.typeLabel(String.join(PARENT_SEPARATOR, parents), "small", "text.secondary");
         above.setEllipsis(true);
         band.add(above).minWidth(0).growX().padLeft(parents.isEmpty() ? 0 : space("sm"));
-        kit.tip(band, true).getActor().setText(chainText(chain));
+        kit.tip(band, true).setText(chainText(chain));
         return band;
     }
 
@@ -556,7 +555,7 @@ final class LobbyForcesPanel {
                     continue;
                 }
                 Table formationRow = formationRow(formation);
-                rowCells.add(list.add(formationRow).growX().padTop(space(row.depth() == 0 ? "md" : "xs"))
+                rowCells.add(list.<Actor>add(formationRow).growX().padTop(space(row.depth() == 0 ? "md" : "xs"))
                       .padLeft(indent));
                 list.row();
                 shownRows.add(row);
@@ -573,7 +572,7 @@ final class LobbyForcesPanel {
                 String bar = owner == null ? "border.control" : owner.self() ? "accent.primary"
                       : owner.enemy() ? "status.danger" : "border.control";
                 Table card = card(unit, bar);
-                rowCells.add(list.add(card).growX().padTop(space(compact ? "xxs" : "xs")).padLeft(indent));
+                rowCells.add(list.<Actor>add(card).growX().padTop(space(compact ? "xxs" : "xs")).padLeft(indent));
                 list.row();
                 shownRows.add(row);
                 rowActors.add(card);
@@ -615,7 +614,7 @@ final class LobbyForcesPanel {
         boolean folded = collapsed.contains(formation.id());
         UiButton fold = kit.button("button-icon" + UiTheme.COMPACT, folded ? "chevron-right" : "chevron-down", null,
               null);
-        kit.tip(fold, true).getActor().setText(Messages.getString(folded ? "Lobby.forces.expand"
+        kit.tip(fold, true).setText(Messages.getString(folded ? "Lobby.forces.expand"
               : "Lobby.forces.collapse"));
         UiKit.onChange(fold, () -> {
             if (!collapsed.remove(formation.id())) {
@@ -646,7 +645,7 @@ final class LobbyForcesPanel {
         text.add(line).growX().minWidth(0).padTop(space("xxs"));
         row.add(text).growX().minWidth(0);
         UiButton more = kit.button("button-icon" + UiTheme.COMPACT, "more-vert", null, null);
-        kit.tip(more, true).getActor().setText(Messages.getString("Lobby.formation.menu"));
+        kit.tip(more, true).setText(Messages.getString("Lobby.formation.menu"));
         UiKit.onChange(more, () -> {
             if (!selectedFormations.contains(formation.id())) {
                 select(false, formation.id(), false, false);
@@ -725,7 +724,7 @@ final class LobbyForcesPanel {
             }
         }
         UiButton more = kit.button("button-icon" + UiTheme.COMPACT, "more-vert", null, null);
-        kit.tip(more, true).getActor().setText(Messages.getString("Lobby.card.menu"));
+        kit.tip(more, true).setText(Messages.getString("Lobby.card.menu"));
         UiKit.onChange(more, () -> {
             if (!selectedUnits.contains(unit.id())) {
                 select(true, unit.id(), false, false);
@@ -801,7 +800,8 @@ final class LobbyForcesPanel {
             card.addListener(new ClickListener() {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {
-                    if (getTapCount() == 2 && !inButton(event.getTarget()) && !UIUtils.ctrl() && !UIUtils.shift()) {
+                    if (getTapCount() == 2 && !inButton(event.getTarget()) && !event.getStage().host().ctrl()
+                          && !event.getStage().host().shift()) {
                         actions.configure(unit.id());
                     }
                 }
@@ -820,7 +820,7 @@ final class LobbyForcesPanel {
     private UiButton cardTool(LobbyUnit unit, String icon, String tipKey, String what, Runnable action) {
         UiButton tool = kit.button("button-icon" + UiTheme.COMPACT, icon, null, null);
         tool.setName("lobby-unit-" + what + "-" + unit.id());
-        kit.tip(tool, true).getActor().setText(Messages.getString(tipKey));
+        kit.tip(tool, true).setText(Messages.getString(tipKey));
         UiKit.onChange(tool, action);
         return tool;
     }
@@ -875,7 +875,7 @@ final class LobbyForcesPanel {
         Label text = kit.typeLabel(value, "small", "text.secondary");
         text.setEllipsis(true);
         if (tip != null) {
-            kit.tip(text, true).getActor().setText(tip);
+            kit.tip(text, true).setText(tip);
         }
         block.add(text).growX().minWidth(0).padTop(space("xxs")).row();
     }
@@ -945,7 +945,7 @@ final class LobbyForcesPanel {
             return kit.icon(unit.hidden() ? "hidden" : "unit", Math.min(spriteSize, size("icon.md")),
                   UiTheme.tokenColor("text.muted"));
         }
-        Image image = new Image(drawable, Scaling.fit);
+        Image image = new Image(drawable, Scaling.FIT);
         return image;
     }
 
@@ -995,7 +995,7 @@ final class LobbyForcesPanel {
         Label name = kit.typeLabel(chain.getLast().shortName(), "small", "text.secondary");
         name.setEllipsis(true);
         row.add(name).minWidth(0);
-        kit.tip(row, true).getActor().setText(chainText(chain));
+        kit.tip(row, true).setText(chainText(chain));
         return row;
     }
 
@@ -1033,7 +1033,7 @@ final class LobbyForcesPanel {
                 Cell<Label> formationCell = fact((chain == null) ? "" : chain.getLast().shortName(), "text.secondary",
                       size("dialog.sm") / 3);
                 if (chain != null) {
-                    kit.tip(formationCell.getActor(), true).getActor().setText(chainText(chain));
+                    kit.tip(formationCell.getActor(), true).setText(chainText(chain));
                 }
                 facts.add(formationCell);
                 widths.add(formationCell.getPrefWidth());
@@ -1139,11 +1139,11 @@ final class LobbyForcesPanel {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 if (!inButton(event.getTarget()) && getTapCount() == 1) {
-                    select(!formation, id, UIUtils.ctrl(), UIUtils.shift());
+                    select(!formation, id, event.getStage().host().ctrl(), event.getStage().host().shift());
                 }
             }
         });
-        row.addListener(new ClickListener(Input.Buttons.RIGHT) {
+        row.addListener(new ClickListener(Buttons.RIGHT) {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 boolean selected = formation ? selectedFormations.contains(id) : selectedUnits.contains(id);
@@ -1215,15 +1215,14 @@ final class LobbyForcesPanel {
 
     // ---- Drag and drop ----
 
-    private DragAndDrop.Source dragSource(Table row, boolean formation, int id, String name) {
-        return new DragAndDrop.Source(row) {
+    private DragAndDrop.Source<Drag> dragSource(Table row, boolean formation, int id, String name) {
+        return new DragAndDrop.Source<>(row) {
             @Override
-            public DragAndDrop.Payload dragStart(InputEvent event, float x, float y, int pointer) {
+            public DragAndDrop.Payload<Drag> dragStart(InputEvent event, float x, float y, int pointer) {
                 Set<Integer> selection = formation ? selectedFormations : selectedUnits;
                 List<Integer> ids = selection.contains(id) ? List.copyOf(selection) : List.of(id);
                 Drag drag = formation ? new Drag(List.of(), ids) : new Drag(ids, List.of());
-                DragAndDrop.Payload payload = new DragAndDrop.Payload();
-                payload.setObject(drag);
+                DragAndDrop.Payload<Drag> payload;
                 int index = rowActors.indexOf(row);
                 if (lift != null) {
                     lift.finish();
@@ -1231,8 +1230,7 @@ final class LobbyForcesPanel {
                 if (ids.size() == 1 && index >= 0 && list.getStage() != null) {
                     // One unit or formation lifts its own card, held where the pointer took it
                     lift = new Lift(drag, row, index);
-                    payload.setDragActor(lift.ghost);
-                    dragAndDrop.setDragActorPosition(row.getWidth() - x, -y);
+                    payload = new DragAndDrop.Payload<>(drag, lift.ghost, row.getWidth() - x, -y);
                     paintSelection();
                 } else {
                     Table flying = new Table();
@@ -1243,19 +1241,18 @@ final class LobbyForcesPanel {
                     flying.add(kit.typeLabel(ids.size() == 1 ? name : String.valueOf(ids.size()), "body.strong",
                           "text.primary"));
                     flying.pack();
-                    payload.setDragActor(flying);
-                    dragAndDrop.setDragActorPosition(-space("md"), flying.getHeight() / 2);
+                    payload = new DragAndDrop.Payload<>(drag, flying, -space("md"), flying.getHeight() / 2);
                 }
                 dropStrip.setVisible(true);
                 return payload;
             }
 
             @Override
-            public void dragStop(InputEvent event, float x, float y, int pointer, DragAndDrop.Payload payload,
-                  DragAndDrop.Target target) {
+            public void dragStop(InputEvent event, float x, float y, int pointer, DragAndDrop.Payload<Drag> payload,
+                  DragAndDrop.Target<Drag> target) {
                 dropStrip.setVisible(false);
                 dragValid = false;
-                cursor(SystemCursor.Arrow);
+                cursor(Cursor.ARROW);
                 if (lift != null && !lift.landed) {
                     lift.land();
                 }
@@ -1263,19 +1260,17 @@ final class LobbyForcesPanel {
         };
     }
 
-    private DragAndDrop.Target dropTarget(Actor actor, Target target) {
-        return new DragAndDrop.Target(actor) {
+    private DragAndDrop.Target<Drag> dropTarget(Actor actor, Target target) {
+        return new DragAndDrop.Target<>(actor) {
             @Override
-            public boolean drag(DragAndDrop.Source source, DragAndDrop.Payload payload, float x, float y,
+            public boolean drag(DragAndDrop.Source<Drag> source, DragAndDrop.Payload<Drag> payload, float x, float y,
                   int pointer) {
                 dragValid = accepts(payload, x, y);
                 return dragValid;
             }
 
-            private boolean accepts(DragAndDrop.Payload payload, float x, float y) {
-                if (!(payload.getObject() instanceof Drag drag)) {
-                    return false;
-                }
+            private boolean accepts(DragAndDrop.Payload<Drag> payload, float x, float y) {
+                Drag drag = payload.value();
                 int gap = actor == dropStrip ? -1 : gapAt(actor, x, y);
                 if (place(drag, gap) >= 0) {
                     lift.aim(gap);
@@ -1297,7 +1292,7 @@ final class LobbyForcesPanel {
             }
 
             @Override
-            public void reset(DragAndDrop.Source source, DragAndDrop.Payload payload) {
+            public void reset(DragAndDrop.Source<Drag> source, DragAndDrop.Payload<Drag> payload) {
                 dragValid = false;
                 if (lift != null && !lift.landed) {
                     lift.aim(lift.start);
@@ -1310,10 +1305,8 @@ final class LobbyForcesPanel {
             }
 
             @Override
-            public void drop(DragAndDrop.Source source, DragAndDrop.Payload payload, float x, float y, int pointer) {
-                if (!(payload.getObject() instanceof Drag drag)) {
-                    return;
-                }
+            public void drop(DragAndDrop.Source<Drag> source, DragAndDrop.Payload<Drag> payload, float x, float y, int pointer) {
+                Drag drag = payload.value();
                 int gap = actor == dropStrip ? -1 : gapAt(actor, x, y);
                 int place = place(drag, gap);
                 if (place < 0) {
@@ -1346,10 +1339,10 @@ final class LobbyForcesPanel {
     }
 
     /** Shows the system pointer {@code next}, unless it shows already. */
-    private void cursor(SystemCursor next) {
-        if (next != cursor && Gdx.graphics != null) {
+    private void cursor(Cursor next) {
+        if (next != cursor && panel.getStage() != null) {
             cursor = next;
-            Gdx.graphics.setSystemCursor(next);
+            panel.getStage().host().cursor(next);
         }
     }
 
@@ -1370,7 +1363,7 @@ final class LobbyForcesPanel {
                 lift.step(delta);
             }
             if (dragAndDrop.isDragging()) {
-                cursor(dragValid ? SystemCursor.AllResize : SystemCursor.NotAllowed);
+                cursor(dragValid ? Cursor.MOVE : Cursor.NOT_ALLOWED);
             }
         }
     }
@@ -1479,7 +1472,7 @@ final class LobbyForcesPanel {
         }
 
         private float top(int index) {
-            Cell<?> cell = rowCells.get(index);
+            Cell<Actor> cell = rowCells.get(index);
             return list.getHeight() - cell.getActorY() - cell.getActorHeight();
         }
 
@@ -1542,7 +1535,7 @@ final class LobbyForcesPanel {
         /** Puts every row its offset below its place in the list. */
         void reposition() {
             for (int index = 0; index < rowCells.size(); index++) {
-                Cell<?> cell = rowCells.get(index);
+                Cell<Actor> cell = rowCells.get(index);
                 Actor actor = cell.getActor();
                 if (actor != null) {
                     actor.setPosition(cell.getActorX() + (actor == row ? shiftX : 0),
@@ -1556,7 +1549,7 @@ final class LobbyForcesPanel {
             landed = true;
             returning = !moved;
             Vector2 at = list.stageToLocalCoordinates(ghost.localToStageCoordinates(new Vector2()));
-            Cell<?> cell = rowCells.get(start);
+            Cell<Actor> cell = rowCells.get(start);
             cell.setActor(row);
             ghost.remove();
             offsets[start] = cell.getActorY() - at.y;
@@ -1798,7 +1791,7 @@ final class LobbyForcesPanel {
         items.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (keycode != Input.Keys.LEFT || menuPath.isEmpty()) {
+                if (keycode != Keys.LEFT || menuPath.isEmpty()) {
                     return false;
                 }
                 menuUp();
@@ -1826,7 +1819,7 @@ final class LobbyForcesPanel {
                 });
             }
             if (!entry.tooltip().isBlank()) {
-                kit.tip(item, true).getActor().setText(entry.tooltip());
+                kit.tip(item, true).setText(entry.tooltip());
             }
         }
         menu.header(title, detail.isEmpty() ? null : detail).content(items);

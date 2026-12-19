@@ -12,8 +12,10 @@ import static org.mockito.Mockito.when;
 import java.io.File;
 
 import megamek.client.ui.tileset.MekTileset;
+import megamek.common.Configuration;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Mek;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -28,9 +30,35 @@ class UnitDisplayModeTest {
         var selection = UnitModelSelection.capture(entity, -1, false, tileset);
         assertNotNull(selection);
         assertNull(selection.asset());
-        assertNull(selection.fallback(), "Missing model entries must retain the existing flat fallback in 3D Models mode");
+        assertNull(selection.fallback(), "An absent tileset entry must not invent a model path");
         assertTrue(UnitDisplayMode.ALL_MEEPLES.meeple(selection));
         assertEquals(entity instanceof Mek, UnitDisplayMode.MEK_MEEPLES.meeple(selection));
         assertFalse(UnitDisplayMode.MODELS.meeple(selection));
+    }
+
+    @Test
+    void missingPrimaryUsesCapturedGenericModelAndMeepleModesKeepTheirTokens() throws Exception {
+        var entity = new MekFileParser(new File("testresources/megamek/common/units/Atlas AS7-D.mtf")).getEntity();
+        var tileset = new MekTileset(Configuration.unitImagesDir());
+        tileset.loadFromFile("mekset.txt");
+        var atlas = UnitModelSelection.capture(entity, -1, false, tileset);
+        assertNotNull(atlas.fallback());
+        var missing = new BoardScene.UnitModel("missing-primary.json", atlas.fallback(), atlas.variant(),
+              atlas.figures(), atlas.twist(), atlas.damage(), atlas.state());
+        var library = GpuUnitModels.cpu();
+        try {
+            library.setDisplayMode(UnitDisplayMode.MODELS, false);
+            var generic = library.get(missing, 1);
+            assertNotNull(generic);
+            assertFalse(generic.rigs().isEmpty());
+            library.setDisplayMode(UnitDisplayMode.ALL_MEEPLES, false);
+            assertNull(library.get(missing, 1));
+            library.setDisplayMode(UnitDisplayMode.MEK_MEEPLES, false);
+            assertNull(library.get(missing, 1));
+            library.setDisplayMode(UnitDisplayMode.MODELS, false);
+            assertEquals(generic, library.get(missing, 1));
+        } finally {
+            library.dispose();
+        }
     }
 }

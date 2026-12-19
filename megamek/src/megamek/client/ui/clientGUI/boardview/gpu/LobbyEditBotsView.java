@@ -5,9 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.lobby.EditBotsForm;
 import megamek.client.lobby.EditBotsForm.Row;
@@ -17,6 +14,9 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSegmented;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The game's bots and dropped-out players as a card over the battle, the native counterpart of the Swing Edit Bots
@@ -97,7 +97,7 @@ final class LobbyEditBotsView {
         Table buttons = new Table();
         UiButton settings = null;
         UiButton restore = null;
-        TextTooltip settingsTip = null;
+        UiTip settingsTip = null;
         if (row.kind() != EditBotsForm.Kind.REMOTE_BOT) {
             settings = kit.button("button-secondary", null, Messages.getString("EditBotsDialog.config"), null);
             settings.setName("bots-settings-" + index);
@@ -136,11 +136,11 @@ final class LobbyEditBotsView {
         });
         UiButton settingsButton = settings;
         UiButton restoreButton = restore;
-        TextTooltip tip = settingsTip;
+        UiTip tip = settingsTip;
         refreshes.add(() -> {
             if (settingsButton != null) {
                 settingsButton.setDisabled(!row.configurable());
-                tip.getActor().setText(Messages.getString(row.configurable() ? "EditBotsDialog.native.settingsTip"
+                tip.setText(Messages.getString(row.configurable() ? "EditBotsDialog.native.settingsTip"
                       : "EditBotsDialog.native.settingsOff"));
             }
             if (restoreButton != null) {

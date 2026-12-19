@@ -368,6 +368,41 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         joint = max(joint, margin * floes.r);
         joint *= .72 + .42 * broad.z;
     }
+    // The green sheet channel distinguishes ice that formed in vacuum from snow-covered winter ice.
+    // UV runs across and down the former current. Bubbles stretch into filaments down the chute,
+    // then collect along broken wave fronts in the runout. All fields are fixed in metres.
+    bool frozenRiver = slab > .5 && v_color.g < .5;
+    vec2 ripple = vec2(0.0);
+    float foam = 0.0;
+    if (frozenRiver) {
+        float rush = clamp(1.0 - v_color.b, 0.0, 1.0);
+        vec3 flow = iceNoise(metres, 2.4, vec2(27.1, 6.4)) - .5;
+        vec3 chop = iceNoise(metres + .55 * flow.xy, .53, vec2(4.7, 17.3)) - .5;
+        float fine = 1.0 - smoothstep(.055, .34, pixel);
+        if (rush > .001) {
+            vec2 run = v_diffuseUV;
+            float toe = smoothstep(1.2, 8.0, run.y);
+            // The centre of a breaking wave outruns its margins. Bend the front around water trapped at the banks.
+            run.y += .08 * run.x * run.x + 1.9 * flow.z + .45 * chop.r;
+            run.x = run.x / (1.0 + .42 * toe) + .75 * flow.x + .16 * chop.g;
+            vec3 strands = iceNoise(run * vec2(1.0, .17), .30, vec2(9.6, 27.9)) - .5;
+            vec3 fronts = iceNoise(run * vec2(.43, 1.0), .87, vec2(31.2, 19.3)) - .5;
+            vec3 beads = iceNoise(run * vec2(1.1, .57) + .08 * strands.xy, .14, vec2(17.7, 14.8)) - .5;
+            float crest = 1.0 - smoothstep(.023, .18, abs(fronts.g + .12 * chop.b + .21 * fine * beads.x));
+            float lip = crest * smoothstep(-.33, .14, fronts.r + .35 * flow.y);
+            float air = .52 * strands.r + .31 * chop.g + .22 * flow.x + fine * (.42 * beads.g + .21 * grain.z);
+            float spray = smoothstep(.03, .32, air + .12 * toe);
+            float beadsAtLip = smoothstep(.22, .46, beads.z + .24 * strands.x);
+            foam = rush * clamp(.80 * lip + .86 * spray + .21 * toe + .12 * cloudy
+                  + fine * .40 * beadsAtLip, 0.0, 1.0);
+            ripple = rush * (.16 * fronts.xy + fine * (.16 * strands.yz + .15 * chop.xy + .10 * beads.xy));
+        }
+        float rime = smoothstep(.49, .8, floes.g + .22 * flow.z + .12 * chop.x);
+        snow = mix(.38 * rime + .24 * snow, 1.0, foam);
+        depth = mix(.68, 1.0, foam);
+        joint *= .49 * (1.0 - rush);
+        ripple += fine * (.075 * flow.xy + .064 * chop.xy);
+    }
     float cracks = properties.b * detail * (1.0 - snow);
     vec3 normal = face;
     if (detail * u_iceNormals > .001 && face.z > .5) {
@@ -376,8 +411,13 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         vec3 tangent = normalize(vec3(face.z, 0.0, -face.x));
         micro.xy = (micro.xy + grain.xy * (.028 * snow)) * detail * mix(.68, 1.05, snow) + tilt;
         normal = normalize(tangent * micro.x - cross(face, tangent) * micro.y + face * micro.z);
+        if (frozenRiver) { normal = normalize(normal + vec3(ripple, -dot(ripple, face.xy) / face.z)); }
     }
     float roughness = mix(mix(.06, .22, cloudy), .8, snow * depth);
+    if (frozenRiver) {
+        float broken = clamp(2.6 * length(face.xy) + (1.0 - v_color.b), 0.0, 1.0);
+        roughness = max(roughness, .27 + .20 * broken + .09 * grain.g);
+    }
     roughness = mix(roughness, max(roughness, .22), 1.0 - detail);
     vec3 lit, reflection, sheen;
     float fresnel;
@@ -386,6 +426,7 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
     tint /= max(dot(tint, vec3(.333)), .05);
     vec3 bare = materialReflectance(ICE_BARE * mix(vec3(1.0), tint, .44) * (.91 + cloudy * .54)
           + vec3(.69) * cracks);
+    if (frozenRiver) { bare *= mix(vec3(.28, .64, .74), vec3(1.0), .5 * cloudy + .5 * foam); }
     // Snow grain from the depth's streaks and the ice's height field.
     vec3 snowColor = materialReflectance(mix(ICE_BARE, ICE_SNOW, depth)
           * (.89 + .28 * (depth - .5) + .52 * (properties.r - .5) + .19 * grain.x));

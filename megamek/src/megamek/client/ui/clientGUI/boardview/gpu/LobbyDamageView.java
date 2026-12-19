@@ -39,16 +39,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.GameMasterUnitTools;
 import megamek.client.lobby.UnitDamageForm;
@@ -65,6 +55,16 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiLevelTiles;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.compute.damage.PreExistingDamageLevel;
 
 /**
@@ -217,13 +217,13 @@ final class LobbyDamageView {
             UiLevelTiles.Tile tile = roller.tiles.get(index);
             PreExistingDamageLevel level = LEVELS[index];
             tile.setName("damage-roll-" + level.name().toLowerCase());
-            kit.tip(tile, true).getActor().setText(
+            kit.tip(tile, true).setText(
                   Messages.getString("UnitEditorDialog.preExistingDamage." + level.name()));
             UiKit.onChange(tile, () -> roll(level));
         }
         reroll = kit.button("button-icon" + UiTheme.COMPACT, "die", null, null);
         reroll.setName("damage-reroll");
-        kit.tip(reroll, true).getActor().setText(Messages.getString("Lobby.damage.reroll"));
+        kit.tip(reroll, true).setText(Messages.getString("Lobby.damage.reroll"));
         UiKit.onChange(reroll, () -> roll(rolled));
         if (located) {
             body.add(left).top().width(sheet ? left.getPrefWidth() : DOLL_WIDTH).padRight(space("xl"));
@@ -284,10 +284,10 @@ final class LobbyDamageView {
         if (tools != null) {
             UiButton withdraw = dialog.tool(Messages.getString("UnitEditorDialog.withdrawUnit"), this::withdraw);
             withdraw.setName("damage-withdraw");
-            kit.tip(withdraw, true).getActor().setText(Messages.getString("UnitEditorDialog.withdrawUnit.tooltip"));
+            kit.tip(withdraw, true).setText(Messages.getString("UnitEditorDialog.withdrawUnit.tooltip"));
             UiButton destroy = dialog.tool(Messages.getString("UnitEditorDialog.destroyUnit"), this::destroy);
             destroy.setName("damage-destroy");
-            kit.tip(destroy, true).getActor().setText(Messages.getString("UnitEditorDialog.destroyUnit.tooltip"));
+            kit.tip(destroy, true).setText(Messages.getString("UnitEditorDialog.destroyUnit.tooltip"));
         }
         dialog.primary(Messages.getString("Ok.text"), () -> edt.edt(() -> {
             if (tools != null) {
@@ -347,7 +347,7 @@ final class LobbyDamageView {
 
             @Override
             public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                if (button != Input.Buttons.LEFT) {
+                if (button != Buttons.LEFT) {
                     return false;
                 }
                 pickCode(made.pick(x, y));
@@ -482,7 +482,7 @@ final class LobbyDamageView {
         Label caption = kit.typeLabel(Messages.getString("UnitEditorDialog.damageSummary"), "body.strong",
               "text.primary");
         caption.setName("damage-summary");
-        kit.tip(caption, true).getActor().setText(Messages.getString("UnitEditorDialog.damageSummary.tooltip"));
+        kit.tip(caption, true).setText(Messages.getString("UnitEditorDialog.damageSummary.tooltip"));
         values.add(caption).left().padTop(first ? 0 : space("xl")).row();
         List<UnitDamageSummary.Line> lines = form.summary();
         if (lines.isEmpty()) {
@@ -496,7 +496,7 @@ final class LobbyDamageView {
             UnitDamageSummary.Line line = lines.get(index);
             Button chip = kit.actingChip(line.text(), UiKit.Tone.BAD);
             chip.setName("damage-summary-" + index);
-            kit.tip(chip, true).getActor().setText(Messages.getString("UnitEditorDialog.damageSummary.link.tooltip"));
+            kit.tip(chip, true).setText(Messages.getString("UnitEditorDialog.damageSummary.link.tooltip"));
             // the place is null for equipment in no location the card shows, which the whole unit's values hold
             UiKit.onChange(chip, () -> choose(form.placeOf(line.location())));
             values.add(chip).left().padTop(space("xs")).row();
@@ -529,7 +529,7 @@ final class LobbyDamageView {
             UiStepper order = kit.selector(orders, tools.order());
             order.setName("damage-order");
             UiKit.onChange(order, () -> tools.order(order.value()));
-            kit.tip(order, true).getActor().setText(Messages.getString("UnitEditorDialog.forcedWithdrawal.tooltip"));
+            kit.tip(order, true).setText(Messages.getString("UnitEditorDialog.forcedWithdrawal.tooltip"));
             values.add(line(label("UnitEditorDialog.forcedWithdrawal"), order)).growX().padTop(gap).row();
         }
         for (int index = 0; index < modifiers.size(); index++) {
@@ -537,7 +537,7 @@ final class LobbyDamageView {
         }
         if (!ejection.isEmpty()) {
             Label header = label("UnitEditorDialog.ejection");
-            kit.tip(header, true).getActor().setText(Messages.getString("UnitEditorDialog.ejection.tooltip"));
+            kit.tip(header, true).setText(Messages.getString("UnitEditorDialog.ejection.tooltip"));
             values.add(header).left().growX().padTop(space("md")).row();
             for (int index = 0; index < ejection.size(); index++) {
                 GameMasterUnitTools.Setting setting = ejection.get(index);
@@ -545,7 +545,7 @@ final class LobbyDamageView {
                 label.setEllipsis(true);
                 UiChoice toggle = kit.toggleSwitch("", setting.on());
                 toggle.setName("damage-eject-" + index);
-                kit.tip(toggle, true).getActor().setText(setting.tip());
+                kit.tip(toggle, true).setText(setting.tip());
                 UiKit.onChange(toggle, () -> setting.on(toggle.isChecked()));
                 values.add(line(label, toggle)).growX().padLeft(space("lg")).padTop(space("xxs")).row();
             }
@@ -556,7 +556,7 @@ final class LobbyDamageView {
     private void modifierRows(GameMasterUnitTools.Modifier modifier, String name) {
         UiStepper delta = kit.stepper(modifier.value(), modifier.min(), modifier.max());
         delta.setName(name);
-        kit.tip(delta, true).getActor().setText(modifier.tip());
+        kit.tip(delta, true).setText(modifier.tip());
         UiKit.onChange(delta, () -> modifier.value(delta.value()));
         Label label = kit.typeLabel(modifier.label(), "body", "text.secondary");
         label.setEllipsis(true);
@@ -571,12 +571,12 @@ final class LobbyDamageView {
         }
         UiStepper rounds = kit.stepper(modifier.rounds(), 1, GameMasterUnitTools.MAX_MODIFIER_ROUNDS);
         rounds.setName(name + "-rounds");
-        kit.tip(rounds, true).getActor().setText(Messages.getString("UnitEditorDialog.skillModifier.rounds.tooltip"));
+        kit.tip(rounds, true).setText(Messages.getString("UnitEditorDialog.skillModifier.rounds.tooltip"));
         UiKit.onChange(rounds, () -> modifier.rounds(rounds.value()));
         UiChoice permanent = kit.check(Messages.getString("UnitEditorDialog.skillModifier.permanent"),
               modifier.permanent());
         permanent.setName(name + "-permanent");
-        kit.tip(permanent, true).getActor().setText(
+        kit.tip(permanent, true).setText(
               Messages.getString("UnitEditorDialog.skillModifier.permanent.tooltip"));
         UiKit.onChange(permanent, () -> {
             modifier.permanent(permanent.isChecked());
@@ -675,7 +675,7 @@ final class LobbyDamageView {
             UiButton explode = kit.button("button-quiet" + UiTheme.COMPACT, null,
                   Messages.getString("UnitEditorDialog.explode"), null);
             explode.setName("damage-explode-" + number);
-            kit.tip(explode, true).getActor().setText(Messages.getString("UnitEditorDialog.explode.tooltip"));
+            kit.tip(explode, true).setText(Messages.getString("UnitEditorDialog.explode.tooltip"));
             UiKit.onChange(explode, () -> explode(number));
             values.add(explode).right().padTop(space("xxs")).row();
         }
@@ -687,7 +687,7 @@ final class LobbyDamageView {
             caption.setEllipsis(true);
             Actor toggle = control(state, name + "-flag-" + flag, editable);
             if (state.tip() != null) {
-                kit.tip(toggle, true).getActor().setText(state.tip());
+                kit.tip(toggle, true).setText(state.tip());
             }
             values.add(line(caption, toggle)).growX().padLeft(space("lg")).padTop(space("xxs")).row();
         }

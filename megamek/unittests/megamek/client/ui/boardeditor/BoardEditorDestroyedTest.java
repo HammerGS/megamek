@@ -18,6 +18,68 @@ import org.junit.jupiter.api.Test;
 
 /** A structure set destroyed in the editor: its rubble plays, its ruin is remembered, clearing Destroyed restores it. */
 class BoardEditorDestroyedTest {
+    @Test
+    void classicRoofDebrisStaysWithTheBuildingWhenEditingFloors() {
+        var board = new Board();
+        board.load("""
+              size 1 1
+              hex 0101 0 "rubble:3;building:1:0;bldg_cf:15;bldg_elev:2" ""
+              end
+              """, null);
+        var session = new BoardEditorSession();
+        session.open(board, null);
+        var at = new Coords(0, 0);
+        select(session, at);
+        command(session, Action.COMPONENT, "", "building");
+        assertTrue(session.snapshot().destroyed().isEmpty());
+        assertEquals(3, session.snapshot().originalFloors());
+        command(session, Action.DESTROYED, "floors", "1");
+        assertEquals(1, session.board().getHex(at).roofRubble(1).getLevel());
+        command(session, Action.UNDO, "", "");
+        assertEquals(1, session.board().getHex(at).roofRubble(2).getLevel());
+        command(session, Action.DESTROYED, "", "false");
+        assertFalse(session.board().getHex(at).hasRuins());
+        assertEquals(3, session.board().getHex(at).terrainLevel(Terrains.BLDG_ELEV));
+    }
+
+    @Test
+    void standingFloorsCanBeEditedRestoredAndUndonePerHex() {
+        var board = new Board();
+        board.newData(1, 2, new Hex[] {
+              new Hex(0, "building:3:8;bldg_cf:70;bldg_elev:5", ""),
+              new Hex(0, "building:3:1;bldg_cf:70;bldg_elev:5", "") }, null);
+        var session = new BoardEditorSession();
+        session.open(board, null);
+        var at = new Coords(0, 0);
+        select(session, at);
+        command(session, Action.COMPONENT, "", "building");
+        assertEquals(5, session.snapshot().originalFloors());
+        command(session, Action.DESTROYED, "floors", "2");
+        var hex = session.board().getHex(at);
+        assertTrue(hex.hasRoofRubble());
+        assertEquals(2, hex.terrainLevel(Terrains.BLDG_ELEV));
+        assertEquals(5, session.snapshot().originalFloors());
+        assertEquals(5, session.board().getHex(0, 1).terrainLevel(Terrains.BLDG_ELEV));
+        assertEquals(8, hex.getTerrain(Terrains.BUILDING).getExits());
+        assertTrue(session.snapshot().destroyed().isEmpty());
+        command(session, Action.UNDO, "", "");
+        assertFalse(session.board().getHex(at).hasRoofRubble());
+        assertEquals(5, session.board().getHex(at).terrainLevel(Terrains.BLDG_ELEV));
+        command(session, Action.REDO, "", "");
+        assertTrue(session.board().getHex(at).hasRoofRubble());
+        command(session, Action.DESTROYED, "", "true");
+        assertEquals(List.of("building"), session.snapshot().destroyed());
+        assertEquals(5, session.snapshot().originalFloors());
+        command(session, Action.DESTROYED, "floors", "3");
+        assertEquals(3, session.board().getHex(at).terrainLevel(Terrains.BLDG_ELEV));
+        assertFalse(session.board().getHex(at).containsTerrain(Terrains.RUBBLE));
+        command(session, Action.DESTROYED, "floors", "0");
+        assertEquals(3, session.board().getHex(at).terrainLevel(Terrains.RUBBLE));
+        command(session, Action.DESTROYED, "", "false");
+        assertFalse(session.board().getHex(at).hasRuins());
+        assertEquals(5, session.board().getHex(at).terrainLevel(Terrains.BLDG_ELEV));
+    }
+
     /** A two-hex bridge over level 0 between level-2 banks: 0001 - [0101 0201] - 0301. */
     private static BoardEditorSession bridged() {
         // Each span hex runs to both of its neighbours along the row.

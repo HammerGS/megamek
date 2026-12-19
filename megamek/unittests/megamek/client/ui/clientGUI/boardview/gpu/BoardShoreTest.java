@@ -22,6 +22,32 @@ import org.junit.jupiter.api.Test;
 
 class BoardShoreTest {
     @Test
+    void openWaterNeedsTwoFullRingsAndStopsAtIceAndLevelChanges() {
+        var center = BoardScenes.CENTER;
+        var tip = center.translated(0, 3);
+        var raised = tip.translated(0);
+        var ice = center.translated(3, 3);
+        var scene = BoardScenes.scene(c -> BoardScenes.newTile(c, c.equals(raised) ? 1 : 0,
+              c.distance(center) <= 2 || c.equals(raised) || c.equals(tip) || c.equals(ice) ? 1 : -1,
+              c.equals(ice), 0, BoardScene.Surface.GRASS, List.of(), List.of()));
+        var open = TerrainShore.openWaters(scene);
+        assertEquals(20, open.cardinality());
+        assertTrue(open.get(scene.index(tip)), "The pool includes its narrow inlet");
+        assertFalse(open.get(scene.index(raised)));
+        assertFalse(open.get(scene.index(ice)));
+
+        var pond = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.GRASS,
+              0, c.distance(center) <= 1 ? 1 : -1, 0));
+        assertTrue(TerrainShore.openWaters(pond).isEmpty());
+    }
+
+    @Test
+    void openWaterContinuesPastBoardEdges() {
+        var sea = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.GRASS, 0, 1, 0));
+        assertEquals(sea.tiles().size(), TerrainShore.openWaters(sea).cardinality());
+    }
+
+    @Test
     void waterAboveLandKeepsItsOutlineOnTheEdge() {
         // A pond raised above the land round it, frozen or not: the land takes the whole step on its own side, so the
         // pond's bank stands at its own height right up to the hex edge (rim rocks may stand on it) and its ice rests

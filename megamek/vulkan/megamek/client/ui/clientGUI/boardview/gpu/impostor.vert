@@ -36,9 +36,19 @@ void main() {
     // Translate the entire distant crown and its depth bound together, keeping the baked frame intact.
     if (recordData.x > .5) {
         float height = max(position.z * turn.z, 0.0);
-        vec2 offset = vec2(recordData.x - 1.0, recordData.w) * (height * trunkBend(height * crownWavesData.w));
+        vec4 waves = crownWavesData;
+        vec2 lean = vec2(recordData.x - 1.0, recordData.w);
+        mat3 rotation;
+        bool tipped = recordData.x >= 2.0;
+        if (tipped) { rotation = crownRotation(recordData, waves, lean); }
+        vec2 offset = lean * (height * trunkBend(height * waves.w));
         world.xy += offset;
         front.xy += offset;
+        if (tipped) {
+            vec3 center = vec3(offset, height);
+            world = place.xyz + rotation * (world - place.xyz);
+            front += rotation * center - center;
+        }
     }
 #endif
     v_impostorTree = vec4(turn.xy, place.w, turn.z);

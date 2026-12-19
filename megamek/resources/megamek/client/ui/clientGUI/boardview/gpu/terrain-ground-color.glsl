@@ -4,6 +4,7 @@
 // SURFACE_NOISE
 // The second repeat of every map is 2.37 times larger and turned by 34 degrees.
 const mat2 TURN = mat2(.8253, .5646, -.5646, .8253);
+const vec3 TROPICAL_GROUND = vec3(.13, .15, .065);
 
 // The inherited pigment controls multiplied display RGB before the former gamma-2.2 lighting boundary.
 // Their equivalent linear coefficient is gain^2.2. This cubic response around gain=1 stays within .17%

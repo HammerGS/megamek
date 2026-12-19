@@ -8,9 +8,6 @@ import java.util.Map;
 import java.util.Vector;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.GameOptionsForm;
 import megamek.client.ui.Messages;
@@ -21,6 +18,9 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.settings.SettingsForm.Page;
 import megamek.client.ui.settings.SettingsForm.Row;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.options.GameOptions;
 import megamek.common.options.IBasicOption;
 import megamek.common.options.OptionsConstants;
@@ -157,7 +157,7 @@ final class LobbyGameOptionsView {
         void header(Page page, Table header) {
             if (page.advanced()) {
                 Actor advanced = kit.chip(Messages.getString("Lobby.gameOptions.advancedMark"), UiKit.Tone.WARN, true);
-                kit.tip(advanced, true).getActor().setText(Messages.getString("GameOptionsDialog.legend.advanced"));
+                kit.tip(advanced, true).setText(Messages.getString("GameOptionsDialog.legend.advanced"));
                 header.add(advanced).padLeft(space("md"));
             }
         }
@@ -200,7 +200,7 @@ final class LobbyGameOptionsView {
 
         private void mark(Table marks, String key, String legend) {
             Actor mark = kit.chip(Messages.getString(key), UiKit.Tone.NORMAL, true);
-            kit.tip(mark, true).getActor().setText(Messages.getString(legend));
+            kit.tip(mark, true).setText(Messages.getString(legend));
             marks.add(mark).padLeft(space("sm"));
         }
 
@@ -228,7 +228,7 @@ final class LobbyGameOptionsView {
     private UiChoice ruleSwitch(String name, String key, boolean isUnofficial) {
         UiChoice toggle = kit.toggleSwitch(Messages.getString(key), true);
         toggle.setName(name);
-        kit.tip(toggle, true).getActor().setText(Messages.getString(key + ".tooltip"));
+        kit.tip(toggle, true).setText(Messages.getString(key + ".tooltip"));
         UiKit.onChange(toggle, () -> {
             if (view.syncing()) {
                 return;

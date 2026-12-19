@@ -1,17 +1,17 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Widget;
 
 /**
  * A design-system choice (docs/design-system/tokens.md, Choices): a check box, radio button or switch with its label
@@ -19,7 +19,7 @@ import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
  * a view's own change ({@link #setChecked}) fires none. Checked is the primary button's cream fill with a mark in the
  * on-inverse color, faint but still cream while disabled, and an on switch has its thumb on the right, so the state
  * never rests on color alone. Radio buttons are exclusive in
- * a {@link com.badlogic.gdx.scenes.scene2d.ui.ButtonGroup} ({@link UiKit#radioGroup}).
+ * a {@link megamek.client.ui.widgets.ButtonGroup} ({@link UiKit#radioGroup}).
  */
 public class UiChoice extends Button {
     /** The kinds of choice. A check box is for a choice confirmed with a form; a switch applies at once. */
@@ -76,7 +76,7 @@ public class UiChoice extends Button {
         addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (isDisabled() || (keycode != Input.Keys.SPACE && keycode != Input.Keys.ENTER)) {
+                if (isDisabled() || (keycode != Keys.SPACE && keycode != Keys.ENTER)) {
                     return false;
                 }
                 // A radio button in a group stays selected, as a click leaves it

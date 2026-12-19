@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static de.javagl.jgltf.model.GltfConstants.GL_CLAMP_TO_EDGE;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -12,10 +14,10 @@ import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
+import megamek.common.board.TilesetScenery;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 
@@ -24,7 +26,6 @@ final class KitFrame {
     private KitFrame() { }
 
     private static void prepare() {
-        GdxNativesLoader.load();
         String data = System.getProperty("megamek.vulkan.data");
         if (data != null) { Configuration.setDataDir(new File(data)); }
     }
@@ -33,7 +34,7 @@ final class KitFrame {
         prepare();
         var builder = new VulkanModel.Builder();
         if (industrial) {
-            // The connected pair in GpuIndustrialSmokeTest. Keep its coordinates for the same placement seeds.
+            // A connected pair. Keep its coordinates for the same placement seeds.
             var a = new Coords(2, 2);
             var b = new Coords(3, 2);
             var tiles = new ArrayList<BoardScene.Tile>();
@@ -61,7 +62,7 @@ final class KitFrame {
                   BoardScene.FeatureKind.BUILDING);
             var at = tile(new Coords(5, 2), List.of(feature));
             var kit = GpuBuilding.kit(feature.asset(), feature.footprintScale());
-            // GpuTerrain holds the last authored mesh when a building has fewer levels than the prop rule.
+            // Reuse the last authored mesh when a building has fewer levels than the prop rule.
             int level = Math.min(lod, kit.lods().size() - 1);
             builder.add(ConnectedKit.model(kit, level, 4, new int[6], 0, GpuBuilding.seed(at, feature), "heavy"),
                   Vector3.Zero);
@@ -92,28 +93,26 @@ final class KitFrame {
         var material = range.material();
         int vertex = range.first() * 16;
         int layer = textures.layer(material);
-        // Decode the vertex as mesh.frag does. Selectors zero and one cannot carry varying transmission.
-        int transmission = Math.round((vertices[vertex + 15] - layer) * 4096) - 2;
+        // mesh.frag removes the clamp bit before decoding the channel selector. Zero and one are constants.
+        var image = material.albedo();
+        float clamp = image.wrapS() == GL_CLAMP_TO_EDGE && image.wrapT() == GL_CLAMP_TO_EDGE ? .5f : 0;
+        int transmission = Math.round((vertices[vertex + 15] - clamp - layer) * 4096) - 2;
         if (vertices[vertex + 13] != -2 || transmission < 0 || transmission >= textures.metalLayers()) {
             throw new AssertionError("Missing leaf transmission layer for " + material.id());
         }
         var board = GpuMaterialMaps.boardMaterial(new File(material.albedo().file()), GpuMaterialMaps.boardTextures());
         if (board == null) { throw new AssertionError("Missing canopy material for " + material.albedo().file()); }
-        var source = GpuMaterialMaps.pack(board, GpuMaterialMaps.Layout.OCCLUSION);
-        try {
-            int size = textures.size(), pixels = size * size;
-            var expected = GpuColorTexture.arrayPixels(source, size, size, false);
-            var finish = textures.finish();
-            var channel = textures.metal();
-            for (int p = 0; p < pixels; p++) {
-                int at = 4 * (layer * pixels + p);
-                if (finish.get(at) != expected.get(4 * p) || finish.get(at + 1) != expected.get(4 * p + 1)
-                      || channel.get(transmission * pixels + p) != expected.get(4 * p + 2)) {
-                    throw new AssertionError("Leaf occlusion, roughness or transmission changed at texel " + p);
-                }
+        var source = GpuMaterialMaps.packPixels(board, GpuMaterialMaps.Layout.OCCLUSION);
+        int size = textures.size(), pixels = size * size;
+        var expected = GpuLinearImage.resize(source, size, size, false, false);
+        var finish = textures.finish();
+        var channel = textures.metal();
+        for (int p = 0; p < pixels; p++) {
+            int at = 4 * (layer * pixels + p);
+            if (finish.get(at) != expected[4 * p] || finish.get(at + 1) != expected[4 * p + 1]
+                  || channel.get(transmission * pixels + p) != expected[4 * p + 2]) {
+                throw new AssertionError("Leaf occlusion, roughness or transmission changed at texel " + p);
             }
-        } finally {
-            source.dispose();
         }
     }
 
@@ -123,7 +122,21 @@ final class KitFrame {
             var source = (RigidGlb.Data) treeLevels(species).getFirst();
             verifyIndexedPlacement(source, species);
         }
-        System.out.println("Verified repeated and mirrored model placement");
+        // Rubble is already in kit space. Check its direct packing against the indexed kit at each detail.
+        var at = new Coords(11, 5);
+        for (int standing : List.of(0, 2)) {
+            var hex = new Hex(0, "building:2:1;bldg_elev:5;bldg_cf:30", "");
+            hex.setStandingFloors(standing);
+            var structures = TilesetScenery.structureModels(hex);
+            var features = BoardFeatures.capture(hex, at, structures, ignored -> null,
+                  TilesetScenery.resolve(hex, structures, false).scenery());
+            var layout = BuildingRubble.layout(features.stream().filter(BoardScene.Feature::buildingRubble)
+                  .findFirst().orElseThrow(), at);
+            for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
+                verifyPlacement(VulkanModel.baked(layout.model(lod)), VulkanModel.rubble(layout, lod));
+            }
+        }
+        System.out.println("Verified repeated and mirrored model placement and collapsed building meshes");
     }
 
     private static void verifyIndexedPlacement(RigidGlb.Data source, String species) {
@@ -132,7 +145,7 @@ final class KitFrame {
         int[] expected = { 0 };
         for (var node : source.nodes) {
             GeneratedMesh.visit(source, node, new Matrix4(), (id, vertices, indices, frame, normals, mirror) ->
-                  expected[0] += GpuTerrain.canopyCard(id) ? indices.length / 2 : indices.length);
+                  expected[0] += BoardFeatures.canopyCard(id) ? indices.length / 2 : indices.length);
         }
         var model = VulkanModel.from(source);
         if (model.indices().length != expected[0]) {
@@ -156,7 +169,10 @@ final class KitFrame {
         var generated = new GeneratedMesh();
         for (var node : source.nodes) { generated.placed(source, node, new Matrix4()); }
         var reference = VulkanModel.baked(generated.data(source.id, source));
-        var indexed = VulkanModel.from(source);
+        verifyPlacement(reference, VulkanModel.from(source));
+    }
+
+    private static void verifyPlacement(VulkanModel reference, VulkanModel indexed) {
         if (!Arrays.equals(indexed.vertices(), reference.vertices()) || !Arrays.equals(indexed.indices(), reference.indices())
               || !Arrays.equals(indexed.bounds(), reference.bounds()) || indexed.ranges().size() != reference.ranges().size()) {
             throw new AssertionError("Indexed placement differs from generated triangles");

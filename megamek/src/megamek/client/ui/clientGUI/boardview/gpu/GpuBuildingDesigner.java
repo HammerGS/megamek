@@ -5,15 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -21,6 +13,14 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Doors;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.BoardDoors;
 import megamek.common.board.Coords;
 
@@ -206,7 +206,7 @@ final class GpuBuildingDesigner extends Group {
             if (getStage() != null) { getStage().setKeyboardFocus(null); }
             action.run();
         });
-        ui.tip(button).getActor().setText(UiKit.text(tip));
+        ui.tip(button).setText(UiKit.text(tip));
         return UiKit.ownEvents(button);
     }
 
@@ -236,7 +236,7 @@ final class GpuBuildingDesigner extends Group {
         if (first == null || second == null) { return null; }
         for (Vector3 a : first) {
             for (Vector3 b : second) {
-                if (Vector2.dst2(a.x, a.y, b.x, b.y) < 1) { return a; }
+                if (Math.hypot(b.x - a.x, b.y - a.y) < 1) { return a; }
             }
         }
         return null;

@@ -3,8 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.event.InputEvent;
 
-import com.badlogic.gdx.Input;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Buttons;
 
 /** Camera gestures and held movement shared by the game board and embedded previews. */
 final class BoardCameraControls {
@@ -13,19 +13,21 @@ final class BoardCameraControls {
     static final float SPEED_BOOST = 4;
     static final float DRAG_THRESHOLD = 6;
     static final float ORBIT_DEGREES = .3f;
+    /** The zoom factor of one ZOOM_IN or ZOOM_OUT bind; the Menu's View zoom items use it as well. */
+    static final float ZOOM_STEP = 1.2f;
     private static final float ROTATE_DEGREES_PER_SECOND = 90;
     private static final float FLIGHT_HEXES_PER_SECOND = 1.5f;
 
     private BoardCameraControls() { }
 
     static boolean cameraButton(int button) {
-        return button == Input.Buttons.RIGHT || button == Input.Buttons.MIDDLE;
+        return button == Buttons.RIGHT || button == Buttons.MIDDLE;
     }
 
     /** Shift at the press swaps right-pan and middle-orbit for the entire gesture. */
     static boolean orbits(int button, int modifiers) {
         return cameraButton(button)
-              && (button == Input.Buttons.MIDDLE) != ((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
+              && (button == Buttons.MIDDLE) != ((modifiers & InputEvent.SHIFT_DOWN_MASK) != 0);
     }
 
     /** Consume only the click threshold, even when one motion event crosses it by a long way. */
@@ -101,5 +103,10 @@ final class BoardCameraControls {
                 default -> { }
             }
         }
+    }
+
+    /** The camera zoom of {@code notches} of the mouse wheel, on the board and on the minimap. */
+    static float wheelZoom(float notches) {
+        return (float) Math.pow(1.12, notches);
     }
 }

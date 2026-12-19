@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
 
-import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.GdxNativesLoader;
+import megamek.client.ui.widgets.Rectangle;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +18,7 @@ class GpuAnnotationPlacementTest {
     @Test
     void rearLabelOverlapResolutionStaysOnTheBottomEdge() {
         Rectangle first = new Rectangle(500, 0, 120, 40);
-        Rectangle second = GpuBattleView.spreadAnnotation(first, List.of(first), 1200, first.height, 2);
+        Rectangle second = GpuMarkers.spreadAnnotation(first, List.of(first), 1200, first.height, 2);
         assertEquals(0, second.y);
         assertFalse(first.overlaps(second));
     }

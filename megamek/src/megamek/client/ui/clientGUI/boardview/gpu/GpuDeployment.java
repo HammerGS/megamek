@@ -3,12 +3,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.gdx.UiKit.text;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Widget;
 import megamek.common.interfaces.IStartingPositions;
 
 /** What the deployment HUD tells of a unit: where it stands in deployment, and its facts and gauges. */

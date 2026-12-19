@@ -17,23 +17,6 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.UIUtils;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuCriticalTable.Strike;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
@@ -47,6 +30,22 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiList;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.ResolvedAttack;
 
 /**
@@ -56,7 +55,7 @@ import megamek.common.ResolvedAttack;
  * One fact is shown once; a struck row prints its name and location only. Controls post the record service's commands
  * for the unit of the record shown.
  */
-final class GpuUnitSheetTabs implements Disposable {
+final class GpuUnitSheetTabs {
     private static final float SECTION_GAP = 18;
     private static final float COLUMN_GAP = 26;
     private static final float KV_HEIGHT = 26;
@@ -369,7 +368,7 @@ final class GpuUnitSheetTabs implements Disposable {
         row.add(keyLabel).left().top().padRight(12).padTop(5);
         row.add(valueLabel).growX().right().minWidth(0).padTop(5).padBottom(4);
         if (tip != null && !tip.isEmpty()) {
-            ui.tip(row).getActor().setText(tip);
+            ui.tip(row).setText(tip);
         }
         rows.add(row).minHeight(KV_HEIGHT).row();
         return row;
@@ -380,7 +379,7 @@ final class GpuUnitSheetTabs implements Disposable {
         Label label = ui.label(text, "hud-body", 12.5f, color);
         label.setWrap(true);
         if (tip != null && !tip.isEmpty()) {
-            ui.tip(label).getActor().setText(tip);
+            ui.tip(label).setText(tip);
         }
         rows.add(label).minHeight(24).padTop(2).padBottom(2).row();
         return label;
@@ -402,7 +401,7 @@ final class GpuUnitSheetTabs implements Disposable {
     /** The (i) of a value whose explanation is its tooltip. */
     private UiKit.Icon info(String tip) {
         UiKit.Icon info = ui.icon("info", 13, UiTheme.MUTED);
-        ui.tip(info).getActor().setText(tip);
+        ui.tip(info).setText(tip);
         return info;
     }
 
@@ -535,7 +534,7 @@ final class GpuUnitSheetTabs implements Disposable {
                 cancel.setName("record-pending-cancel-" + index);
                 cancel.setDisabled(!change.enabled());
                 if (!change.blocker().isEmpty()) {
-                    ui.tip(cancel).getActor().setText(text(change.blocker()));
+                    ui.tip(cancel).setText(text(change.blocker()));
                 }
                 onChange(cancel, () -> {
                     if (!cancel.isDisabled()) {
@@ -669,7 +668,7 @@ final class GpuUnitSheetTabs implements Disposable {
         step.add(ui.label(Integer.toString(control.selected()), "hud-name", 13, UiTheme.TEXT)).minWidth(18).pad(0, 6, 0,
               6);
         step.add(next).size(24);
-        ui.tip(step).getActor().setText(control.choices().get(Math.max(0, control.selected())));
+        ui.tip(step).setText(control.choices().get(Math.max(0, control.selected())));
         return step;
     }
 
@@ -781,7 +780,7 @@ final class GpuUnitSheetTabs implements Disposable {
                 swap.setName("record-swap-roles");
                 swap.pressed(console.selected() == 1);
                 swap.setDisabled(!console.enabled());
-                ui.tip(swap).getActor().setText(text("PilotMapSet.swapRoles.toolTip"));
+                ui.tip(swap).setText(text("PilotMapSet.swapRoles.toolTip"));
                 onChange(swap, () -> {
                     if (!swap.isDisabled()) {
                         source.record().setSystem(record.unitId(), console.id(), console.selected() == 1 ? 0 : 1);
@@ -814,7 +813,7 @@ final class GpuUnitSheetTabs implements Disposable {
         float used = 0;
         for (GpuUnitCard.Chip chip : chips) {
             Label label = ui.chip(chip.text(), chip.tone());
-            ui.tip(label).getActor().setText(groups.get(chip));
+            ui.tip(label).setText(groups.get(chip));
             float chipWidth = label.getPrefWidth();
             if (used > 0 && used + 8 + chipWidth > room) {
                 wrap.row();
@@ -836,7 +835,7 @@ final class GpuUnitSheetTabs implements Disposable {
         Table portrait = new Table();
         portrait.setBackground(new UiTheme.EdgeBox(white, null, UiTheme.RAIL, 1, 1, 1, 1));
         if (seat.portrait() != null) {
-            portrait.add(new Image(portraits.region(seat.portrait()))).size(54);
+            portrait.add(new Image(portraits.sprite(seat.portrait()))).size(54);
         }
         card.add(portrait).size(56).top().padRight(14);
         Table text = new Table();
@@ -1015,7 +1014,7 @@ final class GpuUnitSheetTabs implements Disposable {
             @Override
             public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
                 String picked = doll.pick(x, y);
-                if (picked != null && button == Input.Buttons.LEFT) {
+                if (picked != null && button == Buttons.LEFT) {
                     jump(picked);
                     return true;
                 }
@@ -1174,7 +1173,7 @@ final class GpuUnitSheetTabs implements Disposable {
         if (order != null) {
             UiKit.Icon sort = ui.icon("list", 13, UiTheme.MUTED);
             sort.setName("record-weapon-order");
-            ui.tip(sort).getActor().setText(text("GpuBoard.hud.unit.orderTip", order.choices().get(order.selected())));
+            ui.tip(sort).setText(text("GpuBoard.hud.unit.orderTip", order.choices().get(order.selected())));
             sort.addListener(new ClickListener() {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {
@@ -1195,7 +1194,7 @@ final class GpuUnitSheetTabs implements Disposable {
                 default -> UiTheme.MUTED;
             });
             if (column == Column.ST) {
-                ui.tip(head).getActor().setText(text("GpuBoard.hud.unit.legend.state"));
+                ui.tip(head).setText(text("GpuBoard.hud.unit.legend.state"));
             }
             header.add(head).width(column.width).padLeft(6).left();
         }
@@ -1323,7 +1322,7 @@ final class GpuUnitSheetTabs implements Disposable {
         String tip = struck ? reason(weapon) + "\n" + summary(weapon) : weapon.row().totalShots() < 0 ? ""
               : text("GpuBoard.hud.unit.ammoTip", weapon.row().loadedShots(), weapon.row().totalShots());
         if (!tip.isBlank()) {
-            ui.tip(row).getActor().setText(tip.strip());
+            ui.tip(row).setText(tip.strip());
         }
         hoverLink(row, locationOf(weapon), hovered -> grip.setVisible(movable && (hovered || focused)));
         row.addListener(new ClickListener() {
@@ -1600,7 +1599,7 @@ final class GpuUnitSheetTabs implements Disposable {
         if (!inputs.firingActor()) {
             String key = inputs.binds().stream().filter(bind -> bind.command() == KeyCommandBind.FIELD_FIRE)
                   .map(GpuBoardSource.Bind::text).findFirst().orElse("");
-            ui.tip(button).getActor().setText(text("GpuBoard.hud.unit.fieldOfFireSelectedTip", key));
+            ui.tip(button).setText(text("GpuBoard.hud.unit.fieldOfFireSelectedTip", key));
         }
         onChange(button, () -> {
             Runnable toggle = fieldOfFire;
@@ -1884,7 +1883,7 @@ final class GpuUnitSheetTabs implements Disposable {
             dump.setName("record-slot-dump-" + eqNum);
             dump.setDisabled(!bin.canDump());
             if (!bin.canDump() && !bin.dumpBlocker().isEmpty()) {
-                ui.tip(dump).getActor().setText(text(bin.dumpBlocker()));
+                ui.tip(dump).setText(text(bin.dumpBlocker()));
             }
             onChange(dump, () -> {
                 if (!dump.isDisabled()) {
@@ -2037,10 +2036,9 @@ final class GpuUnitSheetTabs implements Disposable {
      * the doll's, Enter or Space open a slot's popover, expand a weapon row or open the doll's location in the critical
      * table, and Alt+Up / Alt+Down move an own weapon.
      */
-    boolean key(int keycode) {
+    boolean key(int keycode, boolean alt) {
         if (tab == SheetTab.WEAPONS && !weaponOrder.isEmpty()) {
-            boolean alt = UIUtils.alt();
-            int delta = keycode == Input.Keys.UP ? -1 : keycode == Input.Keys.DOWN ? 1 : 0;
+            int delta = keycode == Keys.UP ? -1 : keycode == Keys.DOWN ? 1 : 0;
             int at = weaponOrder.stream().map(GpuUnitRecord.RecordWeapon::eqNum).toList().indexOf(selectedWeapon);
             if (alt && delta != 0 && at >= 0 && control(GpuUnitRecord.WEAPON_ORDER) != null) {
                 // The row flies there; the weapon keeps the selection.
@@ -2058,9 +2056,9 @@ final class GpuUnitSheetTabs implements Disposable {
             }
         } else if (tab == SheetTab.ARMOR && !dollOrder.isEmpty()) {
             // The focused doll: Left and Right step through the locations, Enter or Space opens one as a click does.
-            if (keycode == Input.Keys.LEFT || keycode == Input.Keys.RIGHT) {
+            if (keycode == Keys.LEFT || keycode == Keys.RIGHT) {
                 int at = dollOrder.indexOf(state.selectedLocation);
-                int step = keycode == Input.Keys.LEFT ? -1 : 1;
+                int step = keycode == Keys.LEFT ? -1 : 1;
                 state.selectedLocation = dollOrder.get(at < 0 ? 0 : Math.floorMod(at + step, dollOrder.size()));
                 return true;
             } else if (open(keycode) && !state.selectedLocation.isEmpty()) {
@@ -2069,15 +2067,15 @@ final class GpuUnitSheetTabs implements Disposable {
             }
         } else if (tab == SheetTab.SYSTEMS && !slotOrder.isEmpty()) {
             int at = Math.max(0, slotOrder.indexOf(selectedSlot));
-            if (keycode == Input.Keys.UP || keycode == Input.Keys.DOWN) {
-                selectedSlot = slotOrder.get(Math.clamp(at + (keycode == Input.Keys.UP ? -1 : 1), 0,
+            if (keycode == Keys.UP || keycode == Keys.DOWN) {
+                selectedSlot = slotOrder.get(Math.clamp(at + (keycode == Keys.UP ? -1 : 1), 0,
                       slotOrder.size() - 1));
                 return true;
-            } else if (keycode == Input.Keys.LEFT || keycode == Input.Keys.RIGHT) {
+            } else if (keycode == Keys.LEFT || keycode == Keys.RIGHT) {
                 String location = slotOrder.get(at).location();
                 List<String> locations = slotOrder.stream().map(GpuCriticalTable.SlotKey::location).distinct()
                       .toList();
-                int next = Math.floorMod(locations.indexOf(location) + (keycode == Input.Keys.LEFT ? -1 : 1),
+                int next = Math.floorMod(locations.indexOf(location) + (keycode == Keys.LEFT ? -1 : 1),
                       locations.size());
                 selectedSlot = slotOrder.stream().filter(key -> key.location().equals(locations.get(next)))
                       .findFirst().orElse(selectedSlot);
@@ -2111,7 +2109,7 @@ final class GpuUnitSheetTabs implements Disposable {
     }
 
     private static boolean open(int keycode) {
-        return keycode == Input.Keys.ENTER || keycode == Input.Keys.NUMPAD_ENTER || keycode == Input.Keys.SPACE;
+        return keycode == Keys.ENTER || keycode == Keys.NUMPAD_ENTER || keycode == Keys.SPACE;
     }
 
     /** The drawn line of a critical slot, found by its name, as the anchor of its popover; null when not drawn. */
@@ -2160,8 +2158,7 @@ final class GpuUnitSheetTabs implements Disposable {
         return vital == null ? "—" : Integer.toString(vital.value());
     }
 
-    @Override
-    public void dispose() {
+        public void dispose() {
         portraits.dispose();
     }
 }

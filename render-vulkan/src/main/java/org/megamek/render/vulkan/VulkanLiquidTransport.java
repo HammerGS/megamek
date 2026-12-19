@@ -12,19 +12,23 @@ import org.lwjgl.vulkan.*;
 /** Advect a pair of world-aligned surface samples on the graphics queue. No draw, readback or per-frame upload. */
 final class VulkanLiquidTransport implements AutoCloseable {
     private static final int RATE = 10;
-    private static final int PUSH_BYTES = 6 * Float.BYTES;
+    private static final int PUSH_BYTES = 11 * Float.BYTES;
     private final VkDevice device;
     private final int width, height;
-    private final float scaleX, scaleY;
-    private final boolean molten;
+    private final float scaleX, scaleY, originX, originY;
+    private final boolean molten, running;
     private final VulkanImage history;
     private long descriptors, pool, set, layout, pipeline;
     private int latest = Integer.MIN_VALUE;
+    private float lastSurf = Float.NEGATIVE_INFINITY;
 
     VulkanLiquidTransport(VulkanDevice gpu, long cache, ByteBuffer code, int columns, int rows,
-          long field, long sampler, float samplesPerHex, boolean molten) {
+          long field, long sampler, float samplesPerHex, int firstX, int firstY, boolean molten, boolean running) {
         device = gpu.handle();
         this.molten = molten;
+        this.running = running;
+        originX = firstX / samplesPerHex;
+        originY = firstY / samplesPerHex;
         // The atlas covers the entire river, including bends behind the camera. Cap history at 8 MiB per liquid.
         double scale = Math.max(1, Math.sqrt((double) columns * rows) / 1024);
         width = Math.max(1, (int) (columns / scale));
@@ -74,7 +78,13 @@ final class VulkanLiquidTransport implements AutoCloseable {
     long view() { return history.view(); }
 
     /** Keep the two samples bracketing liquid time. Rewind and long seeks rebuild instead of simulating a backlog. */
-    float update(VkCommandBuffer cmd, float seconds) {
+    float update(VkCommandBuffer cmd, float seconds, float windX, float windY, float strength) {
+        // Initialize both layers even on a calm lake so the bound view has a valid layout.
+        // Let the last bubbles drain before suspending a basin with no current.
+        if (!running) {
+            if (strength > 0) { lastSurf = seconds; }
+            else if (latest != Integer.MIN_VALUE && seconds >= lastSurf + 12) { return -1; }
+        }
         float sample = seconds * RATE;
         int next = (int) Math.floor(sample) + 1;
         float blend = (next & 1) == 1 ? sample - (next - 1) : next - sample;
@@ -96,7 +106,8 @@ final class VulkanLiquidTransport implements AutoCloseable {
                 vkCmdPipelineBarrier(cmd, compute | readers, compute, 0, null, null, barrier);
                 barrier.oldLayout(VK_IMAGE_LAYOUT_GENERAL);
                 push.clear().putFloat(scaleX).putFloat(scaleY).putFloat((float) i / RATE).putFloat(1f / RATE)
-                      .putInt(i & 1).putInt((molten ? 1 : 0) | (reset && i < next ? 2 : 0)).flip();
+                      .putInt(i & 1).putInt((molten ? 1 : 0) | (reset && i < next ? 2 : 0))
+                      .putFloat(originX).putFloat(originY).putFloat(windX).putFloat(windY).putFloat(strength).flip();
                 vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, push);
                 vkCmdDispatch(cmd, (width + 7) / 8, (height + 7) / 8, 1);
             }

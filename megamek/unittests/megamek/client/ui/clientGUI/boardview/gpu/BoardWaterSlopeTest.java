@@ -161,7 +161,7 @@ class BoardWaterSlopeTest {
                 for (var p : List.of(face.a(), face.b(), face.c())) {
                     var shade = surface.relief.shade(p);
                     if (shade == null || shade.kind() != BoardRelief.Kind.GROUND) { continue; }
-                    var data = GpuTerrain.sculptVertex(p, shade, 0, surface).color;
+                    var data = TerrainSculpt.sculptVertex(p, shade, 0, surface).color;
                     float water = (data.g * 255 - 64 + data.b * 8) * BoardGeometry.level() - BoardGeometry.hexScale();
                     assertTrue(water <= p.z + .001f, "Detached water on " + at + " near " + p);
                     damp |= Math.abs(p.z - water) < .01f;

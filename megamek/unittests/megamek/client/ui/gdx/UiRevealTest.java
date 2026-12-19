@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import megamek.client.ui.design.DesignTokens;
 import org.junit.jupiter.api.Test;
 
-/** The staggered reveal's timing: its easing, and its steps (UiRevealSmokeTest shows the bands). */
+/** The staggered reveal's timing: its easing, and its steps. */
 class UiRevealTest {
     private static final float[] EASING = DesignTokens.shipped().easing();
 

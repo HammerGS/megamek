@@ -56,6 +56,7 @@ import megamek.common.InfernoTracker;
 import megamek.common.Player;
 import megamek.common.SpecialHexDisplay;
 import megamek.common.enums.BasementType;
+import megamek.common.enums.BuildingType;
 import megamek.common.equipment.FuelTank;
 import megamek.common.equipment.GunEmplacement;
 import megamek.common.event.board.BoardEvent;
@@ -243,9 +244,11 @@ public class Board implements Serializable {
 
     public boolean isNativeFormat() { return nativeFormat; }
     public boolean requiresNativeFormat() { return nativeFormat || hasThreeDOnlyContent(); }
-    /** True when a hex has placed objects (including groups and maglev routes) or appearance: native format only. */
+    /** A classic rubble marker can represent one lost floor and no separate street debris. */
     public boolean hasThreeDOnlyContent() {
-        return Arrays.stream(data).filter(Objects::nonNull).anyMatch(Hex::hasAppearance);
+        return Arrays.stream(data).filter(Objects::nonNull).anyMatch(hex -> hex.hasAppearance()
+              || hex.hasRoofRubble() && (hex.containsTerrain(Terrains.RUBBLE)
+                    || hex.originalBuildingHeight() - hex.terrainLevel(Terrains.BLDG_ELEV) > 1));
     }
     public void setNativeFormat(boolean value) { nativeFormat = value; }
     public String getDocumentName() { return documentName; }
@@ -1439,6 +1442,18 @@ public class Board implements Serializable {
             }
         }
         hex.normalizeImportedRoad();
+        // In classic ruins the rubble token marks damage. The building supplies the material and
+        // surviving height. Without a recorded former height, infer one lost storey above the roof.
+        if (hex.containsAllTerrainsOf(Terrains.BUILDING, Terrains.RUBBLE)) {
+            int floors = hex.terrainLevel(Terrains.BLDG_ELEV);
+            int type = hex.terrainLevel(Terrains.BUILDING);
+            if (floors <= 0 || type == BuildingType.WALL.getTypeValue()) {
+                hex.destroyStructure(type);
+            } else {
+                hex.removeTerrain(Terrains.RUBBLE);
+                hex.addRuin(new Terrain(Terrains.BLDG_ELEV, Math.incrementExact(floors)));
+            }
+        }
         return hex;
     }
 
@@ -1615,6 +1630,10 @@ public class Board implements Serializable {
                         hexBuff.append(terrain.toBoardString());
                         firstTerrain = false;
                     }
+                }
+                // Explicit legacy export can carry a roof marker, but not the original number of lost floors.
+                if (hex.hasRoofRubble() && !hex.containsTerrain(Terrains.RUBBLE)) {
+                    hexBuff.append(';').append(hex.roofRubble(hex.terrainLevel(Terrains.BLDG_ELEV)).toBoardString());
                 }
                 hexBuff.append("\" \"");
                 if (hex.getTheme() != null) {

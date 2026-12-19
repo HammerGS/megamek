@@ -12,17 +12,10 @@ import java.util.function.Supplier;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class BoardCameraPanTest {
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
-
     @Test
     void panningCannotLoseTheBoardAtEdgesOrRotatedCorners() {
         for (int[] size : new int[][] { { 1, 1 }, { 1, 3 }, { 2, 1 }, { 16, 17 } }) {

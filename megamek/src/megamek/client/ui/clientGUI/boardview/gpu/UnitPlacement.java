@@ -61,9 +61,66 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
         return deckLift;
     }
 
+    @FunctionalInterface
+    interface Roof {
+        float deck(Coords at, float x, float y);
+    }
+
+    /** Follow only the roof deck, fading the rise over a quarter level as a unit steps or jumps off it. */
+    static float roofLift(BoardScene.Tile tile, Vector3 position, Roof roof) {
+        if (tile == null || tile.cover().structure() == 0 || tile.cover().height() <= 0) { return 0; }
+        float level = BoardGeometry.level();
+        float z = (tile.elevation() + tile.cover().height()) * level;
+        float near = 1 - Math.abs(position.z - z) / (.25f * level);
+        if (near <= 0) { return 0; }
+        float aside = .3f * BoardGeometry.hexScale();
+        for (float[] offset : GpuTerrain.SEAM_ASIDE) {
+            float height = roof.deck(tile.coords(), position.x + offset[0] * aside, position.y + offset[1] * aside);
+            if (Float.isFinite(height)) { return near * MathUtils.clamp(height - z, 0, level / 2); }
+        }
+        return 0;
+    }
+
+    /** Unrigged tokens have no feet to sample a strongpoint's cut floor. */
+    static void pit(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces, Vector3 position) {
+        if (!surfaces.get(scene, tile).dug()) { return; }
+        float dug = UnitLandingSupports.terrain(scene, position.x, position.y, surfaces);
+        if (dug < position.z && position.z - dug < BoardGeometry.level()) { position.z = dug; }
+    }
+
+    /** Descend as a fatal impact plays. A rebuilt wreck rests at the same height and never hovers. */
+    static boolean descend(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces, Vector3 position,
+          boolean dead, UnitAttack death) {
+        float progress = dead ? 1 : 0;
+        if (death != null) { progress = death.event.result().crewLoss() ? 0 : death.deathProgress(); }
+        if (progress <= 0) { return false; }
+        float ground = UnitLandingSupports.ground(scene, position.x, position.y, surfaces);
+        if (!Float.isFinite(ground) && tile != null) { ground = BoardGeometry.surfaceZ(tile); }
+        if (Float.isFinite(ground)) { position.z = MathUtils.lerp(position.z, ground, progress); }
+        return true;
+    }
+
+    /** A vehicle waiting outside a strongpoint's pit makes room for its whole turned footprint. */
+    static Vector3 hide(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces, UnitPose instance,
+          Vector3 position) {
+        var box = instance.local();
+        List<Vector3> hull = new ArrayList<>(4);
+        for (int corner = 0; corner < 4; corner++) {
+            hull.add(new Vector3((corner & 2) == 0 ? box.min.x : box.max.x, (corner & 1) == 0 ? box.min.y : box.max.y,
+                  box.min.z).mul(instance.transform));
+        }
+        Vector3 hide = BoardGroundCut.hide(tile, surfaces.get(scene, tile).stands(), hull);
+        if (hide != null) {
+            instance.transform.trn(hide);
+            position.add(hide);
+        }
+        return hide;
+    }
+
     /**
      * An unplaced unit under the pointer has a pose in the scene while the battle status still lists it without a hex.
-     * This also covers walk-on previews during movement. A unit placed on its entry hex is already solid.
+     * This also covers walk-on previews during movement. A unit placed on its entry hex is already solid. The local
+     * player places only own units, and none aboard a carrier: a playback can still show that one walking into the bay.
      */
     static boolean placingPreview(BoardScene.Unit unit, GpuBattleStatus.Snapshot status) {
         if (status == null || unit.sensorContact() || unit.attachment() != null
@@ -72,7 +129,8 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
         }
         for (GpuBattleStatus.UnitStatus listed : status.units()) {
             if (listed.id() == unit.id()) {
-                return listed.position() == null;
+                return listed.position() == null && listed.side() == GpuBattleStatus.Side.OWN
+                      && listed.deployWait() != GpuBattleStatus.Wait.CARRIED;
             }
         }
         return false;

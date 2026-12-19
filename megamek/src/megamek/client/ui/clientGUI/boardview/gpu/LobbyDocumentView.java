@@ -4,13 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.HelpDocument;
 import megamek.client.lobby.HelpDocument.Block;
@@ -23,6 +16,13 @@ import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiReveal;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
 
 /**
  * A help document or battle report a chapter at a time: the chapters down a rail at the left, the chapter that shows
@@ -61,7 +61,7 @@ final class LobbyDocumentView {
         this.grid = grid;
         this.chapters = document.chapters();
         // The rail and the page scroll on their own, so the rail stays while a long chapter scrolls
-        dialog.scroll().setScrollingDisabled(true, true);
+        dialog.scroll().setAxis(ScrollPane.Axis.NONE);
         Table body = dialog.body();
         body.top().left();
         float height = size("dialog.md");
@@ -84,11 +84,11 @@ final class LobbyDocumentView {
         if (several) {
             previous = kit.button("button-icon", "chevron-left", null, null);
             previous.setName("document-previous");
-            kit.tip(previous, true).getActor().setText(Messages.getString("Previous"));
+            kit.tip(previous, true).setText(Messages.getString("Previous"));
             UiKit.onChange(previous, () -> show(shown - 1));
             next = kit.button("button-icon", "chevron-right", null, null);
             next.setName("document-next");
-            kit.tip(next, true).getActor().setText(Messages.getString("Next"));
+            kit.tip(next, true).setText(Messages.getString("Next"));
             UiKit.onChange(next, () -> show(shown + 1));
             where = kit.typeLabel("", "small", "text.muted");
             where.setName("document-where");

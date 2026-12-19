@@ -5,17 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
 import megamek.client.lobby.LobbyReadiness;
 import megamek.client.lobby.LobbyReadiness.Side;
 import megamek.client.lobby.LobbyReadiness.Warning;
@@ -28,6 +17,16 @@ import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
+import megamek.client.ui.widgets.WidgetGroup;
 
 /**
  * The lobby's top bar, over the art without a panel, as the reference's ready bar: the BRIEFING title with where the
@@ -62,9 +61,9 @@ final class LobbyTopBar extends WidgetGroup {
     private final Table gameOptionsSlot = new Table();
     private final UiButton gameOptionsNamed;
     private final UiButton gameOptionsGavel;
-    private final List<TextTooltip> gameOptionsTips = new ArrayList<>();
-    private final TextTooltip readyTip;
-    private final TextTooltip doneTip;
+    private final List<UiTip> gameOptionsTips = new ArrayList<>();
+    private final UiTip readyTip;
+    private final UiTip doneTip;
     private final UiPopover sidesPopover;
     private final UiPopover warningsPopover;
     private final float gap = space("lg");
@@ -90,7 +89,7 @@ final class LobbyTopBar extends WidgetGroup {
 
         UiButton menu = kit.button("button-icon", "menu", null, null);
         menu.setName("lobby-menu");
-        kit.tip(menu, true).getActor().setText(Messages.getString("Lobby.menu.tip"));
+        kit.tip(menu, true).setText(Messages.getString("Lobby.menu.tip"));
         UiKit.onChange(menu, menuAction);
         ready = kit.button("button-primary", null, Messages.getString("Lobby.ready"), null);
         ready.setName("lobby-ready");
@@ -152,8 +151,8 @@ final class LobbyTopBar extends WidgetGroup {
     private UiButton gameOptionsButton(String style, String text, Runnable action) {
         UiButton button = kit.button(style, "gavel", text, null);
         button.setName("lobby-game-options");
-        TextTooltip tip = kit.tip(button, true);
-        tip.getActor().setText(gameOptionsTip());
+        UiTip tip = kit.tip(button, true);
+        tip.setText(gameOptionsTip());
         gameOptionsTips.add(tip);
         UiKit.onChange(button, action);
         return button;
@@ -175,7 +174,7 @@ final class LobbyTopBar extends WidgetGroup {
 
     /** For tests and the probe: the Game options button shown, with its name or only its gavel. */
     UiButton gameOptions() {
-        return (UiButton) gameOptionsSlot.getChildren().first();
+        return (UiButton) gameOptionsSlot.getChildren().getFirst();
     }
 
     /** Shows the server and map, the ready count, each side's Battle Value, the warnings and Ready's face. */
@@ -197,13 +196,13 @@ final class LobbyTopBar extends WidgetGroup {
         Actor count = kit.chip(Messages.getString("Lobby.readyCount", readyPlayers, total),
               allReady ? Tone.OK : Tone.NORMAL, true);
         count.setName("lobby-ready-count");
-        kit.tip(count, true).getActor().setText(withWaiting(Messages.getString("Lobby.readyCount.tooltip")));
+        kit.tip(count, true).setText(withWaiting(Messages.getString("Lobby.readyCount.tooltip")));
         chips.add(count);
         List<Side> sides = snapshot.sides();
         if (sides.size() > MAX_SIDE_CHIPS) {
             Button fold = kit.actingChip(Messages.getString("Lobby.sides", sides.size()), Tone.NORMAL);
             fold.setName("lobby-sides-chip");
-            kit.tip(fold, true).getActor().setText(Messages.getString("Lobby.sides.tooltip"));
+            kit.tip(fold, true).setText(Messages.getString("Lobby.sides.tooltip"));
             UiKit.onChange(fold, () -> openSides(fold));
             chips.add(fold).padLeft(space("sm"));
         } else {
@@ -227,7 +226,7 @@ final class LobbyTopBar extends WidgetGroup {
             chip.clearActions();
             chip.setChecked(false);
             float step = PULSE_SECONDS / (2 * PULSE_FLASHES);
-            SequenceAction flashes = Actions.sequence();
+            Actions.Sequence flashes = Actions.sequence();
             for (int flash = 0; flash < PULSE_FLASHES; flash++) {
                 flashes.addAction(Actions.run(() -> chip.setChecked(true)));
                 flashes.addAction(Actions.delay(step));
@@ -252,7 +251,7 @@ final class LobbyTopBar extends WidgetGroup {
             default -> "neutral";
         };
         Table chip = kit.edgeChip(text, edge);
-        kit.tip(chip, true).getActor().setText(Messages.getString(side.hidden() ? "Lobby.side.hiddenTooltip"
+        kit.tip(chip, true).setText(Messages.getString(side.hidden() ? "Lobby.side.hiddenTooltip"
               : "Lobby.side.tooltip"));
         return chip;
     }
@@ -290,7 +289,7 @@ final class LobbyTopBar extends WidgetGroup {
             Warning warning = all.get(index);
             Button chip = kit.actingChip(warning.text(), warning.blocking() ? Tone.BAD : Tone.WARN);
             chip.setName("lobby-warning-" + warning.kind().name().toLowerCase());
-            kit.tip(chip, true).getActor().setText(warning.detail());
+            kit.tip(chip, true).setText(warning.detail());
             UiKit.onChange(chip, () -> warningAction.accept(warning));
             warnings.add(chip).padLeft(index == 0 ? 0 : space("sm"));
             if (warning.blocking()) {
@@ -303,7 +302,7 @@ final class LobbyTopBar extends WidgetGroup {
             String text = Messages.getString(single == 0 ? "Lobby.warnings" : "Lobby.warnings.more", rest.size());
             Button fold = kit.actingChip(text, blocking ? Tone.BAD : Tone.WARN);
             fold.setName("lobby-warnings-chip");
-            kit.tip(fold, true).getActor().setText(Messages.getString("Lobby.warnings.tooltip"));
+            kit.tip(fold, true).setText(Messages.getString("Lobby.warnings.tooltip"));
             UiKit.onChange(fold, () -> openWarnings(fold, rest));
             warnings.add(fold).padLeft(single == 0 ? 0 : space("sm"));
             if (blocking) {
@@ -346,9 +345,9 @@ final class LobbyTopBar extends WidgetGroup {
         if (!blocking.isEmpty()) {
             readyTip = Messages.getString("Lobby.ready.blocked", String.join(", ", blocking));
         }
-        this.readyTip.getActor().setText(readyTip);
-        doneTip.getActor().setText(withWaiting(Messages.getString("Lobby.ready.on.tooltip") + key));
-        gameOptionsTips.forEach(tip -> tip.getActor().setText(gameOptionsTip()));
+        this.readyTip.setText(readyTip);
+        doneTip.setText(withWaiting(Messages.getString("Lobby.ready.on.tooltip") + key));
+        gameOptionsTips.forEach(tip -> tip.setText(gameOptionsTip()));
     }
 
     /** {@code text} and, on a line of its own, whom the server still waits for, if anyone. */

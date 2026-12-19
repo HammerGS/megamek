@@ -3,26 +3,24 @@ package megamek.client.ui.gdx;
 
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Cursor;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
-import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Cursor;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.NinePatchDrawable;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.UiFont;
 
 /**
  * A compact whole-number stepper: an optional caption, then − the value + ({@code button-icon} compact buttons round the
@@ -92,8 +90,8 @@ public final class UiStepper extends Table {
                     return false;
                 }
                 return switch (keycode) {
-                    case Input.Keys.LEFT, Input.Keys.DOWN, Input.Keys.MINUS -> step(-1);
-                    case Input.Keys.RIGHT, Input.Keys.UP, Input.Keys.PLUS, Input.Keys.EQUALS -> step(1);
+                    case Keys.LEFT, Keys.DOWN, Keys.MINUS -> step(-1);
+                    case Keys.RIGHT, Keys.UP, Keys.PLUS, Keys.EQUALS -> step(1);
                     default -> false;
                 };
             }
@@ -120,7 +118,7 @@ public final class UiStepper extends Table {
         typed.setAlignment(Align.center);
         typed.setMaxLength(Math.max(String.valueOf(min).length(), String.valueOf(max).length()));
         typed.setTextFieldFilter((textField, character) -> Character.isDigit(character)
-              || (character == '-' && min < 0 && minusFits(textField.getText(), insertionPoint(textField),
+              || (character == '-' && min < 0 && minusFits(textField.getText(), textField.getSelectionStart(),
               textField.getSelection())));
         // Each key changes the field, not the value; Enter or leaving the field sets it
         typed.addListener(new ChangeListener() {
@@ -135,12 +133,12 @@ public final class UiStepper extends Table {
         typed.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (keycode == Input.Keys.ENTER || keycode == Input.Keys.NUMPAD_ENTER) {
+                if (keycode == Keys.ENTER || keycode == Keys.NUMPAD_ENTER) {
                     event.stop();
                     endTyping(true, true);
                     return true;
                 }
-                if (keycode == Input.Keys.ESCAPE) {
+                if (keycode == Keys.ESCAPE) {
                     event.stop();
                     endTyping(false, true);
                     return true;
@@ -165,16 +163,16 @@ public final class UiStepper extends Table {
             @Override
             public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
                 super.enter(event, x, y, pointer, fromActor);
-                if (pointer == -1 && Gdx.graphics != null) {
-                    Gdx.graphics.setSystemCursor(Cursor.SystemCursor.Ibeam);
+                if (pointer == -1) {
+                    event.getStage().host().cursor(Cursor.IBEAM);
                 }
             }
 
             @Override
             public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
                 super.exit(event, x, y, pointer, toActor);
-                if (pointer == -1 && Gdx.graphics != null) {
-                    Gdx.graphics.setSystemCursor(Cursor.SystemCursor.Arrow);
+                if (pointer == -1) {
+                    event.getStage().host().cursor(Cursor.ARROW);
                 }
             }
         });
@@ -196,15 +194,8 @@ public final class UiStepper extends Table {
      * The width a text field needs to show {@code text} whole: the sum of its glyphs' advances after the first's offset,
      * as {@code TextField} lays it out. Less, and the field scrolls a whole character out of view.
      */
-    private static float typedWidth(BitmapFont font, String text) {
-        GlyphLayout layout = new GlyphLayout(font, text);
-        float width = 0;
-        for (GlyphLayout.GlyphRun run : layout.runs) {
-            for (int i = 1; i < run.xAdvances.size; i++) {
-                width += run.xAdvances.get(i);
-            }
-        }
-        return width;
+    private static float typedWidth(UiFont font, String text) {
+        return font.positions(text)[text.length()];
     }
 
     /** The space between the caption, the buttons and the value: {@code xs}. */
@@ -283,9 +274,7 @@ public final class UiStepper extends Table {
         fieldWidth = 0;
         fitTyped();
         // The value under the pointer is gone, so it never sees the pointer leave
-        if (Gdx.graphics != null) {
-            Gdx.graphics.setSystemCursor(Cursor.SystemCursor.Arrow);
-        }
+        stage.host().cursor(Cursor.ARROW);
         field.selectAll();
         stage.setKeyboardFocus(field);
     }
@@ -331,12 +320,6 @@ public final class UiStepper extends Table {
                 fire(new ChangeListener.ChangeEvent());
             }
         }
-    }
-
-    /** Where a typed key goes in {@code field}: the start of its selection, or its cursor. */
-    private static int insertionPoint(com.badlogic.gdx.scenes.scene2d.ui.TextField field) {
-        return field.getSelection().isEmpty() ? field.getCursorPosition()
-              : Math.min(field.getSelectionStart(), field.getCursorPosition());
     }
 
     /** Whether a minus typed at {@code at} in {@code text}, replacing {@code selection}, leads a lone sign. */

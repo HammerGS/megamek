@@ -36,6 +36,11 @@ public final class VulkanKitSmoke {
         }
         long built = System.nanoTime();
         var textures = VulkanTextures.pack(frames);
+        // Packing vertices appends per-material parameters. Finish that table before uploading it.
+        var views = new KitView[frames.length];
+        for (int i = 0; i < frames.length; i++) {
+            views[i] = new KitView(frames[i], textures, frames[i - i % 3].bounds(), i >= 6, WIDTH, HEIGHT);
+        }
         var light = VulkanCamera.illumination(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS), BoardAtmosphere.DEFAULTS);
         long packed = System.nanoTime();
         boolean show = Boolean.getBoolean("showWindow");
@@ -47,8 +52,8 @@ public final class VulkanKitSmoke {
               var target = new VulkanTarget(gpu, WIDTH, HEIGHT);
               var shadow = new VulkanShadow(gpu, 2048);
               var openSky = new VulkanSkyVisibility(gpu);
-              var materials = new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS,
-                    textures.layers(), textures.metalLayers(), shadow, new VulkanMaterials.Sky(openSky, new float[8]));
+              var materials = new VulkanMaterials(gpu, textures.layout(), shadow,
+                    new VulkanMaterials.Sky(openSky, new float[8]), textures.surfaceData());
               var compute = new VulkanInstancePass(gpu.handle(), cache.handle(), 2,
                     shader("compact"), shader("cull"));
               var structures = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
@@ -63,7 +68,8 @@ public final class VulkanKitSmoke {
               var swapchain = present ? new VulkanSwapchain(gpu) : null;
               var readback = present ? null : new VulkanBuffer(gpu, WIDTH * HEIGHT * 12,
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
-            materials.parameters(new float[0], 0, 0, light);
+            materials.parameters(new float[0], BoardGeometry.width(), BoardGeometry.level(), light,
+                  BoardRelief.metres(1), -1, null);
             boolean offsets = Boolean.getBoolean("explicitOffsets");
             System.out.printf("%s, firstInstance %s, indirect limit %d, pipeline cache loaded %s, saved %s%n",
                   gpu.name(), gpu.indirectFirstInstance(), gpu.indirectLimit(), cache.loaded(), cache.save());
@@ -76,7 +82,7 @@ public final class VulkanKitSmoke {
             for (int i = 0; i < frames.length; i++) {
                 var mesh = i >= 6 ? foliage : structures;
                 String label = NAMES[i / 3] + "-lod" + i % 3;
-                var view = new KitView(frames[i], textures, frames[i - i % 3].bounds(), i >= 6, WIDTH, HEIGHT);
+                var view = views[i];
                 if (!present && i == 6) { KitFrame.verifyCanopy(frames[i], textures, view.vertices); }
                 boolean sweep = !present && i % 3 != 0;
                 if (sweep) {
@@ -270,6 +276,7 @@ public final class VulkanKitSmoke {
         if (index == 3) { window.resize(800, 600); }
         if (index == 6) { window.resize(WIDTH, HEIGHT); }
         int shown = 0;
+        boolean interrupt = index == 0;
         int frames = Boolean.getBoolean("showWindow") ? 90 : 5;
         BiConsumer<VkCommandBuffer, VulkanTarget> render = (cmd, target) -> {
             view.resize(target.width(), target.height());
@@ -282,6 +289,21 @@ public final class VulkanKitSmoke {
             commands.submit(); // Static shadow, once per revision. Subsequent draws use the same queue.
             for (int i = 0; i < frames + 20 && shown < frames; i++) {
                 if (!window.poll(output, swapchain)) { return false; }
+                if (interrupt) {
+                    // A failed map inset can leave a render pass open after acquisition. The lobby must
+                    // still be able to draw the very next frame on this same window and device.
+                    var problem = new IllegalStateException("Simulated preview failure");
+                    try {
+                        swapchain.present(output, (cmd, target) -> {
+                            target.begin(cmd, 0, 0, 0);
+                            throw problem;
+                        });
+                    } catch (IllegalStateException failure) {
+                        if (failure != problem || failure.getSuppressed().length != 0) { throw failure; }
+                        interrupt = false;
+                    }
+                    continue;
+                }
                 boolean sync = shown < 1 || shown >= 3;
                 // Exercise the actual startup mode before the first manual toggle.
                 if (index != 0 || shown != 0) { swapchain.vsync(sync); }

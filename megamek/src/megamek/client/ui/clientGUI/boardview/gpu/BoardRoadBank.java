@@ -9,6 +9,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
@@ -88,6 +89,7 @@ final class BoardRoadBank {
     /** The poured and wet hexes within reach. */
     private final List<Kept> kept = new ArrayList<>();
     private final float level = BoardGeometry.level(), scale = BoardGeometry.hexScale();
+    private final float radius = BoardGeometry.width() / 2;
     /**
      * Every point #conform and #split cut on the grid. A face left whole beside one cut there has none of them on their
      * shared edge (BoardSurface#closeTJunctions).
@@ -191,19 +193,22 @@ final class BoardRoadBank {
      * without any.
      */
     float bed(float x, float y) {
-        float inside = Float.NaN, outside = Float.NaN, nearest = Float.POSITIVE_INFINITY;
+        float inside = Float.NaN, nearest = Float.POSITIVE_INFINITY;
+        BoardRoadGrade outside = null;
         for (var grade : grades) {
             if (grade.contains(x, y)) {
                 inside = Float.isNaN(inside) ? grade.height(x, y) : Math.max(inside, grade.height(x, y));
                 continue;
             }
-            float d = distance(grade.outline(), x, y, null);
-            if (d < nearest) {
-                nearest = d;
-                outside = grade.height(x, y);
+            if (Float.isNaN(inside)) {
+                float d = distance(grade.outline(), x, y, null);
+                if (d < nearest) {
+                    nearest = d;
+                    outside = grade;
+                }
             }
         }
-        return Float.isNaN(inside) ? outside : inside;
+        return Float.isNaN(inside) && outside != null ? outside.height(x, y) : inside;
     }
 
     /** Local to one mesh operation. */
@@ -246,8 +251,6 @@ final class BoardRoadBank {
             nearest = Math.min(nearest, d);
             lowest = Math.min(lowest, beds[i]);
         }
-        float cutWeight = weight(x, y, lowest, Float.NaN), fillWeight = weight(x, y, Float.NaN, Float.NaN);
-        if (cutWeight == 0 && fillWeight == 0 && pads.isEmpty()) { return z; }
         float cut = z;
         for (int i = 0; i < count; i++) {
             if (Float.isNaN(limits[i])) { continue; }
@@ -276,7 +279,9 @@ final class BoardRoadBank {
             float release = smooth((beds[i] - cut - fill) / (RELEASE * level));
             if (release < 1) { result = Math.max(result, lerp(beds[i] - settle(beds[i] - cut, limits[i]), cut, release)); }
         }
-        float ground = lerp(z, cut, cutWeight) + (result - cut) * fillWeight;
+        // Only a changed height needs the neighbouring quays' and slabs' edge distances.
+        float ground = cut == z ? z : lerp(z, cut, weight(x, y, lowest, Float.NaN));
+        if (result != cut) { ground += (result - cut) * weight(x, y, Float.NaN, Float.NaN); }
         if (reserved || pads.isEmpty()) { return ground; }
 
         // Cut the uphill side and fill the downhill side of the same pad, including slopes drawn by a neighbour.
@@ -326,8 +331,11 @@ final class BoardRoadBank {
         boolean cut = !Float.isNaN(bed);
         float result = 1, fade = FADE * scale, road = Float.NaN;
         for (Kept hex : kept) {
-            if (Math.hypot(x - hex.x(), y - hex.y()) >= BoardGeometry.width() / 2 + hex.room() + fade
-                  || cut && hex.apron() <= bed) { continue; }
+            if (cut && hex.apron() <= bed) { continue; }
+            float reachLimit = radius + hex.room() + fade;
+            float dx = x - hex.x(), dy = y - hex.y();
+            if (Math.abs(dx) >= reachLimit || Math.abs(dy) >= reachLimit
+                  || Math.hypot(dx, dy) >= reachLimit) { continue; }
             // A building can terrace the dry bank all the way to its toe. Leave the waterline, bed and deck alone.
             float dry = 0;
             if (!hex.poured() && Float.isFinite(padGround)) {
@@ -415,6 +423,12 @@ final class BoardRoadBank {
         Map<Cut, Vector3> cuts = new HashMap<>();
         Map<Vector3, Vector3> moved = new IdentityHashMap<>();
         var scratch = new HeightScratch();
+        Function<Vector3, Vector3> move = p -> {
+            // The board's cut stands on the board's floor, which no bank lifts.
+            if (p.z <= floor + 1e-4f * scale) { return p; }
+            float z = height(p.x, p.y, p.z, scratch);
+            return Math.abs(z - p.z) < 1e-4f * scale ? p : new Vector3(p.x, p.y, z);
+        };
         List<BoardSurface.Face> result = new ArrayList<>(faces.size());
         List<BoardSurface.Face> pieces = new ArrayList<>();
         for (var face : faces) {
@@ -427,22 +441,16 @@ final class BoardRoadBank {
             int first = result.size();
             boolean changed = false;
             for (var piece : pieces) {
-                Vector3[] corners = { piece.a(), piece.b(), piece.c() };
-                for (int i = 0; i < 3; i++) {
-                    Vector3 p = corners[i];
-                    corners[i] = moved.computeIfAbsent(p, key -> {
-                        // The board's cut stands on the board's floor, which no bank lifts.
-                        if (key.z <= floor + 1e-4f * scale) { return key; }
-                        float z = height(key.x, key.y, key.z, scratch);
-                        return Math.abs(z - key.z) < 1e-4f * scale ? key : new Vector3(key.x, key.y, z);
-                    });
-                    changed |= corners[i] != p;
-                }
-                Vector3 a = corners[0], b = corners[1], c = corners[2];
+                Vector3 a = moved.computeIfAbsent(piece.a(), move);
+                Vector3 b = moved.computeIfAbsent(piece.b(), move);
+                Vector3 c = moved.computeIfAbsent(piece.c(), move);
+                boolean shifted = a != piece.a() || b != piece.b() || c != piece.c();
+                changed |= shifted;
                 float longest = Math.max(a.dst2(b), Math.max(b.dst2(c), c.dst2(a)));
                 // A face collapsing onto the road has no plane left; picking needs one.
                 if (new Vector3(b).sub(a).crs(new Vector3(c).sub(a)).len2() > 1e-10f * longest * longest) {
-                    result.add(new BoardSurface.Face(a, b, c, face.finish(), face.landEdge(), face.scatter()));
+                    result.add(shifted ? new BoardSurface.Face(a, b, c, face.finish(), face.landEdge(), face.scatter())
+                          : piece);
                 }
             }
             // Ground the bank leaves as it was keeps its own face: its cuts lie on its straight, unmoved edges.
@@ -451,7 +459,7 @@ final class BoardRoadBank {
                 result.add(face);
             }
         }
-        Map<Vector3, Vector3> normals = BoardSurface.vertexNormals(result);
+        Map<Vector3, Vector3> normals = null;
         for (var entry : moved.entrySet()) {
             Vector3 from = entry.getKey(), to = entry.getValue();
             if (from == to) { continue; }
@@ -460,8 +468,16 @@ final class BoardRoadBank {
             // A poured face and the board's cut keep their own normal (BoardRelief#framed, a shade with a texture
             // frame): the normal averaged over the faces meeting at the point would take the road's above it.
             boolean framed = shade != null && !Float.isNaN(shade.projection());
-            relief.reshade(from, to, framed ? null : ground && !nearPad(from.x, from.y, PAD_BLEND * scale)
-                  ? normal(from, scratch) : normals.get(to));
+            Vector3 shading = null;
+            if (!framed) {
+                if (ground && !nearPad(from.x, from.y, PAD_BLEND * scale)) {
+                    shading = normal(from, scratch);
+                } else {
+                    if (normals == null) { normals = BoardSurface.vertexNormals(result); }
+                    shading = normals.get(to);
+                }
+            }
+            relief.reshade(from, to, shading);
         }
         cut.addAll(cuts.values());
         return result;
@@ -605,9 +621,8 @@ final class BoardRoadBank {
      * A triangle cut by the plane where the axis coordinate is at: itself, or the pieces on both sides. A vertex within a
      * two-hundredth of the grid of the plane counts as on it, so no sliver is cut beside it; every face through it agrees.
      */
-    private void cut(Vector3[] piece, int axis, float at, Map<Cut, Vector3> cuts, List<Vector3[]> out) {
+    private void cut(Vector3[] piece, int axis, float at, Map<Cut, Vector3> cuts, List<Vector3[]> out, float[] side) {
         float tolerance = tolerance(at);
-        float[] side = new float[3];
         for (int i = 0; i < 3; i++) {
             float value = (axis == 0 ? piece[i].x : piece[i].y) - at;
             side[i] = Math.abs(value) <= tolerance ? 0 : value;
@@ -636,6 +651,7 @@ final class BoardRoadBank {
 
     /** The pieces cut by every plane of a grid of this step crossing the corners' box, axis by axis (#cut). */
     private List<Vector3[]> cutAll(List<Vector3[]> pieces, Vector3[] corners, float step, Map<Cut, Vector3> cuts) {
+        float[] side = new float[3];
         for (int axis = 0; axis < 2; axis++) {
             float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
             for (Vector3 p : corners) {
@@ -647,7 +663,7 @@ final class BoardRoadBank {
             for (long k = (long) Math.ceil(min / step); k * step < max; k++) {
                 float at = k * step;
                 List<Vector3[]> next = new ArrayList<>(pieces.size() + 4);
-                for (Vector3[] piece : pieces) { cut(piece, axis, at, cuts, next); }
+                for (Vector3[] piece : pieces) { cut(piece, axis, at, cuts, next, side); }
                 pieces = next;
             }
         }
@@ -846,15 +862,16 @@ final class BoardRoadBank {
             a = b;
             b = swap;
         }
-        Vector3 first = a, second = b;
-        return cuts.computeIfAbsent(new Cut(first, second, axis, at), key -> {
-            float from = axis == 0 ? first.x : first.y, to = axis == 0 ? second.x : second.y;
-            float t = (at - from) / (to - from);
-            Vector3 p = new Vector3(first).lerp(second, t);
-            if (axis == 0) { p.x = at; } else { p.y = at; }
-            relief.interpolateShade(first, second, t, p);
-            return p;
-        });
+        Cut key = new Cut(a, b, axis, at);
+        Vector3 known = cuts.get(key);
+        if (known != null) { return known; }
+        float from = axis == 0 ? a.x : a.y, to = axis == 0 ? b.x : b.y;
+        float t = (at - from) / (to - from);
+        Vector3 p = new Vector3(a).lerp(b, t);
+        if (axis == 0) { p.x = at; } else { p.y = at; }
+        relief.interpolateShade(a, b, t, p);
+        cuts.put(key, p);
+        return p;
     }
 
     private static float smooth(float t) {

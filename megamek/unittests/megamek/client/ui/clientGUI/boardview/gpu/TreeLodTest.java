@@ -2,12 +2,13 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
+import org.junit.jupiter.api.Test;
 
 class TreeLodTest {
     @Test
@@ -35,6 +36,16 @@ class TreeLodTest {
         assertEquals(TreeLod.LEVELS - 1, TreeLod.level(0, 0));
         assertEquals("birch-snow-lod3", TreeLod.asset("birch-snow", 3));
         assertEquals("birch-snow-lod0", TreeLod.asset("birch-snow", 0));
+    }
+
+    @Test
+    void tinyPlacedObjectsStayVisibleThroughSmallZoomChangesAndInPerspective() {
+        float width = BoardGeometry.width();
+        assertFalse(TreeLod.hideSmall(11 / width, false, false));
+        assertTrue(TreeLod.hideSmall(9 / width, false, false));
+        assertTrue(TreeLod.hideSmall(12 / width, false, true));
+        assertFalse(TreeLod.hideSmall(14 / width, false, true));
+        assertFalse(TreeLod.hideSmall(9 / width, true, true));
     }
 
     @Test
@@ -93,6 +104,19 @@ class TreeLodTest {
         // The same scale leaves a smaller building as it was.
         assertEquals(0, TreeLod.prop(300, .25f, 0, false));
         assertEquals(1, TreeLod.prop(150, .45f, 0, false));
+    }
+
+    @Test
+    void placedMastsCountHeightAndBenchesUseTheirWorldDiagonal() {
+        float limit = TreeLod.SMALL_OBJECT * BoardGeometry.width();
+        var mast = new BoundingBox(Vector3.Zero, new Vector3(4, 5, 2 * limit));
+        assertEquals(5, TreeLod.propSide(mast, false));
+        assertEquals(2 * limit, TreeLod.propSide(mast, true));
+        assertFalse(TreeLod.small(mast));
+        var bench = new BoundingBox(Vector3.Zero, new Vector3(.6f * limit, .4f * limit, .2f * limit));
+        assertTrue(TreeLod.small(bench));
+        var crate = new BoundingBox(Vector3.Zero, new Vector3(.6f * limit, .6f * limit, .6f * limit));
+        assertFalse(TreeLod.small(crate));
     }
 
     @Test

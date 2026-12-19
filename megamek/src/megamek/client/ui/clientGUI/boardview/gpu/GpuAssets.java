@@ -39,7 +39,6 @@ import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.model.Node;
@@ -50,12 +49,11 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.common.Configuration;
-import org.lwjgl.opengl.GL13;
-import megamek.common.board.TilesetScenery;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardFlag;
 import megamek.common.board.TilesetScenery;
+import org.lwjgl.opengl.GL13;
 
 /** GL-thread ownership of shared models, repeating terrain materials, and animated liquid frames. */
 final class GpuAssets implements Disposable {
@@ -91,7 +89,7 @@ final class GpuAssets implements Disposable {
     /** Whether each model, kit or paint file exists, asked once ({@link #isFile}). */
     private final Map<File, Boolean> files = new HashMap<>();
     // By kit: every kit file and generated footprint is read once (ConnectedKit#kit, HabitatKit#kit).
-    private final Map<ConnectedKit.Kit, GpuBuilding> buildings = new java.util.IdentityHashMap<>();
+    private final Map<ConnectedKit.Kit, GpuGlBuilding> buildings = new java.util.IdentityHashMap<>();
     /** Each share building share's levels and glass (BoardMultiHexBuilding), retired with the other generated models. */
     private record MultiHex(List<Model> levels, Model glass) { }
     private final Map<BoardMultiHexBuilding.Layout, MultiHex> multiHexes = new HashMap<>();
@@ -121,8 +119,7 @@ final class GpuAssets implements Disposable {
     GodotMaterial definition(String name) {
         return definitions.computeIfAbsent(name, key -> {
             File file = new File(textures, key + ".tres");
-            requireFiles(List.of(new FileHandle(file)));
-            return GodotMaterial.read(file, textures);
+            return GodotMaterial.read(requireFile(file), textures);
         });
     }
 
@@ -170,7 +167,7 @@ final class GpuAssets implements Disposable {
     private Supplier<Pixmap> packed(String name, GpuMaterialMaps.Layout layout) {
         GodotMaterial material = definition(name);
         // Resolve and check the maps now, so a missing file fails before any upload.
-        requireFiles(GpuMaterialMaps.maps(material, layout).stream().map(FileHandle::new).toList());
+        GpuMaterialMaps.maps(material, layout).forEach(GpuAssets::requireFile);
         return () -> GpuMaterialMaps.pack(material, layout);
     }
 
@@ -222,27 +219,21 @@ final class GpuAssets implements Disposable {
         GodotMaterial lava = definition(magmaName(true));
         File emission = lava.emission();
         if (emission == null) { throw new IllegalArgumentException("Molten lava needs its emission map: " + lava.file); }
-        FileHandle image = new FileHandle(emission);
-        requireFiles(List.of(image));
         // The Godot material's emission energy is the exported linear emission's scale.
         float scale = lava.emissionEnergy();
         if (scale < 0) { throw new IllegalArgumentException("Lava emission energy must be nonnegative: " + lava.file); }
-        Pixmap pixels = GpuColorTexture.decode(image);
-        try {
-            long red = 0, green = 0, blue = 0;
-            for (int y = 0; y < pixels.getHeight(); y++) {
-                for (int x = 0; x < pixels.getWidth(); x++) {
-                    int rgba = pixels.getPixel(x, y);
-                    red += rgba >>> 24;
-                    green += (rgba >>> 16) & 255;
-                    blue += (rgba >>> 8) & 255;
-                }
-            }
-            // RGB already contains the authored heat/crack/exposed coverage. Alpha must not weight it again.
-            double factor = scale / (255.0 * pixels.getWidth() * pixels.getHeight());
-            lavaEmission = new LavaEmission(scale, (float) (red * factor), (float) (green * factor), (float) (blue * factor));
-            return lavaEmission;
-        } finally { pixels.dispose(); }
+        // Unlike a colour map, this RGB is already linear and includes crack coverage. Ignore alpha.
+        var pixels = MaterialPixels.read(emission, 0);
+        int texels = pixels.width() * pixels.height();
+        long red = 0, green = 0, blue = 0;
+        for (int pixel = 0; pixel < texels; pixel++) {
+            red += pixels.value(pixel, 0);
+            green += pixels.value(pixel, 1);
+            blue += pixels.value(pixel, 2);
+        }
+        double factor = scale / (255.0 * texels);
+        lavaEmission = new LavaEmission(scale, (float) (red * factor), (float) (green * factor), (float) (blue * factor));
+        return lavaEmission;
     }
 
     /**
@@ -608,7 +599,7 @@ final class GpuAssets implements Disposable {
             for (int texel = 0; texel < values.length; texel++) { map[texel * 4 + index] = values[texel]; }
         }
         var emission = GpuMaterialMaps.emission(material);
-        if (emission.map() != null) { requireFiles(List.of(new FileHandle(emission.map()))); }
+        if (emission.map() != null) { requireFile(emission.map()); }
         return new AuthoredFinish(surface, map, width, height, emission.tint(), emission.map(), emission.glow());
     }
 
@@ -623,7 +614,7 @@ final class GpuAssets implements Disposable {
           int channel) {
         if (factor < 0 || factor > 1) { throw new IllegalArgumentException("Invalid " + property + ": " + material.file); }
         if (map == null || factor == 0) { return new FinishChannel(factor, null); }
-        requireFiles(List.of(new FileHandle(map)));
+        requireFile(map);
         var read = GpuMaterialMaps.channel(map, channel);
         byte[] values = read.values();
         boolean uniform = true;
@@ -787,8 +778,13 @@ final class GpuAssets implements Disposable {
      * milliseconds of its own.
      */
     static <T> CompletableFuture<T> pooled(Supplier<T> work) {
+        return pooled(work, pool());
+    }
+
+    /** Queue in the owning pool while allowing a caller of {@link #joined} to claim pending work. */
+    static <T> CompletableFuture<T> pooled(Supplier<T> work, Executor executor) {
         Pooled<T> task = new Pooled<>(work);
-        pool().execute(task);
+        executor.execute(task);
         return task;
     }
 
@@ -1414,14 +1410,7 @@ final class GpuAssets implements Disposable {
 
     /** The marked box, standing on its origin. Its material ({@link #MISSING}) stays a plain prop's. */
     private Model box() {
-        return models.computeIfAbsent(MISSING, key -> {
-            var builder = new com.badlogic.gdx.graphics.g3d.utils.ModelBuilder();
-            builder.begin();
-            com.badlogic.gdx.graphics.g3d.utils.shapebuilders.BoxShapeBuilder.build(builder.part(MISSING, GL20.GL_TRIANGLES,
-                  com.badlogic.gdx.graphics.VertexAttributes.Usage.Position | com.badlogic.gdx.graphics.VertexAttributes.Usage.Normal,
-                  new Material(MISSING, ColorAttribute.createDiffuse(1, .25f, .1f, 1))), 0, 0, 4, 8, 8, 8);
-            return builder.end();
-        });
+        return models.computeIfAbsent(MISSING, key -> new Model(GeneratedMesh.missing()));
     }
 
     /** The models that could not load and no report has shown yet, each with why; empty when there are none. */
@@ -1634,34 +1623,34 @@ final class GpuAssets implements Disposable {
      * to one kit (TilesetScenery#customBuildingFile, a generated kit's footprint) shares its meshes. {@code reach}:
      * {@link ConnectedKit#reach}.
      */
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed, boolean withInterior) {
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed, boolean withInterior) {
         return building(asset, levels, reach, seed, withInterior ? megamek.common.board.BuildingInteriors.YES : megamek.common.board.BuildingInteriors.NO);
     }
 
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed, megamek.common.board.BuildingInteriors interiors) {
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed, megamek.common.board.BuildingInteriors interiors) {
         return building(asset, levels, reach, seed, interiors, false);
     }
 
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped) {
         return building(asset, levels, reach, seed, interiors, stepped, 1);
     }
 
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale) {
         return building(asset, levels, reach, seed, interiors, stepped, footprintScale, null);
     }
 
     /** {@code corners}: {@link ConnectedKit#corners}, for its walls' junctions with the neighbours' (null: none). */
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale, int[] corners) {
-        return building(asset, levels, reach, seed, interiors, stepped, footprintScale, corners, KitDoors.Layout.NONE);
+        return building(asset, levels, reach, seed, interiors, stepped, footprintScale, corners, KitDoors.Layout.NONE, BoardScene.Ruin.NONE);
     }
 
     /** The hex's large doors and terrain-facing wall panels. */
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale, int[] corners,
-          KitDoors.Layout doors) {
+          KitDoors.Layout doors, BoardScene.Ruin ruin) {
         if (!GpuBuilding.kitAsset(asset)) { return null; }
         File file = TilesetScenery.customBuildingFile(asset);
         // A kit that cannot load is reported under its own name; the caller then draws the asset's model, or its box.
@@ -1669,8 +1658,8 @@ final class GpuAssets implements Disposable {
         if (!isFile(file)) { return null; }
         if (unloadable.containsKey(kit)) { missing(kit, unloadable.get(kit)); return null; }
         try {
-            return buildings.computeIfAbsent(GpuBuilding.kit(asset, footprintScale), key -> new GpuBuilding(key, this::createModel))
-                  .assemble(levels, reach, seed, interiors, stepped, corners, doors);
+            return buildings.computeIfAbsent(GpuBuilding.kit(asset, footprintScale), key -> new GpuGlBuilding(key, this::createModel))
+                  .assemble(levels, reach, seed, interiors, stepped, corners, doors, ruin);
         } catch (RuntimeException failure) {
             missing(kit, reason(failure));
             return null;
@@ -1681,7 +1670,7 @@ final class GpuAssets implements Disposable {
      * What each terrain sharing these assets draws: its installed chunks at its last commit, plus whatever its builds
      * took since ({@link #take}) and have not installed yet.
      */
-    private record Live(java.util.Set<GpuBuilding.Assembly> buildings, java.util.Set<Model> models) { }
+    private record Live(java.util.Set<GpuGlBuilding.Assembly> buildings, java.util.Set<Model> models) { }
     private final Map<Object, Live> users = new java.util.IdentityHashMap<>();
 
     /**
@@ -1689,11 +1678,11 @@ final class GpuAssets implements Disposable {
      * then retires those no user of these assets draws or is still building with. On the GL thread, at a scene commit,
      * when {@code user} has no chunk build in flight.
      */
-    void retain(Object user, java.util.Set<GpuBuilding.Assembly> buildings, java.util.Set<Model> industrial, java.util.Set<Model> routes) {
+    void retain(Object user, java.util.Set<GpuGlBuilding.Assembly> buildings, java.util.Set<Model> industrial, java.util.Set<Model> routes) {
         java.util.Set<Model> models = new java.util.HashSet<>(industrial);
         models.addAll(routes);
         users.put(user, new Live(new java.util.HashSet<>(buildings), models));
-        java.util.Set<GpuBuilding.Assembly> liveBuildings = new java.util.HashSet<>();
+        java.util.Set<GpuGlBuilding.Assembly> liveBuildings = new java.util.HashSet<>();
         java.util.Set<Model> liveModels = new java.util.HashSet<>();
         for (Live live : users.values()) { liveBuildings.addAll(live.buildings()); liveModels.addAll(live.models()); }
         this.buildings.values().forEach(building -> building.retain(liveBuildings));
@@ -1728,7 +1717,7 @@ final class GpuAssets implements Disposable {
      * Keeps what one of {@code user}'s chunk builds took until {@code user}'s own next {@link #retain}, so another
      * user's commit cannot retire it between collection and installation.
      */
-    void take(Object user, GpuBuilding.Assembly building, Model model) {
+    void take(Object user, GpuGlBuilding.Assembly building, Model model) {
         Live live = users.computeIfAbsent(user, key -> new Live(new java.util.HashSet<>(), new java.util.HashSet<>()));
         if (building != null) { live.buildings().add(building); }
         if (model != null) { live.models().add(model); }
@@ -2003,6 +1992,20 @@ final class GpuAssets implements Disposable {
         return wallLevels(BoardWall.layout(asset, levels));
     }
 
+    List<Model> rubbleLevels(BuildingRubble layout) {
+        String shape = "scenery/rubble/" + layout;
+        return modelLods.computeIfAbsent(shape, ignored -> {
+            List<Model> result = new ArrayList<>();
+            for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
+                int own = lod;
+                result.add(models.computeIfAbsent(MeshLod.name(shape, lod),
+                      key -> createModel(layout.model(own))));
+            }
+            while (result.size() < RigidGlb.LEVELS) { result.add(result.getLast()); }
+            return List.copyOf(result);
+        });
+    }
+
     /** The captured wall layout determines the shared meshes; this asset owner's ordinary cache disposes them. */
     List<Model> wallLevels(BoardWall.Layout layout) {
         String shape = layout.asset() + "@family-" + layout.family().folder + "@height-" + layout.height() + "@arms-" + layout.arms();
@@ -2061,13 +2064,6 @@ final class GpuAssets implements Disposable {
             material.set(TextureAttribute.createBump(texture(name, GpuMaterialMaps.Layout.HEIGHT, false)));
         }
         return material;
-    }
-
-    /** The albedo image of a board material, for code that composes its own textures from it. */
-    FileHandle albedo(String name) {
-        FileHandle file = new FileHandle(definition(name).albedo());
-        requireFiles(List.of(file));
-        return file;
     }
 
     Texture scatter() {
@@ -2129,12 +2125,12 @@ final class GpuAssets implements Disposable {
         return metres * coverage(material);
     }
 
-    private static void requireFiles(List<FileHandle> files) {
-        for (FileHandle file : files) {
-            if (!file.exists()) {
-                throw new IllegalArgumentException("Missing required Enhanced terrain asset: " + file);
-            }
+    private static File requireFile(File file) {
+        if (!file.exists()) {
+            throw new IllegalArgumentException("Missing required Enhanced terrain asset: "
+                  + file.getPath().replace('\\', '/'));
         }
+        return file;
     }
 
     /** Original rim lightness mask for drops up to two levels, without normalization or generated normals. */
@@ -2155,7 +2151,7 @@ final class GpuAssets implements Disposable {
 
     private BoardScene.Pixels loadRimMask(String asset) {
         try {
-            return new BoardScene.Pixels(ImageIO.read(albedo(asset).file()));
+            return new BoardScene.Pixels(ImageIO.read(requireFile(definition(asset).albedo())));
         } catch (IOException error) {
             throw new UncheckedIOException("Cannot load the cliff-top rim mask", error);
         }
@@ -2374,7 +2370,7 @@ final class GpuAssets implements Disposable {
         multiHexes.clear();
         authoredBuildings.values().forEach(GpuAuthoredBuilding.Slice::dispose);
         authoredBuildings.clear(); GpuAuthoredBuilding.reload();
-        buildings.values().forEach(GpuBuilding::dispose);
+        buildings.values().forEach(GpuGlBuilding::dispose);
         buildings.clear();
         models.values().forEach(Model::dispose);
         billboards.values().forEach(levels -> levels.stream().distinct().forEach(Model::dispose)); billboards.clear();

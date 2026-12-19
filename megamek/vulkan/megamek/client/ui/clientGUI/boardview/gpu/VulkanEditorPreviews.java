@@ -4,13 +4,16 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import static org.lwjgl.vulkan.VK11.*;
 
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.math.Vector3;
+import megamek.common.Configuration;
 import megamek.common.board.BoardFlag;
 import megamek.common.board.RailRoute;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -33,15 +36,38 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
     private VulkanMaterials materials;
     private VulkanMeshPass mesh, depth;
     private int layers, metals;
+    private boolean crystals;
+    private float[] surfaces;
 
     VulkanEditorPreviews(VulkanDevice gpu, VulkanPipelineCache cache) {
         this.gpu = gpu;
         this.cache = cache;
     }
 
+    /** Draw the shipped editor palette on the same offscreen worker used for missing live cards. */
+    public static void main(String[] args) throws Exception {
+        String data = System.getProperty("megamek.vulkan.data");
+        if (data != null) { Configuration.setDataDir(new File(data)); }
+        String device = System.getProperty(GpuGraphicsCard.VULKAN_DEVICE, "");
+        try (var gpu = VulkanDevice.open(device); var cache = new VulkanPipelineCache(gpu, Path.of("cache"))) {
+            var previews = new VulkanEditorPreviews(gpu, cache);
+            try {
+                GpuEditorThumbnail.bake(previews, args.length == 0 ? GpuEditorThumbnail.shipped() : new File(args[0]));
+            } finally { previews.dispose(); }
+        }
+    }
+
     @Override
     public void cache(String id, byte[] rgba, int width, int height) {
-        worker.execute(() -> GpuEditorThumbnail.cache(id, rgba, width, height));
+        worker.execute(GpuEditorThumbnail.save(id, rgba, width, height));
+    }
+
+    @Override public void reload() {
+        // Finish an in-flight draw before replacing its shader pipelines on their owning thread.
+        worker.execute(() -> {
+            releaseMaterials();
+            if (visibility != null) { visibility.close(); visibility = null; }
+        });
     }
 
     @Override
@@ -84,8 +110,7 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
         var mesh = source.meshes.first();
         var cloth = mesh.vertices;
         mesh.vertices = new float[cloth.length / 8 * RigidGlb.STRIDE];
-        mesh.attributes = new VertexAttribute[] { VertexAttribute.Position(), VertexAttribute.Normal(),
-              VertexAttribute.ColorUnpacked(), VertexAttribute.TexCoords(0) };
+        mesh.attributes = RigidGlb.attributes();
         for (int i = 0, j = 0; i < cloth.length; i += 8, j += RigidGlb.STRIDE) {
             System.arraycopy(cloth, i, mesh.vertices, j, 6);
             java.util.Arrays.fill(mesh.vertices, j + 6, j + 10, 1);
@@ -115,7 +140,7 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
         prepare(textures, width, height);
         try (var uploads = new VulkanUploads(gpu, commands, data.uploadBytes(gpu) + materials.uploadBytes())) {
             materials.parameters(new float[0], BoardGeometry.width(), BoardGeometry.level(),
-                  VulkanCamera.illumination(light, BoardAtmosphere.DEFAULTS));
+                  VulkanCamera.illumination(light, BoardAtmosphere.DEFAULTS), BoardRelief.metres(1), -1, null);
             var cmd = uploads.begin();
             try (var batch = data.upload(gpu, visibility, uploads, false)) {
                 materials.upload(uploads, textures.albedo(), textures.finish(), textures.metal());
@@ -144,17 +169,23 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
         if (visibility == null) {
             visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 1, shader("compact"), shader("cull"));
         }
-        // Packed single models use a fixed resolution and mip chain. Only their layer counts vary.
-        if (materials == null || layers != textures.layers() || metals != textures.metalLayers()) {
+        // Equal layer counts can still refer to different paint and emission records.
+        var parameters = textures.surfaceData();
+        if (materials == null || layers != textures.layers() || metals != textures.metalLayers()
+              || crystals != textures.crystals() || !Arrays.equals(surfaces, parameters)) {
             releaseMaterials();
+            crystals = textures.crystals();
             layers = textures.layers();
             metals = textures.metalLayers();
-            materials = new VulkanMaterials(gpu, textures.size(), textures.levels(), layers, metals,
-                  shadow, new VulkanMaterials.Sky(sky, new float[8]));
+            surfaces = parameters;
+            materials = new VulkanMaterials(gpu, textures.layout(), shadow, new VulkanMaterials.Sky(sky, new float[8]),
+                  surfaces);
         }
         if (mesh == null) {
-            mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
-                  shader("mesh.vert"), shader("mesh.frag"), false);
+            // Ruby facets share the board's optical path. Keep cutout coverage in the card's PNG alpha.
+            String stage = crystals ? "crystal" : "mesh";
+            mesh = VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials,
+                  shader(stage + ".vert"), shader(stage + ".frag"), VK_FALSE, VK_TRUE);
         }
         if (depth == null) {
             depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,

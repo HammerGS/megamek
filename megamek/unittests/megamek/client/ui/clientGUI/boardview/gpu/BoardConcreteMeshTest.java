@@ -437,9 +437,6 @@ class BoardConcreteMeshTest {
     @Test
     void wallTextureFrameStaysFixedAcrossConcreteAndEarthCutFacets() throws Exception {
         BoardScene scene = commCenter();
-        var encode = GpuTerrain.class.getDeclaredMethod("sculptVertex", Vector3.class, BoardRelief.Shade.class,
-              float.class, BoardSurface.class);
-        encode.setAccessible(true);
         for (Coords at : List.of(new Coords(0, 10), new Coords(0, 2))) {
             var surface = new BoardSurface(scene, scene.tile(at));
             Map<Integer, Float> projections = new java.util.HashMap<>();
@@ -450,8 +447,7 @@ class BoardConcreteMeshTest {
                     assertTrue(Float.isFinite(shade.projection()), "The cut has an explicit texture frame");
                     Float previous = projections.putIfAbsent(face.landEdge(), shade.projection());
                     if (previous != null) { assertEquals(previous, shade.projection(), .0001f); }
-                    var vertex = (com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo)
-                          encode.invoke(null, p, shade, Float.NaN, surface);
+                    var vertex = TerrainSculpt.sculptVertex(p, shade, Float.NaN, surface);
                     int packed = Float.floatToRawIntBits(vertex.color.toFloatBits());
                     float kind = (packed >>> 16 & 255) / 255f;
                     assertTrue(kind >= .375f && kind < .475f, "The shader uses the fixed wall projection");

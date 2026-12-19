@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.GdxNativesLoader;
@@ -67,7 +66,7 @@ class UnitScreenScaleTest {
         float size = family.UNIT_SCALE;
         float height = family.HEIGHT_SCALE;
         var model = new GpuUnitModel(new Model(), null, true, List.of(), new Vector3(100, 100, 54), List.of(), family);
-        var camera = new OrthographicCamera();
+        var camera = Camera.orthographic();
         var coords = new Coords(2, 2);
         try {
             // A family's own height knob changes its proportions; the growth must not.
@@ -78,7 +77,7 @@ class UnitScreenScaleTest {
             Vector3 anchor = place(model, unit, camera).add(0, 0, 10);
             Vector3 feet = model.instance.transform.getTranslation(new Vector3());
             Vector3 placed = model.instance.transform.getScale(new Vector3());
-            Vector3 head = UnitScreenScale.grow(unit, model.instance, anchor, 1.5f);
+            Vector3 head = UnitScreenScale.grow(unit, model.instance.transform, anchor, 1.5f);
             assertEquals(15, head.z - feet.z, .001f, "An anchor 10 above the feet rises with the unit");
             assertEquals(feet.x, head.x, .001f);
             assertEquals(feet.y, head.y, .001f);
@@ -94,7 +93,7 @@ class UnitScreenScaleTest {
                   unit(coords, -1, false, List.of(coords, coords.translated(0))))) {
                 Vector3 own = place(model, kept, camera);
                 Vector3 keptSize = model.instance.transform.getScale(new Vector3());
-                assertSame(own, UnitScreenScale.grow(kept, model.instance, own, 1.5f));
+                assertSame(own, UnitScreenScale.grow(kept, model.instance.transform, own, 1.5f));
                 assertEquals(keptSize, model.instance.transform.getScale(new Vector3()));
             }
         } finally {
@@ -133,11 +132,11 @@ class UnitScreenScaleTest {
                 float steps = frame / (float) FRAMES_PER_HEX;
                 UnitMotion.Sample walk = UnitLegBendTest.sample(EntityMovementType.MOVE_WALK, steps, 1, 0,
                       ProneCause.NONE);
-                fixture.animator.apply(fixture.model, fixture.instance, fixture.unit, walk, steps, 0, true, 0,
+                fixture.animator.apply(fixture.model, fixture.instance.pose(), fixture.unit, walk, steps, 0, true, 0,
                       gaitGrowth);
-                Vector3 anchor = fixture.model.place(fixture.instance, fixture.camera,
+                Vector3 anchor = fixture.model.place(fixture.instance.pose(), fixture.camera.up,
                       new Vector3(0, steps * BoardGeometry.HEIGHT, 0), 0, fixture.unit);
-                UnitScreenScale.grow(fixture.unit, fixture.instance, anchor, growth);
+                UnitScreenScale.grow(fixture.unit, fixture.instance.transform, anchor, growth);
                 Vector3[] soles = { fixture.sole("L"), fixture.sole("R") };
                 for (int leg = 0; previous != null && leg < soles.length; leg++) {
                     if (grounded(soles[leg], growth) && grounded(previous[leg], growth)) {
@@ -160,7 +159,7 @@ class UnitScreenScaleTest {
               1, false, null, 0, footprint);
     }
 
-    private static Vector3 place(GpuUnitModel model, BoardScene.Unit unit, OrthographicCamera camera) {
-        return model.place(model.instance, camera, BoardGeometry.center(unit.location().coords(), 2), 0, unit);
+    private static Vector3 place(GpuUnitModel model, BoardScene.Unit unit, Camera camera) {
+        return model.place(model.restPose(), camera.up, BoardGeometry.center(unit.location().coords(), 2), 0, unit);
     }
 }

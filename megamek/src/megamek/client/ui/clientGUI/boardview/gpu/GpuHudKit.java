@@ -14,25 +14,6 @@ import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.MegaMek;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
@@ -41,6 +22,23 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Widget;
 import megamek.common.Facing;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
@@ -51,7 +49,7 @@ import megamek.common.units.Entity;
  * unit lists' grouping and search, letter squares and heat bars, beside {@link #ui}, the toolkit's generic widgets. The
  * kit owns one atlas of the unit sprite masks its owner references and nothing else.
  */
-final class GpuHudKit implements Disposable {
+final class GpuHudKit {
     /** A friendly unit's sprite mask (.row .spr); an enemy's is CORAL. */
     static final Color FRIEND_SPRITE = Color.valueOf("E4EBE7");
     /**
@@ -131,7 +129,7 @@ final class GpuHudKit implements Disposable {
         private final float full;
 
         private Badge(UiKit ui, Actor mark, String text, Color color) {
-            add(mark).minWidth(Value.prefWidth);
+            add(mark).minWidth(Value.PREF_WIDTH);
             word = ui.label(text, "hud-mini", 10, color);
             wordCell = add(word).padLeft(4);
             full = getPrefWidth();
@@ -207,7 +205,7 @@ final class GpuHudKit implements Disposable {
      */
     Drawable damageTile(Color color, boolean token) {
         Color frame = token ? UiTheme.tokenColor("border.control") : LABEL_GREY;
-        BaseDrawable tile = new BaseDrawable() {
+        Drawable tile = new Drawable() {
             @Override
             public void draw(Batch batch, float x, float y, float width, float height) {
                 float previous = batch.getPackedColor();
@@ -364,11 +362,10 @@ final class GpuHudKit implements Disposable {
         if (!whiteCopies.containsKey(pixels)) {
             throw new IllegalStateException("A sprite is drawn whose image its owner did not pass to update()");
         }
-        return masks.region(pixels);
+        return masks.sprite(pixels);
     }
 
-    @Override
-    public void dispose() {
+        public void dispose() {
         masks.dispose();
         whiteCopies.clear();
     }
@@ -700,13 +697,13 @@ final class GpuHudKit implements Disposable {
             return new InputListener() {
                 @Override
                 public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                    return button == Input.Buttons.RIGHT
+                    return button == Buttons.RIGHT
                           && !(event.getListenerActor() instanceof Button target && target.isDisabled());
                 }
 
                 @Override
                 public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
-                    if (button == Input.Buttons.RIGHT && event.getListenerActor().hit(x, y, true) != null) {
+                    if (button == Buttons.RIGHT && event.getListenerActor().hit(x, y, true) != null) {
                         UnitStatus unit = units.apply(id);
                         menu.open(unit == null ? null : unit.position(), id, event.getStageX(), event.getStageY());
                     }

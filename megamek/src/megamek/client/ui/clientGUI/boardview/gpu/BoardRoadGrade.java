@@ -87,8 +87,11 @@ final class BoardRoadGrade {
         cx = BoardGeometry.centerX(tile.coords());
         cy = BoardGeometry.centerY(tile.coords());
         level = ground(tile) * BoardGeometry.level();
+        var original = cutRoadbed(scene, tile);
+        var built = original == null ? null : of(original, original.tile(tile.coords()), eased);
+        int cuts = built == null ? 0 : tile.roadCuts() & arms;
         for (int d = 0; d < 6; d++) {
-            edges[d] = (arms & 1 << d) == 0 ? level
+            edges[d] = (cuts & 1 << d) != 0 ? built.edges[d] : (arms & 1 << d) == 0 ? level
                   : edgeLevel(tile, scene.neighbor(tile, d), d) * BoardGeometry.level();
         }
         BoardRoad road = carriageway ? BoardRoad.way(scene, tile) : null;
@@ -110,8 +113,9 @@ final class BoardRoadGrade {
         lastStation = sb;
         boolean concrete = tile.surface() == BoardScene.Surface.CONCRETE, crossing = false, natural = false;
         for (int d = 0; d < 6; d++) {
-            starts[d] = (arms & 1 << d) == 0 ? 1 : rampStart(scene, tile, d);
-            var next = scene.neighbor(tile, d);
+            boolean cut = (cuts & 1 << d) != 0;
+            starts[d] = cut ? built.starts[d] : (arms & 1 << d) == 0 ? 1 : rampStart(scene, tile, d);
+            var next = (cut ? original : scene).neighbor(tile, d);
             if ((arms & 1 << d) != 0 && next != null && BoardSurface.connectingBridge(tile, next, d) != null) {
                 planar |= 1 << d;
             } else if (edges[d] != level) {
@@ -136,6 +140,10 @@ final class BoardRoadGrade {
         low = bottom;
         high = top;
         for (int d = 0; eased && d < 6; d++) {
+            if ((cuts & 1 << d) != 0) {
+                slopes[d] = built.slopes[d];
+                continue;
+            }
             var next = scene.neighbor(tile, d);
             float rise = edges[d] - level;
             if (rise == 0 || next == null) { continue; }
@@ -213,7 +221,7 @@ final class BoardRoadGrade {
         if (tile == null || !eased && tile.liquid().present()) { return null; }
         var grades = Cache.of(scene).grades;
         // Adjacent terrain workers request the same grade. Build it once and spread the keys by tile index.
-        int key = (tile.coords().getX() * scene.height() + tile.coords().getY()) * 2 + (eased ? 1 : 0);
+        int key = scene.index(tile.coords()) * 2 + (eased ? 1 : 0);
         return grades.computeIfAbsent(key, ignored -> {
             int arms = arms(scene, tile);
             boolean carriageway = BoardRoad.carriageway(tile);
@@ -261,9 +269,41 @@ final class BoardRoadGrade {
         return arms;
     }
 
+    /** Only the broken arm keeps its half of the original ramp. A rebuilt or regraded street uses its own bed. */
+    private static BoardScene cutRoadbed(BoardScene scene, BoardScene.Tile tile) {
+        if (tile.roadCuts() == 0 || tile.railExits() != 0 || tile.liquid().present()) { return null; }
+        var original = scene.ground().roadbed;
+        if (original == null) { return null; }
+        var was = original.tile(tile.coords());
+        return was.road() == tile.road() && was.roadExits() == tile.roadExits()
+              && was.floor() == tile.floor() && was.surface() == tile.surface()
+              && was.railExits() == 0 && !was.liquid().present() ? original : null;
+    }
+
+    /** A burned end on a level arm need not displace the other arms. Compare the actual ramp profiles. */
+    static boolean sameRamps(BoardScene before, BoardScene.Tile was, BoardScene scene, BoardScene.Tile tile) {
+        int mask = ramps(before, was);
+        if (mask != ramps(scene, tile)) { return false; }
+        if (mask == 0) { return true; }
+        var a = of(before, was, true);
+        var b = of(scene, tile, true);
+        if (a.level != b.level || a.planar != b.planar) { return false; }
+        for (int bits = mask; bits != 0; bits &= bits - 1) {
+            int d = Integer.numberOfTrailingZeros(bits);
+            if (a.edges[d] != b.edges[d] || a.starts[d] != b.starts[d] || a.slopes[d] != b.slopes[d]) { return false; }
+        }
+        return true;
+    }
+
     /** The edges a hex's carriageway ramps to: it meets them away from the hex's level; a ford's dip is no ramp. */
     static int ramps(BoardScene scene, BoardScene.Tile tile) {
         int arms = arms(scene, tile), result = 0;
+        if (arms == 0) { return 0; }
+        var original = cutRoadbed(scene, tile);
+        if (original != null) {
+            result = ramps(original, original.tile(tile.coords())) & tile.roadCuts() & arms;
+            arms &= ~tile.roadCuts();
+        }
         for (int d = 0; d < 6; d++) {
             var next = scene.neighbor(tile, d);
             if ((arms & 1 << d) != 0 && next != null && next.floor() != tile.floor() && edgeLevel(tile, next, d) != ground(tile)) {
@@ -302,20 +342,20 @@ final class BoardRoadGrade {
               || !BoardRoad.groundShown(tile)) { return false; }
         // A road onto this hex's bridge deck leaves the ground beneath the deck as it is.
         if (BoardSurface.connectingBridge(next, tile, (direction + 3) % 6) != null) { return false; }
-        return partners(tile, next, direction) || (tile.wayExits() & 1 << direction) != 0
+        return partners(tile, next, direction) || (tile.approachExits() & 1 << direction) != 0
               && Math.abs(tile.floor() - next.floor()) <= 2;
     }
 
     /** Both hexes reserve ground at this edge: reciprocal carriageways, or a road ending at a roadless concrete apron. */
     private static boolean partners(BoardScene.Tile tile, BoardScene.Tile next, int direction) {
         int reverse = (direction + 3) % 6;
-        return (tile.wayExits() & 1 << direction) != 0 && (next.wayExits() & 1 << reverse) != 0
+        return (tile.approachExits() & 1 << direction) != 0 && (next.approachExits() & 1 << reverse) != 0
               || apron(tile, next, direction) || apron(next, tile, reverse);
     }
 
     /** A road ending at a roadless concrete hex within two levels ramps into that apron. */
     static boolean apron(BoardScene.Tile road, BoardScene.Tile apron, int direction) {
-        return (road.wayExits() & 1 << direction) != 0 && BoardRoad.groundShown(road)
+        return (road.approachExits() & 1 << direction) != 0 && BoardRoad.groundShown(road)
               && apron.surface() == BoardScene.Surface.CONCRETE && !BoardRoad.carriageway(apron)
               && !apron.liquid().present() && Math.abs(road.floor() - apron.floor()) <= 2
               && BoardSurface.connectingBridge(road, apron, direction) == null;
@@ -407,15 +447,11 @@ final class BoardRoadGrade {
     boolean intoApron() { return intoApron; }
 
     /** Whether any arm leaves the hex's level. */
-    boolean graded() {
-        for (int d = 0; d < 6; d++) {
-            if (edges[d] != level) { return true; }
-        }
-        return false;
-    }
+    boolean graded() { return low != high; }
 
     /** The carriageway's height at a world point, level across its width. */
     float height(float x, float y) {
+        if (!graded()) { return level; }
         // Past a bridge's edge, beside its deck, the approach runs on in the deck's plane down (or up) to the deck.
         float past = 0;
         for (int d = 0; planar != 0 && d < 6; d++) {
@@ -455,6 +491,7 @@ final class BoardRoadGrade {
 
     /** Lines the surface bends across, in world coordinates: the mesh keeps a vertex row on each. */
     List<float[]> creases() {
+        if (!graded()) { return List.of(); }
         List<float[]> result = new ArrayList<>();
         // Where a bridge's edge runs on past its corners, beside the deck, a course's grade bends into the deck's plane.
         for (int d = 0; course != null && planar != 0 && d < 6; d++) {
@@ -502,7 +539,7 @@ final class BoardRoadGrade {
      * The unit direction an eased grade rises in at a point; null on Classic's straight ramps and where it is level.
      */
     float[] fall(float x, float y) {
-        if (!eased) { return null; }
+        if (!eased || !graded()) { return null; }
         float step = .05f * BoardGeometry.hexScale();
         float gx = height(x + step, y) - height(x - step, y), gy = height(x, y + step) - height(x, y - step);
         float slope = (float) Math.hypot(gx, gy);

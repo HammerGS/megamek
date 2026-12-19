@@ -7,15 +7,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 
 /**
  * Picks from a long list: a compact select showing its placeholder (such as "Add…"), and the picked items as chips that
@@ -144,7 +144,7 @@ public final class UiPickList extends Table {
                 }
             });
             if (chipTip != null) {
-                kit.tip(chip, true).getActor().setText(chipTip);
+                kit.tip(chip, true).setText(chipTip);
             }
             chips.addActor(chip);
         });

@@ -40,15 +40,15 @@ class GpuWaterObstaclesTest {
               BoardScene.FeatureKind.BOULDER);
     }
 
-    private static GpuWaterShader.Field.Prepared field(BoardScene scene, Coords at, float flow) {
+    private static WaterField field(BoardScene scene, Coords at, float flow) {
         var currents = new HashMap<Coords, BoardFlow.Current>();
         if (flow != 0) {
             for (var tile : scene.tiles()) { currents.put(tile.coords(), new BoardFlow.Current(-flow, 0)); }
         }
-        return GpuWaterShader.Field.prepare(scene, currents, Map.of(at, new BoardSurface(scene, scene.tile(at))));
+        return WaterField.prepare(scene, currents, Map.of(at, new BoardSurface(scene, scene.tile(at))));
     }
 
-    private static Vector2 at(GpuWaterShader.Field.Prepared field, Vector3 point, float x, float y) {
+    private static Vector2 at(WaterField field, Vector3 point, float x, float y) {
         return sampledCurrent(field, point.cpy().add(x * field.spacing(), y * field.spacing(), 0));
     }
 

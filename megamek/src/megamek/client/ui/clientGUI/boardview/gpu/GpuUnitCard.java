@@ -13,22 +13,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.DamageTier;
@@ -39,6 +23,20 @@ import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay.DeployCommand;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
 
@@ -251,7 +249,7 @@ final class GpuUnitCard implements GpuHud.Component {
         if (unitRecord.unitId() != unit.id()) {
             unitRecord = GpuUnitRecord.Snapshot.EMPTY;
         }
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         deltas = deltas.next(previousRecord, unitRecord, now);
         previousRecord = unitRecord;
         GpuFireOrders.Snapshot fire = inputs.frame().panels().fire();
@@ -385,7 +383,7 @@ final class GpuUnitCard implements GpuHud.Component {
             UiButton remove = ui.button("hud-delete-icon", "delete", null, null);
             remove.setName(name("-withdraw"));
             remove.setDisabled(!withdraw.enabled());
-            ui.tip(remove).getActor().setText(text("GpuBoard.hud.deploy.withdrawTip"));
+            ui.tip(remove).setText(text("GpuBoard.hud.deploy.withdrawTip"));
             onChange(remove, () -> runCommand(WITHDRAW));
             actions.add(remove).size(26);
         }
@@ -484,7 +482,7 @@ final class GpuUnitCard implements GpuHud.Component {
         UiButton record = ui.button("hud-icon", "chevron-down", null, null);
         record.setName(name("-record"));
         record.pressed(true);
-        ui.tip(record).getActor().setText(text("GpuBoard.hud.unit.recordTip",
+        ui.tip(record).setText(text("GpuBoard.hud.unit.recordTip",
               GpuHintLine.key(preferences, KeyCommandBind.UNIT_DISPLAY)));
         onChange(record, () -> state.recordOpen = !state.recordOpen);
         line.add(record).size(26).padRight(4);
@@ -517,7 +515,7 @@ final class GpuUnitCard implements GpuHud.Component {
         UiButton record = ui.button("hud-plain", "report", text("GpuBoard.hud.common.unitRecord"), null);
         record.setName(name("-record"));
         record.setDisabled(true);
-        ui.tip(record).getActor().setText(text("GpuBoard.hud.unit.noRecord"));
+        ui.tip(record).setText(text("GpuBoard.hud.unit.noRecord"));
         buttons.add(record).growX().uniformX().minHeight(34).padRight(8);
         buttons.add(locate(unit, true, preferences)).growX().uniformX().minHeight(34);
         root.add(buttons).growX().padTop(10);
@@ -532,7 +530,7 @@ final class GpuUnitCard implements GpuHud.Component {
               : UiTheme.TEXT);
         name.setEllipsis(true);
         name.setName(name("-name"));
-        ui.tip(name).getActor().setText(unit.name());
+        ui.tip(name).setText(unit.name());
         header.add(name).minWidth(0).growX().left().height(low ? 22 : 24);
         if (next.deploying()) {
             header.add(deployingTag()).right().padLeft(8);
@@ -544,7 +542,7 @@ final class GpuUnitCard implements GpuHud.Component {
                   .right().padLeft(8);
         }
         header.add(closeButton()).size(28).padLeft(2).padRight(-6);
-        int columns = header.getCells().size;
+        int columns = header.getCells().size();
         header.row();
         Label subtitle = ui.label(subtitle(unit, next.scope()), "hud-body", low ? 11 : 12, UiTheme.MUTED);
         subtitle.setEllipsis(true);
@@ -571,7 +569,7 @@ final class GpuUnitCard implements GpuHud.Component {
         fill.setBottomHeight(1);
         style.background = fill;
         tag.setStyle(style);
-        ui.tip(tag).getActor().setText(text("GpuBoard.hud.deploy.deployingTip"));
+        ui.tip(tag).setText(text("GpuBoard.hud.deploy.deployingTip"));
         return tag;
     }
 
@@ -629,7 +627,7 @@ final class GpuUnitCard implements GpuHud.Component {
         level.setStyle(style);
         int[] sums = totals(record);
         if (record.unitId() != Entity.NONE) {
-            ui.tip(level).getActor().setText(sums[3] > 0 ? text("GpuBoard.hud.unit.totals", sums[0], sums[1],
+            ui.tip(level).setText(sums[3] > 0 ? text("GpuBoard.hud.unit.totals", sums[0], sums[1],
                   sums[2], sums[3]) : text("GpuBoard.hud.unit.armorTotal", sums[0], sums[1]));
         }
         clicks(level, SheetTab.ARMOR);
@@ -658,9 +656,9 @@ final class GpuUnitCard implements GpuHud.Component {
         boolean placed = unit.position() != null;
         locate.setDisabled(!placed);
         if (!placed) {
-            ui.tip(locate).getActor().setText(text("GpuBoard.hud.unit.notPlaced"));
+            ui.tip(locate).setText(text("GpuBoard.hud.unit.notPlaced"));
         } else if (!labelled) {
-            ui.tip(locate).getActor().setText(text("GpuBoard.hud.unit.locateTip",
+            ui.tip(locate).setText(text("GpuBoard.hud.unit.locateTip",
                   GpuHintLine.key(preferences, KeyCommandBind.CENTER_ON_SELECTED)));
         }
         onChange(locate, () -> {
@@ -947,7 +945,7 @@ final class GpuUnitCard implements GpuHud.Component {
         line.setEllipsis(true);
         block.add(line).growX().minWidth(0).padTop(4).height(15);
         String now = effectsAt(record, unit.heat());
-        ui.tip(block).getActor().setText(text("GpuBoard.hud.unit.heatTip", unit.heat(), unit.heatCapacity(),
+        ui.tip(block).setText(text("GpuBoard.hud.unit.heatTip", unit.heat(), unit.heatCapacity(),
               now.isEmpty() ? "—" : now));
         clicks(block, SheetTab.STATUS);
         return block;
@@ -966,7 +964,7 @@ final class GpuUnitCard implements GpuHud.Component {
 
     private Table tip(Table row, String tip) {
         if (!tip.isEmpty()) {
-            ui.tip(row).getActor().setText(tip);
+            ui.tip(row).setText(tip);
         }
         return row;
     }
@@ -1360,8 +1358,8 @@ final class GpuUnitCard implements GpuHud.Component {
             validate();
             float previous = batch.getPackedColor();
             float alpha = getColor().a * parentAlpha;
-            com.badlogic.gdx.utils.Array<Cell> parts = getCells();
-            for (int index = 0; index < parts.size && index < cells.size(); index++) {
+            var parts = getCells();
+            for (int index = 0; index < parts.size() && index < cells.size(); index++) {
                 Actor part = parts.get(index).getActor();
                 DamageTier tier = cells.get(index).tier();
                 float x = getX() + part.getX();

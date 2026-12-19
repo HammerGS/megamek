@@ -73,7 +73,7 @@ public final class VulkanShapes implements AutoCloseable {
 
     private VulkanShapes(VulkanShapes parent) {
         gpu = parent.gpu;
-        triangles = true;
+        triangles = parent.triangles;
         ownsPipelines = false;
         pass = parent.pass;
         layout = parent.layout;
@@ -82,8 +82,8 @@ public final class VulkanShapes implements AutoCloseable {
     }
 
     /** Independent streams share both pipelines and survive board changes. The owning batch closes them. */
-    public VulkanShapes retainedTriangles(int index) {
-        if (!triangles || !ownsPipelines) { throw new IllegalStateException("Expected the owning triangle batch"); }
+    public VulkanShapes retained(int index) {
+        if (!ownsPipelines) { throw new IllegalStateException("Expected the owning shape batch"); }
         while (retained.size() <= index) { retained.add(new VulkanShapes(this)); }
         return retained.get(index);
     }
@@ -120,6 +120,17 @@ public final class VulkanShapes implements AutoCloseable {
         points.putFloat(cx).putFloat(cy).putFloat(cz).put(red).put(green).put(blue).put(alpha);
     }
 
+    /** One triangle with a straight linear RGBA colour at each corner, from {@code xyzRgba}: seven floats a corner. */
+    public void shaded(float[] xyzRgba, int offset) {
+        if (!triangles) { throw new IllegalStateException("Expected a triangle batch"); }
+        reserve(3);
+        for (int corner = offset; corner < offset + 21; corner += 7) {
+            points.putFloat(xyzRgba[corner]).putFloat(xyzRgba[corner + 1]).putFloat(xyzRgba[corner + 2]);
+            points.put(channel(xyzRgba[corner + 3])).put(channel(xyzRgba[corner + 4])).put(channel(xyzRgba[corner + 5]))
+                  .put(channel(xyzRgba[corner + 6]));
+        }
+    }
+
     private static byte channel(float value) { return (byte) Math.clamp(Math.round(value * 255), 0, 255); }
 
     /** Mark all triangles so far as hidden-only. By default all triangles draw on visible surfaces only. */
@@ -147,6 +158,12 @@ public final class VulkanShapes implements AutoCloseable {
         public int draw(VulkanShapes stream, float[] view) {
             if (!stream.triangles) { throw new IllegalStateException("Expected a triangle batch"); }
             return stream.render(this, view, 0, 0, 0, 0, 0, stream.points.position() / STRIDE);
+        }
+
+        /** Zero coverage in premultiplied output adds light without darkening the scene under the triangle. */
+        public int light(VulkanShapes stream, float[] view) {
+            if (!stream.triangles) { throw new IllegalStateException("Expected a triangle batch"); }
+            return stream.render(this, view, -1, 0, 0, 0, 0, stream.points.position() / STRIDE);
         }
 
         /** Multiple line colours can share a single vertex upload and attachment pass. */

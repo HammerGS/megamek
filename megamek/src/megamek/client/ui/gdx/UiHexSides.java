@@ -3,19 +3,18 @@ package megamek.client.ui.gdx;
 
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.utils.Align;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
+import megamek.client.ui.widgets.WidgetGroup;
 
 /**
  * A north-up hex with clickable sides, numbered clockwise from N. The owning view supplies the selected mask. It may
@@ -59,7 +58,7 @@ public final class UiHexSides extends WidgetGroup {
             @Override public boolean mouseMoved(InputEvent event, float x, float y) { hover = partAt(x, y); return true; }
             @Override public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) { hover = -1; }
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                if (button != Input.Buttons.LEFT) { return false; }
+                if (button != Buttons.LEFT) { return false; }
                 pressed = partAt(x, y);
                 return pressed >= 0;
             }
@@ -133,17 +132,24 @@ public final class UiHexSides extends WidgetGroup {
             if (x >= label.getX() && x <= label.getX() + label.getWidth()
                   && y >= label.getY() && y <= label.getY() + label.getHeight()) { return side; }
             Vector2 a = corners[side], b = corners[(side + 1) % 6];
-            float next = Intersector.distanceSegmentPoint(a.x, a.y, b.x, b.y, x - getWidth() / 2, y - getHeight() / 2);
+            float next = distance(a, b, x - getWidth() / 2, y - getHeight() / 2);
             if (next < distance) { distance = next; nearest = side; }
         }
         return nearest;
+    }
+
+    /** A point's distance from the segment between two corners. */
+    private static float distance(Vector2 a, Vector2 b, float x, float y) {
+        float dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+        float along = length == 0 ? 0 : Math.clamp(((x - a.x) * dx + (y - a.y) * dy) / length, 0, 1);
+        return (float) Math.hypot(a.x + along * dx - x, a.y + along * dy - y);
     }
 
     /** The side at a point, else {@link #CENTRE} within the centre choice's reach when there is one, else -1. */
     public int partAt(float x, float y) {
         int side = sideAt(x, y);
         if (side >= 0 || centre == null) { return side; }
-        return Vector2.len(x - getWidth() / 2, y - getHeight() / 2) <= radius * CENTRE_SHARE ? CENTRE : -1;
+        return Math.hypot(x - getWidth() / 2, y - getHeight() / 2) <= radius * CENTRE_SHARE ? CENTRE : -1;
     }
 
     @Override public Actor hit(float x, float y, boolean touchable) {

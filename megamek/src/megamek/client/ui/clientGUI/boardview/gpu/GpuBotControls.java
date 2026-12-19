@@ -10,12 +10,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.CombatPosture;
@@ -27,6 +21,12 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSliderInput;
 import megamek.client.ui.gdx.UiTraitCard;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The bot controls the lobby's bot setup and the battle's bot sheet share, so a bot reads the same in both: the
@@ -55,7 +55,7 @@ final class GpuBotControls {
     }
 
     static void tip(UiKit kit, Actor actor, String text) {
-        kit.tip(actor, true).getActor().setText(GpuBoardWindow.plainText(text));
+        kit.tip(actor, true).setText(GpuBoardWindow.plainText(text));
     }
 
     /** Small muted text that wraps. */
@@ -236,7 +236,7 @@ final class GpuBotControls {
         /** @param change takes each value a user moves the slider to */
         SliderRow(UiKit kit, BotSetupForm.Slider kind, int value, IntConsumer change) {
             this.kind = kind;
-            slider = new Slider(kind.min(), kind.max(), 1, false, kit.tokenSliderStyle());
+            slider = new Slider(kind.min(), kind.max(), 1, kit.tokenSliderStyle());
             slider.setName("bot-slider-" + kind.name().toLowerCase(Locale.ROOT));
             slider.setProgrammaticChangeEvents(false);
             slider.setValue(value);

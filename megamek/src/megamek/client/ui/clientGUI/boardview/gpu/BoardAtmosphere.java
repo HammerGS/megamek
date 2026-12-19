@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
@@ -220,6 +219,11 @@ final class BoardAtmosphere {
               float saturation, float daylight, boolean sunlight) {
             this(direction, direct, ambient, fog, sky, horizon, tint, saturation, daylight, sunlight,
                   1, sky, horizon, null, 1);
+        }
+
+        /** Rod vision fades in with the last twilight, leaving the warm colours at the horizon intact. */
+        float nightVision(boolean moonlight) {
+            return (moonlight ? .65f : .8f) * smooth(0, .6f, .6f - daylight);
         }
 
         /** Local preview controls leave the visible sky and the atmospheric palette alone. */

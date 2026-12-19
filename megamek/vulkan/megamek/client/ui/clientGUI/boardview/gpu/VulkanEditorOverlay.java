@@ -1,54 +1,53 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
-import megamek.client.ui.Messages;
-import megamek.client.ui.boardeditor.BoardEditorSession;
-import megamek.common.board.BuildingVolumes;
+import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Affine;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.TextureRegion;
 import megamek.common.board.Coords;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanShapes;
+import org.megamek.render.vulkan.VulkanTarget;
 
-/** Authoring controls sit on top of the terrain and under the editor panels, in output pixels. */
+/** Depth-tested selection marks in the world, with handles, object boxes and badges above the scene. */
 final class VulkanEditorOverlay {
+    private static final Color GOLD = new Color(0xffd700ff);
     private static final Color MINT = new Color(.45f, 1, .8f, 1);
     private final VulkanHudBatch batch;
     private final TextureRegion white;
     private final BoardCamera view;
     private final VulkanInput input;
-    private final Matrix4 pixels = new Matrix4();
+    private final BoardSource source;
+    private final VulkanEditorMarks marks;
+    private final Affine pixels = new Affine();
     private final Vector3 a = new Vector3(), b = new Vector3();
     private float scale;
     private int width, height;
     private final GpuEditorBadges badges = new GpuEditorBadges();
     private final GpuTraceOverlay trace = new GpuTraceOverlay(null);
-    private final com.badlogic.gdx.graphics.g2d.BitmapFont font;
-    private final List<BoardScene.Tile> cells = new ArrayList<>();
-    private final List<Vector3> edges = new ArrayList<>();
-    private List<BoardEditorSession.Selection> selected = List.of();
     private VulkanScene.Picking picking;
     private VulkanBoardRenderer board;
     GpuEditorRotation handle;
 
-    VulkanEditorOverlay(VulkanHudRenderer renderer, BoardCamera camera, VulkanInput input) {
+    VulkanEditorOverlay(VulkanHudRenderer renderer, BoardCamera camera, VulkanInput input, BoardSource source,
+          VulkanShapes marks) {
         batch = renderer.batch;
-        font = renderer.theme.skin.getFont("default-font");
         white = renderer.theme.skin.getRegion("white");
         view = camera;
         this.input = input;
+        this.source = source;
+        this.marks = new VulkanEditorMarks(marks);
     }
 
     void install(VulkanBoardRenderer renderer) {
+        if (board == renderer) { return; }
         board = renderer;
         picking = board.picking();
-        selected = null;
     }
 
     void dispose() {
@@ -60,7 +59,21 @@ final class VulkanEditorOverlay {
         return handle != null && handle.hit(view.camera, width, height, scale, x, y);
     }
 
-    void draw(BoardSource source, GpuMapHud hud, float factor, int w, int h, Coords hovered) {
+    /** Keep the screen labels and depth-tested selection on the same editor snapshot. */
+    List<BoardScene.Tile> prepare() {
+        var state = source.editorState();
+        if (state == null || picking == null) { return List.of(); }
+        marks.prepare(picking, state, input.stroke());
+        return marks.cells();
+    }
+
+    /** The hover, selection and move rings see the same depth buffer. Object boxes remain screen controls. */
+    void world(VkCommandBuffer cmd, VulkanTarget target, VulkanShapes stems) {
+        if (source.editorState() == null || picking == null) { return; }
+        marks.draw(cmd, target, board.projection(), stems);
+    }
+
+    void draw(GpuMapHud hud, float factor, int w, int h, Coords hovered) {
         var state = source.editorState();
         handle = null;
         if (state == null || picking == null) { return; }
@@ -69,39 +82,24 @@ final class VulkanEditorOverlay {
         height = h;
         var scene = picking.scene();
         var objects = picking.objects();
-        int x = Gdx.input.getX(), y = Gdx.input.getY();
-        batch.setTransformMatrix(pixels.idt());
-        trace.render(view, source.trace(), Gdx.graphics.getDeltaTime(), batch);
-        batch.setProjectionMatrix(pixels.setToOrtho2D(0, 0, w, h));
-        batch.setTransformMatrix(pixels.idt());
+        int x = GpuHost.host().pointerX(), y = GpuHost.host().pointerY();
+        batch.setTransform(pixels.idt());
+        trace.render(view, source.trace(), GpuHost.host().delta(), batch);
+        batch.setProjection(pixels.setToOrtho(w, h));
+        batch.setTransform(pixels.idt());
         batch.begin();
         badges.render(batch, view.camera, factor, scene, source.editorBadges(), board::roofBounds, hovered);
-        structures(scene, state.selection());
         batch.setColor(MINT);
-        for (var item : state.selection()) {
-            var at = item.coords();
-            if (scene.tile(at) == null) { continue; }
-            if (!item.object().isEmpty() && objects != null) {
+        if (objects != null) {
+            for (var item : state.selection()) {
+                if (item.object().isEmpty()) { continue; }
                 var object = objects.get(item.object());
-                if (object != null) { box(object); continue; }
+                if (object != null) { box(object); }
             }
-            float z = BoardTacticalGeometry.floatingZ(scene, at);
-            ring(at, z);
-            var cliff = state.property("cliff_top");
-            if (at.equals(state.selected()) && cliff != null) {
-                for (int edge = 0; edge < 6; edge++) {
-                    if ((cliff.exits() & 1 << BoardGeometry.edgeDirection(edge)) != 0) { edge(at, z, edge, .05f, 2); }
-                }
-            }
-        }
-        for (var at : state.movePreview()) {
-            boolean valid = scene.tile(at) != null;
-            batch.setColor(valid ? MINT : Color.CORAL);
-            ring(at, valid ? BoardTacticalGeometry.floatingZ(scene, at) : BoardGeometry.level());
         }
         int direction = hud.cliffEdgeAt(x, y);
         if (direction >= 0 && state.selected() != null && scene.tile(state.selected()) != null) {
-            batch.setColor(Color.GOLD);
+            batch.setColor(GOLD);
             edge(state.selected(), BoardTacticalGeometry.floatingZ(scene, state.selected()), Math.floorMod(1 - direction, 6), 0, 4);
         }
         if (objects != null) {
@@ -129,65 +127,6 @@ final class VulkanEditorOverlay {
         batch.end();
     }
 
-    /** Resolve a selected building's full footprint only when its selection or installed geometry changes. */
-    private void structures(BoardScene scene, List<BoardEditorSession.Selection> selection) {
-        if (!selection.equals(selected)) {
-            cells.clear();
-            edges.clear();
-            selected = selection;
-            var ids = new HashSet<String>();
-            for (var item : selection) {
-                if (!item.object().isEmpty()) { ids.add(item.object()); }
-            }
-            if (!ids.isEmpty()) {
-                var drawn = new HashSet<String>();
-                for (var tile : scene.tiles()) {
-                    var ref = tile.cover().reference();
-                    if (ref == null || !ids.contains(ref.id())) { continue; }
-                    cells.add(tile);
-                    if (drawn.contains(ref.id())) { continue; }
-                    var feature = tile.features().stream().filter(GpuAuthoredBuilding::supports).findFirst().orElse(null);
-                    if (feature == null) { continue; }
-                    drawn.add(ref.id());
-                    for (var solid : BuildingVolumes.placed(ref.anchor(), feature.decoration(), feature.elevation())) {
-                        for (var face : solid.triangles()) {
-                            edges.add(world(face.a()));
-                            edges.add(world(face.b()));
-                            edges.add(world(face.c()));
-                        }
-                    }
-                }
-            }
-        }
-        if (cells.isEmpty()) { return; }
-        var saved = new Color(font.getColor());
-        for (var tile : cells) {
-            float roof = tile.elevation() + tile.cover().height();
-            batch.setColor(MINT);
-            ring(tile.coords(), (tile.elevation() + .06f) * BoardGeometry.level());
-            batch.setColor(Color.GOLD);
-            ring(tile.coords(), (roof + .06f) * BoardGeometry.level());
-            var point = project(a, BoardGeometry.center(tile.coords(), roof + .25f));
-            if (tile.cover().height() <= 0 || point.z < 0 || point.z > 1) { continue; }
-            var text = Messages.getString("BoardEditor.derivedHeightLabel", tile.cover().height());
-            font.setColor(Color.BLACK);
-            font.draw(batch, text, point.x + scale, point.y - scale, 0, com.badlogic.gdx.utils.Align.center, false);
-            font.setColor(Color.GOLD);
-            font.draw(batch, text, point.x, point.y, 0, com.badlogic.gdx.utils.Align.center, false);
-        }
-        font.setColor(saved);
-        batch.setColor(.45f, 1, .8f, .55f);
-        for (int i = 0; i < edges.size(); i += 3) {
-            segment(edges.get(i), edges.get(i + 1), 1);
-            segment(edges.get(i + 1), edges.get(i + 2), 1);
-            segment(edges.get(i + 2), edges.get(i), 1);
-        }
-    }
-
-    private static Vector3 world(BuildingVolumes.Point p) {
-        return new Vector3((float) p.x(), (float) p.y(), (float) p.z()).scl(BoardGeometry.hexScale());
-    }
-
     private void box(VulkanEditorObjects.Item object) {
         var corners = object.geometry().outline().getVertices();
         for (int i = 0; i < 8; i++) {
@@ -197,13 +136,9 @@ final class VulkanEditorOverlay {
         }
     }
 
-    private void ring(Coords at, float z) {
-        for (int i = 0; i < 6; i++) { edge(at, z, i, 0, 1.5f); }
-    }
-
     private void edge(Coords at, float z, int i, float extra, float thickness) {
         var center = BoardGeometry.center(at, 0);
-        float inset = GpuBattleView.HOVER_HEX_INSET + extra;
+        float inset = GpuHexHover.HOVER_HEX_INSET + extra;
         segment(BoardGeometry.inset(BoardGeometry.corner(at, 0, i), center, inset).add(0, 0, z),
               BoardGeometry.inset(BoardGeometry.corner(at, 0, (i + 1) % 6), center, inset).add(0, 0, z), thickness);
     }
@@ -224,11 +159,12 @@ final class VulkanEditorOverlay {
               1, 1, MathUtils.atan2Deg(v - y, u - x));
     }
 
-    void rectangle(int x, int y, float u, float v) {
+    void rectangle(int x, int y, float u, float v, boolean removing) {
         float bottom = height - Math.max(y, v);
-        batch.setColor(.45f, 1, .8f, .12f);
+        Color tone = removing ? UiTheme.CORAL : UiTheme.MINT;
+        batch.setColor(tone.r, tone.g, tone.b, .12f);
         batch.draw(white, Math.min(x, u), bottom, Math.abs(u - x), Math.abs(v - y));
-        batch.setColor(MINT);
+        batch.setColor(tone);
         line(x, height - y, u, height - y, 1);
         line(u, height - y, u, height - v, 1);
         line(u, height - v, x, height - v, 1);

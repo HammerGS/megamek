@@ -54,6 +54,7 @@ import megamek.common.board.HexAppearance;
 import megamek.common.board.RailRoute;
 import megamek.common.board.SingleLane;
 import megamek.common.enums.BasementType;
+import megamek.common.enums.BuildingType;
 import megamek.common.equipment.Minefield;
 import megamek.common.rolls.PilotingRollData;
 import megamek.common.rolls.TargetRoll;
@@ -354,6 +355,7 @@ public class Hex implements Serializable {
         // own; with none standing the ruin stays as it is.
         if (Arrays.stream(STRUCTURE_TERRAINS).noneMatch(terrains::containsKey)) { return; }
         int deckLevel = level + (containsTerrain(Terrains.BRIDGE_ELEV) ? terrainLevel(Terrains.BRIDGE_ELEV) : 0);
+        Terrain original = hasRoofRubble() ? getRuin(Terrains.BLDG_ELEV) : null;
         if (ruins != null) { ruins.keySet().removeIf(Hex::structureTerrain); }
         bridgeRailRuinLevel = null;
         for (int type : STRUCTURE_TERRAINS) {
@@ -363,6 +365,8 @@ public class Hex implements Serializable {
                 else { addRuin(terrain); }
             }
         }
+        // A second collapse takes down the remaining floors. The original outline still belongs to the ruin.
+        if (original != null) { addRuin(original); }
     }
 
     /**
@@ -900,6 +904,48 @@ public class Hex implements Serializable {
               ? new Terrain(Terrains.MUD, 1) : null;
     }
 
+    /** A scenario can start with the upper floors gone. Only the surviving height is a live building terrain. */
+    public boolean hasRoofRubble() {
+        Terrain original = getRuin(Terrains.BLDG_ELEV);
+        return original != null && containsTerrain(Terrains.BUILDING)
+              && terrainLevel(Terrains.BLDG_ELEV) > 0 && original.getLevel() > terrainLevel(Terrains.BLDG_ELEV);
+    }
+
+    /** Full height before a partial or complete collapse. Zero for ground without a building or its ruin. */
+    public int originalBuildingHeight() {
+        Terrain original = getRuin(Terrains.BLDG_ELEV);
+        return original == null ? Math.max(0, terrainLevel(Terrains.BLDG_ELEV)) : original.getLevel();
+    }
+
+    /** The roof is a separate walking surface. Pavement, rubble and roads below do not describe it. */
+    public @Nullable Terrain roofRubble(int elevation) {
+        return elevation > 0 && elevation == terrainLevel(Terrains.BLDG_ELEV) && hasRoofRubble()
+              ? new Terrain(Terrains.RUBBLE, terrainLevel(Terrains.BUILDING)) : null;
+    }
+
+    /** The editor changes the surviving height. A collapse during play always uses {@link #destroyStructure}. */
+    public void setStandingFloors(int floors) {
+        Terrain original = getRuin(Terrains.BLDG_ELEV);
+        if (original == null) { original = getTerrain(Terrains.BLDG_ELEV); }
+        Terrain building = containsTerrain(Terrains.BUILDING) ? getTerrain(Terrains.BUILDING) : getRuin(Terrains.BUILDING);
+        if (original == null || building == null || building.getLevel() == BuildingType.WALL.getTypeValue()
+              || floors < 0 || floors > original.getLevel()) {
+            throw new IllegalArgumentException("Invalid number of standing building floors: " + floors);
+        }
+        if (floors == 0) {
+            if (containsTerrain(Terrains.BUILDING)) { destroyStructure(building.getLevel()); }
+            return;
+        }
+        if (!containsTerrain(Terrains.BUILDING)) { restoreRuins(); }
+        if (floors == original.getLevel()) {
+            addTerrain(original);
+            if (ruins != null) { ruins.remove(Terrains.BLDG_ELEV); }
+        } else {
+            addRuin(original);
+            addTerrain(new Terrain(Terrains.BLDG_ELEV, floors));
+        }
+    }
+
     /**
      * @return the level of the terrain specified, or Terrain.LEVEL_NONE if the terrain is not present in the hex
      */
@@ -952,6 +998,9 @@ public class Hex implements Serializable {
      * @param type the terrain type to remove
      */
     public void removeTerrain(int type) {
+        if ((type == Terrains.BUILDING || type == Terrains.BLDG_ELEV) && hasRoofRubble()) {
+            ruins.remove(Terrains.BLDG_ELEV);
+        }
         terrains.remove(type);
     }
 
@@ -959,6 +1008,7 @@ public class Hex implements Serializable {
      * Removes all Terrains from the hex.
      */
     public void removeAllTerrains() {
+        if (hasRoofRubble()) { ruins.remove(Terrains.BLDG_ELEV); }
         terrains.clear();
     }
 

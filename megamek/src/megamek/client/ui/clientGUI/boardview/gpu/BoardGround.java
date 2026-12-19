@@ -7,21 +7,24 @@ import java.util.List;
  * One tile list's ground: the tiles as ground builders read them, and the small data derived from those (the concrete
  * fit, the road grades). Without history they are the tiles themselves. In a game they are the tiles as their ground
  * was made ({@link BoardScene.Tile#asMade}), so a structure's death leaves the ground, its fitted outline and its
- * grades as they were. Nothing is kept here that the tiles do not say.
+ * grades as they were. A severed road can still sample its original ramp on the surviving side.
  */
 final class BoardGround {
-    /** The latest tile list this ground was derived for ({@link #since}); GL thread only. */
+    /** The latest tile list this ground was derived for ({@link #since}). */
     private List<BoardScene.Tile> source;
     private final List<BoardScene.Tile> tiles;
+    /** The original planting snapshot, shared across revisions. Never chain previous boards together. */
+    final BoardScene roadbed;
     private volatile BoardConcrete concrete;
     private volatile BoardRoadGrade.Cache roadGrades;
 
     /** A ground without history: the tiles shape it as they stand (the editor, previews, tests). */
-    BoardGround(List<BoardScene.Tile> tiles) { this(tiles, tiles); }
+    BoardGround(List<BoardScene.Tile> tiles) { this(tiles, tiles, null); }
 
-    private BoardGround(List<BoardScene.Tile> source, List<BoardScene.Tile> tiles) {
+    private BoardGround(List<BoardScene.Tile> source, List<BoardScene.Tile> tiles, BoardScene roadbed) {
         this.source = source;
         this.tiles = tiles;
+        this.roadbed = roadbed;
     }
 
     /** The tiles ground builders read; the scene's own list while they are the same ({@link BoardScene#groundScene}). */
@@ -70,14 +73,19 @@ final class BoardGround {
      * unchanged; while no hex differs the ground is {@code last} itself, with its fit and grades, and a ground whose
      * hexes changed their finish only takes those over.
      */
-    static BoardGround since(BoardGround last, List<BoardScene.Tile> live) {
+    static BoardGround since(BoardGround last, List<BoardScene.Tile> live, BoardScene original) {
         if (last != null && last.source == live) { return last; }
         List<BoardScene.Tile> before = last == null || last.tiles.size() != live.size() ? null : last.tiles;
         List<BoardScene.Tile> base = before == null ? live : before;
         BoardScene.Tile[] next = null;
         boolean formed = before == null;
+        BoardScene roadbed = null;
         for (int index = 0; index < live.size(); index++) {
             BoardScene.Tile tile = live.get(index), made;
+            if (original != null && roadbed == null) {
+                var built = original.tiles().get(index);
+                if (built != tile && BoardRoad.rendered(built) && !BoardRoad.rendered(tile)) { roadbed = original; }
+            }
             if (before != null && last.source.get(index) == tile) {
                 made = before.get(index);
             } else {
@@ -92,7 +100,7 @@ final class BoardGround {
             last.source = live;
             return last;
         }
-        BoardGround ground = new BoardGround(live, next == null ? live : List.of(next));
+        BoardGround ground = new BoardGround(live, next == null ? live : List.of(next), roadbed);
         if (!formed) {
             ground.concrete = last.concrete;
             ground.roadGrades = last.roadGrades;

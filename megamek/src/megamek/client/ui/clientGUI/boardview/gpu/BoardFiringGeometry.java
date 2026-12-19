@@ -14,6 +14,8 @@ import megamek.common.board.Coords;
 
 /** Presentation geometry only: attack legality and the range edges arrive from the Swing board. */
 final class BoardFiringGeometry {
+    /** Hide all declared firing arrows while combat is playing, regardless of selection. */
+    static final boolean HIDE_TARGET_ARROWS_DURING_ATTACKS = true;
     /** Contour height above the highest adjoining surface, in board elevation levels. */
     static final float RANGE_HEIGHT = 1;
     /** Clearance above the surface, in tactical units. */
@@ -96,7 +98,8 @@ final class BoardFiringGeometry {
             }
             GpuBattleStatus.UnitStatus attacker = GpuHudState.unit(status, line.attackerId());
             int rgb = attacker == null ? line.rgb()
-                  : Color.rgb888(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL : UiTheme.MINT);
+                  : Color.rgb888(GpuColor.gdx(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL
+                        : UiTheme.MINT));
             shown.add(rgb == line.rgb() ? line : new BoardScene.FiringLine(line.source(), line.target(), rgb,
                   line.indirect(), line.attackerId(), line.targetKey()));
         }

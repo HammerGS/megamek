@@ -34,24 +34,35 @@ final class VulkanWeatherCheck {
         var lakes = List.of(field(16, false), reservoir, reservoir).iterator();
         var beforeReload = new int[1][];
         var dry = field(-1, false);
-        var fields = List.of(dry, field(-1, true), dry).iterator();
+        var burning = field(-1, true);
+        var lights = VulkanLightingCheck.field();
+        var fields = List.of(dry, burning, dry, lights).iterator();
+        var columns = List.of(dry, burning).iterator();
         var reference = new int[2][];
+        var classicReference = new int[2][];
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
-            var scene = lakes.hasNext() ? lakes.next() : fields.next();
-            // Build all three dry revisions at the same terrain LOD after the previous angled view.
+            boolean classic = !lakes.hasNext() && !fields.hasNext();
+            var scene = lakes.hasNext() ? lakes.next() : classic ? columns.next() : fields.next();
+            // Build the dry revisions at the same terrain LOD after the previous angled view.
             if (!scene.tile(CENTER).liquid().present()) { camera.setPerspective(false); }
             camera.setIsometric(false);
             camera.fit(scene);
             camera.center(BoardGeometry.center(CENTER, scene.tile(CENTER).elevation()));
-            return new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build();
+            var atmosphere = BoardAtmosphere.DEFAULTS;
+            return new VulkanScene.Load(BoardScene.Landscape.of(scene, atmosphere, null), camera, atmosphere,
+                  null, false, BoardSwitches.BASE, classic).build();
         }, false, false, null, view -> {
             try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                if (view.board().scene() == lights) {
+                    VulkanLightingCheck.verify(view, readback);
+                    return columns.hasNext();
+                }
                 if (!view.board().scene().tile(CENTER).liquid().present()) {
-                    checkPlumes(view, readback, camera, reference);
-                    return fields.hasNext();
+                    checkPlumes(view, readback, camera, view.board().picking().classic() ? classicReference : reference);
+                    return fields.hasNext() || columns.hasNext();
                 }
                 if (beforeReload[0] != null) {
                     view.board().atmosphere(wind(90));
@@ -132,12 +143,24 @@ final class VulkanWeatherCheck {
             if (!scene.tile(CENTER).fireSmoke().present()) {
                 if (reference[i] == null) { reference[i] = first; }
                 else if (!Arrays.equals(reference[i], first)) {
-                    throw new AssertionError("Stale plume after clearing the board");
+                    throw new AssertionError("Unexpected plumes or firelight on clear terrain");
                 }
                 continue;
             }
             var clear = reference[i];
             checkGeometry(clear, first);
+            if (board.picking().classic()) {
+                // Classic depicts the flames in the tiles. Their light reaches neighbouring ground without a plume.
+                if (board.combatDraws() != 0) { throw new AssertionError("Unexpected plumes on Classic tiles"); }
+                int adjacent = VulkanScene.id(scene, new Coords(4, 5));
+                int warm = 0;
+                for (int p = 0; p < COUNT; p++) {
+                    if (first[p + COUNT] == adjacent && (first[p] & 255) > (clear[p] & 255) + 1) { warm++; }
+                }
+                if (warm < 64) { throw new AssertionError("Classic fire cast too little light: " + warm); }
+                System.out.printf("Verified Classic firelight on %d neighbouring pixels without plumes%n", warm);
+                continue;
+            }
             for (int step = 0; step < 20; step++) { board.advance(.1); }
             var east = sample(view, readback, 0, 0);
             checkGeometry(clear, east);
@@ -244,6 +267,11 @@ final class VulkanWeatherCheck {
             }
             camera.camera.zoom = zoom;
             camera.update();
+            // Render the same clear/storm pair at each zoom. Consecutive storm frames deliberately
+            // reuse the previous zoom's water reflection, which can change pixels below the particles.
+            if (!Arrays.equals(before, frame(view, readback, clear, 600))) {
+                throw new AssertionError("Clear weather did not return to the original pose before " + kind);
+            }
             if (!Arrays.equals(first, frame(view, readback, storm, 600))) {
                 throw new AssertionError(kind + " did not return to the original pose");
             }
@@ -318,11 +346,12 @@ final class VulkanWeatherCheck {
         return wet;
     }
 
-    /** Freeze the sea and let just the wet edge advance across the bare sand. */
+    /** Freeze the liquid clock, then advance the whole swash while the rest of the scene stays still. */
     private static void checkShore(VulkanBoardSession view, VulkanBuffer readback, int[] first, float phase) {
-        var later = sample(view, readback, 1.7f, phase);
-        checkGeometry(first, later);
-        if (!Arrays.equals(later, sample(view, readback, 1.7f, phase))) {
+        var held = sample(view, readback, 1.7f, phase);
+        checkGeometry(first, held);
+        var later = waveFrame(view, readback, first, phase + 1.7f);
+        if (!Arrays.equals(later, sample(view, readback, 0, phase + 1.7f))) {
             throw new AssertionError("Wet shore changed while paused");
         }
         var inverse = new Matrix4();
@@ -331,7 +360,7 @@ final class VulkanWeatherCheck {
         var point = new Vector3();
         int wet = 0;
         for (int p = 0; p < COUNT; p++) {
-            if (first[p] == later[p] || first[COUNT + p] == 0) { continue; }
+            if (first[COUNT + p] == 0 || first[2 * COUNT + p] != later[2 * COUNT + p]) { continue; }
             float depth = Float.intBitsToFloat(first[2 * COUNT + p]);
             float above = point.set(p % WIDTH + .5f, p / WIDTH + .5f, depth).prj(inverse).z - line;
             // The sand meets dry ground one hex-scale unit above the pool. A moving wash that
@@ -340,10 +369,37 @@ final class VulkanWeatherCheck {
                   && Math.abs(((later[p] >>> 8) & 255) - ((first[p] >>> 8) & 255)) > 4) {
                 throw new AssertionError("The wet edge reached the outer edge of the sand bank");
             }
-            if (above > BoardRelief.metres(.02f) && above < BoardRelief.metres(1.5f)) { wet++; }
+            if (above > BoardRelief.metres(.02f) && above < BoardRelief.metres(1.5f)) {
+                if (first[p] != held[p]) { throw new AssertionError("Wet sand advanced with the sea frozen"); }
+                if (first[p] != later[p]) { wet++; }
+            }
         }
         if (wet < 8) { throw new AssertionError("No moving wet edge above the waterline"); }
-        System.out.printf("Verified %d changing bank pixels with fixed waves, picks and depth%n", wet);
+        System.out.printf("Verified %d bank pixels tracking liquid time with stable picks and bank depth%n", wet);
+        checkFoam(view, readback, later, phase + 1.7f);
+    }
+
+    /** Reach the same breaking wave by continuous playback and by a seek with no preceding backwash. */
+    private static void checkFoam(VulkanBoardSession view, VulkanBuffer readback, int[] fresh, float end) {
+        for (int step = 16; step > 0; step--) {
+            sample(view, readback, 0, end - step * .2f);
+        }
+        var carried = sample(view, readback, 0, end);
+        checkGeometry(fresh, carried);
+        if (!Arrays.equals(carried, sample(view, readback, 0, end))) {
+            throw new AssertionError("Foam drifted while paused");
+        }
+        var water = waterIds(view.board().scene());
+        int brighter = 0;
+        for (int p = 0; p < COUNT; p++) {
+            if (water.get(carried[COUNT + p]) && (carried[p] & 255) > (fresh[p] & 255) + 4) { brighter++; }
+        }
+        if (brighter < 8) { throw new AssertionError("No persistent foam between breakers"); }
+        sample(view, readback, 0, end - 1);
+        if (!Arrays.equals(fresh, sample(view, readback, 0, end))) {
+            throw new AssertionError("Foam survived a liquid clock reset");
+        }
+        System.out.printf("Verified %d bright foam pixels retained on a still basin, pause and rewind%n", brighter);
     }
 
     /** Compare the turning sea with both settled winds at the same wave phase, independent of the sky clock. */

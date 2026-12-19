@@ -8,19 +8,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 
@@ -150,7 +149,7 @@ final class GpuIncomingCues implements GpuHud.Component {
         private final Table plate = new Table();
         private final UiKit.Icon icon = ui.icon("walk-on", 14, GpuArrivalCues.ALLY);
         private final Label count = ui.label("", "hud-small", 11.5f, UiTheme.TEXT);
-        private final TextTooltip tip;
+        private final UiTip tip;
         private String tipText = "";
         private Coords hex;
 
@@ -187,7 +186,7 @@ final class GpuIncomingCues implements GpuHud.Component {
             };
             if (!text.equals(tipText)) {
                 tipText = text;
-                tip.getActor().setText(text);
+                tip.setText(text);
             }
             plate.pack();
             // Toward the edge from the window's centre, held inside the window.
@@ -209,8 +208,9 @@ final class GpuIncomingCues implements GpuHud.Component {
             if (y < EDGE_INSET || y > height - EDGE_INSET - plate.getHeight()) {
                 y = at.y - plate.getHeight() / 2 + (at.y >= height / 2 ? -lift : lift);
             }
-            plate.setPosition(MathUtils.clamp(at.x - plate.getWidth() / 2, EDGE_INSET, width - EDGE_INSET - plate.getWidth()),
-                  MathUtils.clamp(y, EDGE_INSET, height - EDGE_INSET - plate.getHeight()));
+            float right = width - EDGE_INSET - plate.getWidth();
+            plate.setPosition(GpuHud.within(at.x - plate.getWidth() / 2, EDGE_INSET, right),
+                  GpuHud.within(y, EDGE_INSET, height - EDGE_INSET - plate.getHeight()));
             plate.getColor().a = onScreen ? 1 : 0.8f;
             // Pinned marks stay over the side panels; a mark on its edge lies on the board, under its controls.
             Group layer = onScreen ? board : root;

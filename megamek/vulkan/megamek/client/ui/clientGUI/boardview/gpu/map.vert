@@ -5,6 +5,7 @@ layout(location=2) in vec2 uv;
 layout(location=3) in vec4 color;
 layout(location=4) in vec4 material;
 layout(location=12) in vec4 recordData;
+layout(location=13) in vec4 extra;
 layout(location=14) in vec4 place;
 layout(location=15) in vec4 turn;
 INSTANCE_PLACE
@@ -31,7 +32,7 @@ void main() {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
-    world = structure ? placePoint(place, turn, position) : position;
+    world = structure ? boardPoint(place, turn, extra, recordData, position) : position;
     direction = normal;
     vec4 surface = paint || water || structure ? material : terrainMaterial(material, uv.x);
     bool road = !paint && !water && !structure && surface.z < 0.0;

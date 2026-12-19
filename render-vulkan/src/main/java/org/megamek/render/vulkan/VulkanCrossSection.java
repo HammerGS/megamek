@@ -44,10 +44,10 @@ public final class VulkanCrossSection implements AutoCloseable {
         this.columns = columns;
         size = Math.multiplyExact(tileSide, columns);
         try (var stack = MemoryStack.stackPush()) {
-            int color = format(gpu, stack, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT
+            int color = gpu.imageFormat(stack, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT
                   | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
                   | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT, VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8B8A8_UNORM);
-            int mask = format(gpu, stack, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT,
+            int mask = gpu.imageFormat(stack, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT,
                   VK_FORMAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT);
             int levels = Integer.SIZE - Integer.numberOfLeadingZeros(tileSide);
             atlas = VulkanImage.colorAtlas(gpu, size, levels, color);
@@ -59,15 +59,6 @@ public final class VulkanCrossSection implements AutoCloseable {
             close();
             throw failure;
         }
-    }
-
-    private static int format(VulkanDevice gpu, MemoryStack stack, int required, int... choices) {
-        var properties = VkFormatProperties.malloc(stack);
-        for (int format : choices) {
-            vkGetPhysicalDeviceFormatProperties(gpu.physical(), format, properties);
-            if ((properties.optimalTilingFeatures() & required) == required) { return format; }
-        }
-        throw new IllegalStateException("Missing cross-section image format for features " + required);
     }
 
     private void target(MemoryStack stack, int color, int mask) {

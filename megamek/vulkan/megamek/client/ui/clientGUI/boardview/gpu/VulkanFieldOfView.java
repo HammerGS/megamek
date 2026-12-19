@@ -30,8 +30,15 @@ final class VulkanFieldOfView implements AutoCloseable {
         this.target = target;
     }
 
-    /** Pack the client's column-major snapshot only when the actual hex classifications or tints change. */
     boolean prepare(BoardFieldOfView field, GpuBoardTuning tuning, GpuHud hud) throws IOException {
+        if (!mask(field)) { return false; }
+        configure(tuning.fovStyle(), tuning.fovDarkness(), tuning.sensorStyle(), tuning.sensorDarkness(),
+              GpuFieldOfView.emphasis(hud));
+        return true;
+    }
+
+    /** Pack the client's column-major snapshot only when the actual hex classifications or tints change. */
+    boolean mask(BoardFieldOfView field) throws IOException {
         if (previous != field) {
             if (!GpuFieldOfView.sameMask(previous, field)) {
                 if (!field.active()) {
@@ -56,15 +63,29 @@ final class VulkanFieldOfView implements AutoCloseable {
         parameters[20] = field.highlightAlpha() / 255f;
         parameters[21] = field.spotting() ? 1 : 0;
         parameters[23] = GpuFieldOfView.DIMMED_DESATURATION;
-        GpuFieldOfView.effect(parameters, 24, field, tuning.fovStyle(), tuning.fovDarkness(), GpuFieldOfView.emphasis(hud));
-        GpuFieldOfView.effect(parameters, 28, field, tuning.sensorStyle(), tuning.sensorDarkness(), 0);
         return true;
     }
 
-    void draw(VkCommandBuffer cmd, VulkanTarget scene, BoardCamera board, VulkanCamera camera) {
+    void configure(GpuFieldOfView.Style normal, float darkness, GpuFieldOfView.Style sensor,
+          float sensorDarkness, float emphasis) {
+        GpuFieldOfView.effect(parameters, 24, previous, normal, darkness, emphasis);
+        GpuFieldOfView.effect(parameters, 28, previous, sensor, sensorDarkness, 0);
+    }
+
+    long revision() { return revision; }
+
+    int[] heat(float[] field) {
+        System.arraycopy(parameters, 0, field, 0, parameters.length);
+        return mask;
+    }
+
+    void project(BoardCamera board, VulkanCamera camera) {
         // Invert the projection that wrote D32, including its native reversed near/far mapping in free flight.
         System.arraycopy(inverse.set(camera.camera).inv().val, 0, parameters, 0, 16);
         parameters[22] = GpuFieldOfView.edge(board.camera);
+    }
+
+    void draw(VkCommandBuffer cmd, VulkanTarget scene) {
         composite.draw(cmd, scene, parameters, mask, revision);
     }
 

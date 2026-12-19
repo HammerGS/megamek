@@ -117,6 +117,9 @@ final class VulkanEditorStroke {
 
     boolean drawingRoute() { return route; }
 
+    float hexPlane() { return selection == null ? Float.NaN : selection.hexPlane(); }
+    boolean draggingObject() { return selection != null && selection.draggingObject(); }
+
     void finish(boolean interrupted) {
         if (rotation != null) { source.endEditorStroke(); return; }
         if (selection != null) { selection.finish(interrupted); return; }

@@ -11,7 +11,6 @@ import java.util.Set;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Environment;
@@ -62,7 +61,6 @@ public final class GpuMeepleTable implements Disposable {
         GpuUnitModel model;
         @Nullable GpuTextures<BoardScene.Pixels> textures;
         final Vector3 scale = new Vector3();
-        float lift;
     }
 
     /** A piece as drawn: its hex and, once built, its token. */
@@ -103,7 +101,7 @@ public final class GpuMeepleTable implements Disposable {
     private final Rectangle framing = new Rectangle();
     private boolean hasFrame;
     private long framedAt;
-    private PerspectiveCamera camera;
+    private Camera camera;
     private int cameraWidth;
     private int cameraHeight;
 
@@ -199,7 +197,7 @@ public final class GpuMeepleTable implements Disposable {
         }
         for (Placed piece : placed.values()) {
             if (piece.piece.token() != null && (piece.token == null
-                  || GpuUnitShader.Shown.materialized(piece.tokenShown.materializeStart) < 1)) {
+                  || UnitPlayback.materialized(piece.tokenShown.materializeStart) < 1)) {
                 return true;
             }
         }
@@ -236,7 +234,7 @@ public final class GpuMeepleTable implements Disposable {
         try {
             Gdx.gl.glDepthMask(true);
             ScreenUtils.clear(0, 0, 0, 0, true);
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             try {
                 // What fades hides nothing behind it, so it draws after everything whole
                 for (int pass = 0; pass < 2; pass++) {
@@ -287,8 +285,7 @@ public final class GpuMeepleTable implements Disposable {
         if (camera == null) {
             return null;
         }
-        // The camera reads its y from the window's top, whatever the picture's size
-        Ray ray = camera.getPickRay(x, Gdx.graphics.getHeight() - y, 0, 0, cameraWidth, cameraHeight);
+        Ray ray = camera.pickRay(x, y, cameraWidth, cameraHeight);
         float top = GpuMeeplePreview.BASE_LEVELS * BoardGeometry.level();
         Vector3 hit = new Vector3();
         if (!Intersector.intersectRayPlane(ray, new Plane(Vector3.Z, -top), hit)) {
@@ -326,11 +323,7 @@ public final class GpuMeepleTable implements Disposable {
                 visual.textures = new GpuTextures<>(false, true);
                 visual.textures.update(Map.of(token.pixels, token.pixels));
                 visual.model = GpuUnitModel.meeple(token.pixels, visual.textures.region(token.pixels));
-                var probe = new ModelInstance(visual.model.instance.model);
                 visual.scale.set(MeepleAnimator.restScale(token.state, token.height));
-                probe.transform.setToScaling(visual.scale);
-                MeepleAnimator.stand(probe, 0);
-                visual.lift = probe.transform.getTranslation(new Vector3()).z;
             }
             var instance = new ModelInstance(visual.model.instance.model);
             MeepleVisual.appearance(instance, visual.model, token.state.appearance(), -1, index, camouflage, null);
@@ -400,15 +393,15 @@ public final class GpuMeepleTable implements Disposable {
         Visual visual = visuals.get(piece.piece.token());
         Vector3 center = center(piece.piece.hex());
         // Facing south, toward the viewer, as the board turns a unit to face the bottom of the map
-        piece.token.transform.setToTranslation(center.x, center.y, center.z + visual.lift)
+        piece.token.transform.setToTranslation(center)
               .rotate(Vector3.Z, -GpuMeeplePreview.FACING_VIEWER).scale(visual.scale.x, visual.scale.y, visual.scale.z);
     }
 
     /** A camera from the south that fits the framed rectangle, pieces standing on it included, in the picture. */
-    private PerspectiveCamera camera(int width, int height) {
+    private Camera camera(int width, int height) {
         cameraWidth = width;
         cameraHeight = height;
-        var result = new PerspectiveCamera(FIELD_OF_VIEW, width, height);
+        var result = Camera.perspective(FIELD_OF_VIEW, width, height);
         result.up.set(Vector3.Z);
         Rectangle rect = hasFrame ? framed : new Rectangle(-1, -1, 2, 2);
         float tall = GpuMeeplePreview.BASE_LEVELS * BoardGeometry.level() + BoardGeometry.width() * .55f;
@@ -460,7 +453,7 @@ public final class GpuMeepleTable implements Disposable {
         return result;
     }
 
-    private static void aim(PerspectiveCamera camera, Vector3 target, float distance) {
+    private static void aim(Camera camera, Vector3 target, float distance) {
         camera.up.set(Vector3.Z);
         camera.position.set(target).mulAdd(VIEW, distance);
         camera.lookAt(target);
@@ -469,7 +462,7 @@ public final class GpuMeepleTable implements Disposable {
         camera.update();
     }
 
-    private static boolean fits(PerspectiveCamera camera, Vector3[] corners, int width, int height) {
+    private static boolean fits(Camera camera, Vector3[] corners, int width, int height) {
         for (Vector3 corner : corners) {
             Vector3 shown = camera.project(new Vector3(corner), 0, 0, width, height);
             if (shown.x < 0 || shown.x > width || shown.y < 0 || shown.y > height) {

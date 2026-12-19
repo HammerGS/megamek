@@ -24,7 +24,6 @@ import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Input;
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.CommonMenuBar;
@@ -33,6 +32,7 @@ import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.dialogs.BotCommands.BotCommandsPanel;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.MegaMekController;
+import megamek.client.ui.widgets.Keys;
 import megamek.common.Player;
 import megamek.common.enums.GamePhase;
 import org.junit.jupiter.api.AfterEach;
@@ -239,17 +239,17 @@ class GpuKeyboardTest {
     @Test
     void everyDefaultBindingHasADesktopKeyMappingIncludingKeypadNavigation() {
         Set<Integer> mapped = new HashSet<>();
-        for (int key = 0; key <= Input.Keys.MAX_KEYCODE; key++) {
-            mapped.add(GpuBattleView.awtKey(key, true));
-            mapped.add(GpuBattleView.awtKey(key, false));
+        for (int key = 0; key <= Keys.MAX_KEYCODE; key++) {
+            mapped.add(GpuBoardKeys.awtKey(key, true));
+            mapped.add(GpuBoardKeys.awtKey(key, false));
         }
         for (KeyCommandBind bind : KeyCommandBind.values()) {
             assertTrue(mapped.contains(bind.keyDefault), "No desktop key can invoke " + bind.cmd);
         }
-        assertEquals(KeyEvent.VK_KP_UP, GpuBattleView.awtKey(Input.Keys.NUMPAD_8, false));
-        assertEquals(KeyEvent.VK_NUMPAD8, GpuBattleView.awtKey(Input.Keys.NUMPAD_8, true));
-        assertEquals(KeyEvent.VK_QUOTE, GpuBattleView.awtKey(Input.Keys.APOSTROPHE, true));
-        assertEquals(KeyEvent.VK_F24, GpuBattleView.awtKey(Input.Keys.F24, true));
+        assertEquals(KeyEvent.VK_KP_UP, GpuBoardKeys.awtKey(Keys.NUMPAD_8, false));
+        assertEquals(KeyEvent.VK_NUMPAD8, GpuBoardKeys.awtKey(Keys.NUMPAD_8, true));
+        assertEquals(KeyEvent.VK_QUOTE, GpuBoardKeys.awtKey(Keys.APOSTROPHE, true));
+        assertEquals(KeyEvent.VK_F24, GpuBoardKeys.awtKey(Keys.F24, true));
     }
 
     private void press(KeyCommandBind bind) throws Exception {

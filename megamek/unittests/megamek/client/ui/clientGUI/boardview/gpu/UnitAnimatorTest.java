@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.Node;
@@ -57,26 +57,27 @@ class UnitAnimatorTest {
                     double duration = motion.remainingSeconds();
                     motion.advance(duration * .25, 1);
                     var instance = new ModelInstance(raw);
+                    var joints = GpuUnitInstance.pose(instance);
                     var animator = new UnitAnimator();
-                    var camera = new OrthographicCamera();
-                    animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
-                    model.place(instance, camera, motion.position(), motion.facing(), unit);
+                    var camera = Camera.orthographic();
+                    animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
+                    model.place(joints, camera.up, motion.position(), motion.facing(), unit);
                     var exhaust = new Vector3();
-                    UnitModelAttachment.emitter(instance, emitter, new Vector3(), exhaust);
+                    emitter.world(joints, new Vector3(), exhaust);
                     var travel = BoardGeometry.center(end.coords(), 0).sub(BoardGeometry.center(start.coords(), 0)).nor();
                     assertTrue(exhaust.dot(travel) < -.1f, "Thrust points along travel even during a sideways or backward jump");
                     assertEquals(motion.sample().jets().tilt(), Math.toDegrees(Math.acos(-exhaust.z)), .001,
                           "Display height scaling must preserve the intended world-space angle");
                     var rotation = instance.getNode("root").rotation.cpy();
-                    animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
+                    animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
                     assertTrue(rotation.equals(instance.getNode("root").rotation), "Paused frames cannot accumulate lean");
                     motion.advance(duration * .6, 1);
-                    animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
-                    model.place(instance, camera, motion.position(), motion.facing(), unit);
-                    UnitModelAttachment.emitter(instance, emitter, new Vector3(), exhaust);
+                    animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
+                    model.place(joints, camera.up, motion.position(), motion.facing(), unit);
+                    emitter.world(joints, new Vector3(), exhaust);
                     assertTrue(exhaust.epsilonEquals(new Vector3(0, 0, -1), .001f), "The pack is upright for landing");
                     motion.finish();
-                    animator.apply(model, instance, unit, motion.sample(), 0, 0, true, 0);
+                    animator.apply(model, joints, unit, motion.sample(), 0, 0, true, 0);
                     assertTrue(instance.getNode("root").rotation.isIdentity(.001f), "Skip removes the flight pose");
                 }
             } finally {
@@ -111,23 +112,24 @@ class UnitAnimatorTest {
                   List.of(new UnitRig("mek", "biped-v1", null, Map.of("root", "root"), List.of(), List.of())));
             try {
                 var placed = new ModelInstance(raw);
+                var joints = GpuUnitInstance.pose(placed);
                 var animator = new UnitAnimator();
                 var waiting = playback.present(UnitPlaybackFixture.scene(fallen, target)).units().getFirst();
-                animator.apply(model, placed, waiting, UnitMotion.Sample.STILL, 0, 0, false, 0);
+                animator.apply(model, joints, waiting, UnitMotion.Sample.STILL, 0, 0, false, 0);
                 assertEquals(0, placed.getNode("root").rotation.getAngleAround(Vector3.X), .001,
                       "A paused/queued fall must keep the captured starting pose instead of showing its future result");
                 playback.togglePaused();
                 playback.advance(0, speed);
                 var motion = playback.motions.get(1);
-                animator.apply(model, placed, fallen, motion.sample(), 0, 0, false, 0);
+                animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
                 assertEquals(0, placed.getNode("root").rotation.getAngleAround(Vector3.X), .001);
                 playback.advance((motion.remainingSeconds() - UnitMotion.POSTURE_SECONDS / 2) / speed.rate, speed);
-                animator.apply(model, placed, fallen, motion.sample(), 0, 0, false, 0);
+                animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
                 var halfway = new Vector3(Vector3.Z).mul(placed.getNode("root").rotation);
                 assertTrue(halfway.y > 0 && halfway.z > .8f, "The forward fall accelerates from its standing pose");
                 assertEquals(0, playback.holdSeconds());
                 playback.advance(motion.remainingSeconds() / speed.rate, speed);
-                animator.apply(model, placed, fallen, motion.sample(), 0, 0, false, 0);
+                animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
                 assertTrue(new Vector3(Vector3.Z).mul(placed.getNode("root").rotation).epsilonEquals(Vector3.Y, .001f),
                       "The full forward fall must finish before the completion hold");
                 assertEquals(1, playback.holdSeconds(), 1e-6);
@@ -187,8 +189,9 @@ class UnitAnimatorTest {
                       UnitModelState.capture(new BipedMek()));
                 var unit = new BoardScene.Unit(1, -1, "Mek", source.location(), null, false, null, 2, false, appearance, 0);
                 var placed = new ModelInstance(raw);
+                var joints = GpuUnitInstance.pose(placed);
                 var animator = new UnitAnimator();
-                animator.apply(model, placed, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
+                animator.apply(model, joints, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
                 var attack = new UnitAttack(UnitPlaybackFixture.attack(unit, UnitPlaybackFixture.unit(2, 2), ResolvedAttack.Kind.SHOT, true));
                 attack.seconds = UnitAttack.ANTICIPATION_SECONDS + UnitAttack.RECOIL_KICK_SECONDS;
                 var original = placed.getNode("gun").globalTransform.getTranslation(new Vector3());
@@ -198,7 +201,7 @@ class UnitAnimatorTest {
                 assertTrue(displacement.len() > .8f);
                 assertEquals(-1, displacement.nor().dot(forward), .0001, "Wrong recoil axis at mount angle " + angle);
                 attack.seconds = attack.duration;
-                animator.apply(model, placed, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
+                animator.apply(model, joints, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
                 animator.attack(model, unit, attack);
                 assertTrue(placed.getNode("gun").globalTransform.getTranslation(new Vector3()).epsilonEquals(original, .0001f));
             } finally {
@@ -272,5 +275,48 @@ class UnitAnimatorTest {
         assertEquals(0, attack.recoil(energy));
         var extreme = new ResolvedAttack.Shot("", Set.of(), false, false, 1, 0, false, null, null, null, true, 10000);
         assertTrue(UnitAttack.cannonScale(extreme) < 3, "Large values cannot yank the gun out of its mounting");
+    }
+
+    @Test
+    void hoverWaveStaysWithinItsAmplitudeAndRepeatsItsPeriod() {
+        float amplitude = UnitAnimator.HOVER_LEVELS * BoardGeometry.LEVEL;
+        float reached = 0;
+        for (int sample = 0; sample < 2000; sample++) {
+            float offset = UnitAnimator.hoverOffset(sample / 60f, 7, -1);
+            assertTrue(Math.abs(offset) <= amplitude + 0.001f, "A hover offset stays within its amplitude");
+            reached = Math.max(reached, Math.abs(offset));
+        }
+        assertTrue(reached > amplitude * 0.98f, "The wave must reach its amplitude");
+        assertEquals(UnitAnimator.hoverOffset(1.25f, 7, -1),
+              UnitAnimator.hoverOffset(1.25f + UnitAnimator.HOVER_PERIOD_SECONDS, 7, -1), 0.001f,
+              "One period must return to the same height");
+    }
+
+    @Test
+    void hoverWaveStartsAtDifferentPhasesPerUnitAndPart() {
+        assertNotEquals(UnitAnimator.hoverOffset(0, 1, -1), UnitAnimator.hoverOffset(0, 2, -1), 0.01f,
+              "Neighboring units must not rise and fall together");
+        assertNotEquals(UnitAnimator.hoverOffset(0.7f, 4, -1), UnitAnimator.hoverOffset(0.7f, 4, 1), 0.01f,
+              "Multiple parts of one unit must not rise and fall together");
+    }
+
+    @Test
+    void floatingUnitsAreTiedToTheirHexCenter() {
+        BoardScene.Unit floating = unit(true);
+        Vector3 center = new Vector3(10, 20, 5 * BoardGeometry.LEVEL);
+        assertEquals(3 * BoardGeometry.LEVEL, UnitAnimator.tetherGround(floating, 3, center, false), 0.001f,
+              "The stem ends at the center of the hex under the token");
+        assertTrue(Float.isNaN(UnitAnimator.tetherGround(floating, 3, center, true)),
+              "A moving visual is between hexes and gets no stem");
+        assertTrue(Float.isNaN(UnitAnimator.tetherGround(unit(false), 3, center, false)),
+              "A grounded visual covers its hex and gets no stem");
+        assertTrue(Float.isNaN(UnitAnimator.tetherGround(floating, 3,
+              new Vector3(10, 20, 3 * BoardGeometry.LEVEL), false)),
+              "A token at its tile surface has nothing to point at");
+    }
+
+    private static BoardScene.Unit unit(boolean airborne) {
+        return new BoardScene.Unit(1, -1, "test", new BoardScene.Waypoint(new Coords(0, 0), 0, 0), null, false, null, 1,
+              airborne);
     }
 }

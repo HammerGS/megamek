@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -267,9 +266,6 @@ class BoardScatterTest {
         var place = BoardRelief.class.getDeclaredMethod("place", List.class, BoardShape.class, Vector3.class,
               float.class, float.class, float.class, float.class, BoardRelief.Kind.class, int.class);
         place.setAccessible(true);
-        var encode = GpuTerrain.class.getDeclaredMethod("sculptVertex", Vector3.class, BoardRelief.Shade.class,
-              float.class, BoardSurface.class);
-        encode.setAccessible(true);
         for (var family : List.of(BoardScene.Surface.GRASS, BoardScene.Surface.DESERT)) {
             var tile = BoardScenes.newTile(new Coords(0, 0), 0, -1, false, 0, family, List.of(), List.of());
             var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
@@ -297,8 +293,7 @@ class BoardScatterTest {
                         assertEquals(polygon.color().r, shade.rim(), 0, "Keep authored red");
                         assertEquals(polygon.color().g, shade.foot(), 0, "Keep authored green");
                         assertEquals(polygon.color().b, shade.tint(), 0, "Keep authored blue");
-                        var vertex = (com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo)
-                              encode.invoke(null, point, shade, Float.NaN, surface);
+                        var vertex = TerrainSculpt.sculptVertex(point, shade, Float.NaN, surface);
                         int packed = Float.floatToRawIntBits(vertex.color.toFloatBits());
                         float kind = (packed >>> 16 & 255) / 255f;
                         assertTrue(kind >= .125f && kind < .375f, "Both tissues retain the existing plant material range");

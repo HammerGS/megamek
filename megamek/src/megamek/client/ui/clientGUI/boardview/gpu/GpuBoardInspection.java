@@ -1,19 +1,17 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.board.Board;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -27,10 +25,10 @@ import megamek.logging.MMLogger;
  * <p>Built and used on the GL thread. {@link #inspect} makes the board on a worker, readies it on the EDT as the lobby
  * does, and shows it back on the GL thread.</p>
  */
-public final class GpuBoardInspection implements Disposable {
+public final class GpuBoardInspection {
     private static final MMLogger LOGGER = MMLogger.create(GpuBoardInspection.class);
     private final LobbyBoardPreview preview;
-    private final Application app;
+    private final Executor window;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "Board inspection");
         thread.setDaemon(true);
@@ -44,11 +42,11 @@ public final class GpuBoardInspection implements Disposable {
      * {@code back} and runs {@code close}. Adds the board's hex-label fonts to the skin when it has none.
      */
     public GpuBoardInspection(UiTheme theme, UiKit kit, String back, Runnable close) {
-        if (!theme.skin.has("default-font", BitmapFont.class)) {
+        if (!theme.skin.has("default-font", UiFont.class)) {
             GpuBoardSkin.worldFonts(theme);
         }
         preview = new LobbyBoardPreview(kit, back, close);
-        app = Gdx.app;
+        window = GpuHost.host().tasks();
     }
 
     /** The inspection's panel, for the screen to lay out; it must be on a stage before a board shows. */
@@ -87,7 +85,7 @@ public final class GpuBoardInspection implements Disposable {
                     }
                 }
                 BoardSource ready = source;
-                app.postRunnable(() -> {
+                window.execute(() -> {
                     if (asked == ticket && !disposed) {
                         preview.show(ready);
                     } else if (ready != null) {
@@ -104,8 +102,7 @@ public final class GpuBoardInspection implements Disposable {
         preview.dispose();
     }
 
-    @Override
-    public void dispose() {
+        public void dispose() {
         disposed = true;
         close();
         worker.shutdownNow();

@@ -16,12 +16,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiDialog;
@@ -29,6 +23,12 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiPictureCard;
 import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 
 /**
  * Tuning → Terrain → Material palette: every board material ({@link GpuMaterialMaps#boardTextures}) side by side as a
@@ -98,7 +98,7 @@ final class GpuMaterialPalette {
         final Material material;
         final Table cell = new Table();
         final UiPictureCard card;
-        final TextTooltip tip;
+        final UiTip tip;
         final Swatch[] swatches = new Swatch[GpuMaterialSwatches.Shape.values().length];
 
         Tile(Material material) {
@@ -106,7 +106,7 @@ final class GpuMaterialPalette {
             card = new UiPictureCard(kit, Messages.getString("GpuBoard.palette.pending"), 1);
             card.setName("palette-" + material.name());
             tip = kit.tip(card, true);
-            tip.getActor().setText(material.detail());
+            tip.setText(material.detail());
             Label title = kit.typeLabel(material.title(), "small", "text.secondary");
             title.setEllipsis(true);
             title.setAlignment(Align.center);
@@ -128,13 +128,13 @@ final class GpuMaterialPalette {
             Swatch swatch = swatches[on.ordinal()];
             if (swatch == null) {
                 card.picture(null, 1, Messages.getString("GpuBoard.palette.pending"));
-                tip.getActor().setText(material.detail());
+                tip.setText(material.detail());
             } else if (swatch.texture() == null) {
                 card.picture(null, 1, Messages.getString("GpuBoard.palette.failed"));
-                tip.getActor().setText(swatch.failure());
+                tip.setText(swatch.failure());
             } else {
                 card.picture(new TextureRegionDrawable(swatch.texture()), 1, null);
-                tip.getActor().setText(material.detail());
+                tip.setText(material.detail());
             }
         }
 
@@ -195,7 +195,7 @@ final class GpuMaterialPalette {
         }
         order = kit.tokenSelect(true, orderNames);
         order.setName("palette-order");
-        kit.tip(order, true).getActor().setText(Messages.getString("GpuBoard.palette.order.tooltip"));
+        kit.tip(order, true).setText(Messages.getString("GpuBoard.palette.order.tooltip"));
         UiKit.onChange(order, this::arrange);
         Table bar = new Table();
         bar.add(kit.formField(Messages.getString("GpuBoard.palette.shape"), shape)).left();
@@ -213,7 +213,7 @@ final class GpuMaterialPalette {
             render();
         });
         reload.setName("palette-reload");
-        kit.tip(reload, true).getActor().setText(Messages.getString("GpuBoard.palette.reload.tooltip"));
+        kit.tip(reload, true).setText(Messages.getString("GpuBoard.palette.reload.tooltip"));
         status = kit.typeLabel("", "small", "text.muted");
         status.setName("palette-status");
         dialog.leading().add(status).left();

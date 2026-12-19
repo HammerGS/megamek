@@ -32,7 +32,7 @@ class GpuVertexUnitsTest {
     @Test
     void declaredLayoutsAndWhatTheirMakersAddHaveDistinctUnits() throws Exception {
         Map<String, VertexAttributes> layouts = declared();
-        assertTrue(layouts.containsKey("GpuRoads.VERTICES") && layouts.containsKey("GpuSurfaceBlend.VERTICES"),
+        assertTrue(layouts.containsKey("GpuRoadMaterial.VERTICES") && layouts.containsKey("GpuSurfaceBlend.VERTICES"),
               "The scan finds the renderer's static layouts: " + layouts.keySet());
         List<Method> makers = makers();
         assertTrue(makers.stream().anyMatch(maker -> maker.getName().equals("attributes")

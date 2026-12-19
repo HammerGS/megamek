@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.clientGUI.boardview.TacticalMark;
 import megamek.client.ui.clientGUI.boardview.UnitAnnotations;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.tooltip.UnitToolTip;
@@ -104,10 +105,17 @@ final class GpuBattleStatus {
 
     /**
      * A link the board draws between two listed units: an own or allied unit spotting for indirect fire
-     * ({@code Entity.isSpotting}, {@code getSpotTargetId}), or a TAG hit of this turn as the game reports it.
+     * ({@code Entity.isSpotting}, {@code getSpotTargetId}), a TAG hit of this turn as the game reports it, a C3 unit's
+     * link to its master, or one pair of a network whose members all link to one another (C3i, naval C3, Nova CEWS),
+     * listed once with the lower id first.
      */
     record Link(int fromId, int toId, Kind kind) {
-        enum Kind { SPOT, TAG }
+        enum Kind { SPOT, TAG, C3, C3_NETWORK }
+
+        /** Whether this is a C3 link, which the scene draws (GpuNetworkLinks) rather than the HUD. */
+        boolean network() {
+            return kind == Kind.C3 || kind == Kind.C3_NETWORK;
+        }
     }
 
     /**
@@ -321,11 +329,12 @@ final class GpuBattleStatus {
     /**
      * Lists the local player's units ({@code Game.getPlayerEntities}) and every other
      * {@code visible} unit; units that are not {@code identified} stay anonymous. {@code activeTurn} is the turn the
-     * client lets the local player act in now, or null. An unchanged capture returns the previous snapshot, so the
-     * render thread can compare by identity.
+     * client lets the local player act in now, or null. {@code c3} are the client state's C3 links
+     * ({@code BoardClientState.getC3Links}). An unchanged capture returns the previous snapshot, so the render thread
+     * can compare by identity.
      */
     Snapshot capture(Game game, Player local, GameTurn activeTurn, int actorId, Predicate<Entity> visible,
-          Predicate<Entity> identified, Function<Entity, BoardScene.Pixels> icon) {
+          Predicate<Entity> identified, Function<Entity, BoardScene.Pixels> icon, List<TacticalMark.C3Link> c3) {
         GpuBoardSource.requireSwingThread();
         int localId = local == null ? Player.PLAYER_NONE : local.getId();
         List<GameTurn> turns = game.getTurnsList();
@@ -397,7 +406,7 @@ final class GpuBattleStatus {
         // The arcs follow the pointer and the focus, which the source knows only later: they stay until arcs() runs.
         Snapshot next = new Snapshot(GpuReportLog.displayRound(game.getRoundCount(), game.getReports(0)),
               game.getPhase(), activeTurn != null, localId, actorId, slots, turnIndex, units, initiative(game, local),
-              doubleBlind, links(game, units), snapshot.arc(),
+              doubleBlind, links(game, units, c3), snapshot.arc(),
               doubleBlind ? List.of() : incoming(game, localId, local), deploying && emplacementsOnly(game));
         if (!next.equals(snapshot)) {
             snapshot = next;
@@ -460,10 +469,11 @@ final class GpuBattleStatus {
     }
 
     /**
-     * The links between listed units: each own or allied unit that spots for indirect fire, to its spot target, and
-     * each TAG hit of this turn the game reports, between two listed units. Sensor contacts link to nothing.
+     * The links between listed units: each own or allied unit that spots for indirect fire, to its spot target, each
+     * TAG hit of this turn the game reports, and the {@code c3} links the client state keeps, which already leave out
+     * those that ECM cuts or switched-off gear breaks. Sensor contacts link to nothing.
      */
-    private static List<Link> links(Game game, List<UnitStatus> units) {
+    private static List<Link> links(Game game, List<UnitStatus> units, List<TacticalMark.C3Link> c3) {
         Map<Integer, UnitStatus> listed = new HashMap<>();
         units.stream().filter(unit -> !unit.sensorContact()).forEach(unit -> listed.put(unit.id(), unit));
         List<Link> links = new ArrayList<>();
@@ -480,8 +490,17 @@ final class GpuBattleStatus {
                 links.add(new Link(tag.attackerId, target.getId(), Link.Kind.TAG));
             }
         }
-        links.sort(Comparator.comparingInt(Link::fromId).thenComparingInt(Link::toId));
-        return links;
+        for (TacticalMark.C3Link link : c3) {
+            int from = link.entity().getId(), to = link.master().getId();
+            if (!listed.containsKey(from) || !listed.containsKey(to)) {
+                continue;
+            }
+            // Each member of a network lists its link to every other: keep each pair once.
+            links.add(link.meshed() ? new Link(Math.min(from, to), Math.max(from, to), Link.Kind.C3_NETWORK)
+                  : new Link(from, to, Link.Kind.C3));
+        }
+        return links.stream().distinct()
+              .sorted(Comparator.comparingInt(Link::fromId).thenComparingInt(Link::toId)).toList();
     }
 
     /**

@@ -9,7 +9,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
+import megamek.common.NuclearDetonation;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -32,7 +34,8 @@ record VulkanTreeShadowCheck(VulkanBoardSession view, VulkanBuffer readback) {
         camera.camera.zoom = 1.65f * BoardGeometry.width() / WIDTH;
         camera.center(BoardGeometry.center(ROOT, 0).lerp(BoardGeometry.center(RECEIVER, 0), .6f));
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera,
-              ignored -> new VulkanScene.Load(scene, camera, wind(0, 0)).build(), true, offsets, null, view -> {
+              ignored -> new VulkanScene.Load(scene, camera, wind(0, 0)).build(), true, offsets, UnitDisplayMode.DEFAULT,
+              view -> {
                   try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                       new VulkanTreeShadowCheck(view, buffer).check(camera);
@@ -80,6 +83,7 @@ record VulkanTreeShadowCheck(VulkanBoardSession view, VulkanBuffer readback) {
         reference.put(0, frame(1), 0, 3 * BYTES);
         board.atmosphere(wind(0, 180));
         if (!reference.equals(frame(6))) { throw new AssertionError("Calm tree or shadow moved"); }
+        front(camera, reference);
 
         var calm = ByteBuffer.allocate(3 * BYTES).put(0, reference, 0, 3 * BYTES);
         board.atmosphere(wind(1, 0));
@@ -114,6 +118,44 @@ record VulkanTreeShadowCheck(VulkanBoardSession view, VulkanBuffer readback) {
         System.out.printf("Verified %d gust and %d reversed tree shadow pixels, fixed ground, calm, pause, replay and EID%n",
               gust, reversed);
         shrub(camera);
+    }
+
+    /** The same plant and its shadow must respond even in calm air, then return exactly to the rest pose. */
+    private void front(BoardCamera camera, ByteBuffer calm) {
+        var board = view.board();
+        var combat = board.combat();
+        float near = camera.camera.zoom;
+        float far = BoardGeometry.width() / 24;
+        camera.camera.zoom = far;
+        camera.update();
+        var distant = ByteBuffer.allocate(BYTES).put(0, frame(0), 2 * BYTES, BYTES);
+        if (!board.drawsImpostors()) { throw new AssertionError("Missing distant tree"); }
+        camera.camera.zoom = near;
+        camera.update();
+        var event = NuclearDetonation.explosion(new UUID(1, 39), board.scene().boardId(), ROOT.translated(1), 0, 20, 5);
+        combat.showVolumes = false;
+        try {
+            combat.advance(0, true, List.of(new BoardScene.Detonation(event)), false, board.damage());
+            if (!calm.slice(BYTES, 2 * BYTES).equals(frame(0).slice(BYTES, 2 * BYTES))) {
+                throw new AssertionError("Tree moved before the front arrived");
+            }
+            combat.advance(.32f, false, List.of(), false, board.damage());
+            int changed = compare(calm, frame(1));
+            if (changed < 100) { throw new AssertionError("No tree and shadow motion at the front"); }
+            camera.camera.zoom = far;
+            camera.update();
+            if (distant.equals(frame(0).slice(2 * BYTES, BYTES))) {
+                throw new AssertionError("A distant crown stayed still at the front");
+            }
+            camera.camera.zoom = near;
+            camera.update();
+            combat.advance(12, false, List.of(), false, board.damage());
+            if (!calm.equals(frame(0))) { throw new AssertionError("The tree or its shadow stayed bent"); }
+            System.out.printf("Verified tree and impostor motion, %d moving shadow pixels and exact recovery%n", changed);
+        } finally {
+            combat.showVolumes = true;
+            combat.advance(0, true, List.of(), false, board.damage());
+        }
     }
 
     // A quarter turn about the root gives an exact pixel correspondence on the ground. Ignore

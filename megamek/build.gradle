@@ -47,6 +47,9 @@ sourceSets {
 // processResources is also used by run and test, so Version() sees the same identity as the archive.
 def suiteReleaseVersion = rootProject.findProperty('suiteReleaseVersion')
 def suiteProductVersion = rootProject.findProperty('suiteMegaMekVersion') ?: suiteReleaseVersion
+// Machine-specific render data is neither a package input nor a distributable default.
+def boardCaches = ['mmconf/gpu-pipeline-cache', 'mmconf/gpu-program-cache', 'mmconf/gpu-program-cache-fragments',
+                   'mmconf/gpu-texture-cache', 'mmconf/board-editor-thumbnails']
 def suitePins = [megamekCommit: ['suiteMegaMekCommit', rootDir],
                  megameklabCommit: ['suiteMegaMekLabCommit', new File(rootDir, '../megameklab')],
                  mekhqCommit: ['suiteMekHQCommit', new File(rootDir, '../mekhq')],
@@ -91,10 +94,11 @@ def gitOutput = { File directory, String... arguments ->
             def scopes = directory.canonicalFile == new File(rootDir, '../mm-data').canonicalFile
                     ? ['data', 'src']
                     : directory.canonicalFile == rootDir.canonicalFile
-                            ? ['render-engine/src/main', 'megamek/src', 'megamek/resources', 'megamek/data', 'megamek/docs',
+                            ? ['render-engine/src', 'render-vulkan/src', 'megamek/vulkan', 'megamek/vulkanCompiler',
+                               'megamek/src', 'megamek/resources', 'megamek/data', 'megamek/docs', 'megamek/packaging',
                                'megamek/mmconf', 'megamek/scripts', 'megamek/userdata',
                                ':(top,glob)megamek/*.ini', 'megamek/SubmitBug.html',
-                               'megamek/sentry.properties']
+                               'megamek/sentry.properties'] + boardCaches.collect { ":(top,exclude)megamek/$it".toString() }
                             : directory.name == 'megameklab'
                                     ? ['megameklab/src', 'megameklab/resources', 'megameklab/data',
                                        'megameklab/docs', 'megameklab/mmconf', 'megameklab/scripts',
@@ -246,7 +250,6 @@ dependencies {
     def gdxVersion = '1.14.2'
     implementation "com.badlogicgames.gdx:gdx:${gdxVersion}"
     implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:${gdxVersion}"
-    implementation "com.badlogicgames.gdx:gdx-freetype:${gdxVersion}"
     // JAWT gives the native windows of Swing dialogs that the 3D window owns on macOS and Linux. Pure Java (its
     // natives are in LWJGL's core), it must match the LWJGL version libGDX brings.
     implementation 'org.lwjgl:lwjgl-jawt:3.3.3'
@@ -259,7 +262,6 @@ dependencies {
     // CPU-only glTF decoding; terrain workers and unit validation share the same mesh data.
     implementation 'de.javagl:jgltf-model:2.0.4'
     runtimeOnly "com.badlogicgames.gdx:gdx-platform:${gdxVersion}:natives-desktop"
-    runtimeOnly "com.badlogicgames.gdx:gdx-freetype-platform:${gdxVersion}:natives-desktop"
 
     implementation 'com.fasterxml.jackson.core:jackson-core:2.21.7'
     implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.21.2'
@@ -354,7 +356,7 @@ ext {
 }
 
 application {
-    mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanClient'
+    mainClass = 'megamek.MegaMek'
     applicationDefaultJvmArgs = mmJvmOptions
 }
 
@@ -531,6 +533,7 @@ tasks.register('generateDynamicFiles') {
         new File("${projectDir}/docs/mm-revision.txt").text = versionDetails().gitHashFull
         new File("${projectDir}/MegaMek.l4j.ini").text = """# Launch4j runtime config
 # you can add arguments here that will be processed by the JVM at runtime
+# To override the default renderer, add -Dmegamek.renderer=opengl or -Dmegamek.renderer=vulkan
 ${jvmOptions}
 """
     }
@@ -546,6 +549,7 @@ tasks.register("stageLicenseFiles", Sync) {
             'LICENSE',
             'LICENSE.code',
             'LICENSE.assets',
+            'LICENSE.third-party',
             'README.md'
     ]
 
@@ -589,6 +593,7 @@ tasks.register('copyFiles', Copy) {
     exclude "**/*.psd"
 
     // User Config Files
+    exclude boardCaches.collect { "${it}/**".toString() }
     exclude "mmconf/clientsettings.xml"
     exclude "mmconf/gameoptions.xml"
     exclude "mmconf/megameklab.properties"
@@ -670,6 +675,18 @@ tasks.register('createStartScripts', CreateStartScripts) {
     outputDir = startScripts.outputDir
     classpath = jar.outputs.files + files(project.sourceSets.main.runtimeClasspath.files)
             .filter { it.name.endsWith(".jar") }
+}
+
+// cmd.exe expands the install path once per dependency and exceeds 8191 characters in ordinary installs.
+// The root JAR already lists the same libraries in order, relative to the distribution root.
+tasks.withType(CreateStartScripts).configureEach {
+    doLast {
+        // Resolve both the JAR and mmconf in the installation, even when invoked from a different directory.
+        // Gradle restores its own local scope before starting Java, so change directories outside that scope.
+        def install = '@setlocal\r\n@cd /d "%~dp0.." || exit /b 1\r\n'
+        def script = windowsScript.getText('UTF-8')
+        windowsScript.setText(install + script.replaceFirst(/(?m)^set CLASSPATH=.*/, 'set CLASSPATH=MegaMek.jar'), 'UTF-8')
+    }
 }
 
 tasks.register('generateSuiteBuildProperties') {
@@ -888,7 +905,6 @@ tasks.register('gpuBoardLargeMapTest', Test) {
     useJUnitPlatform { includeTags 'on-demand' }
     filter {
         includeTestsMatching 'megamek.client.ui.clientGUI.boardview.gpu.GpuLargeMapTest'
-        includeTestsMatching 'megamek.client.ui.clientGUI.boardview.gpu.GpuLargeMapSmokeTest'
     }
     minHeapSize = '128m'
     maxHeapSize = '512m'
@@ -898,58 +914,6 @@ tasks.register('gpuBoardLargeMapTest', Test) {
     systemProperty 'megamek.gpu.programCacheDir', layout.buildDirectory.dir('gpu-program-cache').get().asFile.absolutePath
     // Tests time and capture their own links: no shader warm-up process beside them (GpuShaderWarmup).
     systemProperty 'megamek.gpu.shaderWarmup', 'false'
-}
-
-// Explicit opt-in: requires an actual desktop OpenGL context, unlike the regular geometry/source tests.
-tasks.register('gpuBoardSmoke', Test) {
-    description = 'Renders the GPU battle view with shipped artwork and saves top/isometric screenshots'
-    group = 'verification'
-    dependsOn testClasses, stageDataFiles
-    testClassesDirs = sourceSets.test.output.classesDirs
-    classpath = sourceSets.test.runtimeClasspath
-    // The benchmarks print timings and assert only that GL reports no error; gpuBoardBenchmark runs them.
-    useJUnitPlatform {
-        includeTags 'on-demand'
-        excludeTags 'gpu-benchmark'
-    }
-    filter {
-        includeTestsMatching 'megamek.client.ui.clientGUI.boardview.gpu.*SmokeTest'
-        includeTestsMatching 'megamek.client.ui.gdx.*SmokeTest'
-    }
-    jvmArgs = mmJvmOptions
-    // Native frame timings must not include bytecode coverage overhead; regular tests supply coverage.
-    jacoco.enabled = false
-    systemProperty 'java.awt.headless', 'false'
-    systemProperty 'megamek.gpu.screenshots', layout.buildDirectory.dir('gpu-board-review').get().asFile.absolutePath
-    systemProperty 'megamek.gpu.programCacheDir', layout.buildDirectory.dir('gpu-program-cache').get().asFile.absolutePath
-    // Tests time and capture their own links: no shader warm-up process beside them (GpuShaderWarmup).
-    systemProperty 'megamek.gpu.shaderWarmup', 'false'
-    systemProperties System.properties.findAll { it.key.toString().startsWith('megamek.gpu.') }
-    outputs.upToDateWhen { false }
-}
-
-// Explicit opt-in: the GPU benchmarks among the smoke classes, which report timings (ground cover, forests, biome
-// zooms, board performance) rather than check what is drawn. Their knobs are the megamek.gpu.* system properties.
-tasks.register('gpuBoardBenchmark', Test) {
-    description = 'Runs the GPU board benchmarks, which print timing reports instead of checking the rendering'
-    group = 'verification'
-    dependsOn testClasses, stageDataFiles
-    testClassesDirs = sourceSets.test.output.classesDirs
-    classpath = sourceSets.test.runtimeClasspath
-    useJUnitPlatform { includeTags 'gpu-benchmark' }
-    filter {
-        includeTestsMatching 'megamek.client.ui.clientGUI.boardview.gpu.*SmokeTest'
-    }
-    jvmArgs = mmJvmOptions
-    jacoco.enabled = false
-    systemProperty 'java.awt.headless', 'false'
-    systemProperty 'megamek.gpu.screenshots', layout.buildDirectory.dir('gpu-board-review').get().asFile.absolutePath
-    systemProperty 'megamek.gpu.programCacheDir', layout.buildDirectory.dir('gpu-program-cache').get().asFile.absolutePath
-    // Tests time and capture their own links: no shader warm-up process beside them (GpuShaderWarmup).
-    systemProperty 'megamek.gpu.shaderWarmup', 'false'
-    systemProperties System.properties.findAll { it.key.toString().startsWith('megamek.gpu.') }
-    testLogging { showStandardStreams = true }
-    outputs.upToDateWhen { false }
 }
 
 // Explicit opt-in: times CPU terrain chunk preparation on a region of a real board and digests its output, so a
@@ -1077,15 +1041,20 @@ tasks.register('convertPaperdolls', JavaExec) {
           "${mmDataDir}/tools/paperdolls/review"
 }
 
-// Needs a desktop OpenGL context. Run it after changing a model the board editor's palette shows.
+// Render offscreen with the same packaged shaders and libraries as the standalone Vulkan viewer.
 tasks.register('bakeEditorThumbnails', JavaExec) {
     mustRunAfter(stageDataFiles)
     description = "Draws the board editor's palette thumbnails into mm-data (data/board-editor/thumbnails)"
     group = 'utility'
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.GpuEditorThumbnail'
+    classpath = files(tasks.named('vulkanPreviewJar'))
+    mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanEditorPreviews'
+    workingDir layout.buildDirectory.dir('vulkan').get().asFile
     jvmArgs = mmJvmOptions
-    systemProperty 'java.awt.headless', 'false'
+    systemProperty 'java.awt.headless', 'true'
+    systemProperty 'org.lwjgl.system.stackSize', 256
+    systemProperty 'megamek.vulkan.device', providers.gradleProperty('vulkanDevice').getOrElse('')
+    systemProperty 'megamek.vulkan.data', file('data').absolutePath
+    systemProperty 'megamek.gpu.textureCacheDir', layout.buildDirectory.dir('vulkan/cache/textures').get().asFile.absolutePath
     args "${mmDataDir}/data/board-editor/thumbnails"
 }
 

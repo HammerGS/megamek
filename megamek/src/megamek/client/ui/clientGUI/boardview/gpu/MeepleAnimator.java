@@ -2,11 +2,10 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
-import java.util.Map;
+import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
@@ -84,9 +83,6 @@ final class MeepleAnimator {
         return new Vector3(horizontal, horizontal, vertical);
     }
 
-    /** Stands the token on {@code floor}, as {@link #place} does. */
-    static void stand(ModelInstance instance, float floor) { support(instance, floor); }
-
     static float bounce(UnitMotion.Sample motion) {
         if (!motion.moving() || (motion.type() != EntityMovementType.MOVE_WALK
               && motion.type() != EntityMovementType.MOVE_RUN && motion.type() != EntityMovementType.MOVE_SPRINT)) { return 0; }
@@ -94,15 +90,15 @@ final class MeepleAnimator {
         return Math.abs(MathUtils.sin(motion.steps() * MathUtils.PI2 * 2)) * envelope;
     }
 
-    static Vector3 place(GpuUnitModel model, ModelInstance instance, BoardScene.Unit unit, UnitMotion.Sample motion,
-          Camera camera, Vector3 ground, float facing) {
-        return place(model, instance, unit, motion, camera, ground, facing, null, false);
+    static Vector3 place(GpuUnitModel model, UnitPose instance, BoardScene.Unit unit, UnitMotion.Sample motion,
+          Vector3 cameraUp, Vector3 ground, float facing) {
+        return place(model, instance, unit, motion, cameraUp, ground, facing, null, false);
     }
 
-    static Vector3 place(GpuUnitModel model, ModelInstance instance, BoardScene.Unit unit, UnitMotion.Sample motion,
-          Camera camera, Vector3 ground, float facing, UnitConversion conversion, boolean topView) {
+    static Vector3 place(GpuUnitModel model, UnitPose instance, BoardScene.Unit unit, UnitMotion.Sample motion,
+          Vector3 cameraUp, Vector3 ground, float facing, UnitConversion conversion, boolean topView) {
         // Whole-token passengers use this root too. Restore it before every pose, including after dismounting.
-        var root = instance.getNode(MeepleVisual.ROOT);
+        var root = instance.joint(MeepleVisual.ROOT);
         root.translation.setZero();
         root.rotation.idt();
         root.scale.set(1, 1, 1);
@@ -159,20 +155,20 @@ final class MeepleAnimator {
         instance.transform.set(position, orientation)
               .rotate(Vector3.X, pitch).rotate(Vector3.Y, bank).scale(horizontal, horizontal, vertical);
         support(instance, position.z + .5f + lift);
-        return model.anchor(instance, camera);
+        return model.anchor(instance, cameraUp);
     }
 
     /**
      * Apply once after all units have their base pose, so contacts see the current target in either camera. A {@code
      * ghost} of a destroyed unit stands.
      */
-    static void attacks(BoardScene.Unit unit, ModelInstance instance, List<UnitAttack> attacks,
-          Map<String, ModelInstance> instances, boolean ghost) {
+    static void attacks(BoardScene.Unit unit, UnitPose instance, List<UnitAttack> attacks,
+          Function<BoardScene.Unit, UnitPose> poses, boolean ghost) {
         float recoil = 0, impact = 0;
         var posture = posture(unit, UnitMotion.Sample.STILL);
         boolean prone = posture.crouch() > 0 || posture.fallen() > 0 || posture.kneel() > 0;
         float death = unit.model() != null && unit.model().state() != null && unit.model().state().pose().dead() ? 1 : 0;
-        var rest = UnitBounds.world(instance);
+        var rest = instance.world();
         var middle = rest.getCenter(new Vector3());
         // Horizontal, away from the attackers of the hits landing now, each by how hard it lands.
         var away = new Vector3();
@@ -180,7 +176,8 @@ final class MeepleAnimator {
             if (attack.event.target() != null && attack.event.target().id() == unit.id()) {
                 impact = Math.max(impact, attack.impact());
                 var attacker = attack.event.attacker();
-                var from = UnitAttack.center(instances.get(attacker.id() + ":" + attacker.part()), attacker.location(), new Vector3());
+                var source = poses.apply(attacker);
+                var from = UnitAttack.center(source, attacker.location(), new Vector3());
                 away.mulAdd(new Vector3(middle.x - from.x, middle.y - from.y, 0).nor(), attack.impact());
                 instance.transform.trn(attack.dodgeOffset(new Vector3()));
             }
@@ -193,13 +190,15 @@ final class MeepleAnimator {
                 continue;
             }
             var target = attack.event.target();
-            var victim = target == null ? null : instances.get(target.id() + ":" + target.part());
-            var center = UnitBounds.world(instance).getCenter(new Vector3());
+            var victim = poses.apply(target);
+            var bounds = instance.world();
+            var center = bounds.getCenter(new Vector3());
             var endpoint = UnitAttack.center(victim, attack.event.destination(), new Vector3());
             if (attack.approach == null) {
                 var direction = endpoint.cpy().sub(center); direction.z = 0;
-                float radius = Math.max(UnitBounds.world(instance).getWidth(), UnitBounds.world(instance).getHeight()) * .5f;
-                float other = victim == null ? 0 : Math.max(UnitBounds.world(victim).getWidth(), UnitBounds.world(victim).getHeight()) * .5f;
+                float radius = Math.max(bounds.getWidth(), bounds.getHeight()) * .5f;
+                var otherBounds = victim == null ? null : victim.world();
+                float other = otherBounds == null ? 0 : Math.max(otherBounds.getWidth(), otherBounds.getHeight()) * .5f;
                 // A death from above comes down on its target; the other attacks stop at its side.
                 attack.approach = direction.cpy().nor().scl(attack.dfa() ? direction.len() : Math.max(0, direction.len() - radius - other))
                       .limit(BoardGeometry.height() * UnitAttack.PHYSICAL_APPROACH_HEXES);
@@ -207,7 +206,7 @@ final class MeepleAnimator {
                 attack.approachTurn = ((heading - unit.location().facing() * 60 + 540) % 360) - 180;
             }
             instance.transform.trn(attack.approach.cpy().scl(attack.approachWeight()));
-            attack.contact(victim, UnitBounds.world(instance).getCenter(new Vector3()), new Vector3());
+            attack.contact(victim, instance.world().getCenter(new Vector3()), new Vector3());
             float travel = attack.travelProgress();
             float hop = Math.abs(MathUtils.sin(travel * MathUtils.PI * 4))
                   * MathUtils.clamp(Math.min(travel, 1 - travel) * 10, 0, 1) * BoardGeometry.level() * .1f;
@@ -238,35 +237,35 @@ final class MeepleAnimator {
         if (!ghost && death > 0 && posture(unit, UnitMotion.Sample.STILL).fallen() == 0) { tilt(instance, -80 * death, 0, 0); }
     }
 
-    private static void turn(ModelInstance instance, float degrees) {
+    private static void turn(UnitPose instance, float degrees) {
         var position = instance.transform.getTranslation(new Vector3());
         instance.transform.trn(position.cpy().scl(-1));
-        instance.transform.mulLeft(new com.badlogic.gdx.math.Matrix4().setToRotation(Vector3.Z, degrees));
+        instance.transform.mulLeft(new Matrix4().setToRotation(Vector3.Z, degrees));
         instance.transform.trn(position);
     }
 
     /** Rotate the solid in world units, avoiding shear from its different horizontal/vertical scales; pitch tips it back. */
-    private static void tilt(ModelInstance instance, float pitch, float swing, float pivotFraction) {
+    private static void tilt(UnitPose instance, float pitch, float swing, float pivotFraction) {
         if (pitch == 0 && swing == 0) { return; }
         var forward = new Vector3(0, 1, 0).rot(instance.transform); forward.z = 0; forward.nor();
         tilt(instance, new Vector3(forward.y, -forward.x, 0), pitch, swing, pivotFraction);
     }
 
-    /** {@link #tilt(ModelInstance, float, float, float)} about a horizontal world axis: pitch tips the top to its right. */
-    private static void tilt(ModelInstance instance, Vector3 axis, float pitch, float swing, float pivotFraction) {
+    /** {@link #tilt(UnitPose, float, float, float)} about a horizontal world axis: pitch tips the top to its right. */
+    private static void tilt(UnitPose instance, Vector3 axis, float pitch, float swing, float pivotFraction) {
         if (pitch == 0 && swing == 0) { return; }
-        var bounds = UnitBounds.world(instance);
+        var bounds = instance.world();
         float floor = bounds.min.z;
         var pivot = bounds.getCenter(new Vector3());
         pivot.z = bounds.min.z + bounds.getDepth() * pivotFraction;
-        var change = new com.badlogic.gdx.math.Matrix4().setToTranslation(pivot)
+        var change = new Matrix4().setToTranslation(pivot)
               .rotate(Vector3.Z, swing).rotate(axis, pitch).translate(-pivot.x, -pivot.y, -pivot.z);
         instance.transform.mulLeft(change);
-        float below = floor - UnitBounds.world(instance).min.z;
+        float below = floor - instance.world().min.z;
         if (below > 0) { instance.transform.trn(0, 0, below); }
     }
 
-    private static void support(ModelInstance instance, float floor) {
-        instance.transform.trn(0, 0, floor - UnitBounds.world(instance).min.z);
+    private static void support(UnitPose instance, float floor) {
+        instance.transform.trn(0, 0, floor - instance.world().min.z);
     }
 }

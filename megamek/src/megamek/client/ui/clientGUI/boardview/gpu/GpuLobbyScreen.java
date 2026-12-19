@@ -16,26 +16,6 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.Input.Keys;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.TooltipManager;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BotSetupForm;
 import megamek.client.lobby.C3NetworkBoard;
@@ -72,6 +52,23 @@ import megamek.client.ui.gdx.UiRangeInput;
 import megamek.client.ui.gdx.UiVirtualList;
 import megamek.client.ui.settings.ClientSettingsForm;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.alphaStrike.cardDrawer.ASCard;
 import megamek.common.icons.Camouflage;
 import megamek.common.icons.Portrait;
@@ -88,7 +85,7 @@ import megamek.logging.MMLogger;
  * Back ({@link LobbyCentre}). It draws only the {@link LobbySnapshot}s its window sends and hands every action back to
  * the window; it never reads the game.
  */
-final class GpuLobbyScreen extends ApplicationAdapter {
+final class GpuLobbyScreen implements GpuHost.Screen {
     private static final MMLogger LOGGER = MMLogger.create(GpuLobbyScreen.class);
     private static final int FRAMES_PER_SECOND = 30;
     /** The centre view that shows the folded battlefield. */
@@ -227,9 +224,9 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         }
         if (blocked) {
             focusLost();
-            TooltipManager.getInstance().hideAll();
+            stage.getTooltips().hide();
         }
-        Gdx.input.setInputProcessor(blocked ? null : stage);
+        stage.host().input(blocked ? null : stage);
     }
 
     /** End held preview gestures before a native dialog or another window takes their releases. */
@@ -255,7 +252,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         build();
         map(window.lastMap(), true);
         setInputBlocked(window.modalOpen());
-        Gdx.graphics.setForegroundFPS(FRAMES_PER_SECOND);
+        stage.host().frameCap(FRAMES_PER_SECOND);
         show(window.snapshot());
         start = System.nanoTime();
         // Sizing the window draws a frame at once on some platforms
@@ -319,10 +316,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             return;
         }
         GpuHost.keepSavedBounds();
-        if (Gdx.graphics instanceof Lwjgl3Graphics graphics && graphics.getWindow() != null) {
-            graphics.getWindow().restoreWindow();
-        }
-        Gdx.graphics.setWindowedMode(probe.width(), probe.height());
+        stage.host().resize(probe.width(), probe.height());
     }
 
     // ---- Layout ----
@@ -369,7 +363,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         requisition = new LobbyRequisitionPanel(kit, requisitionActions(), requisitionSprites::get, motion);
         rail = kit.rail(Messages.getString("Lobby.battlefield"), "map");
         rail.setProgrammaticChangeEvents(false);
-        kit.tip(rail, true).getActor().setText(Messages.getString("Lobby.railTip"));
+        kit.tip(rail, true).setText(Messages.getString("Lobby.railTip"));
         UiKit.onChange(rail, () -> {
             if (rail.isChecked()) {
                 centre.show(BATTLEFIELD, Messages.getString("Lobby.battlefield"), battlefield.body());
@@ -431,7 +425,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
 
     /**
      * Whether a key that bubbled up to the stage is the lobby's: one nothing took, or Escape from a text field that still
-     * has the keys. A field takes every key it is sent, Escape too (scene2d's TextField), so the lobby leaves the field
+     * has the keys. A field takes every key it is sent, Escape too, so the lobby leaves the field
      * or the view itself; a field whose own Escape already let the focus go, as UiNumber's, has used that Escape.
      */
     static boolean reachesLobby(InputEvent event, int keycode) {
@@ -449,8 +443,8 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         if (stage.getKeyboardFocus() instanceof TextField) {
             return false;
         }
-        int key = GpuBattleView.awtKey(keycode);
-        int modifiers = GpuBattleView.modifiers();
+        int key = GpuBoardKeys.awtKey(keycode);
+        int modifiers = GpuBoardKeys.modifiers();
         KeyCommandBind settings = KeyCommandBind.CLIENT_SETTINGS;
         if (key == settings.key && modifiers == settings.modifiers) {
             window.openSettings();
@@ -863,7 +857,6 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             return;
         }
         Texture texture = GpuStartScreen.texture(image, true);
-        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
         String key = LobbyRequisition.spriteKey(unit, camouflage);
         TextureRegionDrawable old = requisitionSprites.put(key, new TextureRegionDrawable(texture));
         if (old != null) {
@@ -931,7 +924,6 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             return;
         }
         mapTexture = GpuStartScreen.texture(image, true);
-        mapTexture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
         float aspect = Math.clamp((float) image.getHeight() / image.getWidth(), .4f, 1f);
         battlefield.map(new TextureRegionDrawable(mapTexture), aspect, false);
     }
@@ -955,7 +947,6 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         images.forEach((key, image) -> {
             // Mipmapped and linear, as the cards draw the sprites smaller than the tiles
             Texture texture = GpuStartScreen.texture(image, true);
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
             Texture old = spriteTextures.put(key, texture);
             if (old != null) {
                 old.dispose();
@@ -982,7 +973,6 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         }
         images.forEach((key, image) -> {
             Texture texture = GpuStartScreen.texture(image, true);
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
             Texture old = camoTextures.put(key, texture);
             if (old != null) {
                 old.dispose();
@@ -1002,7 +992,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
                 if (player.id() == id) {
                     Drawable camo = player.camo().isEmpty() ? null : camoDrawables.get(player.camo());
                     return camo != null ? camo : kit.skin.newDrawable("white",
-                          new com.badlogic.gdx.graphics.Color(player.colour() << 8 | 0xFF));
+                          new Color(player.colour() << 8 | 0xFF));
                 }
             }
         }
@@ -1285,7 +1275,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
     /** Applies a changed GUI scale setting at once, as a resize would. */
     void rescale() {
         if (stage != null) {
-            resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            resize(stage.host().width(), stage.host().height());
         }
     }
 
@@ -1294,12 +1284,11 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         if (width == 0 || height == 0) {
             return;
         }
-        scale = DisplayScale.read(preferences.getGUIScale(), new GpuDisplayScale().contentScale());
+        scale = DisplayScale.read(stage.host(), preferences.getGUIScale());
         boardSkin.uiTheme().wantScale(scale);
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / scale);
-        stage.getViewport().update(width, height, true);
-        bw = Gdx.graphics.getBackBufferWidth();
-        bh = Gdx.graphics.getBackBufferHeight();
+        stage.resize(width, height, 1 / scale);
+        bw = stage.host().pixelWidth();
+        bh = stage.host().pixelHeight();
         applyFold();
     }
 
@@ -1315,7 +1304,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             rail.setChecked(true);
             centre.show(BATTLEFIELD, Messages.getString("Lobby.battlefield"), battlefield.body());
         }
-        stage.act(Math.min(0.1f, Gdx.graphics.getDeltaTime()));
+        stage.act(Math.min(0.1f, stage.host().delta()));
         // While units are being added, the roster marks who receives them, however the picker last changed
         players.recipient(REQUISITION.equals(centre.showing()) ? requisition.recipient() : -1);
         // Once the bots have joined: a second before the shot
@@ -1332,20 +1321,20 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         hud.update(Set.of());
         stage.draw();
         if (nativeShot != null) {
-            if (GpuStartScreen.saveFrame(nativeShot, bw, bh)) {
-                LOGGER.info("Lobby shot saved to {}", nativeShot.getAbsoluteFile());
-            }
+            boolean done = nativeDone;
+            nativeDone = false;
+            GpuHost.capture(nativeShot, bw, bh, () -> {
+                if (done) {
+                    GpuLobbyProbe probe = window.probe();
+                    SwingUtilities.invokeLater(() -> {
+                        window.logProbePlayer();
+                        if (probe != null && probe.quit()) {
+                            SwingUtilities.invokeLater(() -> System.exit(0));
+                        }
+                    });
+                }
+            });
             nativeShot = null;
-            if (nativeDone) {
-                nativeDone = false;
-                GpuLobbyProbe probe = window.probe();
-                SwingUtilities.invokeLater(() -> {
-                    window.logProbePlayer();
-                    if (probe != null && probe.quit()) {
-                        SwingUtilities.invokeLater(() -> System.exit(0));
-                    }
-                });
-            }
         }
         takeShot();
     }
@@ -1471,8 +1460,8 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             int[] end = bravery == null ? null
                   : GpuLobbyProbeInput.hover(stage, bravery, bravery.getWidth() - 2, bravery.getHeight() / 2);
             if (end != null) {
-                stage.touchDown(end[0], end[1], 0, Input.Buttons.LEFT);
-                stage.touchUp(end[0], end[1], 0, Input.Buttons.LEFT);
+                stage.touchDown(end[0], end[1], 0, Buttons.LEFT);
+                stage.touchUp(end[0], end[1], 0, Buttons.LEFT);
             }
         });
         if (probe.options().contains("targets")) {
@@ -1512,12 +1501,12 @@ final class GpuLobbyScreen extends ApplicationAdapter {
     private void queueConditionsClicks() {
         Group root = stage.getRoot();
         nativeClicks.add(() -> probeClick(root.findActor("conditions-light")));
-        nativeClicks.add(() -> stage.keyDown(Input.Keys.DOWN));
-        nativeClicks.add(() -> stage.keyDown(Input.Keys.DOWN));
-        nativeClicks.add(() -> stage.keyDown(Input.Keys.ENTER));
+        nativeClicks.add(() -> stage.keyDown(Keys.DOWN));
+        nativeClicks.add(() -> stage.keyDown(Keys.DOWN));
+        nativeClicks.add(() -> stage.keyDown(Keys.ENTER));
         nativeClicks.add(() -> probeClick(root.findActor("conditions-weather")));
-        nativeClicks.add(() -> stage.keyDown(Input.Keys.DOWN));
-        nativeClicks.add(() -> stage.keyDown(Input.Keys.ENTER));
+        nativeClicks.add(() -> stage.keyDown(Keys.DOWN));
+        nativeClicks.add(() -> stage.keyDown(Keys.ENTER));
         nativeClicks.add(() -> {
             LobbyConditionsView view = nativeDialogs.conditionsView();
             if (view != null) {
@@ -1727,7 +1716,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             if (skillClicksPending == 0) {
                 stage.mouseMoved(0, 0);
                 stage.setKeyboardFocus(null);
-                TooltipManager.getInstance().hideAll();
+                stage.getTooltips().hide();
             }
             LOGGER.info("The lobby probe's skills click: gunnery {} shown {}", requisition.gunneryStepper().value(),
                   requisition.gunneryStepper().getStage() != null);
@@ -1848,7 +1837,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             case 4 -> {
                 if (probe.options().contains("as") && view != null
                       && view.control(RequisitionAdvancedSearch.Field.AS_SIZE)
-                      instanceof com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup sizes) {
+                      instanceof HorizontalGroup sizes) {
                     GpuLobbyProbeInput.click(stage, sizes.getChildren().get(3));
                 } else if (view != null && view.equipmentEditor() != null) {
                     LobbyAdvancedSearchView.EquipmentEditor editor = view.equipmentEditor();
@@ -1906,20 +1895,19 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             return;
         }
         GpuLobbyProbe.reportWindows();
-        if (GpuStartScreen.saveFrame(probe.shot(), bw, bh)) {
-            LOGGER.info("Lobby shot saved to {}", probe.shot().getAbsoluteFile());
-        }
-        if (probe.quit()) {
-            boolean save = probe.options().contains("saveprefs");
-            // After the window report, which waits its turn on the same thread
-            SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
-                if (save) {
-                    PreferenceManager.getInstance().save();
-                    LOGGER.info("The lobby probe saved the client settings");
-                }
-                System.exit(0);
-            }));
-        }
+        GpuHost.capture(probe.shot(), bw, bh, () -> {
+            if (probe.quit()) {
+                boolean save = probe.options().contains("saveprefs");
+                // After the window report, which waits its turn on the same thread
+                SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
+                    if (save) {
+                        PreferenceManager.getInstance().save();
+                        LOGGER.info("The lobby probe saved the client settings");
+                    }
+                    System.exit(0);
+                }));
+            }
+        });
     }
 
     @Override
@@ -1955,10 +1943,8 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             mapTexture.dispose();
             mapTexture = null;
         }
-        for (Object disposable : new Object[] { stage }) {
-            if (disposable instanceof com.badlogic.gdx.utils.Disposable resource) {
-                resource.dispose();
-            }
+        if (stage != null) {
+            stage.dispose();
         }
         if (hud != null) {
             hud.dispose();

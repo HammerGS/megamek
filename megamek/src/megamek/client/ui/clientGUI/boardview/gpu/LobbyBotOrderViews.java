@@ -11,9 +11,6 @@ import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.lobby.BotFacingForm;
 import megamek.client.lobby.LanceRoleForm;
 import megamek.client.ui.Messages;
@@ -24,6 +21,9 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTabs;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.orders.LanceRole;
 import megamek.common.orders.UnitOrders;
 
@@ -95,7 +95,7 @@ final class LobbyBotOrderViews {
                       auto ? Messages.getString("BotCommandPanel.Orders.facing.autoShort") : SIDES[side], null);
                 button.setName("facing-" + which + '-' + (auto ? "auto" : String.valueOf(side)));
                 button.setUserObject(side);
-                kit.tip(button, true).getActor().setText(BotFacingForm.facingName(side));
+                kit.tip(button, true).setText(BotFacingForm.facingName(side));
                 button.setChecked(facing.getAsInt() == side);
                 sides.add(button);
                 UiKit.onChange(button, () -> {

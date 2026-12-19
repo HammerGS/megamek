@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiDefaults.alpha;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuColor.alpha;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -48,6 +48,48 @@ final class GpuBoardMarks {
      * edge, {@code width} radii wide; one that reaches the centre fills the hex.
      */
     record Band(float inset, float width, Color color) { }
+
+    /** Only airborne rounds contribute marks. A salvo on one hex shares a single pulse. */
+    static final class Incoming {
+        private static final Color INCOMING_RED = new Color(1, .12f, .08f, 1);
+        private static final float INCOMING_PULSE_SECONDS = .7f;
+        private List<Coords> hexes = List.of();
+        private float clock;
+
+        void update(List<UnitAttack> attacks) {
+            if (hexes.isEmpty()) { clock = 0; }
+            hexes = targets(attacks);
+        }
+
+        void advance(float seconds) { clock += seconds; }
+        boolean empty() { return hexes.isEmpty(); }
+
+        void draw(BoardScene scene, float opacity, Triangle sink) {
+            if (hexes.isEmpty()) { return; }
+            var mark = bands();
+            for (var at : hexes) { hex(scene, at, mark, opacity, sink); }
+        }
+
+        /** The hexes the artillery rounds among {@code attacks} are coming down on, each once, while they are in the air. */
+        static List<Coords> targets(List<UnitAttack> attacks) {
+            if (attacks.isEmpty()) { return List.of(); }
+            List<Coords> targets = new ArrayList<>();
+            for (UnitAttack attack : attacks) {
+                Coords target = attack.event.destination().coords();
+                if (attack.artilleryIncoming() && !targets.contains(target)) {
+                    targets.add(target);
+                }
+            }
+            return targets;
+        }
+
+        /** The red ring and centre of an incoming round's mark, at this moment of its pulse: brighter and wider, then not. */
+        private List<Band> bands() {
+            float pulse = .5f + .5f * MathUtils.sin(clock * MathUtils.PI2 / INCOMING_PULSE_SECONDS);
+            return List.of(new Band(.03f, .08f + .05f * pulse, alpha(INCOMING_RED, .55f + .4f * pulse)),
+                  new Band(.74f, .26f, alpha(INCOMING_RED, .35f + .45f * pulse)));
+        }
+    }
 
     /** The sink receives display RGB and the final opacity, including the hidden pass's attenuation. */
     @FunctionalInterface

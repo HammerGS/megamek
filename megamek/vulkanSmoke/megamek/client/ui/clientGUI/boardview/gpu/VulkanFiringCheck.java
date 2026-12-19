@@ -2,12 +2,17 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_F;
+import static org.lwjgl.glfw.GLFW.glfwSetWindowShouldClose;
+import static org.lwjgl.glfw.GLFW.glfwWindowShouldClose;
 
 import java.io.IOException;
 import java.util.List;
 
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
+import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.panels.phaseDisplay.FiringDisplay;
 import megamek.common.Player;
 import megamek.common.actions.WeaponAttackAction;
@@ -16,18 +21,24 @@ import megamek.common.game.GameTurn;
 import megamek.common.net.enums.PacketCommand;
 import megamek.common.net.packets.Packet;
 
-/** Target an identified opponent, cycle weapons and fire through the live client's phase controller. */
+/**
+ * Target an identified opponent, cycle weapons and fire through the live client's phase controller. Then close the
+ * window and dismiss the client's Save First question.
+ */
 final class VulkanFiringCheck {
-    private enum Step { PICK, TARGET, WEAPON, QUEUED, DONE }
+    private enum Step { PICK, TARGET, WEAPON, QUEUED, DONE, ASKED, DISMISSED }
 
     private Step step = Step.PICK;
+    private ClientGUI gui;
     private FiringDisplay display;
     private int actor, target, weapon, frames, sends;
-    private boolean wireframe;
+    private boolean wireframe, nag;
+    private long window;
     private volatile Packet sent;
 
     void begin(ClientGUI gui, VulkanUnitFixture.Setup actors) {
         GpuBoardSource.requireSwingThread();
+        this.gui = gui;
         var client = gui.getClient();
         var game = client.getGame();
         var unit = actors.mover();
@@ -61,6 +72,7 @@ final class VulkanFiringCheck {
             throw new AssertionError("Firing stalled at " + step + ", actor " + fire.actorId()
                   + ", focus " + fire.focus() + ", weapon " + fire.selectedWeapon() + ", attacks " + fire.attacks());
         }
+        if (step.compareTo(Step.DONE) > 0) { return close(session); }
         if (sent != null) {
             if (step != Step.DONE) { throw new AssertionError("Attack sent before Done at " + step); }
             VulkanUiCheck.onSwing(() -> {
@@ -71,8 +83,15 @@ final class VulkanFiringCheck {
                 }
                 verifyAttack(attacks);
                 VulkanClientCheck.verifyHidden();
+                // A saved preference must not skip the question.
+                var preferences = GUIPreferences.getInstance();
+                nag = preferences.getNoSaveNag();
+                preferences.setValue(GUIPreferences.ADVANCED_NO_SAVE_NAG, false);
             });
-            return true;
+            window = session.window().handle();
+            glfwSetWindowShouldClose(window, true);
+            step = Step.ASKED;
+            return false;
         }
         if (!fire.editable() || fire.actorId() != actor) { return false; }
         switch (step) {
@@ -112,6 +131,33 @@ final class VulkanFiringCheck {
             case DONE -> { }
         }
         return false;
+    }
+
+    /** Closing the window asks Save First in it. Dismissing the question keeps the game in the same window. */
+    private boolean close(VulkanBoardSession session) throws IOException {
+        boolean asking = GpuBoardWindow.dialogPendingFor(gui) && session.input().battle().hud.isModal();
+        if (step == Step.ASKED) {
+            if (!asking) { return false; }
+            String title = GpuBoardWindow.sourceFor(gui).dialog().title();
+            if (!title.equals(Messages.getString("ClientGUI.gameSaveFirst"))) {
+                throw new AssertionError("Closing asked " + title);
+            }
+            VulkanUiCheck.onSwing(() -> GUIPreferences.getInstance().setValue(GUIPreferences.ADVANCED_NO_SAVE_NAG, nag));
+            VulkanClientCheck.key(session, GLFW_KEY_ESCAPE);
+            step = Step.DISMISSED;
+            return false;
+        }
+        if (asking) { return false; }
+        // The answer ends the question's nested loop before this runs: the client has made its choice.
+        VulkanUiCheck.onSwing(() -> {
+            if (gui.isDead() || !GpuBoardWindow.isActiveFor(gui) || !GpuBoardWindow.isRunning()
+                  || session.window().handle() != window || glfwWindowShouldClose(window)) {
+                throw new AssertionError("A dismissed close left the game");
+            }
+            VulkanClientCheck.verifyHidden();
+        });
+        System.out.println("Verified Save First on a native close, dismissed with the game kept in its window");
+        return true;
     }
 
     private void verifyAttack(List<?> attacks) {

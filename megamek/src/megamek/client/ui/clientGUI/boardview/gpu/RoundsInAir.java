@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.List;
+
 import megamek.client.ui.Messages;
 import megamek.common.Player;
 import megamek.common.actions.ArtilleryAttackAction;

@@ -16,24 +16,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Contact;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.UnitRow;
@@ -42,6 +24,23 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
@@ -88,7 +87,7 @@ final class GpuContactsPanel implements GpuHud.Component {
      * A preview row: the kit's unit row in a box that shows the open row's fill, and the tooltip of the row's fourth
      * line, the coral return-fire line (.em.inc).
      */
-    private record PreviewRow(Container<UnitRow> box, UnitRow row, TextTooltip incomingTip) { }
+    private record PreviewRow(Container<UnitRow> box, UnitRow row, UiTip incomingTip) { }
 
     /**
      * Everything the list shows; the snapshots keep their identity while unchanged, so the comparison is cheap.
@@ -198,7 +197,7 @@ final class GpuContactsPanel implements GpuHud.Component {
         toggles.add(incomingToggle).padLeft(6);
         pin = ui.button("hud-icon", "pin", null, null);
         pin.setName("contacts-pin");
-        ui.tip(pin).getActor().setText(text("GpuBoard.hud.contacts.pinTip"));
+        ui.tip(pin).setText(text("GpuBoard.hud.contacts.pinTip"));
         onChange(pin, () -> {
             state.contactsPinned = !state.contactsPinned;
             unfolded = state.contactsPinned || hovered;
@@ -216,7 +215,7 @@ final class GpuContactsPanel implements GpuHud.Component {
         pendingDisc = disc();
         pendingNumber = ui.label("", "hud-medium", 12, UiTheme.MUTED);
         pendingVerb = ui.label("", "hud-medium", 12, UiTheme.MUTED);
-        pendingCount.add(pendingDisc).minWidth(Value.prefWidth).padRight(5);
+        pendingCount.add(pendingDisc).minWidth(Value.PREF_WIDTH).padRight(5);
         pendingCount.add(pendingNumber);
         verbCell = pendingCount.add(pendingVerb).padLeft(VERB_GAP);
         pendingCell = openHead.add((Table) null).padLeft(COUNT_GAP);
@@ -269,7 +268,7 @@ final class GpuContactsPanel implements GpuHud.Component {
             public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
                 if (pointer == -1 && !hovered && (fromActor == null || !fromActor.isDescendantOf(root))) {
                     hovered = true;
-                    enteredAt = TimeUtils.millis();
+                    enteredAt = System.currentTimeMillis();
                 }
             }
 
@@ -277,7 +276,7 @@ final class GpuContactsPanel implements GpuHud.Component {
             public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
                 if (pointer == -1 && (toActor == null || !toActor.isDescendantOf(root))) {
                     hovered = false;
-                    leftAt = TimeUtils.millis();
+                    leftAt = System.currentTimeMillis();
                 }
             }
         });
@@ -295,7 +294,7 @@ final class GpuContactsPanel implements GpuHud.Component {
 
     @Override
     public void update(GpuHud.Inputs inputs) {
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         if (state.contactsPinned) {
             unfolded = true;
         } else if (hovered) {
@@ -340,7 +339,7 @@ final class GpuContactsPanel implements GpuHud.Component {
         style.checkedDownFontColor = hoverInk;
         button.setStyle(style);
         button.pressed(true);
-        ui.tip(button).getActor().setText(text(tipKey));
+        ui.tip(button).setText(text(tipKey));
         return button;
     }
 
@@ -500,7 +499,7 @@ final class GpuContactsPanel implements GpuHud.Component {
                 tn.add(ui.label(signed(unit.tmm()), "hud-heading", 16, MOVED)).right().height(16).row();
                 tn.add(ui.label(text("GpuBoard.hud.contacts.tmm"), "hud-caption", 10, UiTheme.MUTED)).right()
                       .padTop(3);
-                ui.tip(tn).getActor().setText(text("GpuBoard.hud.contacts.tmmTip"));
+                ui.tip(tn).setText(text("GpuBoard.hud.contacts.tmmTip"));
             } else {
                 tn.add(ui.label("\u2014", "hud-medium", 11, UiTheme.MINT)).right();
             }
@@ -515,7 +514,7 @@ final class GpuContactsPanel implements GpuHud.Component {
     /** The coral line under the status (.em.inc), or none when {@code line} is null. */
     private void showIncoming(PreviewRow item, String line, GpuFirePreview.Snapshot preview) {
         item.row().extra(line);
-        item.incomingTip().getActor().setText(text(preview.fromDestination()
+        item.incomingTip().setText(text(preview.fromDestination()
               ? "GpuBoard.hud.contacts.returnFireDestinationTip" : "GpuBoard.hud.contacts.returnFirePositionTip"));
     }
 
@@ -588,7 +587,7 @@ final class GpuContactsPanel implements GpuHud.Component {
             if (aboveTwelve) {
                 // The whole line shows the tooltip, not only its labels.
                 row.setTouchable(Touchable.enabled);
-                ui.tip(row).getActor().setText(line.detail());
+                ui.tip(row).setText(line.detail());
             }
         } else {
             Label reason = ui.label(line.detail(), "hud-body", 12, UiTheme.DISABLED);
@@ -648,7 +647,7 @@ final class GpuContactsPanel implements GpuHud.Component {
             return false;
         }
         actor.setVisible(shown);
-        cell.width(shown ? Value.prefWidth : Value.zero).padLeft(shown ? gap : 0);
+        cell.width(shown ? Value.PREF_WIDTH : Value.ZERO).padLeft(shown ? gap : 0);
         cell.getTable().invalidate();
         return true;
     }

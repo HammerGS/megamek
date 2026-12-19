@@ -36,7 +36,8 @@ final class VulkanEditorSelection {
         this.additive = additive;
         this.remove = remove;
         var object = picking.decoration(ray);
-        var surface = picking.hit(ray);
+        var ground = picking.hit(ray);
+        var surface = picking.objects() == null ? ground : picking.objects().plant(picking, ray, ground);
         var pointed = surface == null ? null : new Selection(surface.coords(), "");
         var selected = state.selection();
         boolean hex = pointed != null && selected.contains(pointed);
@@ -53,7 +54,8 @@ final class VulkanEditorSelection {
         item = object == null ? pointed : object.selection();
         layer = component(surface);
         building = object != null && BuildingVolumes.of(object.object().asset()).present();
-        Vector3 point = surface == null ? null : ray.getEndPoint(new Vector3(), (float) Math.sqrt(surface.distance()));
+        // A plant takes the layer and the hex. The grab plane and the hover stay on the ground under the pointer.
+        Vector3 point = ground == null ? null : ray.getEndPoint(new Vector3(), (float) Math.sqrt(ground.distance()));
         plane = object != null ? object.geometry().anchor().z : point == null ? 0 : point.z;
         var pressed = onPlane(ray);
         grabbed = !additive && !remove && item != null && pressed != null && selected.contains(item);
@@ -103,6 +105,10 @@ final class VulkanEditorSelection {
 
     GpuBoardClicks.Pick hover() { return hover; }
     boolean marquee() { return !grabbed; }
+
+    /** The original grab plane stays fixed throughout a drag, even when its destination is much lower. */
+    float hexPlane() { return grabbed && moved && item.object().isEmpty() ? plane : Float.NaN; }
+    boolean draggingObject() { return grabbed && moved && !item.object().isEmpty(); }
 
     void drag(BoardScene scene, Ray ray) {
         if (!grabbed) { return; }
@@ -160,8 +166,8 @@ final class VulkanEditorSelection {
             }
             if (picking.objects() == null) { continue; }
             for (var object : picking.objects().at(at)) {
-                if (object.shown() && inside(p.set(object.anchor()).prj(camera.camera.combined), width, height,
-                      left, right, top, bottom)) {
+                if (picking.objects().get(object.id()).shown() && inside(p.set(object.anchor()).prj(camera.camera.combined),
+                      width, height, left, right, top, bottom)) {
                     hits.add(new Selection(at, object.id()));
                 }
             }

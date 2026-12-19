@@ -4,6 +4,8 @@ package org.megamek.render.vulkan;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.glfw.GLFWVulkan.*;
 
+import java.util.function.IntPredicate;
+
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK;
 import org.megamek.render.WindowMetrics;
@@ -61,6 +63,11 @@ public final class VulkanWindow implements AutoCloseable {
     }
 
     public VulkanDevice openDevice(String filter) {
+        return openDevice(filter, null);
+    }
+
+    /** The name filter is mandatory. Prefer a matching hardware vendor if the host has a choice. */
+    public VulkanDevice openDevice(String filter, IntPredicate preferredVendor) {
         requireOpen();
         var required = glfwGetRequiredInstanceExtensions();
         if (required == null) { throw failure("Query Vulkan surface extensions"); }
@@ -74,7 +81,7 @@ public final class VulkanWindow implements AutoCloseable {
                 VulkanDevice.check(glfwCreateWindowSurface(instance, handle(), null, surface), "Create GLFW surface");
                 return surface.get(0);
             }
-        });
+        }, preferredVendor);
     }
 
     private void requireOpen() {

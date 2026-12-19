@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
@@ -62,7 +61,7 @@ final class GpuLavaMotion {
         // Keep the stored size verbatim, including its light type. Only the emitting centre moves.
         lights.add(origin.x, origin.y, origin.z, size);
         float phase = BoardRelief.hash(at.getX() + 11, at.getY() - 73);
-        float speed = GpuWaterShader.speed(current);
+        float speed = WaterField.speed(current);
         float dx = speed > 0 ? -current.u() / speed : (float) Math.cos(phase * Math.PI * 2);
         float dy = speed > 0 ? current.v() / speed * BoardGeometry.height() / BoardGeometry.width()
               : (float) Math.sin(phase * Math.PI * 2);
@@ -71,7 +70,7 @@ final class GpuLavaMotion {
     }
 
     /** Choose a release site inside the actual pool, with clearance for the growing dome and its drift. */
-    void seedGas(BoardSurface surface, GpuWaterShader.Pools field) {
+    void seedGas(BoardSurface surface, WaterField.Pools field) {
         var tile = surface.tile;
         var at = tile.coords();
         int i = at.getX(), j = at.getY();

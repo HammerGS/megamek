@@ -20,37 +20,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input.Keys;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.MMConstants;
 import megamek.Version;
 import megamek.client.ui.Messages;
@@ -68,10 +43,33 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiListPopup;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiOptionBar;
+import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.settings.ClientSettingsForm;
 import megamek.client.ui.util.UIUtil;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Affine;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
 
@@ -86,7 +84,7 @@ import megamek.logging.MMLogger;
  * ({@link StartCommandEffects}). Once
  * the intro has played, only the slow ambience moves, at 30 frames a second.
  */
-final class GpuStartScreen extends ApplicationAdapter {
+final class GpuStartScreen implements GpuHost.Screen {
     static final MMLogger LOGGER = MMLogger.create(GpuStartScreen.class);
     private static final double TIP_SECONDS = 10;
     private static final int EMBERS = 140;
@@ -137,7 +135,7 @@ final class GpuStartScreen extends ApplicationAdapter {
     private final java.awt.Color strong = awtColor("border.strong");
     private final Random random = new Random(7);
     private final List<float[]> particles = new ArrayList<>();
-    private final Matrix4 pixels = new Matrix4();
+    private final Affine pixels = new Affine();
     final List<Actor> column = new ArrayList<>();
     final List<Actor> focusable = new ArrayList<>();
     final StartServerInputs inputs = new StartServerInputs(this);
@@ -257,7 +255,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (blocked) {
             stage.cancelTouchFocus();
         }
-        Gdx.input.setInputProcessor(blocked ? null : stage);
+        stage.host().input(blocked ? null : stage);
     }
 
     @Override
@@ -269,7 +267,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         kit.presentation(Presentation.GAME);
         stage = GpuHost.stage(false);
         kit.cutTips(stage);
-        Gdx.input.setInputProcessor(inputBlocked ? null : stage);
+        stage.host().input(inputBlocked ? null : stage);
         batch = stage.getBatch();
         white = boardSkin.skin.get("white", Texture.class);
         File artFile = content.art();
@@ -277,7 +275,6 @@ final class GpuStartScreen extends ApplicationAdapter {
         BufferedImage logoImage = content.logo();
         if (logoImage != null) {
             logoTexture = texture(logoImage, true);
-            logoTexture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
             logo = new Image(logoTexture);
             stage.addActor(logo);
         }
@@ -467,48 +464,11 @@ final class GpuStartScreen extends ApplicationAdapter {
     /** Saves the frame just drawn as the developer switch's PNG, then quits when it asks to. */
     private void saveShot() {
         shotSaved = true;
-        if (saveFrame(probe.shot(), bw, bh)) {
-            LOGGER.info("Start screen shot saved to {}", probe.shot().getAbsoluteFile());
-        }
-        if (probe.quit()) {
-            window.quit();
-        }
-    }
-
-    /** GPU thread: saves the frame just drawn, {@code width} by {@code height} pixels, as a PNG; false when it can't. */
-    static boolean saveFrame(File shot, int width, int height) {
-        if (GpuHost.desktop != null) {
-            GpuHost.desktop.capture(shot);
-            return true;
-        }
-        Pixmap pixels = Pixmap.createFromFrameBuffer(0, 0, width, height);
-        try {
-            return savePixels(shot, width, height, pixels.getPixels(), true);
-        } finally {
-            pixels.dispose();
-        }
-    }
-
-    static boolean savePixels(File shot, int width, int height, ByteBuffer rgba, boolean flip) {
-        try {
-            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-            for (int y = 0; y < height; y++) {
-                int from = (flip ? height - y - 1 : y) * width * 4;
-                for (int x = 0; x < width; x++, from += 4) {
-                    image.setRGB(x, y, (rgba.get(from) & 0xFF) << 16 | (rgba.get(from + 1) & 0xFF) << 8
-                          | rgba.get(from + 2) & 0xFF);
-                }
+        GpuHost.capture(probe.shot(), bw, bh, () -> {
+            if (probe.quit()) {
+                window.quit();
             }
-            File file = shot.getAbsoluteFile();
-            if (file.getParentFile() != null) {
-                file.getParentFile().mkdirs();
-            }
-            ImageIO.write(image, "png", file);
-            return true;
-        } catch (IOException failure) {
-            LOGGER.error(failure, "Could not save the shot to {}", shot);
-            return false;
-        }
+        });
     }
 
     private static BufferedImage readImage(File file) {
@@ -766,11 +726,11 @@ final class GpuStartScreen extends ApplicationAdapter {
      */
     <T> void background(String name, Supplier<T> work, Consumer<T> done) {
         int asked = generation;
-        // Gdx.app moves to the next native window once this one closes; results stay with this one
-        Application app = Gdx.app;
+        // Another native window opens once this one closes; results stay with this one
+        Executor window = GpuHost.host().tasks();
         Thread thread = new Thread(() -> {
             T result = work.get();
-            app.postRunnable(() -> {
+            window.execute(() -> {
                 if (!disposed && asked == generation) {
                     done.accept(result);
                 }
@@ -780,8 +740,8 @@ final class GpuStartScreen extends ApplicationAdapter {
         thread.start();
     }
 
-    private static boolean controlHeld() {
-        return Gdx.input.isKeyPressed(Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT);
+    private boolean controlHeld() {
+        return stage.host().keyPressed(Keys.CONTROL_LEFT) || stage.host().keyPressed(Keys.CONTROL_RIGHT);
     }
 
     static void leftAligned(UiButton button) {
@@ -893,7 +853,7 @@ final class GpuStartScreen extends ApplicationAdapter {
             Label notes = kit.typeLabel(Version.getBuildNotes(), "small", "text.primary");
             Label.LabelStyle style = new Label.LabelStyle(notes.getStyle());
             java.awt.Color color = SplashArt.buildNotesColor();
-            style.fontColor = new com.badlogic.gdx.graphics.Color(color.getRed() / 255f, color.getGreen() / 255f,
+            style.fontColor = new Color(color.getRed() / 255f, color.getGreen() / 255f,
                   color.getBlue() / 255f, 1);
             notes.setStyle(style);
             notes.setWrap(true);
@@ -973,7 +933,7 @@ final class GpuStartScreen extends ApplicationAdapter {
                       || keycode == Keys.ENTER || keycode == Keys.NUMPAD_ENTER || keycode == Keys.SPACE)) {
                     return false;
                 }
-                boolean shift = Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT);
+                boolean shift = stage.host().shift();
                 switch (keycode) {
                     case Keys.DOWN -> move(1);
                     case Keys.UP -> move(-1);
@@ -1040,7 +1000,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         start = System.nanoTime();
         tipShownAt = 0;
         settledRate = false;
-        Gdx.graphics.setForegroundFPS(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
+        stage.host().frameCap(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
     }
 
     private void move(int step) {
@@ -1198,15 +1158,14 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (width == 0 || height == 0) {
             return;
         }
-        scale = DisplayScale.read(preferences.getGUIScale(), new GpuDisplayScale().contentScale());
+        scale = DisplayScale.read(stage.host(), preferences.getGUIScale());
         boardSkin.uiTheme().wantScale(scale);
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / scale);
-        stage.getViewport().update(width, height, true);
-        bw = Gdx.graphics.getBackBufferWidth();
-        bh = Gdx.graphics.getBackBufferHeight();
+        stage.resize(width, height, 1 / scale);
+        bw = stage.host().pixelWidth();
+        bh = stage.host().pixelHeight();
         w = bw / scale;
         h = bh / scale;
-        pixels.setToOrtho2D(0, 0, bw, bh);
+        pixels.setToOrtho(bw, bh);
         if (effects != null) {
             effects.resize(bw, bh);
         }
@@ -1220,7 +1179,7 @@ final class GpuStartScreen extends ApplicationAdapter {
 
     /** GPU thread: after the GUI scale changes. */
     void rescale() {
-        resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        resize(stage.host().width(), stage.host().height());
     }
 
     private void layoutTiles() {
@@ -1426,17 +1385,13 @@ final class GpuStartScreen extends ApplicationAdapter {
     static Texture texture(BufferedImage image, boolean mipMaps) {
         int width = image.getWidth();
         int height = image.getHeight();
-        int[] argb = image.getRGB(0, 0, width, height, null, 0, width);
-        Pixmap pixmap = new Pixmap(width, height, Pixmap.Format.RGBA8888);
-        ByteBuffer buffer = pixmap.getPixels();
-        for (int value : argb) {
-            buffer.put((byte) (value >> 16)).put((byte) (value >> 8)).put((byte) value).put((byte) (value >>> 24));
+        int[] row = new int[width];
+        ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * 4);
+        for (int y = 0; y < height; y++) {
+            image.getRGB(0, y, width, 1, row, 0, width);
+            for (int argb : row) { pixels.putInt(Integer.rotateLeft(argb, 8)); }
         }
-        buffer.flip();
-        Texture texture = new Texture(pixmap, mipMaps);
-        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        pixmap.dispose();
-        return texture;
+        return UiPixels.rgba(width, height, pixels.flip(), mipMaps ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR);
     }
 
     private static Path2D hexPath(double cx, double cy, double r) {
@@ -1465,7 +1420,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         // The HUD's glyphs follow a display scale that has held (UiTheme#settle): the stage lays its text out again.
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
         double t = introTime();
-        float dt = Math.min(0.1f, Gdx.graphics.getDeltaTime());
+        float dt = Math.min(0.1f, stage.host().delta());
         GpuHost.clear(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f);
         if (motion) {
             stepParticles(dt);
@@ -1495,7 +1450,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (!settledRate && t >= StartTimeline.INTRO_END) {
             // The settled screen has only slow motes: 30 frames a second is plenty
             settledRate = true;
-            Gdx.graphics.setForegroundFPS(30);
+            stage.host().frameCap(30);
             askGraphicsCard();
             window.settled();
         }
@@ -1515,7 +1470,7 @@ final class GpuStartScreen extends ApplicationAdapter {
     }
 
     private void drawScene(double t) {
-        batch.setProjectionMatrix(pixels);
+        batch.setProjection(pixels);
         if (effects != null && t < StartTimeline.REVEAL_END) {
             effects.drawStarMap(t, starChart);
         }
@@ -1713,8 +1668,8 @@ final class GpuStartScreen extends ApplicationAdapter {
         }
     }
 
-    private static com.badlogic.gdx.graphics.Color rgba(java.awt.Color color, float alpha) {
-        return new com.badlogic.gdx.graphics.Color(color.getRed() / 255f, color.getGreen() / 255f,
+    private static Color rgba(java.awt.Color color, float alpha) {
+        return new Color(color.getRed() / 255f, color.getGreen() / 255f,
               color.getBlue() / 255f, alpha);
     }
 
@@ -1729,11 +1684,11 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (dialogs != null) {
             dialogs.dispose();
         }
-        for (Object disposable : new Object[] { stage, backdrop, logoTexture, effects, battle }) {
-            if (disposable instanceof com.badlogic.gdx.utils.Disposable resource) {
-                resource.dispose();
-            }
-        }
+        if (stage != null) { stage.dispose(); }
+        if (backdrop != null) { backdrop.dispose(); }
+        if (logoTexture != null) { logoTexture.dispose(); }
+        if (effects != null) { effects.dispose(); }
+        if (battle != null) { battle.dispose(); }
         if (line1 != null) {
             line1.dispose();
             line2.dispose();

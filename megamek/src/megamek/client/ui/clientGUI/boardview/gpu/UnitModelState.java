@@ -254,6 +254,14 @@ record UnitModelState(Structure structure, Appearance appearance, Pose pose) {
             inoperableEquipment = Set.copyOf(inoperableEquipment);
             fighters = Map.copyOf(fighters);
         }
+
+        /** A squadron names each fighter's root after its own unit ID. */
+        int fighter(String root) {
+            for (int id : fighters.keySet()) {
+                if (root.equals("fighter-" + id)) { return id; }
+            }
+            return -1;
+        }
     }
 
     /** Resolved pixels cross the Swing boundary; neither the icon nor an AWT image reaches the renderer. */

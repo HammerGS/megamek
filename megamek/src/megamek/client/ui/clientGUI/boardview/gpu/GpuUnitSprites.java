@@ -10,10 +10,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyRequisition;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.icons.Camouflage;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.Entity;
@@ -94,7 +94,6 @@ final class GpuUnitSprites {
             return;
         }
         Texture texture = GpuStartScreen.texture(image, true);
-        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
         TextureRegionDrawable old = sprites.put(key, new TextureRegionDrawable(texture));
         if (old != null) {
             old.getRegion().getTexture().dispose();

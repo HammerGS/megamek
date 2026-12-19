@@ -6,8 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -22,7 +20,6 @@ public final class BlenderAssetPreview {
         var mapper = new ObjectMapper();
         Map<String, Object> result;
         try {
-            GdxNativesLoader.load();
             result = preview(mapper.readTree(Path.of(args[0]).toFile()));
         } catch (Exception error) {
             result = Map.of("ok", false, "error", error.getMessage() == null ? error.toString() : error.getMessage());
@@ -35,7 +32,7 @@ public final class BlenderAssetPreview {
         Path textures = Path.of(request.required("modelsRoot").asText());
         int lod = request.path("lod").asInt();
         if (lod < 0 || lod >= RigidGlb.LEVELS) { throw new IllegalArgumentException("LOD must be 0 to 3"); }
-        var lods = RigidGlb.loadLods(new FileHandle(file.toFile()), textures);
+        var lods = RigidGlb.loadLods(file.toFile(), textures);
         var data = (RigidGlb.Data) lods.get(lod);
         var ground = RigidGlb.groundwork(file.toFile());
         List<Map<String, Object>> instances = new ArrayList<>();

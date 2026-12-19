@@ -3,8 +3,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Color;
@@ -53,7 +56,16 @@ final class BoardBridge {
     }
 
     private static boolean atWaterline(BoardScene.Tile tile, BoardScene.Feature bridge) {
-        return bridge != null && bridge.elevation() == 0 && tile.water() && family(tile) != Family.NATURAL && !guideway(tile);
+        var bed = tile.ground().basin();
+        var original = bed == null ? tile : bed;
+        return bridge != null && original.water() && tile.elevation() + bridge.elevation() == original.elevation()
+              && family(tile) != Family.NATURAL && !guideway(tile);
+    }
+
+    private static BoardScene.Feature waterlineDeck(BoardScene.Tile tile) {
+        if (!tile.water() && tile.ground().basin() == null) { return null; }
+        var deck = standing(tile);
+        return atWaterline(tile, deck) ? deck : null;
     }
 
     static float deckZ(BoardScene.Tile tile) { return deckZ(deckLevel(tile)); }
@@ -82,14 +94,18 @@ final class BoardBridge {
 
     /** Follow the installed deck and the half of its ramp that extends onto the bank. Keep the usual road clearance. */
     static float unitLift(BoardScene scene, BoardScene.Tile tile, Vector3 position, Function<Coords, Shape> bridges) {
-        if (tile == null || position.z < tile.elevation() * BoardGeometry.level() - .001f) { return 0; }
+        if (tile == null) { return 0; }
+        var deck = waterlineDeck(tile);
+        // A unit on the newly exposed floor stays beneath the original deck.
+        float level = tile.elevation() + (deck == null ? 0 : deck.elevation());
+        if (position.z < level * BoardGeometry.level() - .001f) { return 0; }
         float height = Float.NEGATIVE_INFINITY;
-        if (tile.water() && atWaterline(tile, standing(tile))) {
+        if (deck != null) {
             height = drawnTop(bridges.apply(tile.coords()), tile, position.x, position.y);
         } else if (position.x != BoardGeometry.centerX(tile.coords()) || position.y != BoardGeometry.centerY(tile.coords())) {
             for (int d = 0; d < 6; d++) {
                 var next = scene.neighbor(tile, d);
-                if (next != null && next.water() && atWaterline(next, standing(next)) && bank(next, tile, (d + 3) % 6)) {
+                if (next != null && waterlineDeck(next) != null && bank(next, tile, (d + 3) % 6)) {
                     height = Math.max(height, top(bridges.apply(next.coords()), position.x, position.y));
                 }
             }
@@ -100,7 +116,7 @@ final class BoardBridge {
     /**
      * {@code kind} and {@code roadExits}: the road the deck carries on its own sides, NONE and 0 on a clean deck;
      * {@code exits}: the bridge's. {@code natural}: a rock arch ({@link Family#NATURAL}). {@code neighbors}: per side, the
-     * road kind that meets the deck there (a joined deck's road leaving back, or a road approach's), else NONE.
+     * road kind to blend at that hex edge, else NONE. Asphalt on a bank can end at the physical landing instead.
      * {@code piers}: the hex's Pillars toggle ({@link HexAppearance#PILLARS}), see {@link BoardBridgeFooting#pier}.
      * {@code colours}: the look span's truss colours ({@link BridgeSpan#truss}), null for the standard design or a natural
      * span. {@code joints}: the exits whose neighbour is a joined deck of its family ({@link #connected}); a truss
@@ -139,8 +155,8 @@ final class BoardBridge {
             return (rail ? road.solidHub() : road).bridgeCorridor(corridor);
         }
 
-        /** Whether the deck road paints the whole top: it has every bridge exit. */
-        boolean paved() { return kind != BoardRoad.Kind.NONE && (roadExits & exits) == exits && corridor.beside() == 0; }
+        /** Only a road covering the entire top can supply the slab's own material. */
+        boolean paved() { return BoardRoad.paved(kind) && (roadExits & exits) == exits && corridor.beside() == 0; }
         boolean sloped() { return rises.stream().anyMatch(rise -> rise != 0) || cornerRises.stream().anyMatch(rise -> rise != 0); }
         boolean truss() { return colours != null; }
     }
@@ -160,6 +176,13 @@ final class BoardBridge {
     /** The road of {@code tile}'s deck where it has side {@code side}, else NONE. */
     static BoardRoad.Kind deckRoad(BoardScene.Tile tile, int side) {
         return (tile.deckRoadExits() & (1 << side)) != 0 ? tile.deckRoad() : BoardRoad.Kind.NONE;
+    }
+
+    /** A paved bank meets a built bridge's exposed concrete at its abutment, outside the hex-edge material blend. */
+    static boolean asphaltEndsAtBank(BoardScene.Tile bridge, int side, BoardRoad.Kind approach) {
+        var deck = deckRoad(bridge, side);
+        return BoardRoad.paved(approach) && (deck == BoardRoad.Kind.DIRT || deck == BoardRoad.Kind.GRAVEL)
+              && family(bridge) != Family.NATURAL;
     }
 
     private record Material(BoardScene.Surface surface, BoardDecoration.Colours truss) { }
@@ -244,6 +267,49 @@ final class BoardBridge {
         return new Vector3(b).sub(a).crs(new Vector3(c).sub(a)).len2() > Math.max(1e-8f, 1e-8f * longest * longest);
     }
 
+    /** Collect the existing approach faces for concrete and leave the remaining terrain on its native material. */
+    static List<BoardSurface.Face> collectBridgeSupports(BoardSurface surface, List<BoardSurface.Face> faces,
+          List<BoardSurface.Face> supports) {
+        if (surface.ramps == 0) { return faces; }
+        var ground = new ArrayList<BoardSurface.Face>();
+        for (var face : faces) {
+            if (surface.bridgeSupport(face)) { supports.add(face); }
+            else { ground.add(face); }
+        }
+        return ground;
+    }
+
+    /** Drop below the nearest walking-surface edge, shared by the rim and sides even on a descending span. */
+    static Map<Vector3, Float> naturalMudDepth(Shape shape) {
+        Set<Vector3> top = new HashSet<>(), shell = new HashSet<>();
+        shape.facets().stream().filter(face -> face.part() == Part.TOP)
+              .forEach(face -> { top.add(face.a()); top.add(face.b()); top.add(face.c()); });
+        var edges = new ArrayList<Vector3[]>();
+        for (var face : shape.facets()) {
+            if (face.part() != Part.RIM && face.part() != Part.SIDE) { continue; }
+            Vector3[] points = { face.a(), face.b(), face.c() };
+            for (int i = 0; i < 3; i++) {
+                var a = points[i]; var b = points[(i + 1) % 3];
+                shell.add(a);
+                if (top.contains(a) && top.contains(b)) { edges.add(new Vector3[] { a, b }); }
+            }
+        }
+        var result = new HashMap<Vector3, Float>();
+        for (var point : shell) {
+            float nearest = Float.POSITIVE_INFINITY, height = point.z;
+            for (var edge : edges) {
+                var a = edge[0]; var b = edge[1];
+                float dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+                float t = length == 0 ? 0 : Math.clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / length, 0, 1);
+                float x = point.x - a.x - t * dx, y = point.y - a.y - t * dy;
+                float distance = x * x + y * y;
+                if (distance < nearest) { nearest = distance; height = a.z + (b.z - a.z) * t; }
+            }
+            result.put(point, Math.max(0, height - point.z) / BoardRelief.metres(1));
+        }
+        return result;
+    }
+
     static BoardScene.Feature feature(BoardScene.Tile tile) {
         if (tile == null) { return null; }
         // Terrain probes ask for this on every neighbouring hex, usually with no bridge.
@@ -289,10 +355,11 @@ final class BoardBridge {
             var next = scene.tile(tile.coords().translated(d));
             boolean joined = connected(tile, next, d);
             if (joined && family(next) == family) { joints |= 1 << d; }
-            neighbors.add(joined ? deckRoad(next, (d + 3) % 6) : road(tile, next, d) ? next.road() : BoardRoad.Kind.NONE);
+            neighbors.add(joined ? deckRoad(next, (d + 3) % 6)
+                  : road(tile, next, d) && !asphaltEndsAtBank(tile, d, next.road()) ? next.road() : BoardRoad.Kind.NONE);
             rises.add(edgeElevation(tile, next, d) - level);
         }
-        return new Deck(tile.deckRoad(), tile.deckRoadExits(), bridge.bridgeExits(), family == Family.NATURAL,
+        return new Deck(tile.deckRoad(), tile.deckRoadExits(), bridge.connections(), family == Family.NATURAL,
               List.copyOf(neighbors), material.surface(), List.copyOf(rises), HexAppearance.pillars(tile.appearance()),
               material.truss(), joints, tile.deckCorridor(), cornerRises(scene, tile),
               tile.features().stream().anyMatch(feature -> RailRoute.isRoute(feature.decoration())
@@ -367,8 +434,8 @@ final class BoardBridge {
         var pending = new ArrayDeque<BoardScene.Tile>();
         var visited = new HashSet<Coords>();
         var banks = new HashSet<Coords>();
-        var surfaces = BoardScene.Surface.values();
-        int[] votes = new int[surfaces.length];
+        var surfaces = BoardScene.Surface.FAMILIES;
+        int[] votes = family == Family.NATURAL ? new int[surfaces.size()] : null;
         pending.add(tile);
         visited.add(tile.coords());
         while (!pending.isEmpty()) {
@@ -413,7 +480,7 @@ final class BoardBridge {
     static boolean abutment(BoardScene.Tile tile, BoardScene.Tile next, int direction) {
         var bridge = feature(tile);
         return bridge != null && next != null && BoardRoad.groundShown(next) && feature(next) == null
-              && (bridge.bridgeExits() & (1 << direction)) != 0
+              && (bridge.connections() & (1 << direction)) != 0
               && next.floor() >= tile.elevation() + bridge.elevation() - 1;
     }
 
@@ -451,7 +518,7 @@ final class BoardBridge {
         var own = feature(tile);
         for (int d = 0; d < 6; d++) {
             var next = scene.tile(tile.coords().translated(d));
-            boolean span = own != null && (own.bridgeExits() & (1 << d)) != 0
+            boolean span = own != null && (own.connections() & (1 << d)) != 0
                   && (!own.ruined() || family(tile) != Family.NATURAL && bank(tile, next, d));
             boolean landing = bank(next, tile, (d + 3) % 6) && (standing(next) != null || family(next) != Family.NATURAL);
             if (!span && !landing) { continue; }
@@ -481,8 +548,8 @@ final class BoardBridge {
     static boolean connected(BoardScene.Tile tile, BoardScene.Tile next, int direction) {
         var bridge = feature(tile);
         var other = feature(next);
-        return bridge != null && other != null && BridgeSpan.joined(bridge.bridgeExits(), tile.elevation() + bridge.elevation(),
-              other.bridgeExits(), next.elevation() + other.elevation(), direction);
+        return bridge != null && other != null && BridgeSpan.joined(bridge.connections(), tile.elevation() + bridge.elevation(),
+              other.connections(), next.elevation() + other.elevation(), direction);
     }
 
     /** Connected decks and approaches share the grade; built bridges also ramp down onto bare banks. */

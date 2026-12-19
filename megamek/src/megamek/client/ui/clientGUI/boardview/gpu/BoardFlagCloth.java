@@ -1,14 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.ToDoubleFunction;
 
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -567,35 +565,50 @@ final class BoardFlagCloth {
         }
     }
 
-    /** CPU artwork for one design and palette. The caller owns the returned image. */
-    static Pixmap paint(BoardFlag flag, BoardDecoration.Colours colours) {
-        Pixmap image = new Pixmap(768, 512, Pixmap.Format.RGBA8888);
-        Pixmap emblem = null;
-        try {
-            if (!flag.emblem().isEmpty() && BoardDecalArt.image(flag.emblem()).isFile()) {
-                emblem = GpuColorTexture.decode(new FileHandle(BoardDecalArt.image(flag.emblem())));
-            }
-            int[] palette = new int[4];
-            for (int i = 0; i < palette.length; i++) {
-                palette[i] = Color.rgba8888(Color.valueOf(colours.slot(i) == null ? BoardFlag.COLOURS.get(i) : colours.slot(i)));
-            }
-            double angle = Math.toRadians(flag.rotation()), c = Math.cos(angle), s = Math.sin(angle);
-            for (int y = 0; y < image.getHeight(); y++) {
-                for (int x = 0; x < image.getWidth(); x++) {
-                    double u = (x + .5) / image.getWidth(), v = (y + .5) / image.getHeight();
-                    image.drawPixel(x, y, palette[flag.slot(u, v)]);
-                    if (emblem == null) { continue; }
-                    // Normalized offsets; positive Y is up. Default emblem fits half the cloth height, preserving aspect.
+    /** Paint straight RGBA samples in authored row order. The design is opaque beneath the emblem. */
+    static MaterialPixels paint(BoardFlag flag, BoardDecoration.Colours colours) {
+        int width = 768, height = 512;
+        byte[] rgba = new byte[width * height * 4];
+        var pixels = ByteBuffer.wrap(rgba).asIntBuffer();
+        var file = flag.emblem().isEmpty() ? null : BoardDecalArt.image(flag.emblem());
+        var emblem = file != null && file.isFile() ? MaterialPixels.read(file, 4) : null;
+        var art = emblem == null ? null : ByteBuffer.wrap(emblem.bytes()).asIntBuffer();
+        int[] palette = new int[4];
+        for (int i = 0; i < palette.length; i++) {
+            String hex = colours.slot(i) == null ? BoardFlag.COLOURS.get(i) : colours.slot(i);
+            palette[i] = Integer.parseInt(hex, 1, 7, 16) << 8 | 255;
+        }
+        double angle = Math.toRadians(flag.rotation()), c = Math.cos(angle), s = Math.sin(angle);
+        // Positive Y is up. The default emblem fits half the cloth height, preserving aspect.
+        double h = HEIGHT * .5 * flag.scale(), w = emblem == null ? 0 : h * emblem.width() / emblem.height();
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                double u = (x + .5) / width, v = (y + .5) / height;
+                int color = palette[flag.slot(u, v)];
+                if (emblem != null) {
                     double px = (u - .5 - flag.x()) * WIDTH, py = (.5 - v - flag.y()) * HEIGHT;
-                    double h = HEIGHT * .5 * flag.scale(), w = h * emblem.getWidth() / emblem.getHeight();
                     double ex = (c * px + s * py) / w + .5, ey = .5 - (-s * px + c * py) / h;
                     if (ex >= 0 && ex < 1 && ey >= 0 && ey < 1) {
-                        image.drawPixel(x, y, emblem.getPixel((int) (ex * emblem.getWidth()), (int) (ey * emblem.getHeight())));
+                        int at = (int) (ey * emblem.height()) * emblem.width() + (int) (ex * emblem.width());
+                        color = over(art.get(at), color);
                     }
                 }
+                pixels.put(color);
             }
-            return image;
-        } catch (RuntimeException | Error failure) { image.dispose(); throw failure; }
-        finally { if (emblem != null) { emblem.dispose(); } }
+        }
+        return new MaterialPixels(width, height, rgba);
+    }
+
+    /** Match the original emblem blend, which truncates each display-space channel after weighting. */
+    private static int over(int ink, int cloth) {
+        int alpha = ink & 255;
+        if (alpha == 0) { return cloth; }
+        if (alpha == 255) { return ink; }
+        int result = 255;
+        for (int shift = 8; shift <= 24; shift += 8) {
+            int sum = (ink >>> shift & 255) * alpha + (cloth >>> shift & 255) * (255 - alpha);
+            result |= (sum / 255) << shift;
+        }
+        return result;
     }
 }

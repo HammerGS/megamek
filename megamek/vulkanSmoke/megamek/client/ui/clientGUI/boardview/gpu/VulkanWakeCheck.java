@@ -12,9 +12,11 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.imageio.ImageIO;
 
+import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
+import megamek.common.units.ProneCause;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -67,6 +69,7 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                       var check = new VulkanWakeCheck(view, buffer, path);
                       check.check(scene, unit);
+                      check.submerged(camera, scene, unit);
                       if (unit.model() == null) { check.reflection(camera, scene, unit); }
                   }
                   return false;
@@ -166,9 +169,72 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         present(empty, idle);
         frame(0);
         if (!reference.equals(frame(arrived))) { throw new AssertionError("Wake survived rewind"); }
+        checkFall(scene, unit);
         checkSwell(scene, unit, idle);
         System.out.printf("Verified %d wake pixels, %d after one second, %d windward surf pixels, pause, fade and picks%n",
               marked, remaining, foam);
+    }
+
+    private void checkFall(BoardScene scene, BoardScene.Unit unit) throws IOException {
+        var start = unit.location().withProneCause(ProneCause.NONE);
+        var end = start.withProneCause(ProneCause.FORCED);
+        var destination = scene.withUnits(List.of(unit.at(end)));
+        var playback = new UnitPlayback();
+        var motion = new UnitMotion(start);
+        motion.append(List.of(start, end), EntityMovementType.MOVE_NONE, 0);
+        playback.motions.put(unit.id(), motion);
+        present(destination, playback);
+        frame(0);
+        var splashes = view.units().wake.splashes;
+        if (splashes.count() != 0) { throw new AssertionError("Splash before contact"); }
+        motion.advance(motion.remainingSeconds() + .05, 1);
+        present(destination, playback);
+        var crown = capture(1, "entry");
+        if (splashes.count() != 1 || splashes.spray.size() == 0 || !crown.equals(frame(1))) {
+            throw new AssertionError("Missing or unstable entry spray");
+        }
+        motion.advance(.95, 1);
+        present(destination, playback);
+        var ring = capture(2, "ring");
+        if (splashes.count() != 1 || splashes.spray.size() != 0 || !ring.equals(frame(2))) {
+            throw new AssertionError("The ring should outlive the spray and stay fixed on pause");
+        }
+        // Identical prone pose and sea clock. Only the impact should disappear on skip.
+        motion.finish();
+        present(destination, playback);
+        var still = frame(2);
+        if (splashes.count() != 0 || ring.slice(0, BYTES).equals(still.slice(0, BYTES))) {
+            throw new AssertionError("Missing ring or stale impact");
+        }
+        // The raised waterline can move a silhouette or a hex edge by a pixel at this zoom.
+        for (int i = 0; i < BYTES; i += Integer.BYTES) {
+            int id = ring.getInt(BYTES + i);
+            if (id == still.getInt(BYTES + i)) { continue; }
+            int x = i / Integer.BYTES % WIDTH, y = i / Integer.BYTES / WIDTH;
+            boolean edge = false;
+            for (int row = Math.max(y - 1, 0); row <= Math.min(y + 1, HEIGHT - 1); row++) {
+                for (int col = Math.max(x - 1, 0); col <= Math.min(x + 1, WIDTH - 1); col++) {
+                    edge |= id == still.getInt(BYTES + (row * WIDTH + col) * Integer.BYTES);
+                }
+            }
+            if (!edge || id == 0) { throw new AssertionError("Impact changed interior pick at " + x + "," + y); }
+        }
+        checkWaves(ring, still, BYTES, scene.tiles().size());
+    }
+
+    /** Require crests and troughs on the water itself, independent of foam, spray and reflections. */
+    static void checkWaves(ByteBuffer a, ByteBuffer b, int bytes, int tiles) {
+        int up = 0, down = 0;
+        for (int i = 0; i < bytes; i += Integer.BYTES) {
+            int id = a.getInt(bytes + i);
+            if (id <= 0 || id > tiles || id != b.getInt(bytes + i)) { continue; }
+            float dz = a.getFloat(2 * bytes + i) - b.getFloat(2 * bytes + i);
+            if (!Float.isFinite(dz)) { throw new AssertionError("Invalid water depth"); }
+            if (dz > 1e-6f) { up++; }
+            if (dz < -1e-6f) { down++; }
+        }
+        if (Math.min(up, down) < 64) { throw new AssertionError("Missing water displacement " + up + "/" + down); }
+        System.out.printf("Verified water displacement in %d rising and %d falling pixels%n", up, down);
     }
 
     private void checkSwell(BoardScene scene, BoardScene.Unit unit, UnitPlayback idle) {
@@ -200,7 +266,56 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         if (max - min < 1 || centerY(frame(0), hull, tiles) != initial) {
             throw new AssertionError("Missing or unstable hull motion " + min + " to " + max);
         }
-        System.out.printf("Verified %.2f px floating motion, bed support, separate clocks, picks and replay%n", max - min);
+        var saved = view.board().switches();
+        view.board().switches(saved.with(BoardSwitch.WATER_EFFECTS, false));
+        try {
+            var flat = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 1, 2);
+            var rest = ByteBuffer.allocate(3 * BYTES).put(0, flat, 0, 3 * BYTES);
+            int pose = units.poseRevision(), runs = units.uploadedRuns();
+            var replay = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 1, 4);
+            if (pose != units.poseRevision() || runs != units.uploadedRuns()
+                  || !rest.equals(replay.slice(0, 3 * BYTES))) {
+                throw new AssertionError("Disabled water effects still moved the hull or changed the surface");
+            }
+        } finally {
+            view.board().switches(saved);
+        }
+        if (centerY(frame(0), hull, tiles) != initial) { throw new AssertionError("Swell failed to resume"); }
+        System.out.printf("Verified %.2f px floating motion, bed support, separate clocks, picks and effects toggle%n",
+              max - min);
+    }
+
+    /** Units take a click before the terrain does, so the wader's legs under the surface remain a target. */
+    private void submerged(BoardCamera camera, BoardScene scene, BoardScene.Unit unit) {
+        var board = view.board();
+        // Keep the swell's wind and clock, so the calm-sea reflection that follows settles exactly as before.
+        present(scene, new UnitPlayback());
+        frame(0);
+        var pose = view.units().posed(unit.id()).pose();
+        float surface = BoardGeometry.waterZ(scene.tile(START)) - BoardRelief.metres(.5f);
+        var geometry = new UnitPicking();
+        var point = new Vector3();
+        int below = 0;
+        for (int y = 0; y < HEIGHT; y += 3) {
+            for (int x = 0; x < WIDTH; x += 3) {
+                var ray = VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT);
+                float distance = geometry.distance(pose, ray);
+                if (!Float.isFinite(distance) || ray.getEndPoint(point, (float) Math.sqrt(distance)).z >= surface) {
+                    continue;
+                }
+                // The terrain pick stops at the water's surface, in front of the unit.
+                var water = board.pick(x, y, WIDTH, HEIGHT);
+                var pick = board.selection(x, y, WIDTH, HEIGHT);
+                if (water == null || water.face() != null || water.distance() >= distance
+                      || pick.entityId() != unit.id() || !START.equals(pick.coords())) {
+                    throw new AssertionError("The water took a click on the submerged unit at " + x + "," + y + ": "
+                          + pick + " behind " + water);
+                }
+                below++;
+            }
+        }
+        if (below == 0) { throw new AssertionError("No click reached the unit below the water surface"); }
+        System.out.printf("Verified %d clicks through the water surface on the submerged part of the unit%n", below);
     }
 
     private double centerY(ByteBuffer pixels, BoardScene.Unit unit, int tiles) {
@@ -231,7 +346,12 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         camera.camera.zoom = 1.7f * BoardGeometry.width() / WIDTH;
         camera.center(BoardGeometry.center(START, 0));
         view.board().atmosphere(wind(0));
-        reflection(scene, unit, START, 1, 330, "near");
+        // The preceding toggle restarts at full wind. Let that sea settle before testing the calm mirror.
+        present(scene.withUnits(List.of()), new UnitPlayback());
+        frame(0);
+        frame(GpuOcean.TRANSITION_SECONDS);
+        // Stay below the unit's contact shading even with reflections disabled.
+        reflection(scene, unit, START, 1, 380, "near");
         // The token starts above the frame. Its shadow falls above the measured rows.
         camera.center(BoardGeometry.center(START, 0).add(0, -BoardRelief.metres(52), 0));
         reflection(scene, unit, START, 2, 270, "beyond");
@@ -250,9 +370,17 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         present(empty, idle);
         frame(0);
         var clear = capture(.5f, "unobstructed-" + name);
+        var saved = view.board().switches();
+        view.board().switches(saved.with(BoardSwitch.WATER_REFLECTIONS, false));
+        var unreflected = capture(.5f, "no-reflections-" + name);
         var raised = unit.at(new BoardScene.Waypoint(origin, levels, unit.location().facing()));
         present(scene.withUnits(List.of(raised)), idle);
         frame(0);
+        int start = row * WIDTH * Integer.BYTES;
+        if (!unreflected.slice(start, BYTES - start).equals(frame(.5f).slice(start, BYTES - start))) {
+            throw new AssertionError("Disabled reflections still show the " + name + " unit");
+        }
+        view.board().switches(saved);
         var mirrored = capture(.5f, "reflection-" + name);
         if (name.equals("beyond") && !clear.slice(BYTES, 2 * BYTES).equals(mirrored.slice(BYTES, 2 * BYTES))) {
             throw new AssertionError("The elevated piece must be outside the image");

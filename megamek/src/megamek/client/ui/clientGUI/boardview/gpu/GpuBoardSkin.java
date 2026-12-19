@@ -17,29 +17,26 @@ import static megamek.client.ui.gdx.UiTheme.rgba;
 import static megamek.client.ui.gdx.UiTheme.tint;
 
 import java.io.File;
+import java.nio.ByteBuffer;
 
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TiledDrawable;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Palette;
+import megamek.client.ui.design.HudFonts;
+import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
 import megamek.client.ui.gdx.UiTheme.HudFrame;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.TiledDrawable;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.Configuration;
 
 /**
@@ -47,7 +44,7 @@ import megamek.common.Configuration;
  * labels' font and the styles of the tuning model's controls, registered into the theme's Skin; the theme owns every
  * texture and font.
  */
-final class GpuBoardSkin implements Disposable {
+final class GpuBoardSkin {
     // Range bands of the solution card (#solution .rng).
     static final Color BAND_SHORT = MINT;
     static final Color BAND_MEDIUM = AMBER;
@@ -77,26 +74,21 @@ final class GpuBoardSkin implements Disposable {
         theme = new UiTheme(Configuration.fontsDir());
         skin = theme.skin;
         // Noto Sans stays the default font: the 3D hex labels and the window's loading message use it.
-        BitmapFont font = worldFonts(theme);
+        UiFont font = worldFonts(theme);
         theme.add("default", new Label.LabelStyle(font, TEXT), Label.LabelStyle.class);
-        Pixmap enemy = new Pixmap(new FileHandle(new File(Configuration.miscImagesDir(), ENEMY_ICON)));
-        try {
-            theme.addIcon("enemy", enemy);
-        } finally {
-            enemy.dispose();
-        }
+        theme.addIcon("enemy", new File(Configuration.miscImagesDir(), ENEMY_ICON));
         battleDrawables();
         tokenHud();
         tuningStyles();
     }
 
-    /** Adds the hex labels' fonts, default-font and its outline, to {@code theme}; returns default-font. */
     /** The theme behind the skin: its HUD fonts follow a scene's display scale (UiTheme#wantScale, #settle). */
     UiTheme uiTheme() { return theme; }
 
-    static BitmapFont worldFonts(UiTheme theme) {
-        BitmapFont font = theme.worldFont("default-font", "Noto Sans/NotoSans-Regular.ttf", 15, 0);
-        theme.worldFont(OUTLINE_FONT, "Noto Sans/NotoSans-Regular.ttf", 15, 15f * OUTLINE / FONT_RESOLUTION);
+    /** Adds the hex labels and their outline to the theme. */
+    static UiFont worldFonts(UiTheme theme) {
+        UiFont font = theme.worldFont("default-font", HudFonts.WORLD, 15, 0);
+        theme.worldFont(OUTLINE_FONT, HudFonts.WORLD, 15, 15f * OUTLINE / FONT_RESOLUTION);
         return font;
     }
 
@@ -177,7 +169,7 @@ final class GpuBoardSkin implements Disposable {
      * style only gives them the hud-small face and the parts their constructors and layout need.
      */
     private void tuningStyles() {
-        BitmapFont font = skin.getFont("hud-small");
+        UiFont font = skin.getFont("hud-small");
         theme.add("small", new Label.LabelStyle(font, MUTED), Label.LabelStyle.class);
         theme.add("kicker", new Label.LabelStyle(font, ACCENT), Label.LabelStyle.class);
         theme.add("menu", new Label.LabelStyle(font, TEXT), Label.LabelStyle.class);
@@ -185,14 +177,8 @@ final class GpuBoardSkin implements Disposable {
               TextButton.TextButtonStyle.class);
         theme.add("menu", new CheckBox.CheckBoxStyle(skin.getDrawable("icon-checkbox-off"),
               skin.getDrawable("icon-checkbox-on"), font, TEXT), CheckBox.CheckBoxStyle.class);
-        var items = new com.badlogic.gdx.scenes.scene2d.ui.List.ListStyle(font, TEXT, TEXT,
-              skin.getDrawable("row-selected"));
-        theme.add("menu", new SelectBox.SelectBoxStyle(font, TEXT, null,
-              skin.get("hud-list", ScrollPane.ScrollPaneStyle.class), items), SelectBox.SelectBoxStyle.class);
         theme.add("menu", new Slider.SliderStyle(skin.getDrawable("rule"), skin.getDrawable("rule")),
               Slider.SliderStyle.class);
-        theme.add("menu", new TextTooltip.TextTooltipStyle(skin.get("hud-small", Label.LabelStyle.class), null),
-              TextTooltip.TextTooltipStyle.class);
     }
 
     /**
@@ -272,15 +258,13 @@ final class GpuBoardSkin implements Disposable {
         inspector.setBottomHeight(8);
 
         // The prototype's 135-degree stripes: 95% and 30% amber, three texels each along the diagonal.
-        Pixmap stripes = new Pixmap(6, 6, Pixmap.Format.RGBA8888);
-        stripes.setBlending(Pixmap.Blending.None);
+        ByteBuffer stripes = ByteBuffer.allocateDirect(6 * 6 * 4);
         for (int y = 0; y < 6; y++) {
             for (int x = 0; x < 6; x++) {
-                stripes.drawPixel(x, y, (x + y) % 6 < 3 ? 0xFFFFFFF2 : 0xFFFFFF4D);
+                stripes.putInt((x + y) % 6 < 3 ? 0xFFFFFFF2 : 0xFFFFFF4D);
             }
         }
-        Texture hatch = new Texture(stripes);
-        stripes.dispose();
+        Texture hatch = UiPixels.rgba(6, 6, stripes.flip(), Texture.Filter.NEAREST);
         theme.add("hatch-texture", hatch, Texture.class);
         theme.add("hatch", new TiledDrawable(new TextureRegion(hatch)).tint(AMBER), Drawable.class);
     }
@@ -305,8 +289,7 @@ final class GpuBoardSkin implements Disposable {
         if (!shared) { dispose(); }
     }
 
-    @Override
-    public void dispose() {
+        public void dispose() {
         theme.dispose();
     }
 }

@@ -1,18 +1,22 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.InputAdapter;
-import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
@@ -21,41 +25,43 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter;
 import com.badlogic.gdx.graphics.Cubemap;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture3D;
 import com.badlogic.gdx.graphics.TextureArray;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.GLFrameBuffer;
+import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.TooltipManager;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TransformDrawable;
 import com.badlogic.gdx.utils.BufferUtils;
-import com.badlogic.gdx.utils.Disposable;
-import com.badlogic.gdx.utils.GdxRuntimeException;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
+import megamek.MegaMek;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.DisplayScale;
+import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.LauncherReadySignal;
 import megamek.client.ui.util.ScreenFit;
+import megamek.client.ui.widgets.Affine;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Host;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TransformDrawable;
 import megamek.logging.MMLogger;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
 /**
- * MegaMek's one native (libGDX) window. It runs one scene at a time (the start screen, a game's board, the map
+ * MegaMek's one native window. It runs one scene at a time (the start screen, a game's board, the map
  * editor, a map preview or the UI library). OpenGL scenes share their window and context. A standalone scene
  * takes the GPU thread after that window closes and releases its own window before the next scene starts.
  * When MegaMek runs its own start screen the window stays open from the greeting to Quit ({@link #keepOpen}); without
  * it (a game MekHQ starts) the window opens with a scene and closes when the scene ends, as before.
  *
- * <p>Scenes are asked for on any thread and switch on the GPU thread, between frames: the old scene's listener is
- * paused and disposed, the shared OpenGL state is reset, and the new scene's listener is created and sized. A scene
+ * <p>Scenes are asked for on any thread and switch on the GPU thread, between frames: the old scene's screen is
+ * paused and disposed, the shared OpenGL state is reset, and the new scene's screen is created and sized. A scene
  * that fails ends with the failure; the window stays for the next scene.</p>
  *
  * <p>Other programs of the suite (MekHQ) host their own scenes through the public part: a {@link Scene}, shown with
@@ -70,19 +76,19 @@ public final class GpuHost {
 
     /** What runs in the window. The callbacks other than {@link #ended} run on the GPU thread. */
     public interface Scene {
-        /** GPU thread: the listener that draws the scene, made as the scene starts. */
-        ApplicationListener listener();
+        /** GPU thread: what draws the scene, made as the scene starts. */
+        Screen screen();
 
         /**
          * A pure getter. The optional runner owns its window until it returns and must observe cancellation via
-         * {@link GpuHost#isShowing}. Release its backend even on failure so the regular listener can take over.
+         * {@link GpuHost#isShowing}. Release its backend even on failure so the regular screen can take over.
          */
         default Runnable standalone() { return null; }
 
         /** The window's title while the scene shows. */
         String title();
 
-        /** GPU thread, before the listener is created: the window the scene shows in. */
+        /** GPU thread, before the screen is created: the window the scene shows in. */
         default void started(long windowHandle) { }
 
         /** GPU thread: the window's close box was clicked. The window never closes by itself. */
@@ -101,10 +107,27 @@ public final class GpuHost {
         default boolean marksLinks() { return false; }
 
         /**
-         * Any thread: the scene has ended, its listener disposed if it was ever created; {@code failure} when it
+         * Any thread: the scene has ended, its screen disposed if it was ever created; {@code failure} when it
          * ended because it failed, null otherwise. Runs once, and without OpenGL.
          */
         void ended(Throwable failure);
+    }
+
+    /** What draws a scene. Every call comes on the GPU thread, {@link #create} first and {@link #dispose} last. */
+    public interface Screen {
+        /** The window is open and shows what the screen draws from now on. */
+        void create();
+
+        /** The window's size, as its {@link Host} measures it: after {@link #create}, then as it changes. Never empty. */
+        void resize(int width, int height);
+
+        /** Draws one frame. */
+        void render();
+
+        /** The screen is about to be disposed, or its OpenGL window was minimized. */
+        default void pause() { }
+
+        void dispose();
     }
 
     private static final Object LOCK = new Object();
@@ -114,41 +137,74 @@ public final class GpuHost {
     private static Thread thread;
     private static volatile boolean keepOpen;
     private static volatile Runnable idle;
-    private static volatile Application application;
+    /** The open window's task queue; null while it is closed. */
+    private static volatile Executor tasks;
+    /** The OpenGL fallback's application while its window is open, whose context the scenes share; null otherwise. */
+    private static volatile Application openGl;
     /** Owns native resources across desktop and board scenes for the lifetime of this GPU thread. */
     interface DesktopRenderer extends AutoCloseable {
         void render(Root root);
+        void play(GpuBoardWindow game);
         @Override void close();
     }
 
-    static DesktopRenderer desktopRenderer;
+    static volatile DesktopRenderer desktopRenderer = renderer();
     static Desktop desktop;
+    /** The Vulkan window's services while one is open. The OpenGL fallback reaches its window through libGDX. */
+    static Host window;
+
+    /** Held keys, clipboard and pointer shape of the window that new stages belong to. */
+    static Host host() { return window != null ? window : GdxHost.INSTANCE; }
+
+    /** Whether a window of either renderer hosts stages now: the Vulkan one, or a live libGDX application. */
+    static boolean hosted() { return window != null || Gdx.app != null || Gdx.gl != null; }
+
+    /** Suite hosts can open a battle without invoking MegaMek's launcher. Discover the packaged
+     * Vulkan renderer here so every desktop starts with the same provider. */
+    private static DesktopRenderer renderer() {
+        GpuGraphicsCard.prepare();
+        if ("opengl".equalsIgnoreCase(System.getProperty(MegaMek.RENDERER_PROPERTY))) { return null; }
+        try {
+            return ServiceLoader.load(DesktopRenderer.class, GpuHost.class.getClassLoader()).findFirst().orElse(null);
+        } catch (ServiceConfigurationError | LinkageError failure) {
+            LOGGER.warn(failure, "Vulkan renderer unavailable, using OpenGL");
+            return null;
+        }
+    }
 
     interface Desktop {
         Batch batch();
         void clear(float r, float g, float b);
-        void capture(java.io.File destination);
+        /** Saves the frame being drawn once it is presented, then runs {@code then} on the GPU thread. */
+        void capture(File destination, Runnable then);
         void stars(float[] data, float[] view, float[] projection, float near, float far, float build, float fade);
-        void hologram(int art, int width, int height, float time, float reveal, float[] tint);
-        void ambience(int mask, int width, int height, float time, float strength, float lightU, float lightV, float cell);
-        void battle(int art, int mask, int blasts, float time, float strength, int count, float[] ends, float[] colours);
+        void hologram(Texture art, int width, int height, float time, float reveal, float[] tint);
+        void ambience(Texture mask, int width, int height, float time, float strength, float lightU, float lightV,
+              float cell);
+        void battle(Texture art, Texture mask, Texture blasts, float time, float strength, int count, float[] ends,
+              float[] colours);
         LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences);
+    }
+
+    /** After an OpenGL offscreen pass, the stage draws to the whole of its window again. Vulkan has no such state. */
+    static void windowViewport(Stage stage) {
+        if (window == null) { HdpiUtils.glViewport(0, 0, stage.screenWidth(), stage.screenHeight()); }
     }
 
     /** Keep each scene's widget tree and the lobby's scroll focus identical across hosts. */
     static Stage stage(boolean focusScroll) {
-        boolean ownsBatch = desktop == null;
-        return new Stage(new ScreenViewport(), ownsBatch ? new SpriteBatch() : desktop.batch()) {
+        GdxBatch own = desktop == null ? new GdxBatch() : null;
+        return new Stage(own != null ? own : desktop.batch(), host()) {
             @Override
             public boolean scrolled(float amountX, float amountY) {
-                if (focusScroll) { UiKit.focusScrollAt(this, Gdx.input.getX(), Gdx.input.getY()); }
+                if (focusScroll) { UiKit.focusScrollAt(this, host().pointerX(), host().pointerY()); }
                 return super.scrolled(amountX, amountY);
             }
 
             @Override
             public void dispose() {
                 super.dispose();
-                if (ownsBatch) { getBatch().dispose(); }
+                if (own != null) { own.dispose(); }
             }
         };
     }
@@ -160,6 +216,47 @@ public final class GpuHost {
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_STENCIL_BUFFER_BIT);
         }
     }
+
+    /**
+     * GPU thread: saves the frame just drawn, {@code width} by {@code height} pixels, as a PNG, then runs {@code then}
+     * here, saved or not. The Vulkan desktop saves it as it presents the frame, so what quits after a shot waits here.
+     */
+    static void capture(File shot, int width, int height, Runnable then) {
+        if (desktop != null) {
+            desktop.capture(shot, then);
+            return;
+        }
+        Pixmap pixels = Pixmap.createFromFrameBuffer(0, 0, width, height);
+        try {
+            savePixels(shot, width, height, pixels.getPixels(), true);
+        } finally {
+            pixels.dispose();
+        }
+        then.run();
+    }
+
+    /** Saves RGBA pixels as a PNG, {@code flip} for rows that start at the bottom. A failure is logged. */
+    static void savePixels(File shot, int width, int height, ByteBuffer rgba, boolean flip) {
+        try {
+            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            for (int y = 0; y < height; y++) {
+                int from = (flip ? height - y - 1 : y) * width * 4;
+                for (int x = 0; x < width; x++, from += 4) {
+                    image.setRGB(x, y, (rgba.get(from) & 0xFF) << 16 | (rgba.get(from + 1) & 0xFF) << 8
+                          | rgba.get(from + 2) & 0xFF);
+                }
+            }
+            File file = shot.getAbsoluteFile();
+            if (file.getParentFile() != null) {
+                file.getParentFile().mkdirs();
+            }
+            ImageIO.write(image, "png", file);
+            LOGGER.info("Shot saved to {}", file);
+        } catch (IOException failure) {
+            LOGGER.error(failure, "Could not save the shot to {}", shot);
+        }
+    }
+
     private static volatile long windowHandle;
     /** A request belongs to one window. Its owner can restore it even while rendering is suspended. */
     private static volatile AtomicBoolean standaloneFocus;
@@ -171,7 +268,7 @@ public final class GpuHost {
     /** Written under {@link #LOCK} by the GPU thread: the scene shown now. */
     private static volatile Scene current;
     // GPU thread only
-    private static ApplicationListener listener;
+    private static Screen screen;
     /** The board skin every scene of the window shares ({@link #skin}); disposed with the window. */
     private static GpuBoardSkin skin;
     /** The board asset library every scene of the window shares ({@link #assets}); disposed with the window. */
@@ -190,13 +287,6 @@ public final class GpuHost {
     private GpuHost() {
     }
 
-    /** Request the Windows graphics card before hardware detection or any Swing windows. */
-    public static void requestGraphicsCard() {
-        if (GpuGraphicsCard.supported() && !GraphicsEnvironment.isHeadless()) {
-            GpuGraphicsCard.apply();
-        }
-    }
-
     /**
      * Any time: stops saving the window's bounds for the rest of the run, so a developer probe that sizes the window
      * leaves the size saved for the next start as it was.
@@ -212,7 +302,7 @@ public final class GpuHost {
      */
     static GpuBoardSkin skin() {
         synchronized (LOCK) {
-            if (Thread.currentThread() != thread || desktop == null && !(application instanceof Lwjgl3Application)) {
+            if (Thread.currentThread() != thread || desktop == null && openGl == null) {
                 return null;
             }
         }
@@ -235,7 +325,7 @@ public final class GpuHost {
      */
     static GpuAssets assets() {
         synchronized (LOCK) {
-            if (Thread.currentThread() != thread || !(application instanceof Lwjgl3Application)) { return null; }
+            if (Thread.currentThread() != thread || openGl == null) { return null; }
         }
         if (assets == null) { assets = new GpuAssets(); }
         return assets;
@@ -324,11 +414,8 @@ public final class GpuHost {
                 SwingUtilities.invokeLater(GpuHost::idled);
             }
         }
-        Application app = application;
-        if (app != null) {
-            // Wakes the loop when it renders on demand
-            app.postRunnable(() -> { });
-        }
+        // Wakes the loop when it renders on demand
+        post(() -> { });
     }
 
     /** Any thread: whether {@code scene} is the one asked for, shown or about to be. */
@@ -349,14 +436,9 @@ public final class GpuHost {
         }
     }
 
-    /** GPU thread: the shown scene's listener, or null between scenes; {@code Gdx.app}'s listener is the host's. */
-    static ApplicationListener sceneListener() {
-        return listener;
-    }
-
-    /** GPU thread: the scene's own input processor when {@code processor} is the host's guard in front of it. */
-    static InputProcessor unguarded(InputProcessor processor) {
-        return processor == Root.GUARD ? Root.sceneInput : processor;
+    /** GPU thread: the shown scene's screen, or null between scenes. */
+    static Screen screen() {
+        return screen;
     }
 
     /** Whether a window ever opened in this run. */
@@ -364,20 +446,26 @@ public final class GpuHost {
         return everOpened;
     }
 
-    /** Publish the standalone window's event queue only while it owns this host's GPU thread. */
-    static void standaloneApplication(Application app) {
+    /** A direct connection can present a board before any desktop scene. */
+    static void windowOpened() {
+        everOpened = true;
+        LauncherReadySignal.nativeWindowOpened();
+    }
+
+    /** Publish the standalone window's task queue only while it owns this host's GPU thread. */
+    static void standaloneTasks(Executor queue) {
         synchronized (LOCK) {
-            if (Thread.currentThread() == thread && current != null && !(application instanceof Lwjgl3Application)) {
-                application = app;
+            if (Thread.currentThread() == thread && current != null && openGl == null) {
+                tasks = queue;
             }
         }
     }
 
     /** Any thread: runs {@code work} on the GPU thread before the next frame, or drops it while closed. */
     public static void post(Runnable work) {
-        Application app = application;
-        if (app != null) {
-            app.postRunnable(work);
+        Executor queue = tasks;
+        if (queue != null) {
+            queue.execute(work);
         }
     }
 
@@ -402,7 +490,7 @@ public final class GpuHost {
             request.set(true);
             return;
         }
-        if (!(application instanceof Lwjgl3Application)) { return; }
+        if (openGl == null) { return; }
         post(() -> {
             if (Gdx.graphics instanceof Lwjgl3Graphics graphics) {
                 Lwjgl3Window window = graphics.getWindow();
@@ -482,27 +570,30 @@ public final class GpuHost {
                     try {
                         desktopRenderer.render(root);
                     } catch (RuntimeException | LinkageError desktopFailure) {
-                        if (root.started) { throw desktopFailure; }
-                        LOGGER.warn(desktopFailure, "Could not initialize Vulkan desktop, using OpenGL");
-                        desktopRenderer.close();
-                        desktopRenderer = null;
+                        // First presentation can fail long after the screen's create(). Keep an active request
+                        // alive for OpenGL without sending an intervening ended(null) to the lobby.
+                        fallback(desktopFailure);
+                        if (current != null) { finishStandalone(current, true); }
                         continue;
                     } finally {
                         desktop = null;
-                        application = null;
+                        tasks = null;
                     }
                 } else {
                     if (desktopRenderer != null) { desktopRenderer.close(); }
-                    runWindow(root);
+                    OpenGlWindow.run(root);
                 }
                 if (!root.handoff) { return; }
             }
-        } catch (RuntimeException | LinkageError error) {
+        } catch (VirtualMachineError error) {
+            // Do not allocate another context or ask GLFW for diagnostics after exhausting JVM resources.
+            failure = error;
+        } catch (RuntimeException | Error error) {
             failure = error;
             try {
                 String detail = GpuGlsl.glfwError();
                 if (!detail.isEmpty()) {
-                    failure = new GdxRuntimeException(detail, error);
+                    failure = new IllegalStateException(detail, error);
                 }
             } catch (RuntimeException | LinkageError diagnosticFailure) {
                 error.addSuppressed(diagnosticFailure);
@@ -512,7 +603,19 @@ public final class GpuHost {
         }
     }
 
-    /** On a failed standalone launch, let the regular listener retry the still active scene. */
+    /** Retry the same request once, then stay on the working backend across future scene changes. */
+    private static void fallback(Throwable failure) {
+        var renderer = desktopRenderer;
+        desktopRenderer = null;
+        try {
+            if (renderer != null) { renderer.close(); }
+        } catch (RuntimeException | LinkageError disposal) {
+            failure.addSuppressed(disposal);
+        }
+        LOGGER.warn(failure, "Vulkan failed, using OpenGL for the rest of this session");
+    }
+
+    /** On a failed standalone launch, let the regular screen retry the still active scene. */
     private static boolean runStandalone(Scene scene, Runnable runner) {
         synchronized (LOCK) {
             if (requested != scene) { return true; }
@@ -523,11 +626,16 @@ public final class GpuHost {
             LOGGER.info("Standalone window scene starts: {}", scene.title());
             runner.run();
         } catch (RuntimeException | LinkageError failure) {
-            LOGGER.warn(failure, "Standalone window failed, using OpenGL if the scene is still active");
+            if (scene.board()) { fallback(failure); }
+            else { LOGGER.warn(failure, "Standalone window failed, retrying with the regular screen"); }
             failed = true;
         } finally {
-            application = null;
+            tasks = null;
         }
+        return finishStandalone(scene, failed);
+    }
+
+    private static boolean finishStandalone(Scene scene, boolean failed) {
         synchronized (LOCK) {
             current = null;
             if (requested == scene) {
@@ -540,59 +648,96 @@ public final class GpuHost {
         return true;
     }
 
-    private static void runWindow(Root root) {
-        try {
-            startBounds = loadBounds();
-            normalBounds = startBounds;
-            publishedBounds = startBounds;
-            framesSinceSave = 0;
-            Lwjgl3ApplicationConfiguration configuration = GpuBoardWindow.configuration(true);
-            configuration.setWindowedMode(startBounds.width(), startBounds.height());
-            if (!startBounds.centred()) {
-                configuration.setWindowPosition(startBounds.x(), startBounds.y());
+    /**
+     * The OpenGL fallback's window: libGDX's application runs the root through it. Resolve the desktop OpenGL backend
+     * only when a launch actually selects it.
+     */
+    private static final class OpenGlWindow extends Lwjgl3WindowAdapter implements ApplicationListener {
+        private final Root root;
+
+        private OpenGlWindow(Root root) {
+            this.root = root;
+        }
+
+        static void run(Root root) {
+            try {
+                startBounds = loadBounds();
+                normalBounds = startBounds;
+                publishedBounds = startBounds;
+                framesSinceSave = 0;
+                Lwjgl3ApplicationConfiguration configuration = GpuBoardWindow.configuration(true);
+                configuration.setWindowedMode(startBounds.width(), startBounds.height());
+                if (!startBounds.centred()) {
+                    configuration.setWindowPosition(startBounds.x(), startBounds.y());
+                }
+                configuration.setMaximized(startBounds.maximized());
+                // The start screen's hex reveal draws through a stencil mask; no multisampling, which the board's blits
+                // to the window could not resolve into
+                configuration.setBackBufferConfig(8, 8, 8, 8, 24, 8, 0);
+                OpenGlWindow window = new OpenGlWindow(root);
+                configuration.setWindowListener(window);
+                new Lwjgl3Application(window, configuration);
+            } finally {
+                releaseWindow();
             }
-            configuration.setMaximized(startBounds.maximized());
-            // The start screen's hex reveal draws through a stencil mask; no multisampling, which the board's blits
-            // to the window could not resolve into
-            configuration.setBackBufferConfig(8, 8, 8, 8, 24, 8, 0);
-            configuration.setWindowListener(new Lwjgl3WindowAdapter() {
-                @Override
-                public void created(Lwjgl3Window window) {
-                    everOpened = true;
-                    GpuGlsl.detect();
-                    GpuShaderWarmup.open();
-                    GpuNativeDialogOwner.Win32.useWindowIconsForClass(window.getWindowHandle());
-                    fitOnScreen(window);
-                    windowHandle = window.getWindowHandle();
-                    LauncherReadySignal.nativeWindowOpened();
-                }
+        }
 
-                @Override
-                public void focusGained() {
-                    if (current != null) {
-                        current.focusGained();
-                    }
-                }
+        @Override
+        public void create() {
+            root.create();
+        }
 
-                @Override
-                public void focusLost() {
-                    if (current != null) {
-                        current.focusLost();
-                    }
-                }
+        @Override
+        public void resize(int width, int height) {
+            root.resize(width, height);
+        }
 
-                @Override
-                public boolean closeRequested() {
-                    if (current != null) {
-                        current.closeRequested();
-                        return false;
-                    }
-                    return !keepOpen;
-                }
-            });
-            new Lwjgl3Application(root, configuration);
-        } finally {
-            releaseWindow();
+        @Override
+        public void render() {
+            root.render();
+        }
+
+        @Override
+        public void pause() {
+            root.pause();
+        }
+
+        @Override
+        public void resume() {
+        }
+
+        @Override
+        public void dispose() {
+            root.dispose();
+        }
+
+        @Override
+        public void created(Lwjgl3Window window) {
+            GpuGlsl.detect();
+            GpuShaderWarmup.open();
+            GpuNativeDialogOwner.Win32.useWindowIconsForClass(window.getWindowHandle());
+            fitOnScreen(window);
+            windowHandle = window.getWindowHandle();
+            windowOpened();
+        }
+
+        @Override
+        public void focusGained() {
+            if (current != null) {
+                current.focusGained();
+            }
+        }
+
+        @Override
+        public void focusLost() {
+            if (current != null) {
+                current.focusLost();
+            }
+        }
+
+        @Override
+        public boolean closeRequested() {
+            return root.closeRequested();
         }
     }
 
@@ -604,7 +749,7 @@ public final class GpuHost {
     public static void forget(Application ended) {
         ShaderProgram.clearAllShaderPrograms(ended);
         Mesh.clearAllMeshes(ended);
-        Texture.clearAllTextures(ended);
+        com.badlogic.gdx.graphics.Texture.clearAllTextures(ended);
         Cubemap.clearAllCubemaps(ended);
         TextureArray.clearAllTextureArrays(ended);
         Texture3D.clearAllTextureArrays(ended);
@@ -613,8 +758,9 @@ public final class GpuHost {
 
     /** The LWJGL3 loop has already disposed its window and terminated GLFW before another backend starts. */
     private static void releaseWindow() {
-        Application ended = application;
-        application = null;
+        Application ended = openGl;
+        openGl = null;
+        tasks = null;
         if (ended != null) {
             forget(ended);
             if (Gdx.app == ended) {
@@ -633,7 +779,7 @@ public final class GpuHost {
         }
         windowHandle = 0;
         clientBounds = null;
-        listener = null;
+        screen = null;
         // Disposed by Root.dispose, unless the window failed: its textures then went with the OpenGL context
         skin = null;
         assets = null;
@@ -776,17 +922,13 @@ public final class GpuHost {
 
     /** GPU thread: the window's tooltips show after the delay the player set. */
     static void tooltipDelay() {
-        TooltipManager.getInstance().initialTime = Math.max(0, GUIPreferences.getInstance().getTooltipDelay()) / 1000f;
+        megamek.client.ui.gdx.UiTip.setDelay(Math.max(0, GUIPreferences.getInstance().getTooltipDelay()) / 1000f);
     }
 
-    /** The window's listener: hands each frame to the scene and switches scenes between frames. */
-    static final class Root implements ApplicationListener {
-        /** The scene's own input, which {@link #GUARD} passes events to. */
-        private static InputProcessor sceneInput;
-        private static final InputProcessor GUARD = new Guard();
+    /** Hands each of the window's frames to the scene and switches scenes between frames. */
+    static final class Root {
         private Scene fallback;
         private boolean handoff;
-        private boolean started;
 
         boolean closeRequested() {
             if (current == null) { return !keepOpen; }
@@ -794,39 +936,33 @@ public final class GpuHost {
             return false;
         }
 
-        void shown() {
-            everOpened = true;
-            LauncherReadySignal.nativeWindowOpened();
-        }
-
         Root(Scene fallback) {
             this.fallback = fallback;
         }
 
-        @Override
-        public void create() {
+        void create() {
             // Before any screen or worker builds a material: attribute types take their bits in one fixed order.
             GpuAttributeTypes.registerAll();
-            application = Gdx.app;
-            started = true;
+            tasks = host().tasks();
+            if (desktop == null) { openGl = Gdx.app; }
             // Its one program links as the window opens, never beside a board's frames.
             if (desktop == null) { marker = new LinkMarker(); }
             tooltipDelay();
         }
 
-        @Override
-        public void resize(int width, int height) {
-            if (listener != null && width > 0 && height > 0) {
+        void resize(int width, int height) {
+            if (screen != null && width > 0 && height > 0) {
                 try {
-                    listener.resize(width, height);
+                    screen.resize(width, height);
                 } catch (RuntimeException | LinkageError failure) {
+                    if (desktop != null) { throw failure; }
                     stop(failure);
                 }
             }
         }
 
-        @Override
-        public void render() {
+        /** Allow cancellation and board handoff even while a minimized window has no framebuffer. */
+        boolean advanceScene(boolean drawable) {
             if (current != null && current != wanted()) {
                 stop(null);
             }
@@ -837,37 +973,43 @@ public final class GpuHost {
                     // Leave this request pending. A cancellation during disposal must never start its runner.
                     trackBounds(true);
                     handoff = true;
-                    Gdx.app.exit();
-                    return;
+                    host().exit();
+                    return false;
                 }
+                if (next != null && !drawable) { return false; }
                 synchronized (LOCK) {
-                    if (requested != next) { return; }
+                    if (requested != next) { return false; }
                     current = next;
                 }
                 fallback = null;
                 if (next != null) {
                     start(next);
                 } else if (!keepOpen) {
-                    Gdx.app.exit();
-                    return;
+                    host().exit();
+                    return false;
                 }
             }
+            return true;
+        }
+
+        void render() {
+            if (!advanceScene(true)) { return; }
             if (desktop == null) { trackBounds(false); }
-            if (listener != null) {
+            if (screen != null) {
                 try {
-                    listener.render();
+                    screen.render();
                 } catch (RuntimeException | LinkageError failure) {
+                    if (desktop != null) { throw failure; }
                     stop(failure);
                 }
             }
-            if (listener == null) {
+            if (screen == null) {
                 clear(.045f, .065f, .075f);
             }
             if (desktop == null) {
                 GpuShaderWarmup.frame();
                 marker.render(current);
             }
-            guardInput();
         }
 
         private void start(Scene scene) {
@@ -876,22 +1018,17 @@ public final class GpuHost {
                 GpuShaderWarmup.showing(scene.board());
                 resetGl();
             }
-            Gdx.input.setInputProcessor(null);
-            sceneInput = null;
-            Gdx.graphics.setForegroundFPS(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
-            if (desktop != null) {
-                GLFW.glfwSetWindowTitle(windowHandle, scene.title());
-            } else if (Gdx.graphics instanceof Lwjgl3Graphics graphics) {
-                graphics.getWindow().setTitle(scene.title());
-            }
+            host().input(null);
+            host().frameCap(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
+            GLFW.glfwSetWindowTitle(windowHandle, scene.title());
             try {
                 scene.started(windowHandle);
-                listener = scene.listener();
-                listener.create();
-                if (Gdx.graphics.getWidth() > 0 && Gdx.graphics.getHeight() > 0) {
-                    listener.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
-                }
+                screen = scene.screen();
+                screen.create();
+                int width = host().width(), height = host().height();
+                if (width > 0 && height > 0) { screen.resize(width, height); }
             } catch (RuntimeException | LinkageError failure) {
+                if (desktop != null) { throw failure; }
                 stop(failure);
             }
         }
@@ -902,22 +1039,12 @@ public final class GpuHost {
             if (scene != null) {
                 LOGGER.info("Native window scene ends: {}", scene.title());
             }
-            ApplicationListener ending = listener;
-            listener = null;
-            if (ending != null) {
-                try {
-                    ending.pause();
-                    ending.dispose();
-                } catch (RuntimeException | LinkageError disposal) {
-                    if (failure == null) {
-                        failure = disposal;
-                    } else {
-                        failure.addSuppressed(disposal);
-                    }
-                }
+            try {
+                releaseScreen();
+            } catch (RuntimeException | LinkageError disposal) {
+                if (failure == null) { failure = disposal; }
+                else { failure.addSuppressed(disposal); }
             }
-            Gdx.input.setInputProcessor(null);
-            sceneInput = null;
             if (desktop == null) { resetGl(); }
             synchronized (LOCK) {
                 current = null;
@@ -931,35 +1058,39 @@ public final class GpuHost {
             }
         }
 
-
-        /** Keeps the scene's input behind the guard, whichever processor the scene set last. */
-        private void guardInput() {
-            InputProcessor input = Gdx.input.getInputProcessor();
-            if (input != GUARD) {
-                sceneInput = input;
-                Gdx.input.setInputProcessor(GUARD);
+        private void releaseScreen() {
+            Screen ending = screen;
+            screen = null;
+            try {
+                if (ending != null) {
+                    try { ending.pause(); }
+                    finally { ending.dispose(); }
+                }
+            } finally {
+                host().input(null);
             }
         }
 
-        @Override
-        public void pause() {
-            if (listener != null) {
-                listener.pause();
+        void pause() {
+            if (screen != null) {
+                screen.pause();
             }
         }
 
-        @Override
-        public void resume() {
-            if (listener != null) {
-                listener.resume();
-            }
-        }
-
-        @Override
-        public void dispose() {
+        void dispose() {
             if (current != null) {
                 stop(null);
             }
+            releaseAssets();
+        }
+
+        /** On a Vulkan failure the host still owns the request until it retries or reports the failure. */
+        void releaseDesktop() {
+            try { releaseScreen(); }
+            finally { releaseAssets(); }
+        }
+
+        private void releaseAssets() {
             // The shared skin's textures go with the window's OpenGL context, and the asset library's.
             if (skin != null) {
                 skin.dispose();
@@ -974,68 +1105,6 @@ public final class GpuHost {
                 marker = null;
             }
         }
-
-        /** Passes input to the scene, whichever processor it set last. */
-        private static final class Guard extends InputAdapter {
-            private InputProcessor target() {
-                return sceneInput;
-            }
-
-            @Override
-            public boolean keyDown(int keycode) {
-                InputProcessor target = target();
-                return target != null && target.keyDown(keycode);
-            }
-
-            @Override
-            public boolean keyUp(int keycode) {
-                InputProcessor target = target();
-                return target != null && target.keyUp(keycode);
-            }
-
-            @Override
-            public boolean keyTyped(char character) {
-                InputProcessor target = target();
-                return target != null && target.keyTyped(character);
-            }
-
-            @Override
-            public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-                InputProcessor target = target();
-                return target != null && target.touchDown(screenX, screenY, pointer, button);
-
-            }
-
-            @Override
-            public boolean touchUp(int screenX, int screenY, int pointer, int button) {
-                InputProcessor target = target();
-                return target != null && target.touchUp(screenX, screenY, pointer, button);
-            }
-
-            @Override
-            public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
-                InputProcessor target = target();
-                return target != null && target.touchCancelled(screenX, screenY, pointer, button);
-            }
-
-            @Override
-            public boolean touchDragged(int screenX, int screenY, int pointer) {
-                InputProcessor target = target();
-                return target != null && target.touchDragged(screenX, screenY, pointer);
-            }
-
-            @Override
-            public boolean mouseMoved(int screenX, int screenY) {
-                InputProcessor target = target();
-                return target != null && target.mouseMoved(screenX, screenY);
-            }
-
-            @Override
-            public boolean scrolled(float amountX, float amountY) {
-                InputProcessor target = target();
-                return target != null && target.scrolled(amountX, amountY);
-            }
-        }
     }
 
     /**
@@ -1043,16 +1112,16 @@ public final class GpuHost {
      * deferred beside its frames): the editor's spinner (GpuBoardEditor), translucent in the window's corner over any
      * scene. It takes no input; the editor shows its own in its place.
      */
-    private static final class LinkMarker implements Disposable {
+    private static final class LinkMarker {
         /** Stage units, and the editor's marker's timing: quick work never flashes it. */
         private static final float SIZE = 24, MARGIN = 12, SHOW = .3f, HIDE = .25f, OPACITY = .6f;
-        private final GpuDisplayScale displayScale = new GpuDisplayScale();
         private final IntBuffer viewport = BufferUtils.newIntBuffer(16);
         private final ByteBuffer depthMask = BufferUtils.newByteBuffer(16);
         private static final int[] CAPABILITIES = { GL20.GL_DEPTH_TEST, GL20.GL_SCISSOR_TEST, GL20.GL_STENCIL_TEST,
               GL20.GL_BLEND, GpuLinearOverlay.FRAMEBUFFER_SRGB };
         private final boolean[] enabled = new boolean[CAPABILITIES.length];
-        private final SpriteBatch batch = new SpriteBatch(1);
+        private final GdxBatch batch = new GdxBatch(1, null);
+        private final Affine view = new Affine();
         private int unlinked = GpuShaderProvider.unlinkedDraws();
         private float busyFor, idleFor, angle;
         /** It failed once: the scenes go on without it. */
@@ -1103,8 +1172,8 @@ public final class GpuHost {
                 gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0);
                 gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
                 float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
-                float size = SIZE * DisplayScale.read(1, displayScale.contentScale()), margin = MARGIN * size / SIZE;
-                batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
+                float size = SIZE * DisplayScale.read(host(), 1), margin = MARGIN * size / SIZE;
+                batch.setProjection(view.setToOrtho(width, height));
                 batch.begin();
                 batch.setColor(UiTheme.MUTED.r, UiTheme.MUTED.g, UiTheme.MUTED.b, OPACITY);
                 icon.draw(batch, width - margin - size, margin, size / 2, size / 2, size, size, 1, 1, angle);
@@ -1124,8 +1193,7 @@ public final class GpuHost {
             }
         }
 
-        @Override
-        public void dispose() {
+        void dispose() {
             batch.dispose();
         }
     }

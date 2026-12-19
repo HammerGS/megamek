@@ -39,7 +39,7 @@ class BoardInfrastructureModeTest {
         var scene = scene(hexes, 5, 5);
         var tile = scene.tile(at);
         float floor = BoardGeometry.floor(scene), height = BoardGeometry.surfaceZ(tile);
-        var classic = GpuTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), Set.of(), Map.of(), Map.of(),
+        var classic = PreparedTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), Set.of(), Map.of(), Map.of(),
               () -> { }, new TerrainLoadProgress());
         var column = classic.topography().get(at);
         assertFalse(column.walls().isEmpty(), "The rail sits beside an actual one-level drop");
@@ -164,9 +164,9 @@ class BoardInfrastructureModeTest {
     void bothModesRetainTheAuthoredBuiltDecksAndRailConnections() {
         var scene = scene();
         float floor = BoardGeometry.floor(scene);
-        var enhanced = GpuTerrain.prepare(scene, 0, 0, floor, TerrainLod.FULL, Map.of(), TerrainSettings.capture(),
+        var enhanced = PreparedTerrain.prepare(scene, 0, 0, floor, TerrainLod.FULL, Map.of(), TerrainSettings.capture(),
               BoardDecals.index(scene), () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks());
-        var classic = GpuTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), Set.of(), Map.of(), Map.of(),
+        var classic = PreparedTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), Set.of(), Map.of(), Map.of(),
               () -> { }, new TerrainLoadProgress());
         assertEquals(3, enhanced.bridges().size());
         assertEquals(enhanced.bridges(), classic.bridges(), "Modes share the authored bridge connectivity and elevations");

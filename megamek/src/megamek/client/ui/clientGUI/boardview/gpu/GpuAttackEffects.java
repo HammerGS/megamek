@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
@@ -62,7 +61,7 @@ final class GpuAttackEffects implements Disposable {
     private UnitAttack attack;
     private List<UnitAttack> volley = List.of();
     private GpuUnitModels library;
-    private Map<String, ModelInstance> instances = Map.of();
+    private Map<String, ? extends ModelInstance> instances = Map.of();
     private final GpuMissileEffects missiles = new GpuMissileEffects();
     private final GpuExplosionEffects explosions = new GpuExplosionEffects();
     /** The brightest effect lights a frame hands the terrain: binning stays cheap under the heaviest barrage. */
@@ -135,15 +134,16 @@ final class GpuAttackEffects implements Disposable {
     List<Trace> interceptionBeams() { return List.copyOf(interceptionBeams); }
     int airburstCount() { return airbursts; }
 
-    void update(UnitAttack next, GpuUnitModels library, Map<String, ModelInstance> instances) {
+    void update(UnitAttack next, GpuUnitModels library, Map<String, ? extends ModelInstance> instances) {
         update(next == null ? List.of() : List.of(next), library, instances);
     }
 
-    void update(List<UnitAttack> next, GpuUnitModels library, Map<String, ModelInstance> instances) {
+    void update(List<UnitAttack> next, GpuUnitModels library, Map<String, ? extends ModelInstance> instances) {
         update(next, List.of(), library, instances);
     }
 
-    void update(List<UnitAttack> next, List<UnitAttack> completed, GpuUnitModels library, Map<String, ModelInstance> instances) {
+    void update(List<UnitAttack> next, List<UnitAttack> completed, GpuUnitModels library,
+          Map<String, ? extends ModelInstance> instances) {
         // A completed shot holds callbacks into the terrain that was installed during its flight.
         attack = null;
         camera = null;
@@ -207,11 +207,11 @@ final class GpuAttackEffects implements Disposable {
               attack.event.attacker().location().coords().distance(attack.event.destination().coords()));
         var event = attack.event;
         var unit = event.attacker();
-        var instance = instances.get(unit.id() + ":" + unit.part());
-        var assembly = assembly(unit, instance);
+        var shown = instances.get(unit.id() + ":" + unit.part());
+        var assembly = assembly(unit, shown);
+        var instance = GpuUnitInstance.pose(shown);
         var receiving = event.target();
-        var victim = receiving == null || receiving.sensorContact() ? null
-              : instances.get(receiving.id() + ":" + receiving.part());
+        var victim = receiving != null && receiving.sensorContact() ? null : GpuUnitInstance.pose(instances, receiving);
         UnitAttack.center(instance, unit.location(), point);
         attack.endpoint(victim, point, target);
         var internal = event.result().internalBlast();
@@ -227,10 +227,10 @@ final class GpuAttackEffects implements Disposable {
                 int owner = binding.memberId() < 0 ? event.entityId() : binding.memberId();
                 represented.add(owner + ":" + binding.index());
                 if (captured.containsKey(binding.node())) { continue; }
-                var attachment = instance.getNode(binding.node());
-                if (!attack.fires(binding) || attachment == null || !UnitBounds.subtree(attachment).isValid()) { continue; }
+                var attachment = instance.joint(binding.node());
+                if (!attack.fires(binding) || attachment == null || !attachment.visible()) { continue; }
                 var emitters = binding.emitters().stream().filter(GpuAttackEffects::firingEmitter)
-                      .filter(emitter -> instance.getNode(emitter.node()) != null).toList();
+                      .filter(emitter -> instance.joint(emitter.node()) != null).toList();
                 if (emitters.isEmpty()) { continue; }
                 var profile = attack.profile(binding);
                 int count = missileCount(profile, emitters.getFirst().effect());
@@ -239,7 +239,7 @@ final class GpuAttackEffects implements Disposable {
                     var ports = new Vector3[emitters.size()];
                     for (int index = 0; index < ports.length; index++) {
                         ports[index] = new Vector3();
-                        UnitModelAttachment.emitter(instance, emitters.get(index), ports[index], direction);
+                        emitters.get(index).world(instance, ports[index], direction);
                     }
                     launch(captured, binding.node(), owner, binding.index(), ports, victim, count, profile);
                     continue;
@@ -251,8 +251,8 @@ final class GpuAttackEffects implements Disposable {
                     int barrel = bullet ? index % emitters.size() : index;
                     var emitter = emitters.get(barrel);
                     liveMuzzle();
-                    UnitModelAttachment.emitter(instance, emitter, muzzles[muzzleCount], forwards[muzzleCount]);
-                    float size = MathUtils.clamp(UnitBounds.subtree(attachment).getDimensions(point).len()
+                    emitter.world(instance, muzzles[muzzleCount], forwards[muzzleCount]);
+                    float size = MathUtils.clamp(attachment.bounds().getDimensions(point).len()
                           * instance.transform.getScaleX() * .5f, 1.5f, 14);
                     String key = binding.node() + ":" + (barrel + 1) + (bullet && index > 0 ? ":round-" + index : "");
                     // A TAG is a designator whatever its model's emitter says.
@@ -293,7 +293,7 @@ final class GpuAttackEffects implements Disposable {
     }
 
     private void launch(Map<String, GpuMissileEffects.Launch> captured, String key, int owner, int index,
-          Vector3[] ports, ModelInstance victim, int count, ResolvedAttack.Shot profile) {
+          Vector3[] ports, UnitPose victim, int count, ResolvedAttack.Shot profile) {
         var launch = GpuMissileEffects.capture(attack, ports, victim, count, attack.missileHits(owner, index, count),
               profile != null && (profile.indirect() || profile.artillery()), key.hashCode() ^ attack.event.result().id().hashCode(), profile,
               attack.interceptedMissiles(owner, index, count));
@@ -310,7 +310,7 @@ final class GpuAttackEffects implements Disposable {
 
     /** Capture each emitted round once. Beams follow the live nozzle; projectiles and released smoke do not. */
     private void emission(Map<String, Trace> paths, String key, String effect, ResolvedAttack.Shot profile,
-          ModelInstance victim, float size, float delay) {
+          UnitPose victim, float size, float delay) {
         Trace trace = paths.get(key);
         if (trace == null && attack.seconds >= UnitAttack.ANTICIPATION_SECONDS + delay) {
             var start = muzzles[muzzleCount].cpy();
@@ -550,8 +550,9 @@ final class GpuAttackEffects implements Disposable {
     }
 
     /** Generate the same quads and projectile poses as render, without an OpenGL context. */
-    void collect(Camera camera, GpuMissileEffects.Bodies bodies) {
-        if (collectShots(camera, List.of(), List.of())) { missiles.collect(camera, bodies); }
+    void collect(Camera camera, GpuMissileEffects.Bodies bodies, List<MeepleCasualties.Casualty> casualties,
+          List<Consumer<GpuExplosionEffects>> collapses) {
+        if (collectShots(camera, casualties, collapses)) { missiles.collect(camera, bodies); }
     }
 
     private boolean collectShots(Camera camera, List<MeepleCasualties.Casualty> casualties,
@@ -601,16 +602,17 @@ final class GpuAttackEffects implements Disposable {
                 if (!counter.defensive() || counter.interception() == null || counter.event.attacker().sensorContact()
                       || !counter.interception().id().equals(salvo.interception().id())) { continue; }
                 var unit = counter.event.attacker();
-                var instance = instances.get(unit.id() + ":" + unit.part());
-                var assembly = assembly(unit, instance);
+                var shown = instances.get(unit.id() + ":" + unit.part());
+                var assembly = assembly(unit, shown);
+                var instance = GpuUnitInstance.pose(shown);
                 int before = counters.size();
                 if (assembly != null && instance != null) {
                     for (var binding : assembly.equipment()) {
                         if (!counter.fires(binding)) { continue; }
                         for (var emitter : binding.emitters()) {
-                            if (!firingEmitter(emitter) || instance.getNode(emitter.node()) == null) { continue; }
+                            if (!firingEmitter(emitter) || instance.joint(emitter.node()) == null) { continue; }
                             var muzzle = new Vector3();
-                            UnitModelAttachment.emitter(instance, emitter, muzzle, direction);
+                            emitter.world(instance, muzzle, direction);
                             counters.add(new CounterMuzzle(muzzle, emitter.effect()));
                         }
                     }

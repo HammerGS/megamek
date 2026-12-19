@@ -7,12 +7,13 @@ import java.awt.Rectangle;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.BitSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
@@ -45,11 +46,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private Vector3 worldSun;
     private BoardAtmosphere.Lighting sourceLight;
     private final Vector3 lightView = new Vector3(), lightUp = new Vector3();
-    private boolean fixedSun, relativeSun;
+    private boolean fixedSun, relativeSun, unitLinks = true;
     private float[] worldLight;
     private final Vector3 prevailing = new Vector3(), breeze = new Vector3(), surfaceBreeze = new Vector3();
     private boolean sunMoved;
+    private boolean geometryMoved;
     private final VulkanBackdrop background;
+    /** A print tile's left and top edge and its size as shares of the print, and the print's aspect; null on screen. */
+    private float[] printTile;
     private final VulkanBoardSession.Filters filters;
     private VulkanOcclusion occlusion;
     private VulkanMeshPass cameraDepth, impostorDepth;
@@ -72,16 +76,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanFlags flags;
     private final VulkanLod.Group[] groups;
     private final float[] masks;
-    private boolean perspective, grouped;
+    private boolean perspective, grouped, smallHidden;
     private int scatter;
     private final VulkanWaveField waves;
     private final VulkanIcePass ice;
     private final VulkanOcean ocean;
     private final BoundingBox heatBounds;
     private final float[] heatParams = new float[32];
-    private final float[] gridParams = new float[32];
-    private final Matrix4 gridInverse = new Matrix4();
-    private final VulkanMeshPass mesh, roads, foliage, impostors, magma, water, fringe, glass, edges, tokens;
+    private final VulkanMeshPass mesh, roads, models, foliage, impostors, magma, water, fringe, glass, edges, tokens;
     private final VulkanAirPass spray, shimmer;
     private final BoundingBox sprayBounds;
     private final float[] sprayParams = new float[32];
@@ -100,13 +102,18 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private VulkanShadow nearShadow;
     private boolean tacticalShadow;
     private final int firstRoad, afterRoad;
+    private final int[] modelRanges;
     private boolean eid;
     private final GpuLavaMotion melt;
+    private final VulkanLocalLights.Visibility lights;
+    private final VulkanLocalLights.Effects flashes = new VulkanLocalLights.Effects();
     private final int meshDraws, firstMagma, firstIce, opaqueDraws, waterDraws, paintDraws, totalDraws;
-    private final BoundingBox waterBox;
+    private final BoundingBox[] waterBoxes, iceBoxes;
+    private final VulkanWaterRegions regions = new VulkanWaterRegions();
     private final VulkanWaterReflection mirror;
     private final Rectangle snapshot = new Rectangle();
     private final float[] canopy = new float[InstancePass.WIND_FLOATS];
+    private final float[] fronts = new float[GpuArtilleryBlast.MAX_SHOCKS * 4];
     private double seconds, gust, magmaTime;
     private float gustRate, magmaRate;
     private long pointerView;
@@ -119,39 +126,54 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final float[] coverParameters;
     private BoardSwitches switches;
     private final Map<Coords, BoundingBox> roofs;
+    private final VulkanElevators elevators;
+    private final VulkanFalls falls;
+    private final VulkanCutaways cutaways;
 
     private final long uploadBytes;
     private final int stagingBytes;
 
+    /** The session owns the passes. Keep the CPU revision and its upload buffers out of the installed set. */
+    record Terrain(VulkanInstancePass visibility, VulkanMeshPass mesh, VulkanMeshPass roads, VulkanCover cover,
+          VulkanMeshPass models, VulkanMeshPass foliage, VulkanMeshPass impostors, VulkanMeshPass fringe) { }
+
+    record Liquids(VulkanMaterials volcanic, VulkanMeshPass magma, VulkanAirPass shimmer, VulkanWaveField waves,
+          VulkanIcePass ice, VulkanMeshPass water, VulkanAirPass spray) { }
+
+    record Actors(VulkanUnits units, VulkanMeshPass tokens, VulkanMeshPass ghost, VulkanMeshPass depth) { }
+
+    record Passes(Terrain terrain, Liquids liquids, VulkanMeshPass glass, VulkanMeshPass edges, Actors actors,
+          VulkanShadow shadow, VulkanMeshPass depth, VulkanBackdrop background, VulkanBoardSession.Filters filters,
+          VulkanWeather weather, VulkanCombat combat, VulkanDamage damage) { }
+
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
-          VulkanScene.Revision revision, VulkanInstancePass visibility, VulkanMeshPass mesh, VulkanMeshPass roads,
-          VulkanMeshPass foliage, VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMaterials volcanic,
-          VulkanMeshPass magma, VulkanAirPass shimmer, VulkanWaveField waves, VulkanIcePass ice, VulkanMeshPass water,
-          VulkanAirPass spray, VulkanMeshPass fringe, VulkanMeshPass glass, VulkanMeshPass edges, VulkanMeshPass tokens,
-          VulkanMeshPass unitDepth, VulkanMeshPass ghost,
-          VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanBoardSession.Filters filters,
-          VulkanWeather weather,
-          VulkanCombat combat, VulkanDamage damage, boolean offsets, VulkanGeometry.Cache geometry) throws IOException {
-        damage.install(revision.picking());
-        var materials = mesh.materials();
+          VulkanScene.Revision revision, Passes passes, boolean offsets, VulkanGeometry.Cache geometry)
+          throws IOException {
+        passes.damage.install(revision.picking());
+        var materials = passes.terrain.mesh.materials();
+        var units = passes.actors.units;
+        var volcanic = passes.liquids.volcanic;
+        var ice = passes.liquids.ice;
+        var magma = passes.liquids.magma;
+        var weather = passes.weather;
+        var filters = passes.filters;
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu, geometry) + units.uploadBytes(gpu);
         if (volcanic != null) { bytes += volcanic.uploadBytes(); }
         if (ice != null) { bytes += ice.materials.uploadBytes(); }
         bytes += weather.volumes.uploadBytes();
         VulkanIndexedBatch batch = null;
-        try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
+        try (var uploads = VulkanUploads.streaming(gpu, commands, bytes, geometry != null && geometry.relocating())) {
             uploads.begin();
             if (weather.volumes.uploadBytes() != 0) { weather.volumes.upload(uploads, GpuAtmosphere.noiseRg()); }
             var textures = revision.textures();
-            var masks = revision.masks();
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.metal(),
-                  masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork(), revision.cover());
+                  revision.masks(), revision.water(), textures.atlas(), units.artwork(), revision.cover());
             if (volcanic != null) {
                 var lava = revision.magma();
-                volcanic.upload(uploads, lava.color(), lava.data(), null, null, lava.field(), null, null, null);
+                volcanic.upload(uploads, lava.maps().color(), lava.maps().data(), null, null, lava.field(), null, null, null);
             }
             if (ice != null) { ice.upload(uploads, revision.ice()); }
-            // Closed basins keep their existing waves. Only routed liquids need a transport history.
+            // A closed basin can carry foam too. Its history sleeps until the first breaking waves.
             boolean river = false, melt = false;
             for (var flow : revision.currents().entrySet()) {
                 if (flow.getValue().equals(BoardFlow.Current.STILL)) { continue; }
@@ -159,21 +181,23 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 else { river = true; }
                 if (river && melt) { break; }
             }
-            float density = BoardGeometry.width() / GpuWaterShader.Field.spacing();
-            if (river && water != null) {
-                materials.prepareTransport(filters.cache(), shader("liquid-transport"), density, false);
+            float density = BoardGeometry.width() / WaterField.defaultSpacing();
+            if (passes.liquids.water != null && revision.water() != null && revision.water().hasField()) {
+                materials.prepareTransport(filters.cache(), shader("liquid-transport"), density,
+                      revision.water(), false, river);
             }
             if (melt && volcanic != null && revision.magma().field() != null) {
-                volcanic.prepareTransport(filters.cache(), shader("liquid-transport"), density, true);
+                volcanic.prepareTransport(filters.cache(), shader("liquid-transport"), density,
+                      revision.magma().field(), true, true);
             }
-            batch = revision.batch().upload(gpu, visibility, uploads, offsets, geometry);
-            units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
-            var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, roads, foliage, impostors, magma,
-                  shimmer, waves, ice, water, spray, fringe, glass, edges, tokens, units, cover, background, filters, shadow,
-                  depth, damage, bytes, uploads.stagingBytes(), weather, combat);
+            batch = revision.batch().upload(gpu, passes.terrain.visibility, uploads, offsets, geometry);
+            units.upload(gpu, passes.terrain.visibility, uploads, offsets, materials, passes.shadow,
+                  passes.actors.depth, passes.actors.ghost);
+            var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, passes, bytes, uploads.stagingBytes());
             if (!revision.transmitting().isEmpty()) {
                 // Half-width on compact boards. Retain a full texel footprint on large maps.
-                int size = renderer.lightSpan < BoardGeometry.width() * 64 ? shadow.size() / 2 : shadow.size();
+                int size = passes.shadow.size();
+                if (renderer.lightSpan < BoardGeometry.width() * 64) { size /= 2; }
                 materials.transmission(filters.cache(), size, shader("transmission.vert"), shader("transmission.frag"));
             }
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
@@ -189,6 +213,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             var cmd = uploads.finish();
             renderer.shadow(cmd);
             uploads.submit();
+            renderer.weather.volumes.geometryShadow(renderer.shadow);
             return renderer;
         } catch (IOException | RuntimeException | Error failure) {
             if (batch != null) { batch.close(); }
@@ -196,53 +221,52 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
     }
 
-    private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
-          VulkanMeshPass mesh, VulkanMeshPass roads, VulkanMeshPass foliage, VulkanMeshPass impostors,
-          VulkanMeshPass magma, VulkanAirPass shimmer, VulkanWaveField waves, VulkanIcePass ice, VulkanMeshPass water,
-          VulkanAirPass spray, VulkanMeshPass fringe, VulkanMeshPass glass,
-          VulkanMeshPass edges, VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover,
-          VulkanBackdrop background, VulkanBoardSession.Filters filters, VulkanShadow shadow, VulkanMeshPass depth,
-          VulkanDamage damage, long bytes, int stagingBytes, VulkanWeather weather, VulkanCombat combat) {
+    private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision,
+          VulkanIndexedBatch batch, Passes passes, long bytes, int stagingBytes) {
         this.gpu = gpu;
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
-        this.background = background;
-        this.filters = filters;
-        this.weather = weather;
+        background = passes.background;
+        filters = passes.filters;
+        weather = passes.weather;
+        mesh = passes.terrain.mesh;
         materials = mesh.materials();
-        this.damage = damage;
-        this.combat = combat;
-        this.mesh = mesh;
-        this.roads = roads;
-        this.edges = edges;
-        this.tokens = tokens;
-        this.shadow = shadow;
-        this.depth = depth;
-        this.units = units;
+        damage = passes.damage;
+        combat = passes.combat;
+        roads = passes.terrain.roads;
+        edges = passes.edges;
+        tokens = passes.actors.tokens;
+        shadow = passes.shadow;
+        depth = passes.depth;
+        units = passes.actors.units;
         flags = revision.flags();
         if (flags != null) { flags.install(revision.batch().wire(), batch, depth); }
-        this.cover = cover;
+        cover = passes.terrain.cover;
         firstRoad = revision.firstRoad();
         afterRoad = revision.afterRoad();
-        this.foliage = foliage;
-        this.impostors = impostors;
+        modelRanges = revision.modelRanges();
+        models = passes.terrain.models;
+        foliage = passes.terrain.foliage;
+        impostors = passes.terrain.impostors;
         meshDraws = revision.meshDraws();
-        this.magma = magma;
+        magma = passes.liquids.magma;
         melt = revision.melt();
-        this.shimmer = shimmer;
+        lights = revision.lights();
+        shimmer = passes.liquids.shimmer;
         heatBounds = shimmer == null ? null : revision.magma().heat().bounds;
-        this.ice = ice;
+        ice = passes.liquids.ice;
         firstIce = ice == null ? revision.opaqueDraws() : ice.first;
-        this.waves = waves;
+        waves = passes.liquids.waves;
         firstMagma = revision.firstMagma();
-        this.water = water;
-        this.spray = spray;
+        water = passes.liquids.water;
+        spray = passes.liquids.spray;
         sprayBounds = spray == null ? null : revision.spray().bounds();
         ocean = water == null ? null : new VulkanOcean();
-        this.fringe = fringe;
-        this.glass = glass;
-        waterBox = revision.waterBox();
+        fringe = passes.terrain.fringe;
+        glass = passes.glass;
+        waterBoxes = revision.waterBoxes();
+        iceBoxes = revision.iceBoxes();
         opaqueDraws = revision.opaqueDraws();
         totalDraws = revision.trees().firstCaster();
         waterDraws = totalDraws - opaqueDraws - revision.translucentDraws();
@@ -254,11 +278,16 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         switches = picking.settings().switches();
         coverParameters = revision.cover().parameters();
         roofs = revision.roofs();
+        elevators = revision.elevators();
+        falls = revision.falls();
+        cutaways = revision.cutaways();
+        elevators.index(revision);
         trees = revision.trees();
         transmitting = revision.transmitting();
         fading = revision.fading();
         trees.install(batch, depth);
         groups = revision.groups();
+        smallHidden = TreeLod.hideSmall(1 / board.camera.zoom, board.perspective(), false);
         masks = new float[groups.length * 4];
         var box = revision.box();
         mirror = waterDraws > 0 ? new VulkanWaterReflection(revision) : null;
@@ -322,6 +351,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     void fixedSun(boolean fixed) { fixedSun = fixed; }
 
+    /** View > Unit Links: the C3 networks drawn between the units. */
+    void unitLinks(boolean shown) { unitLinks = shown; }
+
     void onThunder(VulkanStorm.Thunder listener) { weather.storm.onThunder(listener); }
 
     /** Reproject only on a turn or mode change. Panning must preserve the shadow cache and exposure. */
@@ -380,6 +412,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** Borrow the reversed-depth view matrix through this frame's overlay draws. */
     float[] projection() { return camera.camera; }
+    VulkanCamera camera() { return camera; }
+    VulkanHexInk ink() { return filters.ink(); }
 
     private static float[] palette(BoardAtmosphere.Settings settings, GpuAtmosphere.Options options) {
         var palette = BoardAtmosphere.skyPalette(settings, options.taintStrength(), false);
@@ -404,6 +438,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     void switches(BoardSwitches next) {
         if (switches.equals(next)) { return; }
         switches = next;
+        try {
+            prepareOcclusion();
+        } catch (IOException problem) {
+            throw new UncheckedIOException(problem);
+        }
         float filter = switches.get(BoardSwitch.TERRAIN_ANISOTROPY);
         materials.anisotropy(filter);
         if (magma != null) { magma.materials().anisotropy(filter); }
@@ -417,7 +456,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     int coverRedraws() { return cover == null ? 0 : cover.redraws(); }
     int stagingBytes() { return stagingBytes; }
-    int snapshotPixels() { return snapshot.width * snapshot.height; }
+    int snapshotPixels() { return regions.pixels(); }
     boolean drawsImpostors() { return impostors != null && trees.active(meshDraws); }
 
     @Override
@@ -426,13 +465,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (section != null) { section.close(); }
         if (impostorDepth != null) { impostorDepth.close(); }
         if (cameraDepth != null) { cameraDepth.close(); }
-        if (occlusion != null) { occlusion.close(); }
-        if (nearShadow != null) { nearShadow.close(); }
         batch.close();
     }
 
     BoardScene scene() { return units.scene(); }
+    VulkanUnits units() { return units; }
+    VulkanWeather weather() { return weather; }
     VulkanScene.Picking picking() { return picking; }
+    VulkanFalls falls() { return falls; }
 
     /** Borrowed world bounds of the installed roof or span, or null if the hex has neither. */
     BoundingBox roofBounds(Coords at) { return roofs.get(at); }
@@ -457,7 +497,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     void status(GpuBattleStatus.Snapshot status) { units.status(status); }
 
-    boolean units(BoardScene presented, UnitPlayback playback) { return units.present(presented, playback); }
+    boolean units(BoardScene presented, UnitPlayback playback) {
+        elevators.track(playback);
+        return units.present(presented, playback);
+    }
 
     BoardScene.Unit pickUnit(int x, int y, int width, int height) {
         return units.pick(VulkanCamera.ray(board, x, y, width, height));
@@ -501,7 +544,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         point(x, y, width, height);
         if (hovered == null || pointerPoses != units.poseRevision()) {
             pointerPoses = units.poseRevision();
-            hovered = selection(pointer, units.pick(pointer), pointed);
+            var unit = units.pick(pointer);
+            if (unit == null && units.outlines != null) { unit = units.outlines.pick(units, x, y, width, height); }
+            hovered = selection(pointer, unit, pointed);
         }
         return hovered;
     }
@@ -514,20 +559,20 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var hit = pick.surface();
         var under = pick.floor();
         if (unit != null) {
-            return GpuBoardClicks.Pick.resolve(scene(), ray, unit.location().coords(), unit.id(), false, under, units.status());
+            return GpuBoardClicks.Pick.resolve(scene(), ray, unit.location().coords(), unit.id(), false, under,
+                  units.status(), units.playback());
         }
         var marker = units.pickMarker(ray, hit == null ? Float.POSITIVE_INFINITY : hit.distance());
-        if (marker != null) {
-            return GpuBoardClicks.Pick.resolve(scene(), ray, marker.coords(), Entity.NONE, false, under, units.status());
-        }
-        return hit == null ? GpuBoardClicks.Pick.NONE
-              : GpuBoardClicks.Pick.resolve(scene(), ray, hit.coords(), Entity.NONE, true, under, units.status());
+        if (marker == null && hit == null) { return GpuBoardClicks.Pick.NONE; }
+        return GpuBoardClicks.Pick.resolve(scene(), ray, marker == null ? hit.coords() : marker.coords(), Entity.NONE,
+              marker == null, under, units.status(), units.playback());
     }
 
     private void shadow(VkCommandBuffer cmd) {
         tacticalShadow = board.tactical();
         camera.light(lightCenter, lightSpan, tacticalShadow ? TACTICAL_SUN : worldSun);
         sunMoved = false;
+        geometryMoved = false;
         shadowCrop[2] = 0;
         cast(cmd, camera, shadow);
     }
@@ -540,7 +585,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         var shadowLod = new VulkanLod();
         shadowLod.update(texels, 0, false);
-        int mask = shadowLod.casters(scatter);
+        int mask = shadowLod.casters(scatter, smallHidden);
         int stationary = flags == null ? trees.firstDraw() : flags.firstDraw;
         var layer = map == shadow ? trees.wide : trees.near;
         batch.cullRange(cmd, light.lightPlanes, 0, stationary, mask, 0, 0, null);
@@ -612,28 +657,26 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanTimings timings) {
         // The wireframe shader measures line widths in physical pixels. Keep its cached shaded scene for the return.
         var target = eid ? output : filters.fsr().scene(output);
+        // Crossing this threshold updates future shadow draws without discarding a cached whole-board map.
+        float sceneScale = (float) target.height() / output.height();
+        smallHidden = TreeLod.hideSmall(sceneScale / board.camera.zoom, board.perspective(), smallHidden);
         // Preparatory draws must never capture a descriptor set this frame is about to rewrite.
         materials.clearOverlay();
         camera.update(board);
         camera.camera[19] = seconds;
+        geometryMoved |= elevators.apply(cmd, batch);
+        geometryMoved |= falls.apply(cmd, batch);
         if (timings != null) { timings.begin(cmd); }
         orientSun();
         boolean showWeather = !eid && !board.tactical();
         weather.storm.update(target, board, picking, showWeather ? atmosphere.effects().lightning() : 0);
-        // Tactical has its own fixed sun even on bare boards with no scatter.
-        boolean refit = !eid && (tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
-        if (refit) { shadow(cmd); }
-        if (eid) { shadowCrop[2] = shadowCrop[3] = 0; }
-        boolean nearRefit = !eid && nearLight.fitShadow(board, camera, shadow.size(),
-              switches.on(BoardSwitch.HIGH_SHADOWS), shadowCrop);
-        if (nearRefit) {
-            if (nearShadow == null) {
-                nearShadow = new VulkanShadow(gpu, shadow.size(), tokens != null || flags != null || trees.sways());
-            }
-            cast(cmd, nearLight, nearShadow);
+        if (picking.objects() != null && picking.objects().instances.apply(cmd, batch)) {
+            // Wireframe draws no shadow map. Keep it dirty until the first shaded presentation.
+            geometryMoved = true;
+            pointer = null;
         }
-        var light = tacticalShadow ? tacticalLight : worldLight;
-        if (!tacticalShadow) {
+        var light = board.tactical() ? tacticalLight : worldLight;
+        if (!board.tactical()) {
             prevailing.set(light[12], light[13], atmosphere.effects().wind());
             weather.surfaceWind.update(prevailing, liquidSeconds, surfaceBreeze);
             // Captures can hold liquid motion still while the air and vegetation advance.
@@ -645,16 +688,48 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             light[14] = weather.surfaceWind.travel.x;
             light[15] = weather.surfaceWind.travel.y;
         }
+        float gravity = atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY;
+        float flowTime = magmaSeconds(liquidSeconds);
+        boolean waveMotion = !eid && !board.tactical() && gravity > 0;
+        boolean waterEffects = switches.on(BoardSwitch.WATER_EFFECTS);
+        // Scenery collection reads this frame's ejecta. Advance them with the same pulse as the molten surface.
+        if (melt != null && waveMotion) { melt.update(flowTime); }
+        units.waves(prevailing, surfaceBreeze, gravity, liquidSeconds, waterEffects);
+        boolean rebuild = units.prepare(cmd, board, eid, flags != null || board.tactical() && cutaways.present());
+        if (rebuild || !board.tactical() || units.occupants().isEmpty()) {
+            geometryMoved |= cutaways.apply(cmd, batch, picking, board.tactical() ? units.occupants() : List.of());
+        }
+        if (combat != null) {
+            // Unit poses and impact points are final. Gather the same fronts for the light, camera and ground.
+            combat.unitLinks = unitLinks;
+            combat.collect(board, units, damage, seconds, magmaSeconds(seconds),
+                  eid || board.tactical() ? null : weather.surfaceWind);
+        }
+        int shocks = combat == null ? 0 : combat.shocks(fronts);
+        boolean sway = !eid && !board.tactical() && shocks > 0 && trees.casterCount() > 0;
+        geometryMoved |= trees.fronts(cmd, totalDraws + groups.length, fronts, sway);
+        // Tactical has its own fixed sun even on bare boards with no scatter.
+        boolean refit = !eid && (geometryMoved || tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
+        if (refit) { shadow(cmd); }
+        if (eid) { shadowCrop[2] = shadowCrop[3] = 0; }
+        boolean nearRefit = !eid && nearLight.fitShadow(board, camera, shadow.size(),
+              switches.on(BoardSwitch.HIGH_SHADOWS), shadowCrop);
+        if (nearRefit) {
+            // The first crop of a new board always refits the shared image before any receiver can sample it.
+            nearShadow = filters.shadows().near;
+            cast(cmd, nearLight, nearShadow);
+        }
         // Explicit samples may use a different time from the presentation clock.
         float phase = (float) ((gust + (seconds - (float) this.seconds) * gustRate) % MathUtils.PI2);
         float[] wind = null;
-        if (!eid && !tacticalShadow && breeze.z > 0) {
+        if (!eid && !tacticalShadow && (breeze.z > 0 || sway)) {
             wind = canopy;
             wind[0] = phase;
             wind[1] = breeze.x * breeze.z;
             wind[2] = breeze.y * breeze.z;
             wind[3] = light[12] / BoardRelief.metres(1);
             wind[4] = light[13] / BoardRelief.metres(1);
+            wind[5] = sway ? shocks : 0;
         }
         // The ground, blades and water all measure hex width at unit clip W, independent of the receiving slope.
         float hexPixels = BoardGeometry.width() * Math.abs(board.camera.projection.val[5]) * target.height() * .5f;
@@ -663,76 +738,74 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             cover.prepare(cmd, batch, picking.scene(), board, switches, afterRoad, firstMagma,
                   opaqueDraws - firstMagma + waterDraws, phase, hexPixels);
         }
-        detail(cmd, seconds, (float) target.height() / output.height());
-        if (grouped) {
-            batch.cullGroups(cmd, camera.planes, totalDraws, eid, wind, totalDraws);
-        } else if (eid) {
-            batch.cullWireframe(cmd, camera.planes, lod.current());
-        } else {
-            batch.cullRange(cmd, camera.planes, 0, totalDraws, lod.current(scatter), lod.previous(scatter), lod.began(), wind);
-        }
-        if (flags != null && !eid && !board.tactical()) {
-            flags.wind(phase, prevailing, breeze, atmosphere.pressure().isVacuum());
-            flags.visibility(board.camera.frustum, worldSun, picking.floor());
+        detail(cmd, seconds, sceneScale);
+        if (flags != null && !eid) {
+            if (tacticalShadow) { flags.wind(0, Vector3.Zero, Vector3.Zero, false); }
+            else { flags.wind(phase, prevailing, breeze, atmosphere.pressure().isVacuum()); }
+            flags.visibility(board.camera.frustum, tacticalShadow ? TACTICAL_SUN : worldSun, picking.floor());
         }
         trees.wind(wind);
-        units.waves(prevailing, surfaceBreeze, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY, liquidSeconds);
-        units.update(cmd, board, camera, eid, seconds, refit, nearLight,
+        units.update(cmd, board, camera, eid, seconds, rebuild, refit, nearLight,
               !eid && shadowCrop[3] > 0 ? nearShadow : null, nearRefit, flags, trees);
         if (pointer != null && flags != null && flags.changed && Intersector.intersectRayBoundsFast(pointer, flags.bounds)) {
             pointer = null;
         }
-        float flowTime = magmaSeconds(liquidSeconds);
-        float wavePixels = tacticalShadow || eid || atmosphere.gravity() <= 0 ? 0 : hexPixels;
-        if (melt != null && wavePixels > 0) { melt.update(flowTime); }
-        if (combat != null) {
-            // Airborne ejecta can cross dry rock. Keep them with the other scene effects when sampling
-            // surface motion independently. During play both clocks advance together under the same gravity.
-            combat.collect(board, units, damage, seconds, magmaSeconds(seconds),
-                  eid || board.tactical() ? null : weather.surfaceWind);
-        }
-        damage.bind(cmd, materials, combat);
-        snapshot.setBounds(0, 0, 0, 0);
+        float wavePixels = waveMotion ? hexPixels : 0;
+        damage.bind(cmd, materials, fronts, shocks);
+        regions.reset();
+        boolean visibleWater = false, visibleIce = false;
         // The tactical visibility mask is applied after water. Never mirror an unmasked neighbour through it.
-        float reflection = fieldOfView == null && !tacticalShadow ? BoardRelief.metres(250) : 0;
+        float reflection = waterEffects && switches.on(BoardSwitch.WATER_REFLECTIONS)
+              && fieldOfView == null && !tacticalShadow ? BoardRelief.metres(250) : 0;
         if (!eid && (waterDraws > 0 || firstIce < opaqueDraws)) {
             // A parallel ray cannot project farther than its world length. Flight can cross the whole view.
             int radius = board.camera.perspective && reflection > 0 ? Math.max(target.width(), target.height())
                   : (int) Math.ceil(reflection * hexPixels / BoardGeometry.width());
-            camera.project(board.camera, waterBox, target.width(), target.height(),
-                  waterDraws > 0 ? Math.max(VulkanWater.REFRACTION_PIXELS, radius) : 1, snapshot);
+            visibleWater = regions.include(waterBoxes, camera, board.camera, target.width(), target.height(),
+                  Math.max(VulkanWater.REFRACTION_PIXELS, radius));
+            visibleIce = regions.include(iceBoxes, camera, board.camera, target.width(), target.height(), 1);
         }
-        var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, waterDraws > 0 && !snapshot.isEmpty());
+        var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, visibleWater && waterEffects);
         float[] projection = weather.clouds.projection.val;
         boolean specularAA = switches.on(BoardSwitch.SPECULAR_ANTI_ALIASING);
         boolean softShadows = switches.on(BoardSwitch.CONTACT_SHADOWS);
         float grassPixels = cover == null ? 0 : cover.grassPixels();
+        var radiance = background.radiance(sourceLight.environmentImage());
+        float daylight = tacticalShadow ? BoardAtmosphere.TACTICAL.daylight() : sourceLight.daylight();
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
-              coverParameters, phase, grassPixels, tacticalShadow ? BoardAtmosphere.TACTICAL.daylight() : sourceLight.daylight(),
+              coverParameters, phase, grassPixels, daylight,
               normalMaps, parallax, specularAA, softShadows);
+        materials.environment(radiance, sourceLight.environmentGain());
         materials.gridShade(BoardGeometry.gridShade());
+        int[] hidden = lights == null ? null : lights.hidden(units.scene().fieldOfView());
+        flashes.write(materials, hidden, combat == null ? List.of() : combat.lights());
         if (melt != null && melt.lights.size > 0) {
             materials.thermalLights(melt.lightOffset, melt.lights.items, melt.lights.size, wavePixels > 0);
         }
         units.searchlights.write(materials);
         weather.storm.illuminate(materials);
-        if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
+        if (waterEffects && !eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
-        if (waterDraws > 0) {
-            materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels, magmaSeconds(seconds));
+        // Hold the water simulations at rest without freezing the magma, weather or authored Classic frames.
+        float waterTime = waterEffects || picking.classic() ? flowTime : 0;
+        if (waterDraws > 0 || picking.classic()) {
+            materials.water(weather.surfaceWind.trail().offsets, waterTime, reflection, wavePixels, waterEffects);
         }
-        if (waterDraws > 0 && !snapshot.isEmpty()) {
-            materials.transport(cmd, flowTime);
-            ocean.update(cmd, materials.ocean(), liquidSeconds, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY,
+        if (visibleWater) {
+            ocean.update(cmd, materials.ocean(), liquidSeconds, waterEffects ? gravity : 0,
                   light[12], light[13], tacticalShadow ? 0 : atmosphere.effects().wind());
+            float surfWind = ocean.strength() > GpuOcean.CALM_BREEZE ? ocean.strength() : 0;
+            materials.transport(cmd, waterTime, ocean.windX(), ocean.windY(), surfWind);
             materials.waterWind(ocean.windX(), ocean.windY(), ocean.strength(), ocean.storm(),
                   ocean.gustX(), ocean.gustY());
         }
         if (ice != null && !eid) {
             ice.materials.clearOverlay();
             ice.materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
-                  null, 0, 0, 1, normalMaps, false, specularAA, softShadows);
+                  null, 0, 0, daylight, normalMaps, false, specularAA, softShadows);
+            ice.materials.environment(radiance, sourceLight.environmentGain());
+            ice.materials.borrowLights(switches.on(BoardSwitch.DETAILED_SKY) ? materials : null);
             units.searchlights.write(ice.materials);
             weather.storm.illuminate(ice.materials);
         }
@@ -742,16 +815,31 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             magma.materials().clearOverlay();
             magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
                   null, 0, 0, 1, normalMaps, false, specularAA, softShadows);
-            magma.materials().transport(cmd, flowTime);
+            magma.materials().environment(radiance, sourceLight.environmentGain());
+            magma.materials().transport(cmd, flowTime, 0, 0, 0);
             weather.storm.illuminate(magma.materials());
             magma.materials().displacement(wavePixels);
             if (wavePixels > 0) {
                 magma.materials().moltenContacts(melt.pulses.items, melt.pulses.size);
             }
         }
+        // Both views write the same indirect counts and wind poses. Cull the display last so its opaque
+        // leaves and their blended edges always use the same instances, including on a mirror refresh.
+        int calls = 0;
+        if (visibleWater && reflection > 0 && mirror != null
+              && mirror.update(cmd, target, board, camera, atmosphere, units, materials)) {
+            calls += drawReflection(cmd);
+        }
+        if (grouped) {
+            batch.cullGroups(cmd, camera.planes, totalDraws, eid, wind, totalDraws);
+        } else if (eid) {
+            batch.cullWireframe(cmd, camera.planes, lod.current());
+        } else {
+            batch.cullRange(cmd, camera.planes, 0, totalDraws, lod.current(scatter), lod.previous(scatter), lod.began(), wind);
+        }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
-        int calls = eid ? wireframe(cmd, target) : shaded(cmd, target, liquidSeconds, timings);
+        calls += eid ? wireframe(cmd, target) : shaded(cmd, target, liquidSeconds, timings);
         if (tokens != null) {
             tokens.bind(cmd, target.width(), target.height(), camera.camera);
             calls += units.draw(cmd, tokens);
@@ -762,7 +850,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         boolean panorama = sky != null && weather.options.lightingSky() && !board.tactical() && !eid;
         if (!panorama) {
             background.draw(cmd, target, board, board.tactical() && sky != null ? TACTICAL_SKY : sky,
-                  board.tactical() ? TACTICAL_SUN : worldSun, light, eid ? 0 : seconds, relativeSun);
+                  board.tactical() ? TACTICAL_SUN : worldSun, light, eid ? 0 : seconds, relativeSun, printTile);
         }
         calls++;
         target.end(cmd);
@@ -770,32 +858,28 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (timings != null) { timings.mark(cmd); }
         int firstTranslucent = opaqueDraws + waterDraws;
         // A submerged stamp belongs to the refracted scene. On dry views share the colour pass with the panes.
-        if (!eid && paintDraws > 0 && (!snapshot.isEmpty() || spray != null)) {
+        if (!eid && paintDraws > 0 && (regions.count > 0 || spray != null)) {
             glass.beginTranslucent(cmd, target, camera.camera);
             calls += batch.draw(cmd, glass, firstTranslucent, paintDraws);
             target.end(cmd);
             firstTranslucent += paintDraws;
         }
-        if (!snapshot.isEmpty()) {
-            if (reflection > 0 && mirror != null
-                  && mirror.update(cmd, target, board, camera, atmosphere, units, materials)) {
-                calls += drawReflection(cmd);
-            }
-            long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
-            if (waterDraws > 0) {
+        if (regions.count > 0) {
+            long set = target.beginOverlay(cmd, regions.bounds, regions.copies, regions.count);
+            if (visibleWater) {
                 camera.camera[19] = liquidSeconds;
                 water.bindWater(cmd, target.width(), target.height(), camera.camera, set);
                 camera.camera[19] = seconds;
                 calls += batch.draw(cmd, water, opaqueDraws, waterDraws);
             }
-            if (firstIce < opaqueDraws) {
+            if (visibleIce) {
                 calls += ice.sheets(cmd, batch, target.width(), target.height(), camera.camera, set, null);
             }
             target.end(cmd);
         }
         // Like airborne lava, spray can cross dry ground. It follows scene time when a capture
         // advances the surface alone. Both use the same gravity clock in play.
-        calls += drawSpray(cmd, target, seconds);
+        calls += drawSpray(cmd, target, liquidSeconds);
         if (!eid && fringe != null) {
             fringe.beginTranslucent(cmd, target, camera.camera);
             calls += batch.drawSelected(cmd, fringe, afterRoad, meshDraws - afterRoad, fading, true);
@@ -810,26 +894,21 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (shimmer != null && !eid && !tacticalShadow && fieldOfView == null && !atmosphere.pressure().isVacuum()) {
             calls += drawHeat(cmd, target, seconds, hexPixels);
         }
-        calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds, showWeather);
+        if (fieldOfView != null) { fieldOfView.project(board, camera); }
+        calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds, eid, light[7],
+              fieldOfView, combat == null ? GpuArtilleryBlast.Flash.NONE : combat.flash());
         boolean measureFilters = timings != null && (antiAliasing || scaling());
         if (measureFilters) { timings.mark(cmd); }
         calls += filters.smaa().draw(cmd, target, antiAliasing && !eid);
         // LOS reconstructs cliff normals from adjacent depths. A nearest-upscaled 2x2 quad can be flat.
         if (fieldOfView != null) {
-            fieldOfView.draw(cmd, target, board, camera);
+            fieldOfView.draw(cmd, target);
             calls++;
         }
-        // The top view's grid over the finished scene, as GpuHexGrid draws it in OpenGL.
-        if (filters.grid() != null && !eid && !board.tactical() && board.isTopDown() && BoardGeometry.gridShade() < 1) {
-            System.arraycopy(gridInverse.set(camera.camera).inv().val, 0, gridParams, 0, 16);
-            gridParams[16] = BoardGeometry.width();
-            gridParams[17] = BoardGeometry.gridShade();
-            filters.grid().draw(cmd, target, gridParams);
-            calls++;
-        }
+        calls += ink().draw(cmd, target, output, board, camera.camera, picking.scene(), eid);
         if (target != output) { calls += filters.fsr().draw(cmd, output); }
         if (measureFilters) { timings.mark(cmd); }
-        calls += combatDraws + units.drawOverlays(cmd, output, camera);
+        calls += combatDraws + units.drawOverlays(cmd, output, target, camera);
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }
         return calls;
@@ -861,7 +940,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** Water has already written its visible depth. Mist can drift beyond the refraction rectangle. */
     int drawSpray(VkCommandBuffer cmd, VulkanTarget target, float seconds) {
-        if (spray == null || eid || board.tactical() || atmosphere.gravity() <= 0
+        if (spray == null || !switches.on(BoardSwitch.WATER_EFFECTS) || eid || board.tactical() || atmosphere.gravity() <= 0
               || !board.camera.frustum.boundsInFrustum(sprayBounds)) { return 0; }
         System.arraycopy(camera.camera, 0, sprayParams, 0, sprayParams.length);
         // Camera-facing strips derive their axes from the projection. Use the spare eye slot for gravity.
@@ -879,16 +958,19 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         float pixels = perspective ? 0 : sceneScale / board.camera.zoom;
         if (!perspective) { lod.update(pixels, now, !eid); }
         boolean dressing = !eid && !board.tactical();
-        boolean visible = false, hidden = false;
+        boolean visible = false, hidden = false, placed = false;
+        var pinned = picking.objects() == null ? Set.<String>of() : picking.objects().pinned;
         for (var group : groups) {
             group.measure(board, pixels, sceneScale, dressing);
+            if (group.visibility(smallHidden, pinned)) { pointer = null; }
+            placed |= group.placed != null;
             if (group.stoneDiameter > 0) {
                 if (group.stones()) { visible = true; }
                 else { hidden = true; }
             }
         }
-        // Keep the uniform fast path unless distance or different stone sizes require per-chunk masks.
-        grouped = perspective ? groups.length > 0 : visible && hidden;
+        // Keep the uniform fast path unless projected distances or different object sizes require masks.
+        grouped = placed || (perspective ? groups.length > 0 : visible && hidden);
         scatter = dressing ? VulkanLod.SHRUBS | (visible ? VulkanLod.STONES : 0) : 0;
         boolean changed = false;
         if (grouped) {
@@ -908,9 +990,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var target = mirror.target;
         var view = mirror.view;
 
-        // Only the opaque prefix is finished. Keep the water and translucent counts of the display view.
         VulkanInstancePass.beforeRewrite(cmd);
         int mask = VulkanLod.display(VulkanLod.FAR) | VulkanLod.STONES;
+        if (smallHidden) { mask &= ~VulkanLod.small(VulkanLod.FAR); }
         batch.cullPrefix(cmd, view.planes, mirror.minimumRadius(), firstMagma, mask);
         boolean actors = tokens != null && mirror.drawsUnits();
         if (actors) { units.cull(cmd, view); }
@@ -922,12 +1004,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             calls += units.draw(cmd, tokens);
         }
         mirror.finish(cmd);
-        if (actors) {
-            // Unit outlines still use the main view later in the frame.
-            VulkanInstancePass.beforeRewrite(cmd);
-            units.cull(cmd, camera);
-            VulkanInstancePass.beforeDraw(cmd);
-        }
+        VulkanInstancePass.beforeRewrite(cmd);
+        if (actors) { units.cull(cmd, camera); }
         return calls;
     }
 
@@ -942,8 +1020,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return batch.draw(cmd, pass, first, end - first);
     }
 
-    void releaseOcclusionTargets() {
-        if (occlusion != null) { occlusion.releaseTargets(); }
+    /** Link the material-dependent depth passes at install or when the user enables occlusion. */
+    void prepareOcclusion() throws IOException {
+        if (hasSpaceTiles || meshDraws == 0 || !switches.on(BoardSwitch.AMBIENT_OCCLUSION)) { return; }
+        if (occlusion == null) { occlusion = filters.shadows().ambient(gpu, filters.cache()); }
+        if (cameraDepth == null) { cameraDepth = depthPipeline("mesh"); }
+        if (impostors != null && impostorDepth == null) { impostorDepth = depthPipeline("impostor"); }
     }
 
     private VulkanMeshPass depthPipeline(String name) throws IOException {
@@ -953,7 +1035,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     // Detect subpixel radii before allocating images or recording the pre-pass for a distant board.
     private boolean screenOcclusion(int height) {
-        if (hasSpaceTiles || board.tactical() || meshDraws == 0 || !switches.on(BoardSwitch.AMBIENT_OCCLUSION)) {
+        if (occlusion == null || board.tactical() || !switches.on(BoardSwitch.AMBIENT_OCCLUSION)) {
             return false;
         }
         var view = board.camera;
@@ -985,15 +1067,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             return 0;
         }
         boolean billboards = drawsImpostors();
-        try {
-            if (occlusion == null) {
-                occlusion = new VulkanOcclusion(gpu, filters.cache(), shader("occlusion"), shader("occlusion-blur"));
-            }
-            if (cameraDepth == null) { cameraDepth = depthPipeline("mesh"); }
-            if (billboards && impostorDepth == null) { impostorDepth = depthPipeline("impostor"); }
-        } catch (IOException problem) {
-            throw new UncheckedIOException(problem);
-        }
         // Coats inherit the terrain surface. Leave transparent water and moving units out of the static depth.
         occlusion.begin(cmd, target);
         int calls = drawRange(cmd, target, cameraDepth, 0, firstRoad);
@@ -1014,19 +1087,24 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             calls += drawRange(cmd, target, mesh, first, firstRoad, view);
             first = afterRoad;
         }
+        for (int i = 0; i < modelRanges.length; i += 2) {
+            calls += drawRange(cmd, target, mesh, first, modelRanges[i], view);
+            first = modelRanges[i + 1];
+            calls += drawRange(cmd, target, models, modelRanges[i], first, view);
+        }
         calls += drawRange(cmd, target, mesh, first, trees.firstDraw(), view);
-        // The opaque receiver can be a tunnel floor or a bridge deck. Blend only once it is in the framebuffer.
-        if (roads != null) { calls += drawRange(cmd, target, roads, firstRoad, afterRoad, view); }
         if (foliage != null) { calls += drawRange(cmd, target, foliage, trees.firstDraw(), meshDraws, view); }
         if (billboards) { calls += drawRange(cmd, target, impostors, meshDraws, firstMagma, view); }
+        // Blend roads after every camera-depth writer. A deck, tunnel floor or leaf under a
+        // translucent edge may have occluded the terrain and must supply the backdrop first.
+        if (roads != null) { calls += drawRange(cmd, target, roads, firstRoad, afterRoad, view); }
         return calls;
     }
 
     private int shaded(VkCommandBuffer cmd, VulkanTarget target, float liquidSeconds, VulkanTimings timings) {
         int calls = ambient(cmd, target);
         if (timings != null) { timings.mark(cmd); }
-        // A blended road may cover a prop. Its backdrop needs the complete underlying terrain.
-        target.begin(cmd, calls > 0 && firstRoad == afterRoad);
+        target.begin(cmd, calls > 0);
         int first = 0;
         if (cover != null && cover.hasSoil()) {
             // Only the terrain prefix needs soil, biome and volcanic detail.
@@ -1049,6 +1127,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     BoardAtmosphere.Settings atmosphere() { return atmosphere; }
 
+    /**
+     * The next frames draw the {@code size} pixels square tile at {@code left, top} (rows downward) of a
+     * {@code width} by {@code height} print, so the space sky spans the whole print; null ends printing.
+     */
+    void printTile(int[] tile) {
+        printTile = tile == null ? null : new float[] { tile[0] / (float) tile[3], tile[1] / (float) tile[4],
+              tile[2] / (float) tile[3], tile[2] / (float) tile[4], tile[3] / (float) tile[4] };
+    }
+
     /** Reuse this frame's lighting. Only the orthographic camera and the draw ranges change. */
     void renderSection(VkCommandBuffer cmd, VulkanTarget target, VulkanSection cut, float[] view) {
         int width = target.width(), height = target.height();
@@ -1059,13 +1146,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         cut.draw(cmd, batch, 0, firstRoad);
         mesh.bind(cmd, width, height, view);
         cut.draw(cmd, batch, afterRoad, trees.firstDraw());
-        if (roads != null) {
-            roads.bind(cmd, width, height, view);
-            cut.draw(cmd, batch, firstRoad, afterRoad);
-        }
         if (foliage != null) {
             foliage.bind(cmd, width, height, view);
             cut.draw(cmd, batch, trees.firstDraw(), meshDraws);
+        }
+        if (roads != null) {
+            roads.bind(cmd, width, height, view);
+            cut.draw(cmd, batch, firstRoad, afterRoad);
         }
         if (magma != null) {
             view[19] = magmaSeconds((float) seconds);
@@ -1079,7 +1166,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (ice != null) { ice.coat(cmd, batch, width, height, view, cut); }
         target.end(cmd);
         if (wet || frozen) {
-            long set = target.beginOverlay(cmd, 0, 0, width, height);
+            long set = target.beginOverlay(cmd);
             if (wet) {
                 water.bindWater(cmd, width, height, view, set);
                 cut.draw(cmd, batch, opaqueDraws, transparent);

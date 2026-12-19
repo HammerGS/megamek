@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.function.Predicate;
 
 import megamek.client.ui.clientGUI.GUIPreferences;
 
@@ -79,10 +80,22 @@ final class BoardSwitches {
 
     BoardSwitches with(BoardSwitch s, boolean on) { return with(s, on ? 1 : 0); }
 
-    /** The preset whose values these are, or Custom. */
-    Preset preset() {
+    /** Saving a preset by name is lossless only if the hidden settings match too. */
+    Preset preset() { return matching(s -> true); }
+
+    Preset displayedPreset(boolean vulkan) { return matching(s -> s.available(vulkan)); }
+
+    private Preset matching(Predicate<BoardSwitch> include) {
         for (Preset preset : Preset.values()) {
-            if (preset != Preset.CUSTOM && equals(of(preset))) { return preset; }
+            if (preset == Preset.CUSTOM) { continue; }
+            boolean match = true;
+            for (BoardSwitch s : SWITCHES) {
+                if (include.test(s) && get(s) != snap(s, s.presets[preset.ordinal()])) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) { return preset; }
         }
         return Preset.CUSTOM;
     }

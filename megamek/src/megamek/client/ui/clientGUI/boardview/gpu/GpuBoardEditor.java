@@ -15,27 +15,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.assets.AssetManager;
-import com.badlogic.gdx.assets.loaders.TextureLoader;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.SplitPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -49,8 +28,33 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiNumber;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.gdx.UiTree;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Scaling;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.SplitPane;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Configuration;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecalArt;
@@ -107,15 +111,15 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private static final float SHELF_HEIGHT = 30;
     /** A tool's bare key (positional, US-named) and icon; the session's Tool stays a plain enum. */
     private record ToolStyle(int key, String icon) {
-        String keyText() { return Input.Keys.toString(key); }
+        String keyText() { return Keys.letter(key); }
     }
     private static final Map<BoardEditorSession.Tool, ToolStyle> TOOLS = new EnumMap<>(Map.of(
-          BoardEditorSession.Tool.SELECT, new ToolStyle(Input.Keys.Z, "tool-select"),
-          BoardEditorSession.Tool.SCULPT, new ToolStyle(Input.Keys.X, "tool-sculpt"),
-          BoardEditorSession.Tool.PAINT, new ToolStyle(Input.Keys.C, "tool-paint"),
-          BoardEditorSession.Tool.ERASE, new ToolStyle(Input.Keys.V, "tool-erase")));
+          BoardEditorSession.Tool.SELECT, new ToolStyle(Keys.Z, "tool-select"),
+          BoardEditorSession.Tool.SCULPT, new ToolStyle(Keys.X, "tool-sculpt"),
+          BoardEditorSession.Tool.PAINT, new ToolStyle(Keys.C, "tool-paint"),
+          BoardEditorSession.Tool.ERASE, new ToolStyle(Keys.V, "tool-erase")));
     /** The issues triangle's plain red: the delete icon's hover red. */
-    private static final com.badlogic.gdx.graphics.Color ISSUE_RED = com.badlogic.gdx.graphics.Color.valueOf("FF554C");
+    private static final Color ISSUE_RED = Color.valueOf("FF554C");
     private static final float ISSUE_ICON = 24;
     /** How long something must load before the spinner shows, and stay done before it goes: quick work never flashes it. */
     private static final float PREPARING_SHOW = .3f, PREPARING_HIDE = .25f;
@@ -166,10 +170,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final Table sideView;
     private final Label sideSummary;
     private final UiButton sideToggle;
-    private final com.badlogic.gdx.scenes.scene2d.ui.Cell<Table> sideBody;
+    private final Cell<Table> sideBody;
     /** The section's Reveal toggle, in the header while the side view is open. */
     private final UiButton sectionReveal;
-    private final com.badlogic.gdx.scenes.scene2d.ui.Cell<UiButton> sideRevealCell;
+    private final Cell<UiButton> sideRevealCell;
     /** The direction the open header names ("looking N"); it follows the camera's yaw. */
     private String sideLooking = "";
     /**
@@ -184,10 +188,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final UiKit.Icon issues;
     /** Turns beside the issues triangle while something asked for still loads, which its tip names. */
     private final UiKit.Icon preparing;
-    private final com.badlogic.gdx.scenes.scene2d.ui.TextTooltip preparingTip;
+    private final UiTip preparingTip;
     private int skippedDraws;
     private float preparingFor, preparedFor;
-    private final com.badlogic.gdx.scenes.scene2d.ui.TextTooltip issuesTip;
+    private final UiTip issuesTip;
     /** The open issue list, kept current while it is shown. */
     private UiMenuList issueMenu;
     private final Consumer<Coords> frame;
@@ -202,7 +206,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final ScrollPane inspectorScroll, layersScroll, libraryScroll, tilesScroll;
     private final UiKit.SearchField librarySearch, themeFind;
     private TextField searchField;
-    private final AssetManager thumbnails = new AssetManager();
+    private final GpuEditorPictures thumbnails = new GpuEditorPictures(this::noPreview);
     GpuEditorPreviews renderer;
     boolean pendingEdit;
     private final GpuEditorModelPreviews models = new GpuEditorModelPreviews();
@@ -216,13 +220,6 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final List<Loading> loading = new ArrayList<>();
     /** The cards drawn now, by their image: the ids their pictures are kept under once drawn (GpuEditorThumbnail). */
     private final Map<Image, String> drawing = new HashMap<>();
-    /** A picture file shows as a drawn sample does. */
-    private static final TextureLoader.TextureParameter SMOOTH = new TextureLoader.TextureParameter();
-    static {
-        // Opaque PNGs and custom thumbnails use the same format as live cards on both backends.
-        SMOOTH.format = Pixmap.Format.RGBA8888;
-        SMOOTH.minFilter = SMOOTH.magFilter = Texture.TextureFilter.Linear;
-    }
     private final List<UiButton> tools = new ArrayList<>();
     private final UiButton undo, redo;
     /**
@@ -303,13 +300,14 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     /** A press on the board until its button is released: Layers and Edit wait for its end. */
     private boolean boardGesture;
     /** One render-thread snapshot of installed placement geometry, shared by the section and its labels. */
-    private List<GpuTerrain.EditorObject> installedObjects = List.of();
+    private List<BoardEditorGeometry.ObjectShape> installedObjects = List.of();
     /** The terrain {@link #installedObjects} were read from, and whether it was building last frame. */
     private GpuTerrain installedFrom;
     private boolean terrainBuilding;
     /** The terrain and the outlined objects that {@link GpuTerrain#keepShown} last received. */
     private GpuTerrain pinnedBoard;
     private List<String> pinnedOutlined;
+    private java.util.Set<String> pinned = java.util.Set.of();
     /** Reads of the installed objects so far; an idle editor makes none. */
     int installedReads;
 
@@ -319,11 +317,6 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         this.source = source; this.ui = ui; this.stage = stage; this.terrain = terrain; this.frame = frame;
         themeCards = ui.choiceGrid(148, 6);
         choices = new UiPopover(ui); stage.addActor(choices);
-        thumbnails.setErrorListener((asset, failure) -> {
-            LOGGER.warn(failure, "No editor preview from {}", asset.fileName);
-            previews.stream().filter(preview -> preview.file().equals(asset.fileName))
-                  .forEach(preview -> preview.image().setUserObject(UiKit.text("BoardEditor.noPreview")));
-        });
         toolbar = ui.panel(); toolbar.setName("editor-toolbar"); toolbar.pad(4);
         for (BoardEditorSession.Tool tool : BoardEditorSession.Tool.values()) {
             ToolStyle style = TOOLS.get(tool);
@@ -331,7 +324,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             UiButton button = button(style.icon(), label, () -> send(Action.TOOL, tool.name()));
             Label key = ui.label(style.keyText(), "hud-small", 10, UiTheme.MUTED);
             button.details.add(key); button.add(key).padLeft(5);
-            ui.tip(button).getActor().setText(UiKit.text("BoardEditor.toolTip", label, style.keyText())
+            ui.tip(button).setText(UiKit.text("BoardEditor.toolTip", label, style.keyText())
                   + (tool == BoardEditorSession.Tool.SELECT ? " · " + UiKit.text("BoardEditor.selectHint") : ""));
             button.setName("editor-tool-" + tool.name().toLowerCase(Locale.ROOT));
             toolbar.add(button).padRight(3); tools.add(button);
@@ -360,7 +353,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         // A focused field takes every key: Esc clears its text, and a second Esc leaves the field.
         searchField.addListener(new InputListener() {
             @Override public boolean keyDown(InputEvent event, int key) {
-                if (key != Input.Keys.ESCAPE) { return false; }
+                if (key != Keys.ESCAPE) { return false; }
                 if (searchField.getText().isEmpty()) { stage.setKeyboardFocus(null); } else { searchField.setText(""); }
                 return true;
             }
@@ -368,19 +361,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         library.add(librarySearch).pad(0, 10, 6, 10).row();
         // A button's least width is its preferred width (Button): the two columns take half the width each instead.
         tiles.top(); tiles.defaults().growX().uniformX().minWidth(0).height(98).padBottom(6);
-        for (var category : blueprint.categories()) {
-            Image icon = new Image();
-            draw(GpuEditorThumbnail.category(category.id()), icon, () -> samples.add(category, icon));
-            String id = category.id();
-            UiButton tile = visualCard(categoryName(id), icon, 66, () -> show(new Page(id, null, null)));
-            tile.setName("editor-category-" + id);
-            Image mark = new Image(ui.skin.newDrawable("white", UiTheme.MINT)); mark.setVisible(false);
-            mark.setName("editor-category-mark-" + id); categoryMarks.put(id, mark);
-            overlay(tile, mark, 7, com.badlogic.gdx.utils.Align.topRight);
-            boolean left = categoryMarks.size() % 2 == 1;
-            tiles.add(tile).padRight(left ? 3 : 0).padLeft(left ? 0 : 3);
-            if (!left) { tiles.row(); }
-        }
+        showTiles();
         tilesScroll = ui.scrollList(tiles); tilesScroll.setName("editor-category-scroll");
         libraryScroll = ui.scrollList(libraryGrid); libraryScroll.setName("editor-choice-scroll");
         libraryScroll.setFadeScrollBars(false);
@@ -414,7 +395,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         layersScroll = ui.scrollList(layers); layersScroll.setName("editor-layers-scroll");
         detail.setName("editor-details");
         inspectorScroll = ui.scrollList(detail); inspectorScroll.setName("editor-inspector-scroll");
-        split = new SplitPane(layersScroll, inspectorScroll, true, ui.skin, "hud-split"); split.setName("editor-split");
+        split = new SplitPane(layersScroll, inspectorScroll, ui.skin, "hud-split"); split.setName("editor-split");
         split.addListener(new InputListener() {
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
                 // The divider lies between Edit's top and Layers' bottom; follow only a drag that starts there.
@@ -437,14 +418,13 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         stage.addActor(inspector);
         stage.addActor(documentStatus);
         issues = ui.icon("warn", ISSUE_ICON, ISSUE_RED); issues.setName("editor-issues"); issues.setVisible(false);
-        issues.addListener(new com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+        issues.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) { showIssues(); }
         });
         issuesTip = ui.tip(issues);
         stage.addActor(issues);
         preparing = ui.icon("progress", ISSUE_ICON, UiTheme.MUTED); preparing.setName("editor-preparing"); preparing.setVisible(false);
-        preparing.addAction(com.badlogic.gdx.scenes.scene2d.actions.Actions.forever(
-              com.badlogic.gdx.scenes.scene2d.actions.Actions.rotateBy(-360, 1)));
+        preparing.addAction(Actions.spin(-360));
         preparingTip = ui.tip(preparing);
         stage.addActor(preparing);
         section = new GpuHexSection(source, terrain, ui, azimuth, this::objectLabel);
@@ -453,13 +433,13 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         sectionReveal = button(UiKit.text("BoardEditor.reveal"), () -> { });
         sectionReveal.setName("editor-section-reveal");
         onChange(sectionReveal, () -> { sectionReveal.pressed(!sectionReveal.isChecked()); section.reveal(sectionReveal.isChecked()); });
-        ui.tip(sectionReveal).getActor().setText(UiKit.text("BoardEditor.reveal.tooltip"));
+        ui.tip(sectionReveal).setText(UiKit.text("BoardEditor.reveal.tooltip"));
         // Side view: the bottom-right corner of the board area; its header collapses it to a one-line summary.
         sideView = ui.panel(); sideView.setName("editor-side-view"); sideView.pad(4, 8, 6, 8); sideView.defaults().growX().minWidth(0);
         sideToggle = ui.button("hud-mini", "chevron-down", "", null); sideToggle.setName("editor-side-view-toggle");
         sideToggle.clearChildren(); sideToggle.pad(0); sideToggle.icons.forEach(icon -> sideToggle.add(icon).size(18));
         onChange(sideToggle, () -> { stage.setKeyboardFocus(null); openSideView(!sideOpen); });
-        ui.tip(sideToggle).getActor().setText(UiKit.text("BoardEditor.sideView.tooltip"));
+        ui.tip(sideToggle).setText(UiKit.text("BoardEditor.sideView.tooltip"));
         sideSummary = ui.label("", "hud-small", 11.5f, UiTheme.MUTED); sideSummary.setEllipsis(true);
         sideSummary.setName("editor-side-view-summary");
         Table sideHeader = new Table(); sideHeader.add(ui.caption(UiKit.text("BoardEditor.hexSection"))).left().padRight(8);
@@ -474,7 +454,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         designLayer.setBackground(ui.skin.newDrawable("white", UiTheme.alpha(UiTheme.PANEL, .85f)));
         designLayer.setTouchable(Touchable.enabled); designLayer.setVisible(false);
         designDialog = ui.dialog(UiKit.text("BoardEditor.designTitle"), this::closeDesigns);
-        designHeading = (Label) ((Table) designDialog.getCells().first().getActor()).getCells().first().getActor();
+        designHeading = (Label) ((Table) designDialog.getCells().getFirst().getActor()).getCells().getFirst().getActor();
         designDialog.setBackground(ui.skin.getDrawable("panel-pop"));
         designSearch = ui.search(UiKit.text("BoardEditor.findDesign"));
         onChange(designSearch.field, () -> { designQuery = designSearch.field.getText().toLowerCase(Locale.ROOT); designPage = 0; showDesigns(); });
@@ -634,7 +614,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                         row.add(control).width(inner - 4); used = inner;
                         continue;
                     }
-                    float preferred = control instanceof com.badlogic.gdx.scenes.scene2d.utils.Layout layout
+                    float preferred = control instanceof Layout layout
                           ? layout.getPrefWidth() : control.getWidth();
                     float cellWidth = Math.min(preferred, inner - 4);
                     if (used > 0 && used + 8 + cellWidth > inner - 4) {
@@ -665,12 +645,12 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
 
     /** The divider where the user left it, or Layers at their natural height up to their share of the column. */
     private void fitSplit() {
-        float available = split.getHeight() - split.getStyle().handle.getMinHeight();
+        float available = split.getHeight() - split.getStyle().handle().getMinHeight();
         if (available <= 2 * SPLIT_MIN) { return; }
         float least = SPLIT_MIN / available;
         split.setMinSplitAmount(least); split.setMaxSplitAmount(1 - least);
         float natural = (contents.getPrefHeight() + 6) / available;
-        split.setSplitAmount(MathUtils.clamp(userSplit >= 0 ? userSplit : Math.min(natural, SPLIT_NATURAL), least, 1 - least));
+        split.setSplitAmount(Math.max(least, Math.min(userSplit >= 0 ? userSplit : Math.min(natural, SPLIT_NATURAL), 1 - least)));
     }
 
     private void layoutThemes() {
@@ -685,6 +665,42 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     float bottomInset() { return Math.max(brushPanel.isVisible() ? brushPanel.getTop() : 0, sideView.getTop()) + GAP; }
     float topInset() { return height - library.getTop(); }
 
+    /** Re-read shipped pictures and regenerate live cards, keeping the page, search and scroll. */
+    void reloadCards() {
+        if (designLayer.isVisible()) { closeDesigns(); }
+        if (themeLayer.isVisible()) { closeThemes(); }
+        for (Preview preview : previews) { preview.image().setDrawable(null); }
+        previews.clear();
+        thumbnails.clear();
+        samples.clear();
+        junctions.clear();
+        drawing.clear();
+        if (renderer != null) { renderer.reload(); }
+        brushState = null;
+        detailState = null;
+        showTiles();
+        showGrid(true);
+        if (snapshot != null) { refresh(snapshot); }
+    }
+
+    private void showTiles() {
+        tiles.clearChildren();
+        categoryMarks.clear();
+        for (var category : blueprint.categories()) {
+            Image icon = new Image();
+            draw(GpuEditorThumbnail.category(category.id()), icon, () -> samples.add(category, icon));
+            String id = category.id();
+            UiButton tile = visualCard(categoryName(id), icon, 66, () -> show(new Page(id, null, null)));
+            tile.setName("editor-category-" + id);
+            Image mark = new Image(ui.skin.newDrawable("white", UiTheme.MINT)); mark.setVisible(false);
+            mark.setName("editor-category-mark-" + id); categoryMarks.put(id, mark);
+            overlay(tile, mark, 7, megamek.client.ui.widgets.Align.topRight);
+            boolean left = categoryMarks.size() % 2 == 1;
+            tiles.add(tile).padRight(left ? 3 : 0).padLeft(left ? 0 : 3);
+            if (!left) { tiles.row(); }
+        }
+    }
+
     /** A press on the board: Layers and Edit keep their rows until its button is released. */
     void boardPress() { boardGesture = true; }
 
@@ -694,7 +710,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
      */
     void update(long generation) {
         this.generation = generation;
-        if (boardGesture && !com.badlogic.gdx.Gdx.input.isButtonPressed(Input.Buttons.LEFT)) { boardGesture = false; }
+        if (boardGesture && !GpuHost.host().buttonPressed(Buttons.LEFT)) { boardGesture = false; }
         var next = source.editorState();
         if (next == null) { return; }
         boolean changed = next != snapshot;
@@ -730,10 +746,11 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             section.highlight(hover); shownHover = hover;
         }
         // The selected objects and those hovered in Layers or the side view draw and pick at every zoom.
-        if (board != null && (changed || board != pinnedBoard || outlined != pinnedOutlined)) {
+        if (changed || board != pinnedBoard || outlined != pinnedOutlined) {
             java.util.Set<String> ids = new java.util.HashSet<>(outlined);
             for (var item : next.selection()) { if (!item.object().isEmpty()) { ids.add(item.object()); } }
-            board.keepShown(ids);
+            pinned = java.util.Set.copyOf(ids);
+            if (board != null) { board.keepShown(pinned); }
             pinnedBoard = board;
             pinnedOutlined = outlined;
         }
@@ -760,7 +777,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             if (userSplit < 0) { fitSplit(); }
         }
         if (previews.removeIf(preview -> preview.image().getStage() == null)) {
-            for (String file : thumbnails.getAssetNames()) {
+            for (String file : thumbnails.arrived()) {
                 if (previews.stream().noneMatch(preview -> preview.file().equals(file))) { thumbnails.unload(file); }
             }
         }
@@ -787,10 +804,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             });
         }
         showPreparing();
-        stage.getViewport().apply();
+        GpuHost.windowViewport(stage);
         for (Preview preview : previews) {
-            if (!"Ready".equals(preview.image().getUserObject()) && thumbnails.isLoaded(preview.file(), Texture.class)) {
-                preview.image().setDrawable(new TextureRegionDrawable(new TextureRegion(thumbnails.get(preview.file(), Texture.class))));
+            if (!"Ready".equals(preview.image().getUserObject()) && thumbnails.get(preview.file()) != null) {
+                preview.image().setDrawable(new TextureRegionDrawable(thumbnails.get(preview.file())));
                 preview.image().setUserObject("Ready");
             }
         }
@@ -809,7 +826,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         skippedDraws = skipped;
         boolean edit = terrain.get() == null ? pendingEdit : terrain.get().editPending();
         int cards = samples.pending() + models.pending() + junctions.pending();
-        float delta = com.badlogic.gdx.Gdx.graphics.getDeltaTime();
+        float delta = GpuHost.host().delta();
         if (shaders || edit || cards > 0) {
             preparingFor += delta;
             preparedFor = 0;
@@ -817,7 +834,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             if (edit) { names.add(UiKit.text("BoardEditor.preparing.edit")); }
             if (shaders) { names.add(UiKit.text("BoardEditor.preparing.shaders")); }
             if (cards > 0) { names.add(UiKit.text("BoardEditor.preparing.previews", cards)); }
-            preparingTip.getActor().setText(UiKit.text("BoardEditor.preparing", String.join(", ", names)));
+            preparingTip.setText(UiKit.text("BoardEditor.preparing", String.join(", ", names)));
         } else if ((preparedFor += delta) > PREPARING_HIDE) {
             preparingFor = 0;
         }
@@ -833,11 +850,14 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     /** The objects hovered in the side view (all of a shared pill's) or Layers, which the 3D view outlines. */
     List<String> hoveredObjects() { return outlined; }
 
+    /** Selected and hovered objects remain visible and pickable at every zoom. */
+    java.util.Set<String> pinnedObjects() { return pinned; }
+
     /** The object under the board pointer in the inspected hex, or "". */
     void boardHover(String object) { boardHover = object; }
 
     /** Whether two installed-object lists resolve the same objects at the same anchor levels. */
-    private static boolean sameAnchors(List<GpuTerrain.EditorObject> a, List<GpuTerrain.EditorObject> b) {
+    private static boolean sameAnchors(List<BoardEditorGeometry.ObjectShape> a, List<BoardEditorGeometry.ObjectShape> b) {
         if (a.size() != b.size()) { return false; }
         for (int i = 0; i < a.size(); i++) {
             if (!a.get(i).id().equals(b.get(i).id()) || a.get(i).anchorLevel() != b.get(i).anchorLevel()) { return false; }
@@ -948,7 +968,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             UiButton previous = ui.button("hud-mini", "chevron-left", "", null); previous.setName("editor-back");
             previous.clearChildren(); previous.pad(0); previous.icons.forEach(icon -> previous.add(icon).size(18));
             onChange(previous, () -> { stage.setKeyboardFocus(null); escapeAssets(); });
-            ui.tip(previous).getActor().setText(UiKit.text("BoardEditor.back"));
+            ui.tip(previous).setText(UiKit.text("BoardEditor.back"));
             head.add(previous).size(28);
             String name = searching ? UiKit.text("BoardEditor.searchResults")
                   : page.gallery() != null ? page.gallery()
@@ -990,7 +1010,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                   .setName("editor-category-item-" + id);
         }
         choices.header(null, null).content(list).openedFrom(categoryFace);
-        var corner = categoryFace.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+        var corner = categoryFace.localToStageCoordinates(new Vector2());
         choices.showAt(corner.x, corner.y - 2);
     }
 
@@ -1155,11 +1175,11 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                 // The chip on a dark plate, legible over any preview.
                 Table plate = new Table(); plate.setBackground(ui.skin.newDrawable("white", UiTheme.alpha(UiTheme.POP, .85f)));
                 plate.add(ui.chip(UiKit.text("BoardEditor.blueprint"), UiKit.Tone.NORMAL));
-                overlay(card, plate, 0, com.badlogic.gdx.utils.Align.topLeft);
+                overlay(card, plate, 0, megamek.client.ui.widgets.Align.topLeft);
             }
         }
         // The whole name, which a long one's card cuts short.
-        ui.tip(card).getActor().setText(card.getText());
+        ui.tip(card).setText(card.getText());
         if (snapshot != null) { card.pressed(((java.util.Set<?>) card.getUserObject()).contains(snapshot.activeBrush().key())); }
         libraryCards.add(card);
         return card;
@@ -1183,7 +1203,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         Table corner = new Table(); corner.setTouchable(Touchable.disabled); corner.align(align);
         var cell = corner.add(badge).pad(4);
         if (size > 0) { cell.size(size); }
-        ((Stack) card.getCells().first().getActor()).add(corner);
+        ((Stack) card.getCells().getFirst().getActor()).add(corner);
     }
 
     /** An entry's preview: a preset's sample, a design's, an object's model or decal, or a stamp's thumbnail. */
@@ -1232,10 +1252,16 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         thumbnail(new java.io.File(Configuration.dataDir(), relative), image);
     }
 
+    private void noPreview(String file, Exception failure) {
+        LOGGER.warn(failure, "No editor preview from {}", file);
+        previews.stream().filter(preview -> preview.file().equals(file))
+              .forEach(preview -> preview.image().setUserObject(UiKit.text("BoardEditor.noPreview")));
+    }
+
     private void thumbnail(java.io.File source, Image image) {
         String file = source.getAbsolutePath();
         if (source.isFile()) {
-            if (!thumbnails.contains(file)) { thumbnails.load(file, Texture.class, SMOOTH); }
+            if (!thumbnails.contains(file)) { thumbnails.load(file); }
             previews.add(new Preview(image, file));
         } else { image.setUserObject(UiKit.text("BoardEditor.noPreview")); }
     }
@@ -1326,7 +1352,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                     boolean factor = field.terrain().endsWith("_cf");
                     UiNumber number = brushNumber(factor ? UiKit.text("BoardEditor.cf") : field.label(), value.value(), field.min(), field.max(),
                           field.step(), Action.BRUSH_VALUE, target);
-                    if (factor) { ui.tip(number).getActor().setText(field.label()); }
+                    if (factor) { ui.tip(number).setText(field.label()); }
                     controls.add(number);
                 }
                 continue;
@@ -1379,7 +1405,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         controls.add(clearOnly(brush));
         var fill = ui.checkbox(UiKit.text("BoardEditor.fill"), brush.fill()); fill.setName("editor-fill");
         onChange(fill, () -> send(Action.BRUSH_VALUE, "fill", Boolean.toString(fill.isTicked())));
-        ui.tip(fill).getActor().setText(UiKit.text("BoardEditor.fill.tooltip"));
+        ui.tip(fill).setText(UiKit.text("BoardEditor.fill.tooltip"));
         if (!snapshot.drawsRoutes()) { controls.add(fill); }
         brushRows.add(controls);
         brushRow(hint(UiKit.text(brush.sampledHex() != null ? "BoardEditor.hint.paintStamp"
@@ -1392,7 +1418,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private Actor clearOnly(BoardEditorSession.Brush brush) {
         var box = ui.checkbox(UiKit.text("BoardEditor.ButtonOOCTT"), brush.clearOnly()); box.setName("editor-clear-only");
         onChange(box, () -> send(Action.BRUSH_VALUE, "clearOnly", Boolean.toString(box.isTicked())));
-        ui.tip(box).getActor().setText(UiKit.text("BoardEditor.ButtonOOCTT.tooltip"));
+        ui.tip(box).setText(UiKit.text("BoardEditor.ButtonOOCTT.tooltip"));
         return box;
     }
 
@@ -1448,7 +1474,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         var brush = snapshot.activeBrush();
         var precision = ui.checkbox(UiKit.text("BoardEditor.precision"), brush.precision()); precision.setName("editor-precision");
         onChange(precision, () -> send(Action.BRUSH_VALUE, "precision", Boolean.toString(precision.isTicked())));
-        ui.tip(precision).getActor().setText(UiKit.text("BoardEditor.precision.tooltip"));
+        ui.tip(precision).setText(UiKit.text("BoardEditor.precision.tooltip"));
         brushRow(precision);
         if (BuildingVolumes.of(object.asset()).present()) {
             brushRow(rotations(object, true, action), brushNumber(UiKit.text("BoardEditor.scale"), object.scale(), .05, 8, .05, action, prefix + "scale"));
@@ -1487,7 +1513,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         if (asset != null && asset.snap() != null) {
             var magnetic = ui.checkbox(UiKit.text("BoardEditor.magnetic"), brush.magnetic()); magnetic.setName("editor-magnetic");
             onChange(magnetic, () -> send(Action.BRUSH_VALUE, "magnetic", Boolean.toString(magnetic.isTicked())));
-            ui.tip(magnetic).getActor().setText(UiKit.text("BoardEditor.magnetic.tooltip"));
+            ui.tip(magnetic).setText(UiKit.text("BoardEditor.magnetic.tooltip"));
             brushRow(magnetic);
         }
         brushRow(hint(UiKit.text("BoardEditor.hint.place")));
@@ -1528,7 +1554,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         mode.select(brush.sculpt().ordinal());
         var slope = ui.checkbox(UiKit.text("BoardEditor.slope"), brush.slope()); slope.setName("editor-sculpt-slope");
         onChange(slope, () -> send(Action.BRUSH_VALUE, "slope", Boolean.toString(slope.isTicked())));
-        ui.tip(slope).getActor().setText(UiKit.text("BoardEditor.slope.tooltip"));
+        ui.tip(slope).setText(UiKit.text("BoardEditor.slope.tooltip"));
         brushRow(brushNumber(UiKit.text("BoardEditor.radius"), snapshot.brush(), 1, 20, 1, Action.BRUSH, ""), mode, slope, clearOnly(brush));
         sculptHint = ui.label(source.editorHint(), "hud-small", 12, UiTheme.TEXT); sculptHint.setName("editor-sculpt-hint");
         Table hint = new Table(); hint.add(sculptHint).width(130).left();
@@ -1604,7 +1630,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private UiButton visualCard(String title, Image preview, float imageHeight, Runnable select) {
         UiButton card = ui.button("hud-plain", null, title, null); card.clearChildren(); card.pad(4);
         card.add(previewImage(preview)).grow().minWidth(0).minHeight(imageHeight).prefHeight(imageHeight).row();
-        card.getLabel().setEllipsis(true); card.getLabel().setAlignment(com.badlogic.gdx.utils.Align.center);
+        card.getLabel().setEllipsis(true); card.getLabel().setAlignment(megamek.client.ui.widgets.Align.center);
         card.add(card.getLabel()).growX().minWidth(0).height(22).padTop(2);
         onChange(card, () -> { stage.setKeyboardFocus(null); select.run(); });
         return card;
@@ -1612,9 +1638,9 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
 
     private Stack previewImage(Image preview) {
         if (preview.getName() == null) { preview.setName("editor-card-preview"); }
-        preview.setScaling(com.badlogic.gdx.utils.Scaling.fit); preview.setTouchable(Touchable.disabled);
+        preview.setScaling(Scaling.FIT); preview.setTouchable(Touchable.disabled);
         Label waiting = ui.label(UiKit.text("BoardEditor.previewLoading"), "hud-small", 11, UiTheme.MUTED);
-        waiting.setAlignment(com.badlogic.gdx.utils.Align.center); waiting.setTouchable(Touchable.disabled);
+        waiting.setAlignment(megamek.client.ui.widgets.Align.center); waiting.setTouchable(Touchable.disabled);
         // update() hides it once the preview has an image, or shows why there is none.
         if (preview.getDrawable() == null) { loading.add(new Loading(preview, waiting)); } else { waiting.setVisible(false); }
         Table backdrop = new Table(); backdrop.setBackground(ui.skin.newDrawable("white", UiTheme.POP));
@@ -1802,6 +1828,14 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         if (destroyed || STRUCTURES.contains(definition.id()) && snapshot.property(definition.present().getFirst()) != null) {
             destroyedRow(destroyed);
         }
+        if (definition.id().equals("building") && snapshot.originalFloors() > 1) {
+            int floors = destroyed ? 0 : snapshot.property("bldg_elev").value();
+            var number = numeric(UiKit.text("BoardEditor.standingFloors"), floors, 0, snapshot.originalFloors(),
+                  1, Action.DESTROYED, "floors");
+            number.setName("editor-standing-floors");
+            ui.tip(number).setText(UiKit.text("BoardEditor.standingFloors.tooltip"));
+            detail.add(number).growX().row();
+        }
         // A destroyed structure keeps its look and settings in its ruin, as a game leaves it: nothing to edit until it
         // stands again.
         if (destroyed) { return; }
@@ -1902,7 +1936,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                 UiButton button = button(UiKit.text(typeKey), () -> send(Action.BRIDGE_TYPE, choice ? "built" : "natural"));
                 button.setName(choice ? "editor-bridge-built" : "editor-bridge-natural");
                 button.pressed(Boolean.valueOf(choice).equals(built));
-                ui.tip(button).getActor().setText(UiKit.text(typeKey + ".tooltip"));
+                ui.tip(button).setText(UiKit.text(typeKey + ".tooltip"));
                 type.add(button);
             }
             detail.add(type).growX().padTop(8).row();
@@ -1915,14 +1949,14 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                     UiButton button = button(UiKit.text(designKey), () -> send(Action.BRIDGE_DESIGN, choice ? "truss" : "standard"));
                     button.setName(choice ? "editor-bridge-truss" : "editor-bridge-standard");
                     button.pressed(choice == truss);
-                    ui.tip(button).getActor().setText(UiKit.text(designKey + ".tooltip"));
+                    ui.tip(button).setText(UiKit.text(designKey + ".tooltip"));
                     design.add(button);
                 }
                 detail.add(design).growX().padTop(8).row();
                 boolean on = megamek.common.board.HexAppearance.pillars(snapshot.appearance());
                 UiButton pillars = button(UiKit.text("BoardEditor.pillars"), () -> send(Action.PILLARS, Boolean.toString(!on)));
                 pillars.setName("editor-bridge-pillars"); pillars.pressed(on);
-                ui.tip(pillars).getActor().setText(UiKit.text("BoardEditor.pillars.tooltip"));
+                ui.tip(pillars).setText(UiKit.text("BoardEditor.pillars.tooltip"));
                 detail.add(pillars).padTop(8).row();
                 // The truss's Body slot, chosen like a placed object's colour: one choice for the whole span.
                 if (truss) {
@@ -1942,7 +1976,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             wayLayerButtons("road", false);
         }
         UiButton sample = button(UiKit.text("BoardEditor.useAsBrush"), () -> send(Action.SAMPLE)); sample.setName("editor-use-hex-brush");
-        ui.tip(sample).getActor().setText(UiKit.text("BoardEditor.useAsBrush.tooltip"));
+        ui.tip(sample).setText(UiKit.text("BoardEditor.useAsBrush.tooltip"));
         detail.add(sample).padTop(8).row();
         if (!definition.present().isEmpty() || definition.fields().isEmpty()) {
             detail.add(removeButton(UiKit.text("BoardEditor.removeComponent"), () -> send(Action.REMOVE_COMPONENT, definition.id()))).row();
@@ -1960,12 +1994,12 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         Table row = new Table(); row.defaults().growX().uniformX().minWidth(0).pad(0, 2, 0, 2);
         UiButton hex = button(UiKit.text("BoardEditor.destroyed"), () -> send(Action.DESTROYED, "", Boolean.toString(!destroyed)));
         hex.setName("editor-structure-destroyed"); hex.pressed(destroyed);
-        ui.tip(hex).getActor().setText(UiKit.text("BoardEditor.destroyed.tooltip"));
+        ui.tip(hex).setText(UiKit.text("BoardEditor.destroyed.tooltip"));
         row.add(hex);
         UiButton whole = button(UiKit.text(destroyed ? "BoardEditor.restoreStructure" : "BoardEditor.destroyStructure"),
               () -> send(Action.DESTROYED, "structure", Boolean.toString(!destroyed)));
         whole.setName("editor-structure-destroyed-whole");
-        ui.tip(whole).getActor().setText(UiKit.text("BoardEditor.destroyStructure.tooltip"));
+        ui.tip(whole).setText(UiKit.text("BoardEditor.destroyStructure.tooltip"));
         row.add(whole);
         detail.add(row).growX().padTop(8).row();
     }
@@ -1992,7 +2026,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                   () -> send(Action.CURRENT, value));
             button.setName("editor-water-current-" + value);
             button.pressed(side == current);
-            ui.tip(button).getActor().setText(UiKit.text("BoardEditor.waterCurrent.tooltip"));
+            ui.tip(button).setText(UiKit.text("BoardEditor.waterCurrent.tooltip"));
             row.add(button);
         }
         detail.add(row).growX().row();
@@ -2008,7 +2042,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             UiButton button = button(UiKit.text(key), () -> send(Action.EDGES, value));
             button.setName("editor-pavement-edges-" + value);
             button.pressed(edges == current);
-            ui.tip(button).getActor().setText(UiKit.text(key + ".tooltip"));
+            ui.tip(button).setText(UiKit.text(key + ".tooltip"));
             row.add(button);
         }
         detail.add(row).growX().row();
@@ -2031,7 +2065,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             button.setName("editor-fortification-" + value);
             button.pressed(look == current);
             button.setDisabled(locked);
-            ui.tip(button).getActor().setText(UiKit.text(locked ? "BoardEditor.fortification.sandbagsOnly" : key + ".tooltip"));
+            ui.tip(button).setText(UiKit.text(locked ? "BoardEditor.fortification.sandbagsOnly" : key + ".tooltip"));
             row.add(button);
         }
         detail.add(row).growX().row();
@@ -2051,7 +2085,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             UiButton button = button(UiKit.text(key), () -> send(Action.FOOTPRINT, value));
             button.setName("editor-building-footprint-" + value);
             button.pressed(footprint == current);
-            ui.tip(button).getActor().setText(UiKit.text(key + ".tooltip"));
+            ui.tip(button).setText(UiKit.text(key + ".tooltip"));
             row.add(button);
         }
         detail.add(row).growX().row();
@@ -2113,7 +2147,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         UiHexSides sides = new UiHexSides(ui, mask, side -> send(Action.BUILDING_DOOR, Integer.toString(side),
               Integer.toString(doors[side] > 0 ? 0 : height))).parted(parted);
         sides.setName("editor-building-doors");
-        ui.tip(sides).getActor().setText(UiKit.text("BoardEditor.doors.tooltip"));
+        ui.tip(sides).setText(UiKit.text("BoardEditor.doors.tooltip"));
         detail.add(sides).row();
         for (int side = 0; side < 6; side++) {
             if (doors[side] > 0) {
@@ -2190,7 +2224,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             none.setWrap(true);
             row.add(none).growX().minWidth(0);
             row.setName("editor-traffic-control-" + owner);
-            ui.tip(row).getActor().setText(UiKit.text(merge ? "BoardEditor.trafficMerge.tooltip"
+            ui.tip(row).setText(UiKit.text(merge ? "BoardEditor.trafficMerge.tooltip"
                   : junction.controlled() ? "BoardEditor.trafficPriorityRight.tooltip" : "BoardEditor.trafficNone.tooltip"));
             detail.add(row).growX().row();
         } else {
@@ -2214,7 +2248,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         Table row = choice(UiKit.text("BoardEditor.lanes"), UiKit.text(single ? "BoardEditor.lanesSingle" : "BoardEditor.lanesTwo"),
               options, choose);
         row.setName("editor-lanes-road");
-        ui.tip(row).getActor().setText(UiKit.text("BoardEditor.lanes.tooltip"));
+        ui.tip(row).setText(UiKit.text("BoardEditor.lanes.tooltip"));
         return row;
     }
 
@@ -2227,7 +2261,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         if (snapshot.laneRun()) {
             var reverse = button(UiKit.text("BoardEditor.laneReverse"), () -> send(Action.LANE_DIRECTION, "road", "reverse"));
             reverse.setName("editor-lane-reverse");
-            ui.tip(reverse).getActor().setText(UiKit.text("BoardEditor.laneReverse.tooltip"));
+            ui.tip(reverse).setText(UiKit.text("BoardEditor.laneReverse.tooltip"));
             detail.add(reverse).row();
         }
         if (snapshot.rampSides() == 0) { return; }
@@ -2242,7 +2276,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                   UiKit.text(entrance ? "BoardEditor.rampEntrance" : "BoardEditor.rampExit"), options,
                   chosen -> send(Action.RAMP, "road:" + d, chosen));
             row.setName("editor-ramp-" + side);
-            ui.tip(row).getActor().setText(UiKit.text("BoardEditor.ramp.tooltip"));
+            ui.tip(row).setText(UiKit.text("BoardEditor.ramp.tooltip"));
             detail.add(row).growX().row();
             if (!entrance) { exitFrom(side); }
         }
@@ -2272,7 +2306,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         Table row = choice(UiKit.text("BoardEditor.rampFrom"), current, options,
               chosen -> send(Action.RAMP_FROM, "road:" + side, chosen));
         row.setName("editor-ramp-from-" + side);
-        ui.tip(row).getActor().setText(UiKit.text("BoardEditor.rampFrom.tooltip"));
+        ui.tip(row).setText(UiKit.text("BoardEditor.rampFrom.tooltip"));
         detail.add(row).growX().row();
     }
 
@@ -2393,12 +2427,14 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             // Its IDs, not its level, which the game never reads.
             row.add(ui.label(UiKit.text("BoardEditor.deploymentZoneIDs"), "hud-small", 12, UiTheme.MUTED)).left().padRight(8);
             TextField ids = textField("zone-ids", BoardEditorSession.zoneIds(value.exits()), text -> send(Action.ZONES, text));
-            ui.tip(ids).getActor().setText(UiKit.text("BoardEditor.deploymentZoneIDs.tooltip"));
+            ui.tip(ids).setText(UiKit.text("BoardEditor.deploymentZoneIDs.tooltip"));
             row.add(ids).growX().minWidth(0).height(29);
         } else if (field.choices().isEmpty()) {
             String label = field.terrain().equals("industrial_elevator")
                   ? UiKit.text("BoardEditor.IndustrialElevatorDialog.shaftBottom") : field.label();
-            row.add(numeric(label, value.value(), field.min(), field.max(), field.step(), Action.TERRAIN, field.terrain())).growX();
+            int shown = field.terrain().equals("bldg_elev") && snapshot.originalFloors() > 1
+                  ? snapshot.originalFloors() : value.value();
+            row.add(numeric(label, shown, field.min(), field.max(), field.step(), Action.TERRAIN, field.terrain())).growX();
         } else if (field.choices().size() == 1 && field.choices().getFirst().value() == value.value()) {
             row.add(ui.label(field.label(), "hud-small", 12, UiTheme.TEXT)).growX().left();
         } else {
@@ -2424,10 +2460,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             String dialog = "BoardEditor.IndustrialElevatorDialog.";
             UiNumber top = numeric(UiKit.text(dialog + "shaftTop"), megamek.common.IndustrialElevator.shaftTop(value.exits()),
                   0, 255, 1, Action.ELEVATOR, "top");
-            ui.tip(top).getActor().setText(UiKit.text(dialog + "shaftTop.tooltip")); detail.add(top).row();
+            ui.tip(top).setText(UiKit.text(dialog + "shaftTop.tooltip")); detail.add(top).row();
             UiNumber capacity = numeric(UiKit.text(dialog + "capacity"), megamek.common.IndustrialElevator.capacityTons(value.exits()),
                   0, 2550, 10, Action.ELEVATOR, "capacity");
-            ui.tip(capacity).getActor().setText(UiKit.text(dialog + "capacity.tooltip")); detail.add(capacity).row();
+            ui.tip(capacity).setText(UiKit.text(dialog + "capacity.tooltip")); detail.add(capacity).row();
             text(UiKit.text(dialog + "help"));
         }
     }
@@ -2438,7 +2474,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         UiHexSides sides = new UiHexSides(ui, snapshot.joinedSides().get(terrain),
               side -> send(Action.EDGE, terrain, Integer.toString(side)));
         sides.setName("editor-sides-" + terrain);
-        ui.tip(sides).getActor().setText(UiKit.text("BoardEditor.connectedSides.tooltip"));
+        ui.tip(sides).setText(UiKit.text("BoardEditor.connectedSides.tooltip"));
         detail.add(sides).row();
     }
 
@@ -2521,7 +2557,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             // On by default: the tree takes its winter form on a snow surface; off keeps this tree bare there.
             UiButton snow = button(UiKit.text("BoardEditor.snow"), () -> send(Action.OBJECT_VALUE, "bare", Boolean.toString(!object.bare())));
             snow.setName("editor-object-snow"); snow.pressed(!object.bare());
-            ui.tip(snow).getActor().setText(UiKit.text("BoardEditor.snow.tooltip"));
+            ui.tip(snow).setText(UiKit.text("BoardEditor.snow.tooltip"));
             detail.add(snow).row();
         }
         input(UiKit.text("BoardEditor.name"), object.name() == null ? "" : object.name(), v -> send(Action.OBJECT_VALUE, "name", v));
@@ -2578,7 +2614,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         var policy = BuildingInteriors.values()[Math.max(0, Math.min(3, current))];
         if (object != null) { policy = BuildingInteriors.forAuthored(object, policy); }
         Table result = choice(UiKit.text("BoardEditor.interiors"), UiKit.text("BoardEditor.interiors." + labels.get(policy.ordinal())), options, changed);
-        if (tilted) { ui.tip(result).getActor().setText(UiKit.text("BoardEditor.buildingTilt")); }
+        if (tilted) { ui.tip(result).setText(UiKit.text("BoardEditor.buildingTilt")); }
         return result;
     }
 
@@ -2618,9 +2654,9 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             // As many swatches a row as the inspector's content holds, between its side pads of 12.
             int perRow = (int) ((INSPECTOR_WIDTH - 24) / (SWATCH + 2 * SWATCH_PAD));
             for (var preset : slot.presets()) {
-                if (swatches.getCells().size % perRow == 0 && swatches.getCells().size > 0) { swatches.row(); }
+                if (swatches.getCells().size() % perRow == 0 && swatches.getCells().size() > 0) { swatches.row(); }
                 Actor swatch = swatch(preset, preset.colour().equals(current), choose);
-                swatch.setName("editor-colour-" + index + "-" + swatches.getCells().size);
+                swatch.setName("editor-colour-" + index + "-" + swatches.getCells().size());
                 swatches.add(swatch).left();
             }
             detail.add(swatches).left().row();
@@ -2785,14 +2821,14 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
 
     private Actor swatch(RigidGlb.ColourSlot.Preset preset, boolean chosen, Consumer<String> choose) {
         Table frame = new Table();
-        frame.setBackground(ui.skin.newDrawable("white", chosen ? UiTheme.MINT : com.badlogic.gdx.graphics.Color.CLEAR));
-        frame.add(new Image(ui.skin.newDrawable("white", com.badlogic.gdx.graphics.Color.valueOf(preset.colour()))))
+        frame.setBackground(ui.skin.newDrawable("white", chosen ? UiTheme.MINT : Color.CLEAR));
+        frame.add(new Image(ui.skin.newDrawable("white", Color.valueOf(preset.colour()))))
               .size(SWATCH).pad(SWATCH_PAD);
         frame.setTouchable(Touchable.enabled);
-        frame.addListener(new com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+        frame.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) { stage.setKeyboardFocus(null); choose.accept(preset.colour()); }
         });
-        ui.tip(frame).getActor().setText(preset.label() + " · " + preset.colour());
+        ui.tip(frame).setText(preset.label() + " · " + preset.colour());
         return frame;
     }
 
@@ -2823,7 +2859,8 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             for (Option option : options) {
                 list.item(option.label(), null, null, false, true, () -> { choices.cancel(); face.setText(option.label()); commit.accept(option.id()); });
             }
-            choices.header(label, null).content(list).openedFrom(face); choices.showAbove(face, 0);
+            choices.header(label, null).content(list).openedFrom(face);
+            choices.showAbove(face);
         });
         return row;
     }
@@ -2885,7 +2922,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         double[] values = {object.rotationX(), object.rotationY(), object.rotation()};
         for (int i = 0; i < 3; i++) {
             UiNumber number = angle(axes[i], values[i], compact, action, prefix + keys[i]).compactCaption().fieldSize(48, 27);
-            ui.tip(number).getActor().setText(descriptions[i]);
+            ui.tip(number).setText(descriptions[i]);
             row.add(number).growX().minWidth(0).padRight(i == 2 ? 0 : 7);
         }
         return row;
@@ -2907,7 +2944,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         for (int i = 0; i < (prop ? 3 : 2); i++) {
             UiNumber number = (compact ? brushNumber(labels[i], values[i], .1, 8, .05, action, prefix + keys[i])
                   : numeric(labels[i], values[i], .1, 8, .05, action, prefix + keys[i])).compactCaption().fieldSize(48, 27);
-            ui.tip(number).getActor().setText(descriptions[i]);
+            ui.tip(number).setText(descriptions[i]);
             row.add(number).growX().minWidth(0).padRight(i == 2 ? 0 : 7);
         }
         // A decal has no height: an empty third column keeps W and L in the rotation row's columns.
@@ -2942,8 +2979,8 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         });
         field.addListener(new InputListener() {
             @Override public boolean keyDown(InputEvent event, int key) {
-                if (key == Input.Keys.ESCAPE) { field.setText(previous[0]); stage.setKeyboardFocus(null); return true; }
-                if (key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) { stage.setKeyboardFocus(null); return true; }
+                if (key == Keys.ESCAPE) { field.setText(previous[0]); stage.setKeyboardFocus(null); return true; }
+                if (key == Keys.ENTER || key == Keys.NUMPAD_ENTER) { stage.setKeyboardFocus(null); return true; }
                 return false;
             }
         });
@@ -2998,7 +3035,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         settingsBody.add(water).row();
         settingsBody.add(settingsHint(UiKit.text("FloodDialog.info"))).row();
         var remove = ui.checkbox(UiKit.text("FloodDialog.remove"), false); remove.setName("editor-settings-flood-remove"); remove.left();
-        ui.tip(remove).getActor().setText(UiKit.text("FloodDialog.remove.tooltip"));
+        ui.tip(remove).setText(UiKit.text("FloodDialog.remove.tooltip"));
         settingsBody.add(remove).left().row();
         settingsBody.add(settingsHint(UiKit.text("FloodDialog.removeInfo"))).row();
         // The target is read when the button is pressed: "remove" while the box is ticked.
@@ -3033,7 +3070,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             UiNumber edge = settingsNumber(UiKit.text("ExpandMapDialog.label" + sides[i]), 0, -100, 100, value -> {
                 edges[side] = value; result.setText(resizeResult(edges));
             }).names("editor-settings-resize-" + sides[i].toLowerCase(Locale.ROOT));
-            ui.tip(edge).getActor().setText(UiKit.text("ExpandMapDialog.map" + sides[i] + "Field.toolTip"));
+            ui.tip(edge).setText(UiKit.text("ExpandMapDialog.map" + sides[i] + "Field.toolTip"));
             edgeGrid.add(edge).padRight(i % 2 == 0 ? 6 : 0);
             if (i % 2 == 1) { edgeGrid.row(); }
         }
@@ -3055,7 +3092,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         UiButton random = button(UiKit.text("BoardEditor.randomBoard"), () -> {
             send(Action.NEW, "random", newWidth + "x" + newHeight); closeSettings();
         });
-        random.setName("editor-settings-random"); ui.tip(random).getActor().setText(UiKit.text("BoardEditor.randomBoard.tooltip"));
+        random.setName("editor-settings-random"); ui.tip(random).setText(UiKit.text("BoardEditor.randomBoard.tooltip"));
         create.add(random).padLeft(6);
         settingsBody.add(create).row();
         settingsLayer.setVisible(true); settingsLayer.toFront();
@@ -3075,7 +3112,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         mapState = next.tags();
         mapSettings.clearChildren(); mapSettings.defaults().growX().minWidth(0).padBottom(5);
         var arena = ui.checkbox(UiKit.text("BoardEditor.cheArena"), next.arena()); arena.setName("editor-settings-arena"); arena.left();
-        ui.tip(arena).getActor().setText(UiKit.text("BoardEditor.cheArena.tooltip"));
+        ui.tip(arena).setText(UiKit.text("BoardEditor.cheArena.tooltip"));
         onChange(arena, () -> send(Action.BOARD, "arena", Boolean.toString(arena.isTicked())));
         mapSettings.add(arena).left().row();
         mapSettings.add(ui.label(UiKit.text("BoardEditor.tags"), "hud-small", 12, UiTheme.TEXT)).padTop(6).row();
@@ -3085,7 +3122,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         var automatic = next.tags().stream().filter(megamek.utilities.BoardsTagger::isAutoTag).toList();
         if (manual.isEmpty()) { mapSettings.add(settingsHint(UiKit.text("BoardEditor.none"))).row(); }
         else {
-            com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup chips = new com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup();
+            HorizontalGroup chips = new HorizontalGroup();
             chips.wrap().rowLeft().space(4).wrapSpace(4); chips.setName("editor-settings-tags");
             for (String tag : manual) {
                 Table chip = new Table(); chip.setBackground(ui.skin.getDrawable("chip")); chip.pad(1, 8, 1, 2);
@@ -3104,7 +3141,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         auto.setName("editor-settings-auto-tags"); mapSettings.add(auto).row();
         UiButton update = button(UiKit.text("BoardEditor.updateAutoTags"), () -> send(Action.BOARD, "autotags", ""));
         update.setName("editor-settings-update-auto-tags");
-        ui.tip(update).getActor().setText(UiKit.text("BoardEditor.updateAutoTags.tooltip"));
+        ui.tip(update).setText(UiKit.text("BoardEditor.updateAutoTags.tooltip"));
         mapSettings.add(update).row();
     }
 
@@ -3118,7 +3155,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         }
         if (snapshot.boardComponents().isEmpty()) { list.item(UiKit.text("BoardEditor.none"), null, null, false, false, () -> { }); }
         choices.header(UiKit.text("CommonMenuBar.boardRemove"), null).content(list).openedFrom(face);
-        choices.showAbove(face, 0);
+        choices.showAbove(face);
     }
 
     /** A Settings button that sends a whole-board command; its message shows in the dialog's status line. */
@@ -3211,7 +3248,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private void helpRow(String keys, String description) {
         Label text = ui.label(UiKit.text(description), "hud-body", 12, UiTheme.TEXT); text.setWrap(true);
         Label badge = ui.label(keys, "hud-name", 11.5f, UiTheme.ACCENT);
-        badge.getStyle().background = ui.skin.getDrawable("chip"); badge.setAlignment(com.badlogic.gdx.utils.Align.center);
+        badge.getStyle().background = ui.skin.getDrawable("chip"); badge.setAlignment(megamek.client.ui.widgets.Align.center);
         badge.setWrap(true);
         helpBody.add(text).growX().minWidth(0).minHeight(26).padTop(2).padBottom(2).padRight(12);
         helpBody.add(badge).width(160).padTop(3).padBottom(3).padRight(10).row();
@@ -3228,7 +3265,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         }
         shownIssues = List.copyOf(merged);
         issues.setVisible(!shownIssues.isEmpty());
-        issuesTip.getActor().setText(UiKit.text("BoardEditor.issuesTip", UiKit.text("BoardEditor.issueCount", shownIssues.size())));
+        issuesTip.setText(UiKit.text("BoardEditor.issuesTip", UiKit.text("BoardEditor.issueCount", shownIssues.size())));
         if (issueMenu != null && choices.isVisible() && issueMenu.isDescendantOf(choices)) {
             if (shownIssues.isEmpty()) { choices.cancel(); } else { showIssues(); }
         }
@@ -3258,7 +3295,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         }
         choices.header(UiKit.text("BoardEditor.issueCount", shownIssues.size()), UiKit.text("BoardEditor.issuesSaveHint"))
               .content(issueMenu);
-        var corner = issues.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+        var corner = issues.localToStageCoordinates(new Vector2());
         choices.showAt(corner.x + issues.getWidth(), corner.y - 4);
     }
 

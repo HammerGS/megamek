@@ -6,7 +6,6 @@ import static org.mockito.Mockito.*;
 
 import java.io.File;
 import java.util.List;
-
 import javax.swing.JMenuItem;
 import javax.swing.JToolTip;
 import javax.swing.plaf.basic.BasicHTML;

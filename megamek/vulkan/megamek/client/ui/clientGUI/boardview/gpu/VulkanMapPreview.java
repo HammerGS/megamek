@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -40,7 +39,6 @@ public final class VulkanMapPreview {
     }
 
     static Path board(String name) throws IOException {
-        GdxNativesLoader.load();
         String data = System.getProperty("megamek.vulkan.data");
         if (data != null) { Configuration.setDataDir(new File(data)); }
         Path input = Configuration.dataDir().toPath().resolve("boards").resolve(name);

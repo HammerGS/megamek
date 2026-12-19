@@ -20,7 +20,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
 
 import java.awt.event.InputEvent;
 import java.io.File;
@@ -28,19 +27,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Graphics;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.Client;
 import megamek.client.ui.Messages;
@@ -49,6 +37,11 @@ import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.TestBatch;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.Player;
@@ -73,6 +66,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.mockito.ArgumentCaptor;
 
 /**
  * Movement clicks into occupied hexes: the picks the 3D board hands the HUD
@@ -80,8 +74,7 @@ import org.junit.jupiter.api.Timeout;
  * GpuBoardSource, GpuMovePlan and MovementDisplay. In the planning turn the end destination wins: a click on a hex in the
  * plan's envelope plans as in an empty hex, on a unit's model as on the ground; elsewhere a click selects or inspects,
  * repeated clicks on a stack take its units in turn, and the unit menus start with a Select or Inspect item for every
- * unit of the hex the real source's scene draws. No GL context: the HUD runs on mocked Gdx statics as GpuHudInputTest
- * does, and only the source's movement commands reach the real source.
+ * unit of the hex the real source's scene draws. Only the source's movement commands reach the real source.
  */
 @Timeout(300)
 class GpuMoveClickRoutingTest {
@@ -98,12 +91,7 @@ class GpuMoveClickRoutingTest {
     private static final int MOWANG = 41;
     private static File originalDataDir;
 
-    private Application application;
-    private com.badlogic.gdx.Files files;
-    private Graphics graphics;
-    private GL20 gl;
-    private GL20 gl20;
-    private Input input;
+    private GpuHudTestStage.Window window;
     private GpuBoardSkin theme;
     private GpuHud hud;
     private final GpuBoardSource hudSource = mock(GpuBoardSource.class);
@@ -125,21 +113,7 @@ class GpuMoveClickRoutingTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        application = Gdx.app;
-        files = Gdx.files;
-        graphics = Gdx.graphics;
-        gl = Gdx.gl;
-        gl20 = Gdx.gl20;
-        input = Gdx.input;
-        Gdx.app = mock(Application.class);
-        Gdx.files = mock(com.badlogic.gdx.Files.class);
-        when(Gdx.files.classpath(anyString())).thenAnswer(call -> new Lwjgl3Files().classpath(call.getArgument(0)));
-        Gdx.graphics = mock(Graphics.class, withSettings().stubOnly());
-        Gdx.gl = mock(GL20.class);
-        AtomicInteger textures = new AtomicInteger();
-        when(Gdx.gl.glGenTexture()).thenAnswer(call -> textures.incrementAndGet());
-        Gdx.gl20 = Gdx.gl;
-        Gdx.input = mock(Input.class);
+        window = new GpuHudTestStage.Window();
 
         moving = GpuMovementFixture.create();
         GpuBoardSource real = moving.board.source;
@@ -161,7 +135,7 @@ class GpuMoveClickRoutingTest {
         when(hudSource.physical()).thenReturn(mock(GpuPhysicalOptions.class));
         when(hudSource.record()).thenReturn(mock(GpuUnitRecord.class));
         theme = new GpuBoardSkin();
-        hud = new GpuHud(hudSource, theme.skin, mock(Batch.class), new BoardCamera(), mock(GpuBoardTuning.class),
+        hud = new GpuHud(hudSource, theme.skin, new TestBatch(window.host), new BoardCamera(), mock(GpuBoardTuning.class),
               new GpuPlaybackHistory(new UnitPlayback()));
         hud.resize(1920, 1080, 1);
 
@@ -188,12 +162,7 @@ class GpuMoveClickRoutingTest {
                 moving.close();
             }
         } finally {
-            Gdx.app = application;
-            Gdx.files = files;
-            Gdx.graphics = graphics;
-            Gdx.gl = gl;
-            Gdx.gl20 = gl20;
-            Gdx.input = input;
+            window.close();
         }
     }
 
@@ -258,7 +227,7 @@ class GpuMoveClickRoutingTest {
     /**
      * A Mek may end in an own tank's hex: a click on the tank's model plans the move there. Hexes holding a Mek stay
      * outside the Mek's envelope, so there a click selects or inspects as before, and a Ctrl+click that the rules cut
-     * there says the hex is occupied.
+     * there names the stacking limit.
      */
     @Test
     void aMekPlansIntoATanksHexButNotIntoAMeksHex() throws Exception {
@@ -284,10 +253,7 @@ class GpuMoveClickRoutingTest {
 
         // Ctrl pins a waypoint on a unit too: the rules cut the walk where it would enter the enemy Mek's hex.
         click(archerHex, ARCHER, InputEvent.CTRL_DOWN_MASK, Float.NaN);
-        verify(moving.gui).addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.move.hexOccupied",
-              archerHex.getBoardNum()));
-        verify(moving.gui, never()).addToast(ToastLevel.WARNING,
-              Messages.getString("GpuBoard.hud.move.beyondRunningMp"));
+        assertWarning(mekStackingWarning(archerHex));
 
         selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
         click(atlasHex, ATLAS, 0, ground(atlasHex));
@@ -386,34 +352,29 @@ class GpuMoveClickRoutingTest {
         String beyond = Messages.getString("GpuBoard.hud.move.beyondRunningMp");
         selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
         click(far, Entity.NONE, 0, ground(far));
-        verify(moving.gui).addToast(ToastLevel.WARNING, beyond);
+        assertWarning(beyond);
         Coords reached = onSwing(() -> moving.display.getPlannedMovement().getFinalCoords());
         assertEquals(GpuMovementFixture.START.translated(0, 5), reached, "run MP along the column");
         Coords next = reached.translated(0);
-        String nextOccupied = Messages.getString("GpuBoard.hud.move.hexOccupied", next.getBoardNum());
 
         // The MP run out entering an own tank's hex on the way.
         Entity tank = addUnit("Bulldog Medium Tank.blk", BULLDOG, LOCAL, next);
         selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
         click(far, Entity.NONE, 0, ground(far));
-        verify(moving.gui).addToast(ToastLevel.WARNING, beyond);
-        verify(moving.gui, never()).addToast(ToastLevel.WARNING, nextOccupied);
+        assertWarning(beyond);
 
         // The MP run out entering the own Atlas's hex, the destination.
         place(tank, new Coords(3, 3));
         place(moving.board.entity, next);
         selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
         click(next, ATLAS, InputEvent.CTRL_DOWN_MASK, Float.NaN);
-        verify(moving.gui).addToast(ToastLevel.WARNING, beyond);
-        verify(moving.gui, never()).addToast(ToastLevel.WARNING, nextOccupied);
+        assertWarning(beyond);
 
         // Within the MP a Mek may not end in the own Atlas's hex.
         place(moving.board.entity, reached);
         selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
         click(reached, ATLAS, InputEvent.CTRL_DOWN_MASK, Float.NaN);
-        verify(moving.gui).addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.move.hexOccupied",
-              reached.getBoardNum()));
-        verify(moving.gui, never()).addToast(ToastLevel.WARNING, beyond);
+        assertWarning(mekStackingWarning(reached));
     }
 
     /**
@@ -590,7 +551,7 @@ class GpuMoveClickRoutingTest {
 
             selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
             dialogs.clear();
-            hud.boardClick(archerHex, ARCHER, Input.Buttons.RIGHT, 0, 300, 300, Float.NaN);
+            hud.boardClick(archerHex, ARCHER, Buttons.RIGHT, 0, 300, 300, Float.NaN);
             verify(hudSource).inspect(archerHex, archer.getId(), false);
             hudUpdate(new BoardScene.Context(archerHex, ARCHER, mapMenu(archerHex, ARCHER)));
             String label = Messages.getString(attack == MoveCommand.MOVE_CHARGE ? "MovementDisplay.butCharge"
@@ -662,7 +623,7 @@ class GpuMoveClickRoutingTest {
     /** A 3D left click as GpuBattleView.touchUp hands it to the HUD. */
     private void click(Coords coords, int unitId, int modifiers, float pointedZ) throws Exception {
         hudUpdate(null);
-        hud.boardClick(coords, unitId, Input.Buttons.LEFT, modifiers, 100, 100, pointedZ);
+        hud.boardClick(coords, unitId, Buttons.LEFT, modifiers, 100, 100, pointedZ);
         settle();
     }
 
@@ -670,7 +631,7 @@ class GpuMoveClickRoutingTest {
     private void doubleClick(Coords coords, float pointedZ) throws Exception {
         click(coords, Entity.NONE, 0, pointedZ);
         hudUpdate(null);
-        hud.boardClick(coords, Entity.NONE, Input.Buttons.LEFT, 0, 100, 100, pointedZ, true);
+        hud.boardClick(coords, Entity.NONE, Buttons.LEFT, 0, 100, 100, pointedZ, true);
         settle();
     }
 
@@ -722,7 +683,7 @@ class GpuMoveClickRoutingTest {
     /** Right-clicks the unit in its hex in the phase: the menu's rows once MegaMek's map menu of the hex arrives. */
     private List<String> unitMenu(Coords hex, int unitId, GamePhase phase) throws Exception {
         hudUpdate(null, phase);
-        hud.boardClick(hex, unitId, Input.Buttons.RIGHT, 0, 300, 300, Float.NaN);
+        hud.boardClick(hex, unitId, Buttons.RIGHT, 0, 300, 300, Float.NaN);
         verify(hudSource).inspect(hex, unitId, false);
         hudUpdate(new BoardScene.Context(hex, unitId, mapMenu(hex, unitId)), phase);
         List<String> rows = new ArrayList<>();
@@ -910,6 +871,18 @@ class GpuMoveClickRoutingTest {
                 rows(child, rows);
             }
         }
+    }
+
+    private static String mekStackingWarning(Coords at) {
+        return Messages.getString("GpuBoard.hud.move.hexStacked", at.getBoardNum(),
+              Messages.getString("GpuBoard.hud.move.stack.mek"));
+    }
+
+    /** A truncated plan gives one warning, even when the first hex beyond the MP is also occupied. */
+    private void assertWarning(String expected) {
+        var warning = ArgumentCaptor.forClass(String.class);
+        verify(moving.gui).addToast(eq(ToastLevel.WARNING), warning.capture());
+        assertEquals(expected, warning.getValue());
     }
 
     /** The toasts the gui was asked to show, for the assertions' messages. */

@@ -4,15 +4,15 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
 
 /** The same terrain tiles, worker tasks and shader progress in a board window or an embedded preview. */
 final class GpuLoadingPanel extends Table {
@@ -32,7 +32,7 @@ final class GpuLoadingPanel extends Table {
         setName("board-loading-panel");
         setTouchable(Touchable.disabled);
         Value edge = Value.percentHeight(.06f, this);
-        pad(edge, Value.zero, edge, Value.zero);
+        pad(edge, Value.ZERO, edge, Value.ZERO);
         message = new Label(text, skin, "hud-phase");
         message.setName("board-loading-message");
         message.setWrap(true);
@@ -75,7 +75,7 @@ final class GpuLoadingPanel extends Table {
         add(legend).padTop(10).row();
         add(meter).width(Value.percentWidth(.9f, this)).maxWidth(420).padTop(14).row();
         add(details).width(Value.percentWidth(.9f, this)).maxWidth(900)
-              .height(details.getStyle().font.getLineHeight() * GpuTerrain.BUILD_JOBS).padTop(14);
+              .height(details.getStyle().font.getLineHeight() * TerrainSettings.BUILD_JOBS).padTop(14);
     }
 
     void message(String text) { message.setText(text); }
@@ -107,15 +107,10 @@ final class GpuLoadingPanel extends Table {
         if (!sections.equals(shown)) {
             shown = sections;
             grid.update(sections);
-            int queued = 0, loading = 0;
-            for (var state : sections.states()) {
-                if (state == TerrainLoadProgress.SectionState.WAITING) { queued++; }
-                if (state == TerrainLoadProgress.SectionState.LOADING) { loading++; }
-            }
-            int total = sections.states().size();
-            waiting.setText(Messages.getString("GpuBoard.loadingLegend.waiting", queued));
-            active.setText(Messages.getString("GpuBoard.loadingLegend.active", loading));
-            ready.setText(Messages.getString("GpuBoard.loadingLegend.ready", total - queued - loading, total));
+            var legend = sections.legend();
+            waiting.setText(legend.waiting());
+            active.setText(legend.active());
+            ready.setText(legend.ready());
         }
         details.setText(tasks.stream().map(TerrainLoadProgress.Status::text).collect(Collectors.joining("\n")));
     }

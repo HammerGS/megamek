@@ -3,11 +3,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Label;
 import megamek.common.loaders.MekSummary;
 import megamek.common.loaders.MekSummaryCache;
 

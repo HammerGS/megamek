@@ -1,16 +1,15 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiReveal;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.WidgetGroup;
 
 /**
  * The briefing's map in its frame, with a muted caption under it. The frame's height follows only the column's width
@@ -52,7 +51,7 @@ final class StartMapFrame extends WidgetGroup {
 
     /** The frame's height at {@code width}. */
     static float frameHeight(float width) {
-        return MathUtils.clamp(width * HEIGHT_SHARE, MIN_HEIGHT, MAX_HEIGHT);
+        return Math.clamp(width * HEIGHT_SHARE, MIN_HEIGHT, MAX_HEIGHT);
     }
 
     /**

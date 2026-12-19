@@ -1,14 +1,14 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Scaling;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
+import megamek.client.ui.widgets.Stack;
 
 /**
  * A card that shows a picture and opens something when clicked, such as the lobby's map: the token card
@@ -30,7 +30,7 @@ public class UiPictureCard extends Button {
     public UiPictureCard(UiKit kit, String text, float aspect) {
         super(kit.skin, UiTheme.TOKEN_PICTURE_CARD);
         this.aspect = aspect;
-        picture.setScaling(Scaling.fit);
+        picture.setScaling(Scaling.FIT);
         picture.setAlign(Align.center);
         placeholder = kit.typeLabel(text, "small", "text.muted");
         placeholder.setAlignment(Align.center);

@@ -57,14 +57,21 @@ class BoardIceTest {
             try (var source = new GpuMapSource(game, null, null)) {
                 var hidden = source.takeFrame().scene();
                 assertFalse(hidden.tile(coords).blackIce());
+                assertEquals(0, BoardIce.coat(hidden, hidden.tile(coords), true));
+                assertEquals(0, BoardIce.coat(hidden, hidden.neighbor(hidden.tile(coords), 0), true));
                 assertFalse(hidden.tile(coords).frozen());
                 assertTrue(BoardRoad.rendered(hidden.tile(coords)));
                 assertEquals(BoardTactical.EMPTY, hidden.tactical());
                 hex.getTerrain(Terrains.BLACK_ICE).detectBlackIce();
                 board.setHex(coords, hex);
                 source.refresh();
-                var discovered = source.takeFrame().scene().tile(coords);
+                var revealed = source.takeFrame().scene();
+                var discovered = revealed.tile(coords);
                 assertTrue(discovered.blackIce());
+                assertEquals(2, BoardIce.coat(revealed, discovered, true));
+                assertEquals(0, BoardIce.coat(revealed, discovered, false));
+                assertEquals(5, BoardIce.coat(revealed, revealed.neighbor(discovered, 0), true));
+                assertEquals(0, BoardIce.coat(revealed, revealed.neighbor(discovered, 0), false));
                 assertTrue(discovered.sameGeometry(hidden.tile(coords)), "Discovery adds no geometry");
                 assertFalse(discovered.frozen(), "Do not turn thin black ice into load-bearing lake ice");
             }

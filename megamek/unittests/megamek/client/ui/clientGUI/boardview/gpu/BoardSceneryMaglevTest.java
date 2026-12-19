@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -360,7 +359,7 @@ class BoardSceneryMaglevTest {
 
     private static float[] bounds(String asset) {
         var root = Configuration.dataDir().toPath().resolve("models/board");
-        return bounds(RigidGlb.loadLods(new FileHandle(root.resolve(asset + ".glb").toFile()), root).getFirst(), RigidGlb.STRIDE);
+        return bounds(RigidGlb.loadLods(root.resolve(asset + ".glb").toFile(), root).getFirst(), RigidGlb.STRIDE);
     }
 
     /** The lowest and highest Z of a mesh with {@code stride} floats per vertex, in model pixels. */

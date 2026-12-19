@@ -215,7 +215,7 @@ class BoardRoadTest {
             var patches = GpuRoads.patches(tile, road);
             assertEquals(1, patches.size(), "The shader builds the wheel tracks, crown and shoulder of one coat");
             var coat = patches.getFirst();
-            assertEquals(-5, GpuRoads.attribute(coat).value);
+            assertEquals(-5, GpuRoadMaterial.attribute(coat).value);
             // A dirt track's coat ends where its ruts' loose soil can reach; its B measures its ruts (BoardRoad#ruts), which
             // for one course runs as a gravel road's does across its whole width.
             float edge = kind == BoardRoad.Kind.DIRT ? BoardRoad.RUT_OFFSET + BoardRoad.RUT_REACH
@@ -228,7 +228,21 @@ class BoardRoadTest {
                 int texel = BoardScenes.maskTexel(mask, x, 0);
                 assertEquals(Math.min(1, Math.abs(x) / edge), (texel >>> 8 & 255) / 255f, .03f,
                       "B runs across the whole road and the texel past it: filtering never blends a tint into it");
-                assertEquals(heading, texel & 0xFFFF0000, "The heading holds across the road and the texel past its edge");
+                if (kind == BoardRoad.Kind.GRAVEL) {
+                    assertEquals(heading, texel & 0xFFFF0000, "Gravel's heading holds past its edge");
+                }
+            }
+            if (kind == BoardRoad.Kind.DIRT) {
+                for (int shift : new int[] { 16, 24 }) {
+                    int min = 255, max = 0;
+                    for (float y = -12; y < 12; y += .25f) {
+                        int lug = BoardScenes.maskTexel(mask, BoardRoad.RUT_OFFSET, y) >>> shift & 255;
+                        min = Math.min(min, lug);
+                        max = Math.max(max, lug);
+                        assertEquals(0, BoardScenes.maskTexel(mask, 0, y) >>> shift & 255, "No tread between the ruts");
+                    }
+                    assertTrue(max - min > 200, "Both directions leave distinct lug impressions");
+                }
             }
             assertEquals(1, BoardScenes.maskAlpha(mask, BoardRoad.WHEEL_OFFSET, 0), .01f, "The coat itself is solid: the shader opens it");
         }
@@ -284,7 +298,7 @@ class BoardRoadTest {
     }
 
     private static Area track(List<GpuRoads.Patch> patches) {
-        return patches.stream().filter(p -> GpuRoads.attribute(p).value == -5).findFirst().orElseThrow().shape();
+        return patches.stream().filter(p -> GpuRoadMaterial.attribute(p).value == -5).findFirst().orElseThrow().shape();
     }
 
     @Test
@@ -303,7 +317,7 @@ class BoardRoadTest {
                 assertTrue(patches.stream().allMatch(p -> p.texture().equals(GpuRoads.SLABS)),
                       () -> "The slabs' own maps carry kerbs, joints and lamps: no verge or paint: "
                             + patches.stream().map(GpuRoads.Patch::texture).toList());
-                assertTrue(patches.stream().allMatch(p -> GpuRoads.attribute(p).value == -8));
+                assertTrue(patches.stream().allMatch(p -> GpuRoadMaterial.attribute(p).value == -8));
                 // Its mask carries the phase along the road (RG, a unit vector), not a heading.
                 int texel = BoardScenes.maskTexel(GpuRoads.mask(here, patches.getFirst()), 0, 0);
                 double angle = Math.atan2(((texel >>> 16 & 255) - 128) / 127.0, ((texel >>> 24 & 255) - 128) / 127.0);
@@ -362,7 +376,7 @@ class BoardRoadTest {
             for (var patch : patches) {
                 Area shape = new Area(patch.shape());
                 // Only its faint grit reaches farther, along the paved road's wheel paths (GpuRoads#carry).
-                shape.intersect(patch.fade() != null && patch.fade().carried() ? farther : deep);
+                shape.intersect(patch.fade() != null && patch.fade().deposit() == GpuRoads.Deposit.CARRIED ? farther : deep);
                 // Rectangles sharing the border's edge leave rounding slivers: only covered ground counts.
                 assertFalse(covers(shape), "Only its run-on and grit reach onto the paved road: " + patch.texture());
                 paint.add(patch.shape());
@@ -404,9 +418,16 @@ class BoardRoadTest {
             var dirtPatches = GpuRoads.patches(scene.tile(BoardScenes.CENTER), dirt);
             var gravelPatches = GpuRoads.patches(scene.tile(next), gravel);
             assertEquals(1, gravelPatches.size(), "The gravel draws its own track only, up to the border");
-            assertEquals(2, dirtPatches.size(), "The dirt draws its track, and the gravel spread over it");
+            assertEquals(3, dirtPatches.size(), "The dirt draws its track, the gravel spread and soil on that gravel");
             var spread = dirtPatches.stream().filter(p -> p.texture().equals("roads/gravel")).findFirst().orElseThrow();
-            assertEquals(-5, GpuRoads.attribute(spread).value, "The gravel spreads on as a track, not a transition coat");
+            var prints = dirtPatches.stream().filter(p -> p.fade().deposit() == GpuRoads.Deposit.PRINTS).findFirst().orElseThrow();
+            assertTrue(prints.lift() > spread.lift());
+            var wheel = new Vector3(gate).mulAdd(along, 2).mulAdd(across, BoardRoad.RUT_OFFSET);
+            assertTrue(prints.shape().contains(wheel.x, wheel.y));
+            assertTrue(GpuRoads.coverage(dirt, prints, wheel.x, wheel.y) > .01f, "The tyres carry dirt onto the gravel");
+            wheel.mulAdd(across, BoardRoad.RUT_REACH);
+            assertEquals(0, GpuRoads.coverage(dirt, prints, wheel.x, wheel.y), "The shoulder stays clean");
+            assertEquals(-5, GpuRoadMaterial.attribute(spread).value, "The gravel spreads on as a track, not a transition coat");
             float dx = (BoardGeometry.centerX(BoardScenes.CENTER) - BoardGeometry.centerX(next)) / BoardGeometry.hexScale();
             float dy = (BoardGeometry.centerY(BoardScenes.CENTER) - BoardGeometry.centerY(next)) / BoardGeometry.hexScale();
             for (float offset = -12; offset <= 12; offset += 4) {
@@ -569,23 +590,24 @@ class BoardRoadTest {
         var masks = new GpuRoads.Masks();
         assertSame(data, masks.share(data));
         assertSame(data, masks.share(GpuRoads.mask(road, patch)), "Identical roads in different chunks share mask storage");
-        var first = new Material("surface", new GpuRoads.Mask(region, data));
-        assertEquals(first, new Material("surface", new GpuRoads.Mask(region, data)), "Repeated roads share one material batch");
+        var first = new Material("surface", new GpuRoadMaterial.Mask(region, data));
+        assertEquals(first, new Material("surface", new GpuRoadMaterial.Mask(region, data)), "Repeated roads share one material batch");
         assertEquals(first, new Material(first), "Chunk rebuilds preserve the atlas region and mask coordinates");
         assertEquals(first.hashCode(), new Material(first).hashCode());
         var moved = new Material("surface",
-              new GpuRoads.Mask(new GpuRoadMaskAtlas.Place(texture, 160 / 512f, 200 / 512f, 128 / 512f, 96 / 512f), data));
+              new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(texture, 160 / 512f, 200 / 512f, 128 / 512f, 96 / 512f), data));
         assertNotEquals(first, moved, "Edit metadata retains each mask's placement");
-        assertEquals(GpuRoads.batchMaterial(first), GpuRoads.batchMaterial(moved), "Regions on one page share a draw");
-        assertEquals(GpuRoads.batchMaterial(first).hashCode(), GpuRoads.batchMaterial(moved).hashCode());
+        assertEquals(GpuRoadMaterial.batchMaterial(first), GpuRoadMaterial.batchMaterial(moved), "Regions on one page share a draw");
+        assertEquals(GpuRoadMaterial.batchMaterial(first).hashCode(), GpuRoadMaterial.batchMaterial(moved).hashCode());
         float[] previous = null;
         for (var coords : List.of(BoardScenes.CENTER, BoardScenes.CENTER.translated(0))) {
             var tile = scene.tile(coords);
             var surface = new BoardSurface(scene, tile);
             var mesh = new MeshBuilder();
-            mesh.begin(GpuRoads.VERTICES, GL20.GL_TRIANGLES);
+            mesh.begin(GpuRoadMaterial.VERTICES, GL20.GL_TRIANGLES);
             var triangles = GpuRoads.drape(tile, surface, patch);
-            GpuRoads.write(() -> mesh, triangles, patch, new GpuRoads.Mask(region, data), surface, tile.coords(), false,
+            var writer = new GpuMeshWriter(mesh);
+            GpuRoadMaterial.write(() -> writer, triangles, patch, new GpuRoadMaterial.Mask(region, data), surface, tile.coords(), false,
                   Color.WHITE.toFloatBits(), 1, false, null);
             assertEquals(triangles.size() * 3, mesh.getNumIndices(), "Mask UVs do not require additional geometry");
             int stride = mesh.getAttributes().vertexSize / Float.BYTES;
@@ -611,25 +633,25 @@ class BoardRoadTest {
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.GRASS));
         var road = BoardRoad.of(scene, scene.tile(BoardScenes.CENTER));
         var maps = new GpuAssets.MaterialArrays(mock(TextureArray.class), mock(TextureArray.class));
-        var coats = new GpuRoads.Coats(maps,
+        var coats = new GpuRoadMaterial.Coats(maps,
               new GpuAssets.MaterialArrays(mock(TextureArray.class), mock(TextureArray.class)));
         var patches = GpuRoads.patches(scene.tile(BoardScenes.CENTER), road);
         List<Material> batches = new ArrayList<>();
         for (int i = 0; i < patches.size(); i++) {
-            var mask = new GpuRoads.Mask(new GpuRoadMaskAtlas.Place(page, i / 8f, 0, 1 / 8f, 1 / 8f), GpuRoads.mask(road, patches.get(i)));
-            batches.add(GpuRoads.batchMaterial(new Material("surface", coats, GpuRoads.attribute(patches.get(i)), mask)));
+            var mask = new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(page, i / 8f, 0, 1 / 8f, 1 / 8f), GpuRoads.mask(road, patches.get(i)));
+            batches.add(GpuRoadMaterial.batchMaterial(new Material("surface", coats, GpuRoadMaterial.attribute(patches.get(i)), mask)));
         }
-        assertTrue(patches.stream().map(GpuRoads::attribute).distinct().count() > 2, "A paved road has several distinct coats");
+        assertTrue(patches.stream().map(GpuRoadMaterial::attribute).distinct().count() > 2, "A paved road has several distinct coats");
         assertEquals(1, batches.stream().distinct().count(), "One draw holds every coat on a mask page");
-        var deckTrack = new GpuRoads.Patch(new Area(), "roads/dirt", Color.WHITE, 1, GpuRoads.SURFACE_LIFT,
-              GpuRoads.Fade.track(0, true));
-        assertEquals(-6, GpuRoads.attribute(deckTrack).value);
-        for (var patch : Stream.concat(patches.stream(), Stream.of(deckTrack)).toList()) {
+        var track = new GpuRoads.Patch(new Area(), "roads/dirt", Color.WHITE, 1, GpuRoads.SURFACE_LIFT,
+              GpuRoads.Fade.track(0));
+        assertEquals(-5, GpuRoadMaterial.attribute(track).value);
+        for (var patch : Stream.concat(patches.stream(), Stream.of(track)).toList()) {
             // The shader reads back exact bytes; the packed colour only loses alpha's lowest bit.
             var color = new Color();
-            Color.abgr8888ToColor(color, GpuRoads.coat(4, patch, .15f));
+            Color.abgr8888ToColor(color, GpuRoadMaterial.coat(4, patch, .15f));
             assertEquals(4, Math.round(color.r * 255));
-            assertEquals(GpuRoads.attribute(patch).value + 8, Math.round(color.g * 255));
+            assertEquals(GpuRoadMaterial.attribute(patch).value + 8, Math.round(color.g * 255));
             assertEquals(38, Math.round(color.b * 255));
         }
     }

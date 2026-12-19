@@ -231,7 +231,7 @@ public final class VictoryResult {
 
     private void updateHiScore() {
         double hiScore = Double.MIN_VALUE;
-        
+
         for (Double d : playerScores.values()) {
             hiScore = Math.max(hiScore, d);
         }

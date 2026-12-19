@@ -2,14 +2,15 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +22,6 @@ import java.util.function.Function;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.TextureArray;
 import com.badlogic.gdx.graphics.TextureArrayData;
@@ -34,6 +34,7 @@ import jakarta.annotation.Nullable;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import megamek.common.weapons.handlers.AreaEffectHelper;
 import megamek.logging.MMLogger;
 
 /** Cosmetic ground history on the render thread. Neither marks nor their texture change the board or game rules. */
@@ -182,19 +183,20 @@ final class GpuGroundDamage implements Disposable {
     }
 
     private final Map<UUID, Set<String>> seen = new LinkedHashMap<>();
+    private record Mask(int width, int height, int[] texels) {
+        Mask(int width, int height) { this(width, height, new int[width * height]); }
+    }
     /** Texture storage may be square; the trimmed artwork keeps its physical canvas proportions. */
-    private record BrushArt(List<Pixmap> levels, List<int[]> texels, float aspect) { }
+    private record BrushArt(List<Mask> levels, float aspect) { }
     private final Map<Style, BrushArt> brushes = new EnumMap<>(Style.class);
-    /** {@code area}: an area effect's mark, which clears the dressing of the hexes it paints ({@link #scorched}). */
-    private record Stamp(int level, Vector3 point, float radius, float angle, Style style, int seed, float strength,
-          boolean area) { }
+    private record Stamp(int level, Vector3 point, float radius, float angle, Style style, int seed, float strength) { }
     private final ArrayDeque<Stamp> pending = new ArrayDeque<>();
     /** The tile of the oldest waiting mark that painting resumes from: 0 until a mark spans frames. */
     private int resumeTile;
     private BoardScene groundScene;
     private final Map<Integer, Tile> tiles = new HashMap<>();
-    private final List<Pixmap> directory = new ArrayList<>();
-    private final List<Pixmap> mipScratch = new ArrayList<>();
+    private final List<ByteBuffer> directory = new ArrayList<>();
+    private final List<ByteBuffer> mipScratch = new ArrayList<>();
     private final Set<Tile> dirty = new HashSet<>();
     private final BitSet dirtyDirectory = new BitSet();
     private TextureArray texture;
@@ -205,8 +207,13 @@ final class GpuGroundDamage implements Disposable {
     private boolean cpuOnly;
     private int marks;
     private boolean scorched;
-    /** Hexes an area effect's painted mark touched (artillery, fuel-air); cleared with the marks themselves. */
+    /** Hexes an area round's blast reached ({@link #blast}); cleared with the marks themselves. */
     private final Set<Coords> blastedHexes = new HashSet<>();
+    /** The area rounds in flight whose blast areas clear as they land ({@link #await}), and those areas. */
+    private Map<UnitAttack, Set<Coords>> awaited = Map.of();
+    /** The dressing those to land next will clear, and whether their volley's terrain change shows as they land. */
+    private Set<Coords> incoming = Set.of();
+    private boolean incomingLast;
     /** Blast seconds since the last scorch ({@link #advance}). */
     private float scorchAge;
     private long scorchRevision;
@@ -219,21 +226,11 @@ final class GpuGroundDamage implements Disposable {
     private int nextSurfaceKey = -1;
 
     /** CPU tiles are allocated only around impacts; their GPU layers have the same fixed ground scale. */
-    record Tile(int layer, Pixmap pixels, IntBuffer texels) {
-        Tile(int layer, Pixmap pixels) { this(layer, pixels, GpuGroundDamage.texels(pixels)); }
+    record Tile(int layer, ByteBuffer pixels, IntBuffer texels) {
+        Tile(int layer, ByteBuffer pixels) { this(layer, pixels, pixels.asIntBuffer()); }
         // The buffer is a mutable view, not part of a tile's identity in the dirty set.
         @Override public boolean equals(Object other) { return other instanceof Tile tile && layer == tile.layer && pixels == tile.pixels; }
         @Override public int hashCode() { return 31 * layer + System.identityHashCode(pixels); }
-    }
-
-    private static IntBuffer texels(Pixmap pixels) {
-        return pixels.getPixels().duplicate().order(ByteOrder.BIG_ENDIAN).asIntBuffer();
-    }
-
-    private static int[] array(Pixmap pixels) {
-        int[] values = new int[pixels.getWidth() * pixels.getHeight()];
-        texels(pixels).get(values);
-        return values;
     }
 
     TextureArray texture() { return texture; }
@@ -279,7 +276,81 @@ final class GpuGroundDamage implements Disposable {
     /** Whether any scorch shows: a nuclear blast's or a hex's authored one ({@link HexAppearance#scorch}). */
     boolean scorchShown() { return scorched || authoredAny; }
 
-    long scorchRevision() { return scorchRevision; }
+    /**
+     * A presentation of the captured tiles with burnt decoration cleared. Reuse unchanged tile identities
+     * across the frames of an expanding scorch, so each new ring only invalidates the affected terrain.
+     * Before a renderer is attached, only the authored scorch applies.
+     */
+    static final class Dressing {
+        private List<BoardScene.Tile> source, shown;
+        private int boardId;
+        private long revision;
+        /** The hexes cleared ahead of the blasts that will reach them ({@link #released}). */
+        private Set<Coords> incoming = Set.of();
+
+        void clear() {
+            source = shown = null;
+            incoming = Set.of();
+        }
+
+        boolean captured(BoardScene scene) { return boardId == scene.boardId() && source == scene.tiles(); }
+
+        /** Keep already cleared tiles identical while preparing a later checkpoint off the live timeline. */
+        Dressing forecast() {
+            var next = new Dressing();
+            next.source = source;
+            next.shown = shown;
+            next.boardId = boardId;
+            next.revision = revision;
+            next.incoming = incoming;
+            return next;
+        }
+
+        /** Whether the blasts this was prepared ahead of have gone off: it shows nothing they have not cleared. */
+        boolean released(GpuGroundDamage damage) {
+            return incoming.isEmpty() || damage != null && damage.blastedHexes.containsAll(incoming);
+        }
+
+        BoardScene apply(BoardScene scene, GpuGroundDamage damage) { return apply(scene, damage, Set.of()); }
+
+        /**
+         * The presentation with {@code incoming} cleared as well: the hexes that blasts still to go off will reach
+         * ({@link GpuGroundDamage#incoming}). Prepared while their rounds fly, it shows as soon as it is
+         * {@link #released}, with the tiles it was prepared with.
+         */
+        BoardScene apply(BoardScene scene, GpuGroundDamage damage, Set<Coords> incoming) {
+            long current = damage == null ? -1 : damage.scorchRevision;
+            if (captured(scene) && revision == current && incoming.equals(this.incoming)) {
+                return scene.withTiles(shown);
+            }
+            var tiles = scene.tiles();
+            boolean reuse = source != null && boardId == scene.boardId() && source.size() == tiles.size();
+            BoardScene.Tile[] cleared = null;
+            boolean changed = !reuse;
+            for (int i = 0; i < tiles.size(); i++) {
+                var tile = tiles.get(i);
+                var visible = tile;
+                boolean authored = authoredScorch(scene, tile);
+                if (authored || incoming.contains(tile.coords()) || damage != null && damage.blasted(scene, tile)) {
+                    boolean previous = reuse && source.get(i) == tile && shown.get(i) != tile;
+                    visible = previous && source == tiles ? shown.get(i) : tile.withoutGroundCover(authored);
+                    // A neighbouring edit can change an existing blast mark into authored scorch or vice versa.
+                    if (previous && source != tiles && visible.equals(shown.get(i))) { visible = shown.get(i); }
+                    if (visible != tile) {
+                        if (cleared == null) { cleared = tiles.toArray(BoardScene.Tile[]::new); }
+                        cleared[i] = visible;
+                    }
+                }
+                changed |= reuse && shown.get(i) != visible;
+            }
+            source = tiles;
+            boardId = scene.boardId();
+            revision = current;
+            this.incoming = incoming;
+            if (changed) { shown = cleared == null ? tiles : List.of(cleared); }
+            return scene.withTiles(shown);
+        }
+    }
 
     /** Whether the board's author scorched this hex or one beside it ({@link HexAppearance#scorch}): it was made bare. */
     static boolean authoredScorch(BoardScene scene, BoardScene.Tile tile) {
@@ -293,13 +364,16 @@ final class GpuGroundDamage implements Disposable {
 
     /**
      * Decorative objects, paint and vegetation belong to their hex. Only an area effect clears them: authored scorch
-     * on the hex or beside it, an area round's mark on it (artillery, fuel-air), or a nuclear or orbital blast whose
+     * on the hex or beside it, an area round's blast over it (artillery, fuel-air), or a nuclear or orbital blast whose
      * directory texel's bilinear footprint touches it. A direct-fire scar (a laser gouge, a missed autocannon round)
      * marks the ground and leaves the hex's dressing alone. This reads the existing mask only when the scene or scorch
      * changes; it neither advances the displayed authored mask nor changes gameplay vegetation.
      */
     boolean scorched(BoardScene scene, BoardScene.Tile tile) {
-        if (authoredScorch(scene, tile)) { return true; }
+        return authoredScorch(scene, tile) || blasted(scene, tile);
+    }
+
+    private boolean blasted(BoardScene scene, BoardScene.Tile tile) {
         if (boardId != scene.boardId() || columns != scene.width() || rows != scene.height()) { return false; }
         if (blastedHexes.contains(tile.coords())) { return true; }
         if (!scorched || directory.isEmpty()) { return false; }
@@ -313,7 +387,7 @@ final class GpuGroundDamage implements Disposable {
         for (int y = firstY; y <= lastY; y++) {
             for (int x = firstX; x <= lastX; x++) {
                 int key = y * tileColumns + x, address = key % (TILE_SIZE * TILE_SIZE);
-                int pixel = directory.get(key / (TILE_SIZE * TILE_SIZE)).getPixel(address % TILE_SIZE, address / TILE_SIZE);
+                int pixel = directory.get(key / (TILE_SIZE * TILE_SIZE)).getInt(address * 4);
                 if ((pixel >>> 8 & 255) > 0 && BoardBiome.hexDistance(
                       Math.abs((x + .5f) * tileWorldSize - cx), Math.abs((y + .5f) * tileWorldSize - cy))
                       < tileWorldSize * 1.5f) { return true; }
@@ -357,11 +431,11 @@ final class GpuGroundDamage implements Disposable {
                 if (distance >= radius) { continue; }
                 int value = Math.round((distance <= blast.crater() ? 1 : 1 - distance / radius) * 255);
                 int key = y * tileColumns + x;
-                Pixmap page = directory.get(key / pageSize);
+                var page = directory.get(key / pageSize);
                 int address = key % pageSize;
-                int pixel = page.getPixel(address % TILE_SIZE, address / TILE_SIZE);
+                int pixel = page.getInt(address * 4);
                 if ((pixel >>> 8 & 255) >= value) { continue; }
-                page.drawPixel(address % TILE_SIZE, address / TILE_SIZE, pixel & 0xFFFF00FF | value << 8);
+                page.putInt(address * 4, pixel & 0xFFFF00FF | value << 8);
                 dirtyDirectory.set(key / pageSize);
             }
         }
@@ -432,11 +506,11 @@ final class GpuGroundDamage implements Disposable {
                     if (!BoardGeometry.contains(coords, px, py)) { continue; }
                     int value = authoredAt(px, py);
                     int key = y * tileColumns + x;
-                    Pixmap page = directory.get(key / pageSize);
+                    var page = directory.get(key / pageSize);
                     int address = key % pageSize;
-                    int pixel = page.getPixel(address % TILE_SIZE, address / TILE_SIZE);
+                    int pixel = page.getInt(address * 4);
                     if ((pixel & 255) == value) { continue; }
-                    page.drawPixel(address % TILE_SIZE, address / TILE_SIZE, pixel & 0xFFFFFF00 | value);
+                    page.putInt(address * 4, pixel & 0xFFFFFF00 | value);
                     dirtyDirectory.set(key / pageSize);
                 }
             }
@@ -523,8 +597,107 @@ final class GpuGroundDamage implements Disposable {
             resumeTile = 0;
         }
         pending.addLast(new Stamp(tile.elevation(), stampAt.cpy(), impact.radius(style), angle, style, seed,
-              impact.strength(), isArtillery(impact)));
+              impact.strength()));
+        if (isArtillery(impact) && !awaited.containsKey(impact.attack())) {
+            // An area round's mark clears the dressing of the hex it lands on and, with it, of the rest of the round's
+            // blast area. All of it goes with the round's first mark: every hex cleared later is another terrain to
+            // rebuild and install with the playback held, and a Long Tom's marks land in 18 hexes over a third of a
+            // second. A round the playback awaits clears as it lands instead (#await).
+            Set<Coords> hexes = blastArea(scene, impact.attack(), impact.shot());
+            hexes.add(tile.coords());
+            blast(hexes);
+        }
     }
+
+    /**
+     * The hexes whose dressing an area round's blast clears: those of its blast area
+     * ({@link GpuArtilleryBlast#blastArea}) that can take a mark, on the board and neither water nor ice.
+     */
+    private static Set<Coords> blastArea(BoardScene scene, UnitAttack attack, ResolvedAttack.Shot profile) {
+        Set<Coords> hexes = new HashSet<>();
+        for (Coords at : GpuArtilleryBlast.blastArea(attack, profile)) {
+            var tile = scene.tile(at);
+            if (tile != null && !tile.liquid().present() && !tile.frozen()) { hexes.add(at); }
+        }
+        return hexes;
+    }
+
+    /** Clears the dressing of {@code hexes}, a round's blast area, in one change of the terrain. */
+    private void blast(Set<Coords> hexes) {
+        if (blastedHexes.addAll(hexes)) { scorchRevision++; }
+    }
+
+    /**
+     * Takes over the blast areas of the area rounds among {@code flying}, the shots of the volley whose terrain change
+     * is still to show: those whose landing is known while they fly ({@link GpuArtilleryBlast#blastsWherePlaced}) and
+     * whose marks this board takes. Each clears its area as it lands, whenever its marks arrive, and rounds that land
+     * together, as a launcher's pair on one target does, clear theirs in one change of the terrain. The terrain
+     * without the areas of those to land next can so be prepared during their flight ({@link #incoming}).
+     *
+     * <p>A round no longer among them has shown its volley's change, or the queue dropped it: it clears its area if it
+     * landed.</p>
+     */
+    void await(BoardScene scene, List<UnitAttack> flying, AreaEffectHelper.FuelAirStrength fuelAir) {
+        Map<UnitAttack, Set<Coords>> areas = Map.of();
+        float volleyChange = 0;
+        boolean marks = COMBAT_SCARS && boardId == scene.boardId() && columns == scene.width()
+              && rows == scene.height();
+        for (UnitAttack attack : marks ? flying : List.<UnitAttack>of()) {
+            if (attack.cause == null) { volleyChange = Math.max(volleyChange, attack.terrainSeconds()); }
+            // As the marks themselves: a shot on this board, by a unit that is seen.
+            if (!attack.shot() || attack.defensive() || attack.event.boardId() != scene.boardId()
+                  || attack.event.attacker().sensorContact()) { continue; }
+            for (var mount : attack.event.result().mounts()) {
+                var profile = attack.profile(mount.entityId(), mount.equipmentIndex());
+                if (!GpuArtilleryBlast.blastsWherePlaced(profile, fuelAir)) { continue; }
+                if (areas.isEmpty()) { areas = new IdentityHashMap<>(); }
+                areas.computeIfAbsent(attack, ignored -> new HashSet<>()).addAll(blastArea(scene, attack, profile));
+            }
+        }
+        if (areas.isEmpty() && awaited.isEmpty()) { return; }
+        Set<Coords> cleared = new HashSet<>();
+        for (var gone : awaited.entrySet()) {
+            if (!areas.containsKey(gone.getKey()) && landed(gone.getKey())) { cleared.addAll(gone.getValue()); }
+        }
+        // Soonest first, the rounds that land within a volley's spread of launches clear once the last of them has.
+        List<UnitAttack> rounds = new ArrayList<>(areas.keySet());
+        rounds.sort(Comparator.comparingDouble(UnitAttack::terrainSeconds));
+        int next = 0, after = 0;
+        while (next < rounds.size()) {
+            float together = rounds.get(next).terrainSeconds() + UnitPlayback.VOLLEY_JITTER_SECONDS;
+            after = next + 1;
+            while (after < rounds.size() && rounds.get(after).terrainSeconds() <= together) { after++; }
+            if (!rounds.subList(next, after).stream().allMatch(GpuGroundDamage::landed)) { break; }
+            for (UnitAttack round : rounds.subList(next, after)) { cleared.addAll(areas.remove(round)); }
+            next = after;
+        }
+        if (!cleared.isEmpty()) { blast(cleared); }
+        incoming = new HashSet<>();
+        incomingLast = false;
+        for (UnitAttack round : rounds.subList(next, after)) {
+            incoming.addAll(areas.get(round));
+            incomingLast |= round.terrainSeconds() >= volleyChange - LANDING_SECONDS;
+        }
+        incoming.removeAll(blastedHexes);
+        awaited = areas;
+    }
+
+    /** How close to its landing, in its volley's seconds, a round has landed: the clock's rounding is well within. */
+    private static final float LANDING_SECONDS = .001f;
+
+    /** A round the queue dropped in flight, as when its unit's sighting is lost, sits well short of its landing. */
+    private static boolean landed(UnitAttack round) {
+        return round.seconds + round.delay >= round.terrainSeconds() - LANDING_SECONDS;
+    }
+
+    /** The dressing the awaited rounds that land next will clear and have not yet ({@link #await}). */
+    Set<Coords> incoming() { return incoming; }
+
+    /**
+     * Whether those rounds land as their volley's terrain change shows: the terrain to prepare is then the changed one
+     * without their areas, else the one shown now without them.
+     */
+    boolean incomingLast() { return incomingLast; }
 
     /**
      * The ground face directly beneath a point: the highest of the hex's top faces over it, or {@code null} when it lies
@@ -578,16 +751,9 @@ final class GpuGroundDamage implements Disposable {
         dirtyDirectory.set(0, pages);
     }
 
-    private static Pixmap blank() {
-        return blank(TILE_SIZE);
-    }
-
-    private static Pixmap blank(int size) {
-        var result = new Pixmap(size, size, Pixmap.Format.RGBA8888);
-        result.setBlending(Pixmap.Blending.None);
-        result.setColor(0);
-        result.fill();
-        return result;
+    /** Zero-filled, big-endian RGBA for both byte uploads and packed texel writes. */
+    private static ByteBuffer blank() {
+        return ByteBuffer.allocateDirect(TILE_SIZE * TILE_SIZE * 4);
     }
 
     /** Vertical receivers share the same image layers, filtering, upload budget and material channels. */
@@ -603,11 +769,10 @@ final class GpuGroundDamage implements Disposable {
         marks++;
     }
 
-    record Brush(Pixmap image, int[] texels, float aspect, float mirror, float strength) {
+    record Brush(Mask image, float aspect, float mirror, float strength) {
         int sample(float u, float v) {
             if (Math.abs(u) > 1 || Math.abs(v) > 1) { return 0; }
-            return filtered(texels, image.getWidth(), image.getHeight(), (u * .5f + .5f) * image.getWidth() - .5f,
-                  (.5f - v * mirror * .5f) * image.getHeight() - .5f);
+            return filtered(image, (u * .5f + .5f) * image.width - .5f, (.5f - v * mirror * .5f) * image.height - .5f);
         }
     }
 
@@ -617,9 +782,8 @@ final class GpuGroundDamage implements Disposable {
         var levels = art.levels();
         int lod = 0;
         float diameter = 2 * radius * TILE_INTERIOR / tileWorldSize;
-        while (lod + 1 < levels.size() && levels.get(lod).getWidth() > diameter * 2) { lod++; }
-        return new Brush(levels.get(lod), art.texels().get(lod), art.aspect(),
-              (seed & 1) == 0 ? 1 : -1, strength);
+        while (lod + 1 < levels.size() && levels.get(lod).width > diameter * 2) { lod++; }
+        return new Brush(levels.get(lod), art.aspect(), (seed & 1) == 0 ? 1 : -1, strength);
     }
 
     static void blend(Tile tile, int x, int y, int sample, float strength) {
@@ -654,7 +818,7 @@ final class GpuGroundDamage implements Disposable {
         var point = mark.point();
         // A brush magnified over the mask is sampled once per block of texels it spans: no detail is lost, and a
         // fuel-air char's work drops by the square of its magnification.
-        int step = Math.max(1, (int) (2 * radius * density / brush.image().getWidth()));
+        int step = Math.max(1, (int) (2 * radius * density / brush.image.width));
         BoardScene.Tile receiver = null;
         int[] range = tileRange(point, extentX, extentY);
         int index = 0;
@@ -699,14 +863,11 @@ final class GpuGroundDamage implements Disposable {
                             int address = key % (TILE_SIZE * TILE_SIZE);
                             int layer = tile.layer();
                             // The layer takes the red and green bytes; a nuclear scorch keeps its blue byte.
-                            Pixmap page = directory.get(key / (TILE_SIZE * TILE_SIZE));
-                            int kept = page.getPixel(address % TILE_SIZE, address / TILE_SIZE) & 0xFFFF;
-                            page.drawPixel(address % TILE_SIZE, address / TILE_SIZE,
-                                  (layer & 255) << 24 | (layer >>> 8) << 16 | kept);
+                            var page = directory.get(key / (TILE_SIZE * TILE_SIZE));
+                            int kept = page.getInt(address * 4) & 0xFFFF;
+                            page.putInt(address * 4, (layer & 255) << 24 | (layer >>> 8) << 16 | kept);
                             dirtyDirectory.set(key / (TILE_SIZE * TILE_SIZE));
                         }
-                        // The painted footprint, so a crater across a hex border clears both hexes.
-                        if (mark.area() && blastedHexes.add(receiver.coords())) { scorchRevision++; }
                         // Premultiplied coverage, authored luminance, gloss and relief; newer art blends over older art.
                         for (int y = Math.max(by, y0); y < Math.min(by + step, y1 + 1); y++) {
                             for (int x = Math.max(bx, x0); x < Math.min(bx + step, x1 + 1); x++) {
@@ -755,27 +916,24 @@ final class GpuGroundDamage implements Disposable {
     /** Editable RGBA artwork: alpha is coverage; dark values are char/melt, light values disturbed debris. */
     private static BrushArt loadBrush(Style style) {
         String material = "terrain/damage/" + style.file;
-        var levels = new ArrayList<Pixmap>();
-        Pixmap source = null;
         try {
-            source = GpuMaterialMaps.color(material);
-            int left = source.getWidth(), top = source.getHeight(), right = -1, bottom = -1;
-            for (int y = 0; y < source.getHeight(); y++) {
-                for (int x = 0; x < source.getWidth(); x++) {
+            var source = GpuMaterialMaps.packPixels(GpuMaterialMaps.board(material), GpuMaterialMaps.Layout.COLOR);
+            var rgba = ByteBuffer.wrap(source.bytes()).asIntBuffer();
+            int left = source.width(), top = source.height(), right = -1, bottom = -1;
+            for (int y = 0; y < source.height(); y++) {
+                for (int x = 0; x < source.width(); x++) {
                     // Almost-transparent export residue must not determine a weapon's visible size.
-                    if ((source.getPixel(x, y) & 255) < 16) { continue; }
+                    if ((rgba.get(y * source.width() + x) & 255) < 16) { continue; }
                     left = Math.min(left, x); right = Math.max(right, x);
                     top = Math.min(top, y); bottom = Math.max(bottom, y);
                 }
             }
             if (right < left) { throw new IllegalArgumentException("Empty scar artwork"); }
-            var mask = new Pixmap(right - left + 1, bottom - top + 1, Pixmap.Format.RGBA8888);
-            mask.setBlending(Pixmap.Blending.None);
-            levels.add(mask);
+            var mask = new Mask(right - left + 1, bottom - top + 1);
             // Gouges retain their authored 4:1 canvas even when exported to a square texture.
             // Empty margins are measured as fractions of that canvas, before selecting mip levels.
-            float aspect = (float) mask.getHeight() / mask.getWidth();
-            if (style.cut()) { aspect *= .25f * source.getWidth() / source.getHeight(); }
+            float aspect = (float) mask.height / mask.width;
+            if (style.cut()) { aspect *= .25f * source.width() / source.height(); }
             float depth = switch (style) {
                 case BURN -> 0;
                 case PLASMA -> .18f;
@@ -783,47 +941,44 @@ final class GpuGroundDamage implements Disposable {
                 case PPC, PPC_BLAST -> .65f;
                 default -> 1;
             };
-            for (int y = 0; y < mask.getHeight(); y++) {
-                for (int x = 0; x < mask.getWidth(); x++) {
-                    int color = source.getPixel(left + x, top + y);
+            for (int y = 0; y < mask.height; y++) {
+                for (int x = 0; x < mask.width; x++) {
+                    int color = rgba.get((top + y) * source.width() + left + x);
                     float alpha = (color & 255) / 255f;
                     float shade = ((color >>> 24) * .2126f + (color >>> 16 & 255) * .7152f
                           + (color >>> 8 & 255) * .0722f) / 255;
                     float glass = style.thermal() ? alpha * (1 - .65f * shade) : 0;
                     float relief = alpha * (1 - shade) * depth;
                     // Premultiply coverage before filtering, avoiding dark fringes from transparent RGB.
-                    mask.drawPixel(x, y, channel(alpha) << 24 | channel(alpha * shade) << 16 | channel(glass) << 8 | channel(relief));
+                    mask.texels[y * mask.width + x] = channel(alpha) << 24 | channel(alpha * shade) << 16
+                          | channel(glass) << 8 | channel(relief);
                 }
             }
             // Prefilter stamps as well as the final board mask: bilinear sampling a large source alone aliases.
-            while (mask.getWidth() > 1 || mask.getHeight() > 1) {
-                var next = new Pixmap(Math.max(1, mask.getWidth() / 2), Math.max(1, mask.getHeight() / 2), Pixmap.Format.RGBA8888);
-                next.setBlending(Pixmap.Blending.None);
-                levels.add(next);
-                var sourceTexels = array(mask);
-                for (int y = 0; y < next.getHeight(); y++) {
-                    for (int x = 0; x < next.getWidth(); x++) {
-                        next.drawPixel(x, y, filtered(sourceTexels, mask.getWidth(), mask.getHeight(), (x + .5f) * mask.getWidth() / next.getWidth() - .5f,
-                              (y + .5f) * mask.getHeight() / next.getHeight() - .5f));
+            var levels = new ArrayList<Mask>();
+            while (true) {
+                if (mask.width <= MAX_BRUSH_SIZE && mask.height <= MAX_BRUSH_SIZE) { levels.add(mask); }
+                if (mask.width == 1 && mask.height == 1) { break; }
+                var next = new Mask(Math.max(1, mask.width / 2), Math.max(1, mask.height / 2));
+                for (int y = 0; y < next.height; y++) {
+                    for (int x = 0; x < next.width; x++) {
+                        next.texels[y * next.width + x] = filtered(mask, (x + .5f) * mask.width / next.width - .5f,
+                              (y + .5f) * mask.height / next.height - .5f);
                     }
                 }
                 mask = next;
             }
-            while (levels.getFirst().getWidth() > MAX_BRUSH_SIZE || levels.getFirst().getHeight() > MAX_BRUSH_SIZE) {
-                levels.removeFirst().dispose();
-            }
-            if (!style.cut()) { aspect = (float) levels.getFirst().getHeight() / levels.getFirst().getWidth(); }
-            return new BrushArt(List.copyOf(levels), levels.stream().map(GpuGroundDamage::array).toList(), aspect);
+            if (!style.cut()) { aspect = (float) levels.getFirst().height / levels.getFirst().width; }
+            return new BrushArt(List.copyOf(levels), aspect);
         } catch (RuntimeException error) {
-            levels.forEach(Pixmap::dispose);
             LOGGER.warn("Could not load ground scar {}: {}", material, error.getMessage());
-            return new BrushArt(List.of(), List.of(), 1);
-        } finally {
-            if (source != null) { source.dispose(); }
+            return new BrushArt(List.of(), 1);
         }
     }
 
-    private static int filtered(int[] image, int width, int height, float x, float y) {
+    private static int filtered(Mask mask, float x, float y) {
+        int width = mask.width, height = mask.height;
+        int[] image = mask.texels;
         x = MathUtils.clamp(x, 0, width - 1);
         y = MathUtils.clamp(y, 0, height - 1);
         int x0 = (int) x, y0 = (int) y;
@@ -866,11 +1021,11 @@ final class GpuGroundDamage implements Disposable {
 
     /** Emit borrowed, tightly packed RGBA8 base levels. A failed transfer leaves the entire dirty set intact. */
     void write(boolean all, BiConsumer<Integer, ByteBuffer> receiver) {
-        pages(all, (layer, pixels) -> receiver.accept(layer, pixels.getPixels().asReadOnlyBuffer()));
+        pages(all, (layer, pixels) -> receiver.accept(layer, pixels.asReadOnlyBuffer()));
         clearDirty();
     }
 
-    private void pages(boolean all, BiConsumer<Integer, Pixmap> receiver) {
+    private void pages(boolean all, BiConsumer<Integer, ByteBuffer> receiver) {
         for (int i = 0; i < directory.size(); i++) {
             if (all || dirtyDirectory.get(i)) { receiver.accept(i, directory.get(i)); }
         }
@@ -899,22 +1054,23 @@ final class GpuGroundDamage implements Disposable {
         clearDirty();
     }
 
-    private static void uploadTile(int layer, int level, Pixmap pixels) {
-        Gdx.gl30.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, 0, 0, layer, pixels.getWidth(), pixels.getHeight(), 1,
-              GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, pixels.getPixels());
+    private static void uploadTile(int layer, int level, ByteBuffer pixels) {
+        int size = TILE_SIZE >> level;
+        Gdx.gl30.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, 0, 0, layer, size, size, 1,
+              GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, pixels);
     }
 
     /** Reuse one small scratch chain; a new hit must not rebuild every historical tile's mipmaps. */
-    private void uploadImage(int layer, Pixmap pixels) {
+    private void uploadImage(int layer, ByteBuffer pixels) {
         uploadTile(layer, 0, pixels);
         if (layer < directory.size()) { return; } // Directory lookups always use texelFetch at level zero.
         int level = 0;
         for (var next : mipScratch) {
-            var source = pixels.getPixels().duplicate().order(ByteOrder.BIG_ENDIAN).asIntBuffer();
-            var target = next.getPixels().duplicate().order(ByteOrder.BIG_ENDIAN).asIntBuffer();
-            int width = pixels.getWidth();
-            for (int y = 0; y < next.getHeight(); y++) {
-                for (int x = 0; x < next.getWidth(); x++) {
+            var source = pixels.asIntBuffer();
+            var target = next.asIntBuffer();
+            int width = TILE_SIZE >> level;
+            for (int y = 0; y < width / 2; y++) {
+                for (int x = 0; x < width / 2; x++) {
                     int at = 2 * (y * width + x);
                     int a = source.get(at), b = source.get(at + 1), c = source.get(at + width), d = source.get(at + width + 1);
                     // Average four premultiplied texels, two independent byte channels at a time.
@@ -942,7 +1098,9 @@ final class GpuGroundDamage implements Disposable {
         @Override public int getGLType() { return GL20.GL_UNSIGNED_BYTE; }
         @Override public void consumeTextureArrayData() {
             if (mipScratch.isEmpty()) {
-                for (int size = TILE_SIZE / 2; size > 0; size /= 2) { mipScratch.add(blank(size)); }
+                for (int size = TILE_SIZE / 2; size > 0; size /= 2) {
+                    mipScratch.add(ByteBuffer.allocateDirect(size * size * 4));
+                }
             }
             // TextureArray allocates level zero; allocate the remaining levels once per capacity change.
             for (int level = 1; level <= mipScratch.size(); level++) {
@@ -950,10 +1108,7 @@ final class GpuGroundDamage implements Disposable {
                 Gdx.gl30.glTexImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, GL20.GL_RGBA, size, size, layers, 0,
                       GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, null);
             }
-            if (directory.isEmpty()) {
-                var empty = blank();
-                try { uploadImage(0, empty); } finally { empty.dispose(); }
-            }
+            if (directory.isEmpty()) { uploadImage(0, blank()); }
             pages(true, GpuGroundDamage.this::uploadImage);
             prepared = false;
         }
@@ -962,17 +1117,16 @@ final class GpuGroundDamage implements Disposable {
     @Override
     public void dispose() {
         if (texture != null) { texture.dispose(); }
-        tiles.values().forEach(tile -> tile.pixels().dispose());
         tiles.clear();
-        directory.forEach(Pixmap::dispose);
         directory.clear();
-        mipScratch.forEach(Pixmap::dispose);
         mipScratch.clear();
         clearDirty();
-        brushes.values().forEach(art -> art.levels().forEach(Pixmap::dispose));
         brushes.clear();
         texture = null; capacity = 0; seen.clear(); marks = 0; scorched = false;
         blastedHexes.clear();
+        awaited = Map.of();
+        incoming = Set.of();
+        incomingLast = false;
         scorchRevision++;
         authored = new byte[0]; authoredTiles = null; authoredAny = false;
         nextSurfaceKey = -1;

@@ -17,10 +17,30 @@ final class GpuColor {
         return c <= .0031308f ? c * 12.92f : 1.055f * (float) Math.pow(c, 1 / 2.4) - .055f;
     }
 
+    /** Quantize a filtered channel. Only the RGB channels of a colour texture need sRGB encoding. */
+    static byte quantize(float value, boolean srgb) {
+        return (byte) Math.round(Math.clamp(srgb ? display(value) : value, 0f, 1f) * 255);
+    }
+
     static Color linear(Color display) {
         Color result = linear(display.r, display.g, display.b);
         result.a = display.a;
         return result;
+    }
+
+    /** A HUD colour as the board's renderers take it. */
+    static Color gdx(megamek.client.ui.widgets.Color hud) {
+        Color result = new Color();
+        result.r = hud.r;
+        result.g = hud.g;
+        result.b = hud.b;
+        result.a = hud.a;
+        return result;
+    }
+
+    /** {@code color} at another opacity. */
+    static Color alpha(Color color, float opacity) {
+        return new Color(color.r, color.g, color.b, opacity);
     }
 
     static Color linear(float r, float g, float b) {

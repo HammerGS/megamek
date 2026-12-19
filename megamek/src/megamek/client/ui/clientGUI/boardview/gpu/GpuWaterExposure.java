@@ -11,11 +11,10 @@ import megamek.common.board.Coords;
 
 /**
  * Coarse directional wind fetch: how far open water runs from each point toward the west, east, south and north.
- * Four linear sweeps, rebuilt only when water coverage or elevations change. The board continues beyond its edge as
+ * Four linear sweeps, rebuilt when water coverage, elevations or the skyline change. The board continues beyond its edge as
  * copies of its edge hexes, as the shore field already assumes: a lake or sea that reaches the edge has unlimited fetch
  * across it, never a bank, while a river leaving the board stays as narrow as it was. The lower half of the same
- * texture holds how far each point lies from the nearest land, which turns the water's tone from the coast's to the
- * open sea's (water-wave.glsl's waterOffshore).
+ * texture holds distance offshore (R) and the nearby and distant skyline (GB) for wind shelter.
  */
 final class GpuWaterExposure implements Disposable {
     private static final int LAND = Integer.MIN_VALUE;
@@ -31,10 +30,11 @@ final class GpuWaterExposure implements Disposable {
     /** Two tightly packed RGBA8 halves, fetch first. Height and world-to-UV mapping span the whole texture. */
     record Prepared(int width, int height, byte[] fetch, byte[] offshore, float[] mapping) { }
 
-    private record Lattice(int width, int height, int[] levels, boolean[] land) {
+    private record Lattice(int width, int height, int[] levels, boolean[] land, byte[] skyline) {
         boolean same(Lattice other) {
             return other != null && width == other.width && height == other.height
-                  && Arrays.equals(levels, other.levels) && Arrays.equals(land, other.land);
+                  && Arrays.equals(levels, other.levels) && Arrays.equals(land, other.land)
+                  && Arrays.equals(skyline, other.skyline);
         }
 
         Prepared pixels() {
@@ -45,8 +45,22 @@ final class GpuWaterExposure implements Disposable {
             float firstY = -BoardGeometry.height() * .5f + stepY;
             float[] mapping = { 1 / (stepX * width), -1 / (stepY * 2 * height),
                   (.5f - firstX / stepX) / width, (.5f + firstY / stepY) / (2 * height) };
-            return new Prepared(width, 2 * height, fetch(levels, width, height, dx, dy),
-                  offshore(land, width, height, dx, dy), mapping);
+            var coast = offshore(land, width, height, dx, dy);
+            // Distant samples span several hexes. Keep a narrow tower between two probes
+            // visible, with a lower shoulder so a grazing wind only partly loses its chop.
+            for (int i = 0; i < skyline.length; i++) {
+                int x = i % width, y = i / width;
+                int top = Byte.toUnsignedInt(skyline[i]);
+                int peak = top;
+                for (int row = Math.max(0, y - 1); row <= Math.min(height - 1, y + 1); row++) {
+                    for (int col = Math.max(0, x - 1); col <= Math.min(width - 1, x + 1); col++) {
+                        peak = Math.max(peak, Byte.toUnsignedInt(skyline[row * width + col]));
+                    }
+                }
+                coast[i * 4 + 1] = skyline[i];
+                coast[i * 4 + 2] = (byte) Math.max(top, peak - 1);
+            }
+            return new Prepared(width, 2 * height, fetch(levels, width, height, dx, dy), coast, mapping);
         }
     }
 
@@ -60,6 +74,7 @@ final class GpuWaterExposure implements Disposable {
         int[] next = new int[w * h];
         Arrays.fill(next, LAND);
         boolean[] dry = new boolean[w * h];
+        byte[] skyline = new byte[w * h];
         if (scene != null) {
             for (int y = 0; y < h; y++) {
                 for (int x = 0; x < w; x++) {
@@ -68,6 +83,17 @@ final class GpuWaterExposure implements Disposable {
                     int row = Math.clamp(Math.round((y - 1 - (col & 1)) * .5f), 0, scene.height() - 1);
                     BoardScene.Tile tile = scene.tile(new Coords(col, row));
                     if (tile == null) { continue; }
+                    // Absolute levels, biased like the board elevation texture. The current
+                    // cover owns surviving storeys; the permanent footing can outlive them.
+                    float roof = Math.max(0, tile.cover().height());
+                    for (var feature : tile.features()) {
+                        if (!feature.ruined() && (feature.kind() == BoardScene.FeatureKind.BUILDING
+                              || feature.kind() == BoardScene.FeatureKind.INDUSTRIAL
+                              || feature.kind() == BoardScene.FeatureKind.FUEL_TANK)) {
+                            roof = Math.max(roof, feature.elevation() + feature.height());
+                        }
+                    }
+                    skyline[y * w + x] = (byte) Math.clamp(tile.elevation() + Math.round(roof) + 64, 0, 255);
                     dry[y * w + x] = !tile.liquid().present() || tile.liquid().molten();
                     boolean open = tile.liquid().present() && !tile.liquid().molten() && !tile.frozen();
                     // The canonical rounded drop handles its own flow. Suppress wind swell smoothly before it.
@@ -80,7 +106,7 @@ final class GpuWaterExposure implements Disposable {
                 }
             }
         }
-        return new Lattice(w, h, next, dry);
+        return new Lattice(w, h, next, dry, skyline);
     }
 
     Texture texture() { return texture; }
@@ -131,7 +157,7 @@ final class GpuWaterExposure implements Disposable {
     }
 
     /**
-     * The distance from the nearest land in every channel, over {@link #OFFSHORE_METRES}: two chamfer sweeps over the
+     * The distance from the nearest land in red, over {@link #OFFSHORE_METRES}: two chamfer sweeps over the
      * lattice. Water beyond the lattice runs on, so no land lies there.
      */
     static byte[] offshore(boolean[] dry, int width, int height, float stepX, float stepY) {
@@ -154,7 +180,7 @@ final class GpuWaterExposure implements Disposable {
         }
         byte[] result = new byte[dry.length * 4];
         for (int i = 0; i < dry.length; i++) {
-            Arrays.fill(result, i * 4, i * 4 + 4, (byte) Math.round(distance[i] * 255 / OFFSHORE_METRES));
+            result[i * 4] = (byte) Math.round(distance[i] * 255 / OFFSHORE_METRES);
         }
         return result;
     }

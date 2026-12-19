@@ -4,15 +4,15 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
 
 import java.util.Arrays;
-import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.megamek.render.vulkan.VulkanIndexedBatch;
 
 /** One indexed indirect command. Only changed prefixes of its instance records cross the device boundary. */
 final class VulkanUnitRun {
+    final VulkanUnitPage page;
+    boolean symbol;
     final int draw, first, vertex, start, length, capacity;
     final float radius;
     final float[] records;
@@ -20,7 +20,9 @@ final class VulkanUnitRun {
     int used;
     private int submitted;
 
-    VulkanUnitRun(List<VulkanUnitRun> runs, int count, int vertex, int start, int length, float radius) {
+    VulkanUnitRun(VulkanUnitPage page, int count, int vertex, int start, int length, float radius) {
+        this.page = page;
+        var runs = page.runs;
         this.vertex = vertex;
         this.start = start;
         this.length = length;
@@ -66,6 +68,7 @@ final class VulkanUnitRun {
         // Negative modes select pattern layers on the same solid caster as mode zero.
         return !Arrays.equals(records, at, at + 7, uploaded, at, at + 7)
               || Math.max(0, records[at + 7]) != Math.max(0, uploaded[at + 7])
+              || (records[at + 15] < 0) != (uploaded[at + 15] < 0)
               || !Arrays.equals(records, at + 8, at + 11, uploaded, at + 8, at + 11)
               || !Arrays.equals(records, at + 12, at + 15, uploaded, at + 12, at + 15);
     }
@@ -85,9 +88,9 @@ final class VulkanUnitRun {
         return false;
     }
 
-    void write(VkCommandBuffer cmd, VulkanIndexedBatch batch) {
+    void write(VkCommandBuffer cmd) {
         int floats = used * INSTANCE_FLOATS;
-        batch.patchRun(cmd, draw, 0, used, records, floats);
+        page.batch.patchRun(cmd, draw, 0, used, records, floats);
         System.arraycopy(records, 0, uploaded, 0, floats);
         submitted = used;
     }

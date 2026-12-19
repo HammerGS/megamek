@@ -9,21 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.utils.TimeUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.design.DesignTokens;
@@ -31,6 +16,17 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
@@ -270,12 +266,12 @@ final class GpuHud implements GpuBoardHud {
         state = new GpuHudState(history);
         clicks = new GpuBoardClicks(source, state);
         kit = new GpuHudKit(skin);
-        stage = new Stage(new ScreenViewport(), batch) {
+        stage = new Stage(batch, GpuHost.host()) {
             @Override
             public boolean touchDown(int screenX, int screenY, int pointer, int button) {
                 // A press anywhere else ends a text field's or a grip's keyboard focus (rebuild plan A.17 Q1).
                 Actor focus = getKeyboardFocus();
-                Vector2 point = screenToStageCoordinates(new Vector2(screenX, screenY));
+                var point = screenToStageCoordinates(new Vector2(screenX, screenY));
                 Actor target = hit(point.x, point.y, true);
                 if (focus != null && (target == null || !target.isDescendantOf(focus))) {
                     setKeyboardFocus(null);
@@ -471,8 +467,7 @@ final class GpuHud implements GpuBoardHud {
     public void resize(int width, int height, float displayScale) {
         scale = displayScale;
         tagView = -1;
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / displayScale);
-        stage.getViewport().update(width, height, true);
+        stage.resize(width, height, 1 / displayScale);
         metrics = Metrics.of(stage.getWidth(), stage.getHeight());
         layout();
     }
@@ -523,7 +518,7 @@ final class GpuHud implements GpuBoardHud {
      * stops; the phase header, the dock, the toolbar and the minimap stay.
      */
     private void fadeForCamera() {
-        long now = TimeUtils.nanoTime();
+        long now = System.nanoTime();
         float delta = fadeClock == 0 ? 0 : Math.min(.1f, (now - fadeClock) / 1e9f);
         fadeClock = now;
         gestureSeconds = cameraMoving ? gestureSeconds + delta : 0;
@@ -801,8 +796,8 @@ final class GpuHud implements GpuBoardHud {
             sprites.remove(null);
         }
         kit.update(sprites);
-        stage.getViewport().apply();
-        stage.act(Math.min(Gdx.graphics.getDeltaTime(), .1f));
+        GpuHost.windowViewport(stage);
+        stage.act(Math.min(stage.host().delta(), .1f));
         stage.draw();
     }
 
@@ -812,14 +807,14 @@ final class GpuHud implements GpuBoardHud {
         if (inputs != null && inputs.dialog() != null) {
             return true;
         }
-        Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
+        var point = stage.screenToStageCoordinates(new Vector2(x, y));
         return stage.hit(point.x, point.y, true) != null;
     }
 
     /** True over the minimap's canvas, which a drag moves the camera on (the prototype's grab pointer). */
     @Override
     public boolean dragsCamera(int x, int y) {
-        Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
+        var point = stage.screenToStageCoordinates(new Vector2(x, y));
         Actor target = stage.hit(point.x, point.y, true);
         return target != null && "minimap-canvas".equals(target.getName());
     }
@@ -1262,16 +1257,16 @@ final class GpuHud implements GpuBoardHud {
             return;
         }
         int clickModifiers = GpuBoardClicks.clickModifiers(inputs.frame(), modifiers);
-        if (button == Input.Buttons.RIGHT) {
-            Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
+        if (button == Buttons.RIGHT) {
+            var point = stage.screenToStageCoordinates(new Vector2(x, y));
             contextMenu.open(coords, unitId, point.x, point.y, pointedZ);
-        } else if (button == Input.Buttons.LEFT && GpuBoardSource.isMeasurement(clickModifiers)) {
+        } else if (button == Buttons.LEFT && GpuBoardSource.isMeasurement(clickModifiers)) {
             source.measure(coords, clickModifiers, pointedZ);
-        } else if (button == Input.Buttons.LEFT && !clicks.pickHex(inputs.frame(), coords)) {
+        } else if (button == Buttons.LEFT && !clicks.pickHex(inputs.frame(), coords)) {
             int clicked = clickedUnit(coords, unitId);
             GpuBots.Waypoint flag = clicked == Entity.NONE ? waypointFlag(coords) : null;
             if (flag != null) {
-                Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
+                var point = stage.screenToStageCoordinates(new Vector2(x, y));
                 GpuBots.BotRow bot = inputs.frame().panels().bots().bots().stream()
                       .filter(row -> row.id() == flag.botId()).findFirst().orElseThrow();
                 waypoint.open(flag, bot.phaseLines(), point.x, point.y);
@@ -1643,7 +1638,12 @@ final class GpuHud implements GpuBoardHud {
 
     /** Centred in the window when that fits between {@code left} and {@code right}, else as close as it can. */
     private float centred(float width, float left, float right) {
-        return MathUtils.clamp((metrics.width() - width) / 2, left, right - width);
+        return within((metrics.width() - width) / 2, left, right - width);
+    }
+
+    /** A value kept from {@code low} to {@code high}. Where the two cross, one under {@code low} gets it, any other the high. */
+    static float within(float value, float low, float high) {
+        return value < low ? low : Math.min(value, high);
     }
 
     /** Places a slot by its distance from the window's top, as the prototype's CSS does. */

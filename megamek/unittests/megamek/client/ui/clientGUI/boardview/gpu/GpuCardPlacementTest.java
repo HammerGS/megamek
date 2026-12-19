@@ -9,9 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -101,7 +100,7 @@ class GpuCardPlacementTest {
             assertTrue(card.x >= 0 && card.y >= 0 && card.x + card.width <= area.width
                   && card.y + card.height <= area.height, "Card stays on screen: " + card);
             Rectangle clearance = new Rectangle(card.x - 24, card.y - 24, card.width + 48, card.height + 48);
-            assertFalse(Intersector.intersectSegmentRectangle(new Vector2(ends[0], ends[1]),
+            assertFalse(GpuHudTestStage.crosses(new Vector2(ends[0], ends[1]),
                   new Vector2(ends[2], ends[3]), clearance), "Card leaves clearance along the full ruler: " + line);
         }
     }

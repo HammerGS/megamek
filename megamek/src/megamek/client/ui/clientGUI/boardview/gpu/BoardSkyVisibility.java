@@ -1,8 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.Map;
+
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
+import megamek.common.board.Coords;
 
 /** Terrain and structure heights with the sampling pattern used by both sky visibility backends. */
 final class BoardSkyVisibility {
@@ -67,21 +70,41 @@ final class BoardSkyVisibility {
         return result;
     }
 
+    /** Projected structure cells. A fringe shades the next cell without raising the floor of an alley. */
+    record Roof(int start, int width, float top, byte[] coverage) {
+        private static final byte FRINGE = 1, SOLID = 2;
+
+        long bytes() { return 128L + coverage.length; }
+
+        void add(int stride, float[] heights, float[] floors) {
+            for (int row = start, i = 0; i < coverage.length; row += stride) {
+                for (int at = row; at < row + width; at++, i++) {
+                    if (coverage[i] != 0 && floors[at] < top) {
+                        heights[at] = Math.max(heights[at], top);
+                        if (coverage[i] == SOLID) { floors[at] = top; }
+                    }
+                }
+            }
+        }
+    }
+
+    static Field field(BoardScene scene) { return field(scene, null); }
+
     /**
      * The board's tops at the cells' centres, and the layers that span them: the hexes' surfaces, raised to the top of a
      * structure's body (BoardObstacles#structures) where it reaches within half a cell of the centre, so a wall thinner
      * than a cell still counts and the ground between a building and its hex's edge stays ground. The floors take a
      * body's top only where it covers the centre, so an alley that reach fills keeps its ground. Worker thread.
      */
-    static Field field(BoardScene scene) {
+    static Field field(BoardScene scene, Map<Coords, Roof> roofs) {
         float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY;
         float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
         for (BoardScene.Tile tile : scene.tiles()) {
-            var centre = BoardGeometry.center(tile.coords(), 0);
-            minX = Math.min(minX, centre.x - BoardGeometry.width() / 2);
-            maxX = Math.max(maxX, centre.x + BoardGeometry.width() / 2);
-            minY = Math.min(minY, centre.y - BoardGeometry.height() / 2);
-            maxY = Math.max(maxY, centre.y + BoardGeometry.height() / 2);
+            float x = BoardGeometry.centerX(tile.coords()), y = BoardGeometry.centerY(tile.coords());
+            minX = Math.min(minX, x - BoardGeometry.width() / 2);
+            maxX = Math.max(maxX, x + BoardGeometry.width() / 2);
+            minY = Math.min(minY, y - BoardGeometry.height() / 2);
+            maxY = Math.max(maxY, y + BoardGeometry.height() / 2);
         }
         float cell = Math.max(BoardRelief.metres(CELL_METRES), Math.max(maxX - minX, maxY - minY) / MAX_CELLS);
         int width = Math.max(1, (int) Math.ceil((maxX - minX) / cell));
@@ -96,27 +119,17 @@ final class BoardSkyVisibility {
         float[] floors = heights.clone();
         for (BoardScene.Tile tile : scene.tiles()) {
             if (tile.cover().structure() == 0) { continue; }
-            for (var body : BoardObstacles.structures(scene, tile)) {
-                var points = body.triangles();
-                for (int n = 0; n < points.size(); n += 3) {
-                    Vector3 a = points.get(n), b = points.get(n + 1), c = points.get(n + 2);
-                    // The cells whose centres lie within half a cell of the triangle's bounds.
-                    int i0 = Math.max(0, (int) Math.ceil((Math.min(a.x, Math.min(b.x, c.x)) - minX) / cell - 1));
-                    int i1 = Math.min(width - 1, (int) Math.floor((Math.max(a.x, Math.max(b.x, c.x)) - minX) / cell));
-                    int j0 = Math.max(0, (int) Math.ceil((Math.min(a.y, Math.min(b.y, c.y)) - minY) / cell - 1));
-                    int j1 = Math.min(height - 1, (int) Math.floor((Math.max(a.y, Math.max(b.y, c.y)) - minY) / cell));
-                    for (int j = j0; j <= j1; j++) {
-                        for (int i = i0; i <= i1; i++) {
-                            int at = j * width + i;
-                            float x = minX + (i + .5f) * cell, y = minY + (j + .5f) * cell;
-                            // NaN, off the board, stays off it. A floor never stands above its top.
-                            if (floors[at] < body.high() && BoardObstacles.Footprint.near(a, b, c, x, y, cell / 2)) {
-                                heights[at] = Math.max(heights[at], body.high());
-                                if (BoardObstacles.Footprint.near(a, b, c, x, y, 0)) { floors[at] = body.high(); }
-                            }
-                        }
-                    }
-                }
+            var retained = roofs == null ? null : roofs.get(tile.coords());
+            if (retained != null) {
+                retained.add(width, heights, floors);
+                continue;
+            }
+            var bodies = BoardObstacles.structures(scene, tile);
+            for (var body : bodies) {
+                var roof = project(body, minX, minY, cell, width, height);
+                if (roof == null) { continue; }
+                roof.add(width, heights, floors);
+                if (roofs != null && bodies.size() == 1) { roofs.put(tile.coords(), roof); }
             }
         }
         float low = Float.POSITIVE_INFINITY, high = Float.NEGATIVE_INFINITY;
@@ -130,5 +143,37 @@ final class BoardSkyVisibility {
         int layers = MathUtils.clamp((int) Math.ceil((top - bottom) / (BoardGeometry.level() / 2)) + 1, 2, MAX_LAYERS);
         return new Field(width, height, layers, minX + cell / 2, minY + cell / 2, bottom, cell,
               (top - bottom) / (layers - 1), heights, floors);
+    }
+
+    private static Roof project(BoardObstacles.Footprint body, float minX, float minY, float cell, int width, int height) {
+        var box = body.bounds();
+        int left = Math.max(0, (int) Math.ceil((box.min.x - minX) / cell - 1));
+        int right = Math.min(width - 1, (int) Math.floor((box.max.x - minX) / cell));
+        int bottom = Math.max(0, (int) Math.ceil((box.min.y - minY) / cell - 1));
+        int top = Math.min(height - 1, (int) Math.floor((box.max.y - minY) / cell));
+        if (left > right || bottom > top) { return null; }
+        int stride = right - left + 1;
+        byte[] coverage = new byte[stride * (top - bottom + 1)];
+        var points = body.triangles();
+        for (int n = 0; n < points.size(); n += 3) {
+            Vector3 a = points.get(n), b = points.get(n + 1), c = points.get(n + 2);
+            // The cells whose centres lie within half a cell of the triangle's bounds.
+            int i0 = Math.max(left, (int) Math.ceil((Math.min(a.x, Math.min(b.x, c.x)) - minX) / cell - 1));
+            int i1 = Math.min(right, (int) Math.floor((Math.max(a.x, Math.max(b.x, c.x)) - minX) / cell));
+            int j0 = Math.max(bottom, (int) Math.ceil((Math.min(a.y, Math.min(b.y, c.y)) - minY) / cell - 1));
+            int j1 = Math.min(top, (int) Math.floor((Math.max(a.y, Math.max(b.y, c.y)) - minY) / cell));
+            for (int j = j0; j <= j1; j++) {
+                for (int i = i0; i <= i1; i++) {
+                    int at = (j - bottom) * stride + i - left;
+                    if (coverage[at] == Roof.SOLID) { continue; }
+                    float x = minX + (i + .5f) * cell, y = minY + (j + .5f) * cell;
+                    if (BoardObstacles.Footprint.near(a, b, c, x, y, 0)) { coverage[at] = Roof.SOLID; }
+                    else if (coverage[at] == 0 && BoardObstacles.Footprint.near(a, b, c, x, y, cell / 2)) {
+                        coverage[at] = Roof.FRINGE;
+                    }
+                }
+            }
+        }
+        return new Roof(bottom * width + left, stride, body.high(), coverage);
     }
 }

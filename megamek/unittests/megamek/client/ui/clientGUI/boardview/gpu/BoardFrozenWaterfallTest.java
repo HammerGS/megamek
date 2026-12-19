@@ -75,6 +75,72 @@ class BoardFrozenWaterfallTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE)
+    void freezingAContinuousStreamPreservesItsSlope(TerrainLod lod) {
+        for (int direction = 0; direction < 6; direction++) {
+            for (int drop : new int[] { 1, 2 }) {
+                BoardScene thawed = scene(direction, drop, false, false);
+                BoardScene frozen = BoardScene.Landscape.of(thawed, BoardScene.Environment.VACUUM, null).shown();
+                var seam = new BoardSurface.FrozenStream[BoardSurface.SHORE_SEGMENTS];
+                for (var hex : List.of(HIGH, HIGH.translated(direction))) {
+                    BoardSurface water = new BoardSurface(thawed, thawed.tile(hex), lod);
+                    BoardSurface ice = new BoardSurface(frozen, frozen.tile(hex), lod);
+                    assertTrue(ice.waterfalls.isEmpty());
+                    assertTrue(ice.waterFaces.isEmpty());
+                    assertFalse(ice.iceSlab.isEmpty());
+                    int toward = hex.equals(HIGH) ? direction : (direction + 3) % 6;
+                    int edge = Math.floorMod(1 - toward, 6);
+                    var mouth = water.waterBoundary(edge);
+                    var frozenMouth = ice.waterBoundary(edge);
+                    var stream = ice.frozenStream();
+                    assertTrue(stream.values().stream().anyMatch(v -> v.flow() > .7f));
+                    assertEquals(mouth.size(), frozenMouth.size());
+                    for (int i = 0; i < mouth.size(); i++) {
+                        assertEquals(mouth.get(i).z, frozenMouth.get(i).z, .001f);
+                        if (i == 0 || i == mouth.size() - 1) { continue; }
+                        var p = new Vector3(frozenMouth.get(i)).add(0, 0, BoardGeometry.hexScale());
+                        var sample = stream.get(p);
+                        assertNotNull(sample);
+                        assertEquals(1, sample.normal().len(), .0001f);
+                        if (hex.equals(HIGH)) {
+                            seam[i] = sample;
+                        } else {
+                            var other = seam[BoardSurface.SHORE_SEGMENTS - i];
+                            assertEquals(other.across(), sample.across(), .001f);
+                            assertEquals(other.along(), sample.along(), .001f);
+                            assertEquals(other.flow(), sample.flow(), .001f);
+                            assertTrue(other.normal().epsilonEquals(sample.normal(), .001f));
+                        }
+                    }
+                    var midpoint = frozenMouth.get(BoardSurface.SHORE_SEGMENTS / 2);
+                    assertEquals(drop * BoardGeometry.level() * .5f,
+                          BoardSurface.sampleHeight(ice.faces, midpoint.x, midpoint.y, Float.NaN, true), .001f);
+                    var restored = ice.waterGeometry().surface(frozen);
+                    for (var solid : ice.iceSlab) {
+                        assertEquals(BoardSurface.Finish.ICE, solid.finish());
+                        Vector3 p = solid.a();
+                        assertEquals(p.z - BoardGeometry.hexScale(), restored.waterHeight(p.x, p.y), .001f);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void aRealCliffKeepsItsFrozenDropAndDrainsCleanly() {
+        var source = scene(1, 3, false, false);
+        var cache = new BoardSurface.Cache();
+        var frozen = BoardScene.Landscape.of(source, BoardScene.Environment.VACUUM, null);
+        var fall = cache.get(frozen.shown(), frozen.shown().tile(HIGH));
+        assertEquals(1, fall.frozenFalls().size());
+        assertTrue(fall.frozenStream().isEmpty());
+        var dry = BoardScene.Landscape.of(source, BoardScene.Environment.ZERO_GRAVITY, frozen).shown();
+        var exposed = cache.get(dry, dry.tile(HIGH));
+        assertTrue(exposed.waterfalls.isEmpty() && exposed.frozenFalls().isEmpty() && exposed.waterFaces.isEmpty());
+        assertEquals(1, cache.get(source, source.tile(HIGH)).waterfalls.size());
+    }
+
     @Test
     void freezingEitherEndInvalidatesTheCachedSlopeAndThawRestoresIt() {
         BoardSurface.Cache cache = new BoardSurface.Cache();
@@ -183,7 +249,7 @@ class BoardFrozenWaterfallTest {
         assertEquals(lower.tile.coords(), hit.coords());
         assertTrue(lower.tile.frozen());
         Map<Coords, BoardSurface> surfaces = Map.of(upper.tile.coords(), upper, lower.tile.coords(), lower);
-        var pools = new GpuWaterShader.Pools(scene, Map.of(), surfaces);
+        var pools = new WaterField.Pools(scene, Map.of(), surfaces);
         float[] sample = new float[4];
         pools.sample(centre.x, centre.y, sample);
         assertTrue(sample[0] < 0, "The retained central slab must not become open water in the field");
@@ -191,7 +257,7 @@ class BoardFrozenWaterfallTest {
         Vector3 wet = new Vector3(face.a()).add(face.b()).add(face.c()).scl(1f / 3);
         pools.sample(wet.x, wet.y, sample);
         assertTrue(sample[0] > 0, "The actual pocket is liquid inside its ice bank");
-        assertFalse(GpuWaterShader.impacts(scene, lower.tile, pools).isEmpty(),
+        assertFalse(WaterField.impacts(scene, lower.tile, pools).isEmpty(),
               "The existing waterfall impact/foam inputs must reach the pocket");
     }
 
@@ -203,8 +269,8 @@ class BoardFrozenWaterfallTest {
             for (var tile : scene.tiles()) {
                 if (tile.liquid().present()) { surfaces.put(tile.coords(), new BoardSurface(scene, tile)); }
             }
-            var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), surfaces);
-            var impacts = GpuWaterShader.impacts(scene, scene.tile(HIGH.translated(3)), pools);
+            var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), surfaces);
+            var impacts = WaterField.impacts(scene, scene.tile(HIGH.translated(3)), pools);
             assertEquals(frozen, impacts.isEmpty(), "Only flowing sources agitate the receiving pool");
         }
     }

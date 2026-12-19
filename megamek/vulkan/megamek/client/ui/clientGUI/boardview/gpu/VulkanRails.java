@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.utils.NumberUtils;
 
 /** Adapt the shared rail and maglev builder to the board model's linear colour and UV layout. */
@@ -25,8 +24,7 @@ final class VulkanRails {
         // Keep the indices and winding. These untextured surfaces leave both UV components zero.
         float[] packed = mesh.vertices;
         mesh.vertices = new float[packed.length / STRIDE * RigidGlb.STRIDE];
-        mesh.attributes = new VertexAttribute[] { VertexAttribute.Position(), VertexAttribute.Normal(),
-              VertexAttribute.ColorUnpacked(), VertexAttribute.TexCoords(0) };
+        mesh.attributes = RigidGlb.attributes();
         for (int src = 0, dst = 0; src < packed.length; src += STRIDE, dst += RigidGlb.STRIDE) {
             System.arraycopy(packed, src, mesh.vertices, dst, 6);
             int abgr = NumberUtils.floatToIntColor(packed[src + 6]);

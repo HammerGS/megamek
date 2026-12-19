@@ -168,12 +168,14 @@ the lane centres through bends, endings and material changes.
 
 ### Loose roads
 
-A dirt or gravel road is one coat per hex (`GpuRoads.patches`). Its mask carries a heading and its coverage, and B,
-which the shader reads by the road's maps:
-- Dirt (`terrain-road.frag#dirtTrack`): a farm track, two pale packed wheel ruts at ±0.9 m of every wheel course
-  (`BoardRoad.wheels`), each about 0.6 m wide with a crumbly lip, damp patches and faint tread up close, the ruts' walls
-  in the normal; between them a crown that grass has mostly taken back; outside them a ragged band of loose soil, then
-  grass. Its wheel courses are its paths. At a junction the tracks run straight on across it, or bend through it where
+A dirt or gravel road uses one coat per hex away from material changes (`GpuRoads.patches`).
+Its mask holds coverage in A and distance across the track in B.
+
+- Dirt (`road-wear.glsl#dirtTrack`) has two wheel ruts at ±0.9 m of every wheel course
+  (`BoardRoad.wheels`), each about 0.6 m wide. RG holds tread impressions for the two directions of travel.
+  The CPU places them along the course when it builds the mask. The shader uses the existing soil noise to
+  show broken tread in damp patches, shade the rut walls and vary the loose edges. Grass grows between the ruts.
+  At a junction the tracks run straight on across it, or bend through it where
   all its other arms lie to one side, and any other arm runs into the middle; between neighbouring arms one rut rounds
   the corner (3.5 m radius). Turning traffic otherwise crosses a scuffed middle (`BoardRoad.scuff`, most worn within
   about 1.2 m of the centre, gone by about 3.9 m, with a ragged edge), where the ruts run together without vanishing.
@@ -181,9 +183,8 @@ which the shader reads by the road's maps:
   (`BoardRoad.ruts`), so crossing and parting ruts cross and part with grass between them. The coat covers only their
   reach and the middle (`BoardRoad.rutReach`). Past its soil's ragged edge the soil thins out into the grass over most
   of a metre, bare between ever fewer tufts under a little dust, and grass blades thin out towards the ruts, over a
-  metre beside them and a quarter of one on the crown (`BoardRoad.grass`). Its soil is a photographic study
-  (`roads/dirt` sources), which the track lightens.
-- Gravel (`terrain-road.frag#looseTrack`): crushed stone with two smoother, paler wheel paths, loose stone windrows along
+  metre beside them and a quarter of one on the crown (`BoardRoad.grass`).
+- Gravel (`road-wear.glsl#looseTrack`) stores the heading in RG. It has two smoother, paler wheel paths, loose stone windrows along
   the crown and edges, a firm edge at about ±3.4 m of its nearest course with stray stones beyond it, and a hint of
   washboard and potholes in the wheel paths. Its courses (`BoardRoad.courses`) are its paths, but at a junction one per
   pair of arms, straight across or along one arm and round a circular fillet into the other (9 m radius for a
@@ -191,16 +192,21 @@ which the shader reads by the road's maps:
   metres on every course); across a junction's hub (`BoardRoad.trackHub`) its wheel paths and crown fade into evenly
   worn stone, and its turns grade the corners.
 
+On a built bridge gravel covers a graded strip of concrete. Tyres leave a thin layer of soil on a dirt route.
+The mask stores its broken tread, smears and loose crumbs in the alpha channel (`GpuRoads.tyreSoil`).
+This exposes concrete through the prints, between them and out to the parapets. Natural arches use the ground profile.
+
 The coat opens onto whatever ground lies under it; it never paints grass. A loose road's coat stops at the border with a
 loose neighbour at its level, whose own coat draws its hex (`BoardRoad.trackedHexes`). Where gravel meets dirt it spreads
-on over the dirt for a few metres and runs out in tongues and stray stones. Where a loose road meets a paved one (two
+on over the dirt for a few metres and runs out in tongues and stray stones. Tyres carry soil back over the gravel
+in two narrow bands. Where a loose road meets a paved one (two
 arms into one paved road each meet it on their own, with the ground between them left as it is), the paved arm's lanes
 close in on its course over its last 12 m, so that its wheel paths reach the border as the loose road's one lane
 (`BoardRoad.merged`), and faint grit lies along them for 14 m (`GpuRoads.carry`, finish -7). Against gravel the asphalt
 ends square on the border under a short, broken spill of grit and dust, about a metre, most in the wheel bands
 (`GpuRoads.spill`, finish -7 with B 1). Against dirt it
-ends as a bridge landing does (`GpuRoads.painted`, `#bare`): it breaks up over its last 7 m above a little gravel, and
-the dirt track's ruts alone run on over it, crumbling out (`GpuRoads.runOn`). Landings and end clips keep to their own
+breaks up over the last 7 m of the approach (`GpuRoads.painted`, `#bare`). The ruts reach the gravel lip and two
+bands of transferred soil thin out over the asphalt (`GpuRoads.runOn`). Landings and end clips keep to their own
 arm (`BoardRoad.arm`), so a junction's other arms stay whole. Gravel grass grows up to its graded edge and thins in over
 a metre (`BoardRoad.grass`), as along a dirt track's ruts.
 
@@ -386,16 +392,11 @@ These changes use the existing road material and rail vertex colours.
 The editable `data/boards/examples/Road and Rail Junctions.board2` fixture contains
 all 64 exit masks for roads, rails, Middle and Beside corridors, plus mixed crossings,
 triangle layouts, rotated Seaport junctions, parking, trees, bridges and tunnels.
-`GpuRoadJunctionFixtureSmokeTest` captures each group and the original Seaport board;
 `BoardInfrastructureModeTest` checks shared geometry across graphics modes.
-For a focused native review, `-Dmegamek.gpu.fixtureGroups=seaport-board,width-oblique`
-selects capture groups; omitting it renders the complete fixture.
 
 `RailCorridorTest` covers layer matching, persistence, flips, run propagation, stops
 and riders. `BoardRoadRailTest` covers widths, markings, crossings, wheel wear and
-the shared height at the shipped Trainjob approach. The on-demand
-`GpuRoadRailSmokeTest` renders Middle and Beside on Trainjob, Depot and Ocoee from
-above and at an angle. These focused CPU and native checks passed on 2026-10-18;
+the shared height at the shipped Trainjob approach. These focused CPU and native checks passed on 2026-10-18;
 the reviewed corridor captures are in
 `build/shader-audit/handoff-20261018/final/road-rail/`. The later Depot42 mask and
 draw-order regression also passed in the grouped run recorded by
@@ -438,10 +439,10 @@ middle of a gap, seen from both hexes, and a road between two borders fits whole
 A junction arm fits the period of the straight road through it. The line therefore
 continues across hex borders, through bends and onto bridge decks.
 
-At mixed-material joins across a bridge's deck, the same priority and coordinates must be used on both sides:
-dirt covers asphalt, and gravel covers either. Dust and aggregate deposits lead into
-the seam without changing carriageway width. World-space variation keeps borders and
-wear continuous when adjacent paths run in opposite directions.
+Both sides of a material change use the same coordinates for the underlying road and any gravel spread.
+Soil deposited by tyres sits above the gravel. A paved approach to a loose deck ends at the actual
+concrete landing. Its last markings stop short of the joint. Aggregate and transferred dirt stay
+within the incoming track and thin out along the asphalt.
 
 `GpuRoads` prepares cropped masks on CPU workers and uploads a chunk-owned atlas on the
 GL thread. Coverage, transition coordinates and wheel-direction controls are distinct
@@ -561,8 +562,14 @@ For a bright seam with continuous geometry, inspect mask coordinates, material w
 
 `BoardBridge` follows reciprocal span connections and connected approaches. Deck road
 material and exits come directly from `bridge_road`; a clean manufactured deck is
-bare concrete. A ground road below it does not paint its deck. Legacy conversion writes
-the old connected-road material choice into deck terrain once when loading old boards.
+bare concrete. A ground road below it does not paint its deck. At a connected bank,
+`GpuRoads.clipBridges` cuts the approach masks at the built span and the actual top
+faces of its landing. The road and concrete share a height, so drawing both over the
+same bank causes depth fighting. A paved deck carries its own paint across the landing.
+Only the base coat overlaps slightly under the raised asphalt to cover the filtered edge.
+In Vulkan the receiver casts the shadow for loose tracks and grit. Their masks include
+transparent shoulders where the road shader exposes the ground.
+Legacy conversion writes the old connected-road material choice into deck terrain once when loading old boards.
 The stored type selects manufactured, natural or implicit geometry; natural spans use
 [natural bridge geometry](gpu-natural-bridges.md).
 
@@ -572,8 +579,9 @@ actual on-deck rail courses, including explicit junction choices and unfinished 
 Members meet at connected exit planes, with caps closing cuts; outside shoulders may
 extend across inactive hex edges instead of pinching the deck. Steel fascia
 replaces the concrete side faces it covers so the two materials do not fight at one plane.
-Road-only five/six-way spans keep their raised roundabout island; a span carrying rail has
-an open center. The rail curves themselves remain the `RailRoute` courses.
+Five- and six-way roundabout islands form a shallow concrete dome from the inner edge
+of the lane up to parapet height. A span carrying rail has a flat, open center.
+The rail curves themselves remain the `RailRoute` courses.
 
 Middle and beside road/rail corridors share one centered, wide structural footprint.
 Moving the track beside the road changes the surface courses, not the position of the

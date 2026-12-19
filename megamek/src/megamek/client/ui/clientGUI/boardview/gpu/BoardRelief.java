@@ -248,10 +248,16 @@ final class BoardRelief {
      * earth has its variation below one half and its kerb stone one. A submerged cliff uses ground data and water
      * optics, with rim measuring height above its bed so rock can blend into sediment at the foot. A finite
      * {@code projection} gives a wall's fixed texture azimuth, independently of its triangles' lighting normals.
+     * Only the bowl and ejecta built by {@link BoardLunar} carry the impact marker.
      */
-    record Shade(Vector3 normal, Kind kind, float occlusion, float level, float rim, float foot, float tint, float projection) {
+    record Shade(Vector3 normal, Kind kind, float occlusion, float level, float rim, float foot, float tint,
+          float projection, boolean impact) {
         Shade(Vector3 normal, Kind kind, float occlusion, float level, float rim, float foot, float tint) {
             this(normal, kind, occlusion, level, rim, foot, tint, Float.NaN);
+        }
+
+        Shade(Vector3 normal, Kind kind, float occlusion, float level, float rim, float foot, float tint, float projection) {
+            this(normal, kind, occlusion, level, rim, foot, tint, projection, false);
         }
     }
 
@@ -462,7 +468,7 @@ final class BoardRelief {
      * its own where no such neighbour exists.
      */
     private static BoardScene.Surface waterFamily(BoardScene scene, BoardScene.Tile tile) {
-        int[] counts = new int[BoardScene.Surface.values().length];
+        int[] counts = new int[BoardScene.Surface.FAMILIES.size()];
         BoardScene.Surface best = null;
         for (int direction = 0; direction < 6; direction++) {
             BoardScene.Tile land = scene.tile(tile.coords().translated(direction));
@@ -561,6 +567,11 @@ final class BoardRelief {
     /** The water side of a cliff that continues directly down to the bed. */
     boolean wetCliff(int e) {
         return wetCliff(neighbor(self, e), self) || waterfallFoot(e);
+    }
+
+    /** Waves can strike an exposed wall even when the cliff stops at the waterline. */
+    boolean cliffBank(int e) {
+        return cliffBank(neighbor(self, e), self);
     }
 
     /** The receiving basin owns the submerged rock below a waterfall, as it does below a dry cliff. */
@@ -982,7 +993,7 @@ final class BoardRelief {
         shades.put(p, new Shade(normal, sa.kind(), sa.occlusion() * wa + sb.occlusion() * wb + sc.occlusion() * wc,
               sa.level() * wa + sb.level() * wb + sc.level() * wc, sa.rim() * wa + sb.rim() * wb + sc.rim() * wc,
               sa.foot() * wa + sb.foot() * wb + sc.foot() * wc, sa.tint() * wa + sb.tint() * wb + sc.tint() * wc,
-              projection));
+              projection, sa.impact() && sb.impact() && sc.impact()));
     }
 
     /**
@@ -1011,7 +1022,7 @@ final class BoardRelief {
         shades.put(p, new Shade(new Vector3(sa.normal()).lerp(sb.normal(), t).nor(), sa.kind(),
               lerp(sa.occlusion(), sb.occlusion(), t), lerp(sa.level(), sb.level(), t),
               lerp(sa.rim(), sb.rim(), t), lerp(sa.foot(), sb.foot(), t), lerp(sa.tint(), sb.tint(), t),
-              lerp(sa.projection(), sb.projection(), t)));
+              lerp(sa.projection(), sb.projection(), t), sa.impact() && sb.impact()));
     }
 
     // ---- Board context ---------------------------------------------------------------------------------------
@@ -3274,7 +3285,7 @@ final class BoardRelief {
 
     /** Whether a water hex among paving stands above some of it (see {@link #canalHex}). */
     private static boolean canalWater(BoardScene scene, BoardScene.Tile water) {
-        if (!water.liquid().present() || water.liquid().molten() || water.frozen()
+        if (!water.liquid().present() || water.liquid().molten() || !BoardSurface.followsGrade(water)
               || waterFamily(scene, water) != BoardScene.Surface.CONCRETE) { return false; }
         for (int d = 0; d < 6; d++) {
             BoardScene.Tile next = scene.tile(water.coords().translated(d));
@@ -3299,10 +3310,13 @@ final class BoardRelief {
     }
 
     private static boolean wetCliff(Site land, Site water) {
+        return cliffBank(land, water) && (land.family() == CONCRETE || tuning().cliffsIntoWater());
+    }
+
+    private static boolean cliffBank(Site land, Site water) {
         if (land == null || water == null || land.liquid() || !water.liquid()) { return false; }
         if (land.family() == CONCRETE) { return land.level() >= water.level() || water.spillsBeside(land); }
-        return tuning().cliffsIntoWater() && land.sculpted() && water.sculpted()
-              && land.level() > water.level() && wall(land, water);
+        return land.sculpted() && water.sculpted() && land.level() > water.level() && wall(land, water);
     }
 
     /**
@@ -4521,7 +4535,7 @@ final class BoardRelief {
               .filter(feature -> feature.kind() == BoardScene.FeatureKind.BOULDER).toList();
         if (boulders.isEmpty()) { return; }
         boolean ridge = roughRidge();
-        BoardScene.Surface family = BoardScene.Surface.values()[self.family()];
+        BoardScene.Surface family = BoardScene.Surface.FAMILIES.get(self.family());
         List<BoardSurface.Face> ground = new ArrayList<>(destination.stream()
               .filter(face -> face.finish() != BoardSurface.Finish.OUTCROP
                     && face.finish() != BoardSurface.Finish.DRESSING && face.finish() != BoardSurface.Finish.ICE).toList());
@@ -4639,7 +4653,7 @@ final class BoardRelief {
         // Cosmetic field scatter has its own stricter water rule; coarse tiers carry these only on a late level.
         if (!detail.formations() || !self.sculpted() || tile.liquid().volcanic()) { return; }
         float m = metres(1);
-        BoardScene.Surface family = BoardScene.Surface.values()[self.family()];
+        BoardScene.Surface family = BoardScene.Surface.FAMILIES.get(self.family());
         boolean paved = tile.surface() == BoardScene.Surface.CONCRETE;
         for (int e = 0; e < 6; e++) {
             Edge edge = edge(e);
@@ -4795,7 +4809,7 @@ final class BoardRelief {
           int mouths) {
         if (!detail.formations() || !self.sculpted() || tile.liquid().volcanic()) { return; }
         float m = metres(1);
-        BoardScene.Surface family = BoardScene.Surface.values()[self.family()];
+        BoardScene.Surface family = BoardScene.Surface.FAMILIES.get(self.family());
         int perEdge = crests.length / 6;
         List<BoardSurface.Face> bed = destination.stream()
               .filter(face -> face.finish() == BoardSurface.Finish.BED).toList();
@@ -5361,7 +5375,8 @@ final class BoardRelief {
             StepDistance crest = nearest(drops, p.x, p.y), toe = nearest(rises, p.x, p.y);
             float rim = crest.metres(), base = toe.metres();
             Edge previous = i == 0 ? edge((e + 5) % 6) : null;
-            if (drop || previous != null && previous.upper == self && previous.profiled) {
+            boolean previousDrop = previous != null && previous.upper == self && previous.profiled;
+            if (drop || previousDrop) {
                 // The top and cliff meet at this sculpted rim, which can be metres from the
                 // approximate segment used for interior distances. Both must start their cover here.
                 rim = 0;
@@ -5385,8 +5400,11 @@ final class BoardRelief {
             } else {
                 normal = new Vector3(0, 0, 1);
             }
-            if (bridge != null) {
-                float join = bridge.weight(p);
+            // Each corner is shaded once, at the start of its edge. A span on either edge can support it.
+            var adjacent = previousDrop ? BoardNaturalBridge.bankApproach(scene, tile,
+                  BoardGeometry.edgeDirection((e + 5) % 6)) : null;
+            if (bridge != null || adjacent != null) {
+                float join = Math.max(bridge == null ? 0 : bridge.weight(p), adjacent == null ? 0 : adjacent.weight(p));
                 normal.lerp(Vector3.Z, join).nor();
                 rim = lerp(rim, 99, join);
             }
@@ -5431,18 +5449,18 @@ final class BoardRelief {
     }
 
     private Shade groundShade(Vector3 p) {
-        return groundShade(p, groundNormal(p), 1);
+        return groundShade(p, groundNormal(p), 1, false);
     }
 
     private void impactShade(Vector3 p, Vector3 normal, float light) {
-        shades.put(p, groundShade(p, normal, light));
+        shades.put(p, groundShade(p, normal, light, true));
     }
 
-    private Shade groundShade(Vector3 p, Vector3 normal, float light) {
+    private Shade groundShade(Vector3 p, Vector3 normal, float light, boolean impact) {
         if (drops == null) { segments(); }
         StepDistance crest = nearest(drops, p.x, p.y), toe = nearest(rises, p.x, p.y);
         return new Shade(normal, Kind.GROUND, groundOcclusion(toe.metres()) * light, self.level(),
-              crest.metres(), toe.metres(), cliffTint(crest.metres() <= toe.metres() ? crest : toe));
+              crest.metres(), toe.metres(), cliffTint(crest.metres() <= toe.metres() ? crest : toe), Float.NaN, impact);
     }
 
     /**

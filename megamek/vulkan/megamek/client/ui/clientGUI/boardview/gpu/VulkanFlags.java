@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +43,7 @@ final class VulkanFlags {
 
     static final class Flag {
         final Coords owner;
+        final boolean terrainOwned;
         final Matrix4 transform, normal;
         final VulkanModel.Material material;
         final BoundingBox reach;
@@ -55,8 +57,9 @@ final class VulkanFlags {
         final BoardFlagCloth.GroundGrid floor;
         int firstVertex;
 
-        Flag(Coords owner, Matrix4 transform, VulkanModel.Material material, ToDoubleFunction<Vector3> ground) {
+        Flag(Coords owner, boolean terrainOwned, Matrix4 transform, VulkanModel.Material material, ToDoubleFunction<Vector3> ground) {
             this.owner = owner;
+            this.terrainOwned = terrainOwned;
             this.transform = transform;
             this.material = material;
             normal = new Matrix4(transform).inv().tra();
@@ -110,6 +113,7 @@ final class VulkanFlags {
     final Map<Artwork, VulkanModel.Material> paints = new LinkedHashMap<>();
     final BoundingBox bounds = new BoundingBox().inf();
     int firstDraw, firstInstance, firstIndex;
+    final BitSet moved = new BitSet();
     private VulkanWireframe wire;
     private VulkanIndexedBatch batch;
     private VulkanMeshPass depth;
@@ -122,7 +126,7 @@ final class VulkanFlags {
 
     Flag add(Coords owner, BoardDecoration object, Matrix4 transform, ToDoubleFunction<Vector3> ground) {
         var paint = new Artwork(object.flag(), object.colours());
-        var flag = new Flag(owner, transform, paints.computeIfAbsent(paint, Artwork::material), ground);
+        var flag = new Flag(owner, BoardFeatures.terrainOwned(object), transform, paints.computeIfAbsent(paint, Artwork::material), ground);
         flags.add(flag);
         bounds.ext(flag.reach);
         return flag;
@@ -172,15 +176,19 @@ final class VulkanFlags {
         return changed;
     }
 
-    /** All flags use identity placement. EID rebases indices at each storage window, also for indexed draws. */
+    /** Only a flag being moved needs its own transform. Batch the remaining identity runs by EID window. */
     void shadow(VkCommandBuffer cmd, int size, VulkanCamera light) {
         depth.bind(cmd, size, size, light.camera);
         for (int i = 0; i < wire.pages(); i++) {
             int from = Math.max(firstDraw, wire.first(i));
             int to = Math.min(firstDraw + flags.size(), wire.end(i));
-            if (from < to) {
-                batch.drawSource(cmd, firstIndex + (from - firstDraw) * ORDER.length,
-                      (to - from) * ORDER.length, firstInstance, wire.base(i));
+            while (from < to) {
+                int start = from - firstDraw;
+                int next = moved.nextSetBit(start);
+                int end = next < 0 ? to : next == start ? from + 1 : Math.min(to, firstDraw + next);
+                batch.drawSource(cmd, firstIndex + start * ORDER.length, (end - from) * ORDER.length,
+                      firstInstance + start, wire.base(i));
+                from = end;
             }
         }
     }

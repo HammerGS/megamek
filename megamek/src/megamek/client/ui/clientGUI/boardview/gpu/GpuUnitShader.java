@@ -21,7 +21,6 @@ import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
 import com.badlogic.gdx.graphics.g3d.utils.DefaultShaderProvider;
 import com.badlogic.gdx.graphics.g3d.utils.RenderContext;
 import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.utils.TimeUtils;
 
 /** Unit paint, damage and imported surface lighting. The ModelBatch owns the provider and its shaders. */
 final class GpuUnitShader extends DefaultShader {
@@ -301,9 +300,6 @@ final class GpuUnitShader extends DefaultShader {
      * much of it shows. Below 1 it draws translucent, after the other units ({@code GpuBattleView.renderUnits}).
      */
     static final class Shown extends com.badlogic.gdx.graphics.Color {
-        /** How long (ms) a just-deployed unit takes to build up from its feet. */
-        static final long MATERIALIZE_MILLIS = 750;
-
         float opacity = 1;
         /**
          * The deployment's materialize: when (TimeUtils#millis) the unit began to build up from its feet between its
@@ -319,18 +315,6 @@ final class GpuUnitShader extends DefaultShader {
         float bottom;
         float top;
 
-        /** How far a unit that began to build up at {@code start} has, easing out: 1 when whole or never started. */
-        static float materialized(long start) {
-            if (start == 0) {
-                return 1;
-            }
-            return eased(Math.min(1, TimeUtils.timeSinceMillis(start) / (float) MATERIALIZE_MILLIS));
-        }
-
-        /** The build up's ease out, from its share of time {@code t} (0 to 1). */
-        static float eased(float t) {
-            return 1 - (1 - t) * (1 - t);
-        }
     }
 
     /** Scene alpha is coverage for uncovered sky and transparent exports, not another color channel. */
@@ -393,7 +377,7 @@ final class GpuUnitShader extends DefaultShader {
         float shown = part.userData instanceof Shown unit ? unit.opacity : 1;
         set(opacity, shown);
         float built = part.userData instanceof Shown unit
-              ? Math.min(Shown.materialized(unit.materializeStart), unit.built) : 1;
+              ? Math.min(UnitPlayback.materialized(unit.materializeStart), unit.built) : 1;
         if (built < 1 && part.userData instanceof Shown unit) {
             set(materialize, built, unit.bottom, unit.top, Math.max(1e-3f, (unit.top - unit.bottom) / 28));
         } else {

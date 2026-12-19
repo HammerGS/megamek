@@ -8,10 +8,6 @@ import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
@@ -19,6 +15,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
+import megamek.client.ui.widgets.Host;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
 
@@ -131,10 +128,15 @@ final class BoardCamera {
 
     /** Viewport pixels, y up. Anchors behind the near plane have no visible label or marker. */
     static Vector2 project(Camera camera, Vector3 anchor) {
-        var point = new Vector3(anchor);
-        if (point.sub(camera.position).dot(camera.direction) < camera.near) { return null; }
+        var point = new Vector3();
+        return project(camera, anchor, point) ? new Vector2(point.x, point.y) : null;
+    }
+
+    /** Writes the anchor's viewport point to {@code point}; false, with nothing to read there, behind the camera. */
+    static boolean project(Camera camera, Vector3 anchor, Vector3 point) {
+        if (point.set(anchor).sub(camera.position).dot(camera.direction) < camera.near) { return false; }
         camera.project(point.set(anchor), 0, 0, camera.viewportWidth, camera.viewportHeight);
-        return new Vector2(point.x, point.y);
+        return true;
     }
 
     /** Projected size at the orbit pivot in scene pixels, including framebuffer/display scaling. */
@@ -144,8 +146,8 @@ final class BoardCamera {
 
     /** Scene pixels per logical window pixel: the display's framebuffer scaling times the render resolution. */
     static float scenePixelScale() {
-        return Gdx.graphics == null ? 1
-              : Gdx.graphics.getBackBufferHeight() / (float) Math.max(1, Gdx.graphics.getHeight()) * renderScale;
+        Host window = GpuHost.host();
+        return window.height() == 0 ? 1 : window.pixelHeight() / (float) window.height() * renderScale;
     }
 
     static float worldUnitsPerPixel(Camera camera) {
@@ -175,12 +177,9 @@ final class BoardCamera {
     }
 
     private static float worldUnitsPerPixel(Camera camera, float x, float y, float z) {
-        if (camera instanceof OrthographicCamera orthographic) { return orthographic.zoom; }
-        if (camera instanceof BoardProjectionCamera board && !board.perspective) { return board.zoom; }
-        float fieldOfView = camera instanceof BoardProjectionCamera board ? board.fieldOfView
-              : camera instanceof PerspectiveCamera perspective ? perspective.fieldOfView : DEFAULT_FIELD_OF_VIEW;
+        if (!camera.perspective) { return camera.zoom; }
         float depth = camera.direction.dot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
-        return 2 * Math.max(camera.near, depth) * (float) Math.tan(Math.toRadians(fieldOfView / 2))
+        return 2 * Math.max(camera.near, depth) * (float) Math.tan(Math.toRadians(camera.fieldOfView / 2))
               / Math.max(1, camera.viewportHeight);
     }
 
@@ -1080,6 +1079,11 @@ final class BoardCamera {
 
     /** Frame a displayed subset with the same projection and height bounds as a complete board. */
     void fit(BoardScene scene, List<BoardScene.Tile> shown) {
+        fit(scene, shown, 0);
+    }
+
+    /** Reserve additional levels above the nominal feature bounds for procedural cover and effects. */
+    void fit(BoardScene scene, List<BoardScene.Tile> shown, float headroom) {
         updateBoardBounds(scene);
         setFirstPerson(false);
         stopFraming();
@@ -1093,7 +1097,7 @@ final class BoardCamera {
             List<Vector3> points = new ArrayList<>();
             float floor = BoardGeometry.floor(scene) / BoardGeometry.level();
             for (BoardScene.Tile tile : shown) {
-                addHex(points, tile.coords(), floor, fitTop(tile));
+                addHex(points, tile.coords(), floor, fitTop(tile) + headroom);
             }
             if (!points.isEmpty()) {
                 var pose = perspectiveFit(points, camera.viewportWidth - 2 * (viewOffsetPixels + viewLeftPixels),
@@ -1111,7 +1115,7 @@ final class BoardCamera {
         float maxY = Float.NEGATIVE_INFINITY;
         float floor = BoardGeometry.floor(scene) / BoardGeometry.level();
         for (BoardScene.Tile tile : shown) {
-            float top = fitTop(tile);
+            float top = fitTop(tile) + headroom;
             for (int corner = 0; corner < 6; corner++) {
                 for (float elevation : new float[] { top, floor }) {
                     Vector3 point = BoardGeometry.corner(tile.coords(), elevation, corner).sub(focus);

@@ -4,23 +4,23 @@ package megamek.client.ui.gdx;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.TimeUtils;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 
 /** Caption scrubbing, a click-open slider, a double-click reset, and direct typing with the same commit boundary. */
 public final class UiNumber extends Table {
@@ -65,7 +65,7 @@ public final class UiNumber extends Table {
         field = new TextField(format(initial), ui.skin, "hud");
         field.setName("editor-" + name);
         add(field).width(84).height(29);
-        slider = new Slider((float) Math.min(min, initial), (float) Math.max(max, initial), (float) step, false, ui.sliderStyle());
+        slider = new Slider((float) Math.min(min, initial), (float) Math.max(max, initial), (float) step, ui.sliderStyle());
         slider.setName("editor-slider-" + name);
         slider.setValue((float) initial);
         new UiSliderInput(slider, this::finish);
@@ -82,7 +82,7 @@ public final class UiNumber extends Table {
         UiKit.onChange(slider, () -> preview(slider.getValue()));
         slider.addListener(new InputListener() {
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                return pointer == 0 && button == Input.Buttons.LEFT && !slider.isDisabled();
+                return pointer == 0 && button == Buttons.LEFT && !slider.isDisabled();
             }
             @Override public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
                 finish();
@@ -95,11 +95,11 @@ public final class UiNumber extends Table {
             double start;
             boolean dragged;
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                if (button != Input.Buttons.LEFT || pointer != 0 || held) { return false; }
+                if (button != Buttons.LEFT || pointer != 0 || held) { return false; }
                 stage.setKeyboardFocus(null);
                 origin = event.getStageX(); originY = event.getStageY(); start = value; dragged = false; held = true;
                 syncSlider(value, true);
-                popup.showAbove(caption, 0);
+                popup.showAbove(caption);
                 if (dial != null) { dial.begin(event.getStageX(), event.getStageY(), value); }
                 cursor.capture(event.getStageX(), event.getStageY(), event.getStage());
                 return true;
@@ -112,7 +112,7 @@ public final class UiNumber extends Table {
                 if (dragged) {
                     if (dial != null) { dial.drag(at.x, at.y); return; }
                     double next = Math.round((start + distance * step / 4) / step) * step;
-                    next = MathUtils.clamp((float) next, slider.getMinValue(), slider.getMaxValue());
+                    next = Math.max(slider.getMinValue(), Math.min((float) next, slider.getMaxValue()));
                     syncSlider(next, false); preview(next);
                 }
             }
@@ -122,19 +122,19 @@ public final class UiNumber extends Table {
                 cursor.release();
                 if (dragged) { finish(); popup.cancel(); }
                 else if (event.isTouchFocusCancel()) { popup.cancel(); }
-                else if (TimeUtils.timeSinceMillis(clicked) < DOUBLE_CLICK_MILLIS) { resetValue(); popup.cancel(); }
-                else { clicked = TimeUtils.millis(); }
+                else if (System.currentTimeMillis() - clicked < DOUBLE_CLICK_MILLIS) { resetValue(); popup.cancel(); }
+                else { clicked = System.currentTimeMillis(); }
             }
         });
         field.addListener(new FocusListener() {
-            @Override public void keyboardFocusChanged(FocusEvent event, com.badlogic.gdx.scenes.scene2d.Actor actor, boolean focused) {
+            @Override public void keyboardFocusChanged(FocusEvent event, Actor actor, boolean focused) {
                 if (!focused) { typed(); }
             }
         });
         field.addListener(new InputListener() {
             @Override public boolean keyDown(InputEvent event, int key) {
-                if (key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) { stage.setKeyboardFocus(null); return true; }
-                if (key == Input.Keys.ESCAPE) { field.setText(format(value)); stage.setKeyboardFocus(null); return true; }
+                if (key == Keys.ENTER || key == Keys.NUMPAD_ENTER) { stage.setKeyboardFocus(null); return true; }
+                if (key == Keys.ESCAPE) { field.setText(format(value)); stage.setKeyboardFocus(null); return true; }
                 return false;
             }
         });
@@ -149,7 +149,7 @@ public final class UiNumber extends Table {
     /** Commits the value nearest zero in the configured range once, as typing it would. */
     private void resetValue() {
         clicked = 0;
-        double next = normalized(MathUtils.clamp(0, min, max));
+        double next = normalized(0 < min ? min : Math.min(0, max));
         if (next != value) { value = next; showValue(); finish(); }
     }
     private void typed() {

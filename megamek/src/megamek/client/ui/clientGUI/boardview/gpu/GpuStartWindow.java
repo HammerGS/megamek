@@ -35,9 +35,6 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-import com.badlogic.gdx.ApplicationListener;
-import com.badlogic.gdx.utils.Os;
-import com.badlogic.gdx.utils.SharedLibraryLoader;
 import jakarta.annotation.Nullable;
 import megamek.client.Client;
 import megamek.client.bot.AIType;
@@ -54,6 +51,7 @@ import megamek.common.preference.ClientPreferences;
 import megamek.common.preference.PreferenceManager;
 import megamek.common.scenario.Scenario;
 import megamek.logging.MMLogger;
+import org.lwjgl.system.Platform;
 
 /**
  * MegaMek's start screen, the first scene of the one native (libGDX) window ({@link GpuHost}): the greeting, the art
@@ -247,7 +245,7 @@ public final class GpuStartWindow {
     }, new LobbyFiles.Folders());
     private final GpuHost.Scene scene = new GpuHost.Scene() {
         @Override
-        public ApplicationListener listener() {
+        public GpuHost.Screen screen() {
             screen = new GpuStartScreen(GpuStartWindow.this, greet, GUIPreferences.getInstance());
             screen.setInputBlocked(inputBlocked());
             return screen;
@@ -713,7 +711,7 @@ public final class GpuStartWindow {
      * that display's origin; macOS and X11 share theirs. Uses the display under the rectangle's centre.
      */
     static Rectangle toSwing(Rectangle glfw) {
-        if (SharedLibraryLoader.os != Os.Windows) {
+        if (Platform.get() != Platform.WINDOWS) {
             return new Rectangle(glfw);
         }
         try {

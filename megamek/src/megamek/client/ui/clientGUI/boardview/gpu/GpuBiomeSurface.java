@@ -50,7 +50,7 @@ final class GpuBiomeSurface {
         int palettes = 0;
         for (var tile : scene.tiles()) {
             if (BoardBiome.kind(tile) != BoardScene.Biome.NONE || tile.deckMud()) { return true; }
-            if (aqueous(tile)) { palettes |= 1 << GpuWaterShader.palette(tile.liquid()); }
+            if (aqueous(tile)) { palettes |= 1 << WaterField.palette(tile.liquid()); }
         }
         return Integer.bitCount(palettes) > 1;
     }
@@ -96,7 +96,7 @@ final class GpuBiomeSurface {
                 int color = kind.ordinal() << 24;
                 anyBiome |= kind != BoardScene.Biome.NONE;
                 if (aqueous(tile)) {
-                    int palette = GpuWaterShader.palette(tile.liquid());
+                    int palette = WaterField.palette(tile.liquid());
                     palettes |= 1 << palette;
                     color |= (palette + 1) << 16;
                 }

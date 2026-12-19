@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.run;
+import static megamek.client.ui.widgets.Actions.run;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
@@ -17,19 +17,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.IconCatalog;
 import megamek.client.ui.Messages;
@@ -39,6 +26,19 @@ import megamek.client.ui.gdx.UiChoice;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.icons.AbstractIcon;
 
 /**
@@ -148,7 +148,6 @@ final class LobbyIconBrowser<T extends AbstractIcon> {
             showItems();
         });
         ScrollPane treeScroll = kit.scrollList(tree, true);
-        treeScroll.setScrollingDisabled(true, false);
 
         float gridWidth = stacked ? bodyWidth : bodyWidth - TREE_WIDTH - gap;
         columns = Math.max(2, (int) ((gridWidth + gap) / (CARD + gap)));
@@ -243,7 +242,7 @@ final class LobbyIconBrowser<T extends AbstractIcon> {
         card.setName(prefix + "-item-" + index);
         card.setTouchable(Touchable.enabled);
         Image picture = new Image();
-        picture.setScaling(Scaling.fit);
+        picture.setScaling(Scaling.FIT);
         Texture texture = thumbnails.get(key);
         if (texture != null) {
             picture.setDrawable(new TextureRegionDrawable(texture));
@@ -255,7 +254,7 @@ final class LobbyIconBrowser<T extends AbstractIcon> {
         label.setEllipsis(true);
         label.setAlignment(Align.center);
         card.add(label).growX().minWidth(0).padLeft(space("xxs")).padRight(space("xxs"));
-        kit.tip(card, true).getActor().setText(name(icon));
+        kit.tip(card, true).setText(name(icon));
         card.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
@@ -298,7 +297,6 @@ final class LobbyIconBrowser<T extends AbstractIcon> {
             return;
         }
         Texture texture = GpuStartScreen.texture(image, true);
-        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
         Texture old = thumbnails.put(key, texture);
         if (old != null) {
             old.dispose();

@@ -5,9 +5,9 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 
 /** The HUD sees the positions of the units actually drawn, in stage units (y up) and in board space. */

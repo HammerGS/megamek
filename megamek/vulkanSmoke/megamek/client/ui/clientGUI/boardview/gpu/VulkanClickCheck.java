@@ -58,7 +58,8 @@ final class VulkanClickCheck {
         idle = source.takeFrame();
         // A stand-alone fixture has no ClientGUI phase display. Supply a local turn to the real status capture.
         var status = new GpuBattleStatus().capture(game, local, new GameTurn(local.getId()), actor,
-              source::visible, source::identified, unit -> GpuHudState.unit(idle.status(), unit.getId()).icon());
+              source::visible, source::identified, unit -> GpuHudState.unit(idle.status(), unit.getId()).icon(),
+              List.of());
         turn = new BoardSource.Frame(idle.scene(), idle.timeline(), idle.context(), idle.globalCommands(),
               idle.tooltip(), idle.centerRequest(), idle.boardGeneration(), idle.actorName(), idle.scenarioAtmosphere(),
               idle.reports(), status, idle.panels());

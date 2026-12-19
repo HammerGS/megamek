@@ -2,14 +2,14 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.utils.JsonReader;
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * The board textures' {@code materials.json}: how each material meets the world.
@@ -25,6 +25,8 @@ import com.badlogic.gdx.utils.JsonValue;
  * Read once per asset owner; asset reload creates a fresh owner.
  */
 final class GpuMaterialCatalog {
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     /** {@code metres} is NaN where the renderer owns the repeat (ice, magma, industrial plants; roads without it). */
     record Loose(int pixels, float metres) { }
 
@@ -40,22 +42,29 @@ final class GpuMaterialCatalog {
 
     static GpuMaterialCatalog read(File file) {
         if (!file.isFile()) { throw new IllegalArgumentException("Missing required Enhanced terrain asset: " + file); }
-        JsonValue root = new JsonReader().parse(new FileHandle(file));
+        JsonNode root;
+        try {
+            root = JSON.readTree(file);
+        } catch (IOException failure) {
+            throw new IllegalArgumentException("Cannot read material catalog: " + file, failure);
+        }
         Map<String, Loose> loose = new HashMap<>();
-        JsonValue entries = root.get("loose");
-        for (JsonValue entry = entries == null ? null : entries.child; entry != null; entry = entry.next) {
-            int pixels = entry.getInt("pixels", 0);
-            float metres = entry.has("metres") ? entry.getFloat("metres") : Float.NaN;
+        for (var material : root.path("loose").properties()) {
+            String name = material.getKey();
+            JsonNode entry = material.getValue();
+            int pixels = entry.path("pixels").asInt();
+            float metres = entry.has("metres") ? (float) entry.get("metres").asDouble() : Float.NaN;
             if (pixels <= 0 || entry.has("metres") && !(Float.isFinite(metres) && metres > 0)) {
-                throw new IllegalArgumentException("A loose material needs positive pixels (and metres): " + entry.name + " in " + file);
+                throw new IllegalArgumentException("A loose material needs positive pixels (and metres): "
+                      + name + " in " + file);
             }
-            loose.put(entry.name, new Loose(pixels, metres));
+            loose.put(name, new Loose(pixels, metres));
         }
         Set<String> constrained = new HashSet<>();
-        JsonValue names = root.get("constrained");
-        for (JsonValue name = names == null ? null : names.child; name != null; name = name.next) {
-            if (loose.containsKey(name.asString()) || !constrained.add(name.asString())) {
-                throw new IllegalArgumentException("A material is either loose or constrained, once: " + name.asString());
+        for (JsonNode value : root.path("constrained")) {
+            String name = value.asText();
+            if (loose.containsKey(name) || !constrained.add(name)) {
+                throw new IllegalArgumentException("A material is either loose or constrained, once: " + name);
             }
         }
         return new GpuMaterialCatalog(file, Map.copyOf(loose), Set.copyOf(constrained));

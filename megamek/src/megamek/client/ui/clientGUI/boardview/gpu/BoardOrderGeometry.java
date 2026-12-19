@@ -2,14 +2,13 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardActionGeometry.*;
-import static megamek.client.ui.gdx.UiTheme.alpha;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuColor.alpha;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
@@ -442,7 +441,7 @@ final class BoardOrderGeometry {
         }
     }
 
-    Vector3 above(Vector3 a, Vector3 b, float t, boolean draped) {
+    private Vector3 above(Vector3 a, Vector3 b, float t, boolean draped) {
         return GpuMoveRoute.above(scene, surfaces, a, b, t, draped);
     }
 
@@ -550,7 +549,7 @@ final class BoardOrderGeometry {
               MathUtils.sin(angle) * distance * radius, 0);
     }
 
-    Vector3 on(BoardScene.Tile tile, Vector3 point, float dy) {
+    private Vector3 on(BoardScene.Tile tile, Vector3 point, float dy) {
         return GpuMoveRoute.on(scene, surfaces, tile, point, dy);
     }
 

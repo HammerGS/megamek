@@ -106,8 +106,8 @@ final class GpuTessellation {
     }
 
     /** Resolve contacts after water clipping and material subdivision, without altering normals or material data. */
-    static short vertex(MeshPartBuilder mesh, MeshPartBuilder.VertexInfo vertex, BoardSurface surface) {
-        if (!hasContacts(mesh.getAttributes())) { return mesh.vertex(vertex); }
+    static short vertex(MeshPartBuilder mesh, TerrainVertex vertex, BoardSurface surface) {
+        if (!hasContacts(mesh.getAttributes())) { return GpuMeshWriter.terrain(mesh, vertex); }
         // MeshBuilder's standard layout puts packed colour before normals; the blended layout writes its own order.
         return vertex(mesh, surface != null && surface.fixedTessellation(vertex.position), vertex.position.x,
               vertex.position.y, vertex.position.z, vertex.color.toFloatBits(), vertex.normal.x, vertex.normal.y,
@@ -150,8 +150,8 @@ final class GpuTessellation {
         }
     }
 
-    /** {@link #vertex(MeshPartBuilder, MeshPartBuilder.VertexInfo, BoardSurface)}, written once in this mesh. */
-    static short vertex(MeshPartBuilder mesh, MeshPartBuilder.VertexInfo vertex, BoardSurface surface,
+    /** {@link #vertex(MeshPartBuilder, TerrainVertex, BoardSurface)}, written once in this mesh. */
+    static short vertex(MeshPartBuilder mesh, TerrainVertex vertex, BoardSurface surface,
           Map<Values, Short> written) {
         boolean fixed = hasContacts(mesh.getAttributes()) && surface != null
               && surface.fixedTessellation(vertex.position);

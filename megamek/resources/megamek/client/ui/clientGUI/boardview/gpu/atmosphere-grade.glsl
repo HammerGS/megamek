@@ -1,6 +1,13 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // COLOR_SPACE
 // TONE_CURVE
+
+// A whiteout across the whole view, with a round glare around the fireball.
+vec3 flashGlare(vec2 uv, vec4 flash, vec3 centre) {
+    vec2 offset = (uv - centre.xy) * vec2(centre.z, 1.0);
+    return flash.rgb * (.4 + 3.0 * exp(-dot(offset, offset) * flash.a));
+}
+
 #ifndef VK_BOARD
 // BACKDROP_COLOR
 uniform float u_exposure;
@@ -30,6 +37,7 @@ vec3 backdropAt(float height) {
     return backdropRadiance(authored, u_backdropExposure * (1.0 + u_lightning))
           / max(u_exposure * (1.0 + u_lightning), 1e-8);
 }
+#endif
 
 // Night vision (the Purkinje shift): in dim light the eye's rods take over, which see no colour and favour blue-green.
 // The night stays as bright as the light model makes it, for a readable board: a dim exposed pixel turns toward a cool
@@ -44,6 +52,7 @@ vec3 nightVision(vec3 linear, float share) {
     return shifted * (luminance / max(dot(shifted, vec3(0.2126, 0.7152, 0.0722)), 1e-6));
 }
 
+#ifndef VK_BOARD
 vec3 gradeScene(vec3 linear, float coverage) {
     linear *= u_exposure * (1.0 + u_lightning);
     // Sky colors already carry the time/cover palette; grade in proportion to scene coverage.

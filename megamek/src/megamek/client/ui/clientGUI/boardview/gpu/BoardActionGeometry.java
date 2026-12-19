@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiDefaults.alpha;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuColor.alpha;
 
 import java.util.Set;
 

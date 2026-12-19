@@ -8,6 +8,7 @@ import java.awt.font.FontRenderContext;
 import java.awt.font.TextLayout;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,8 +26,9 @@ class GlyphAtlasTest {
 
     @Test
     void aNarrowColumnKeepsCombiningMarksAndSupplementaryCharactersTogether() {
-        assertEquals(List.of("A\u0301", "\ud83d\ude80", "B"), GlyphAtlas.wrap(FONT, "A\u0301\ud83d\ude80B", 1));
-        assertEquals(List.of(""), GlyphAtlas.wrap(FONT, "", 1));
+        var atlas = new GlyphAtlas();
+        assertEquals(List.of("A\u0301", "\ud83d\ude80", "B"), atlas.wrap(FONT, "A\u0301\ud83d\ude80B", 1));
+        assertEquals(List.of(""), atlas.wrap(FONT, "", 1));
     }
 
     @Test
@@ -67,7 +69,7 @@ class GlyphAtlasTest {
             }
         };
         var face = new Font(Font.SERIF, Font.PLAIN, 10);
-        var atlas = new GlyphAtlas(face);
+        var atlas = new GlyphAtlas(new GlyphAtlas.Fallbacks(List.of(new GlyphAtlas.Face(face, 1)), Map.of('!', '?')));
         var sized = face.deriveFont(primary.getSize2D());
         var expected = quads(atlas.layout(sized, "!"), 0, 0, 1, -1);
         var rtl = atlas.layout(primary, "\u05d0!");
@@ -79,6 +81,19 @@ class GlyphAtlasTest {
         var actual = atlas.layout(primary, accent);
         assertEquals(reference.width(), actual.width());
         assertEquals(quads(reference, 0, 0, 1, -1), quads(actual, 0, 0, 1, -1));
+    }
+
+    @Test
+    void shortcutsUseTheSameSubstitutesForShapingAndWrapping() {
+        var atlas = new GlyphAtlas(new GlyphAtlas.Fallbacks(List.of(), Map.of('\uFFFF', 'i')));
+        String missing = "\uFFFF\uFFFF\uFFFF\uFFFF \uFFFE";
+        var actual = atlas.layout(FONT, missing);
+        var reference = atlas.layout(FONT, "iiii ?");
+        assertEquals(reference.width(), actual.width());
+        assertEquals(quads(reference, 0, 0, 1, -1), quads(actual, 0, 0, 1, -1));
+        assertEquals(List.of(missing), atlas.wrap(FONT, missing, reference.width() + 1));
+        assertEquals(List.of("\uFFFF\uFFFF\uFFFF\uFFFF", "\uFFFE"), atlas.wrap(FONT, missing,
+              atlas.layout(FONT, "iiii ").width() + 1));
     }
 
     @Test

@@ -29,8 +29,6 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
-import com.badlogic.gdx.utils.Os;
-import com.badlogic.gdx.utils.SharedLibraryLoader;
 import megamek.common.Configuration;
 import megamek.logging.MMLogger;
 import org.lwjgl.glfw.GLFW;
@@ -44,6 +42,7 @@ import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.KHRParallelShaderCompile;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.Platform;
 
 /**
  * The board's shading language. The board asks for the newest core context the driver creates, from 4.6 down to 3.3,
@@ -542,7 +541,9 @@ final class GpuGlsl {
             GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR, GL11.glGetInteger(GL30.GL_MAJOR_VERSION));
             GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MINOR, GL11.glGetInteger(GL30.GL_MINOR_VERSION));
             GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_PROFILE, GLFW.GLFW_OPENGL_CORE_PROFILE);
-            if (SharedLibraryLoader.os == Os.MacOsX) { GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_FORWARD_COMPAT, GLFW.GLFW_TRUE); }
+            if (Platform.get() == Platform.MACOSX) {
+                GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_FORWARD_COMPAT, GLFW.GLFW_TRUE);
+            }
             try { window = GLFW.glfwCreateWindow(1, 1, "Terrain shader compiler", 0, owner); }
             finally { GLFW.glfwDefaultWindowHints(); }
             if (window == 0) { throw new GdxRuntimeException("Cannot create a shared terrain shader compiler context"); }
@@ -881,7 +882,7 @@ final class GpuGlsl {
                 GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR, candidate[0]);
                 GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MINOR, candidate[1]);
                 GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_PROFILE, GLFW.GLFW_OPENGL_CORE_PROFILE);
-                if (SharedLibraryLoader.os == Os.MacOsX) {
+                if (Platform.get() == Platform.MACOSX) {
                     GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_FORWARD_COMPAT, GLFW.GLFW_TRUE);
                 }
                 long window = GLFW.glfwCreateWindow(1, 1, "", 0, 0);
@@ -939,7 +940,7 @@ final class GpuGlsl {
         boolean intel = vendor != null && vendor.toLowerCase(Locale.ROOT).contains("intel");
         integrated = integrated(vendor, renderer);
         // Before any loading stage: one small folder's listing, about a millisecond.
-        intelCacheFull = SharedLibraryLoader.os == Os.Windows && intel
+        intelCacheFull = Platform.get() == Platform.WINDOWS && intel
               && GpuProgramCache.full(GpuProgramCache.INTEL_CACHE, GpuProgramCache.INTEL_CACHE_CAP);
     }
 

@@ -5,9 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -15,7 +12,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
@@ -27,6 +23,24 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardWaterfallTest {
     private static final Coords LIP = new Coords(4, 3);
+
+    private static final class Sheet implements BoardMeshWriter {
+        final List<float[]> vertices = new ArrayList<>();
+
+        @Override
+        public int vertex(float... data) {
+            assertEquals(GpuWaterfall.SHEET_FLOATS, data.length);
+            vertices.add(data.clone());
+            return vertices.size() - 1;
+        }
+
+        @Override
+        public void triangle(int a, int b, int c) {
+            assertTrue(a >= 0 && a < vertices.size());
+            assertTrue(b >= 0 && b < vertices.size());
+            assertTrue(c >= 0 && c < vertices.size());
+        }
+    }
 
     /** Keep a deep lip and change just the water feeding it or the basin it drains into. */
     private static BoardScene feeder(int upstream, int rapids, int basin, int height, boolean split) {
@@ -47,7 +61,7 @@ class BoardWaterfallTest {
 
     private static List<GpuWaterfall.Sheet> sheets(BoardScene scene) {
         var surface = new BoardSurface(scene, scene.tile(LIP));
-        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(LIP, surface));
+        var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of(LIP, surface));
         return surface.waterfalls.stream().map(side -> pools.sheet(surface, side)).toList();
     }
 
@@ -131,7 +145,7 @@ class BoardWaterfallTest {
         var upper = new BoardSurface(scene, scene.tile(new Coords(6, 4)), lod);
         var walls = upper.walls(scene, BoardGeometry.floor(scene));
         var bed = upper.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
-        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(upper.tile.coords(), upper));
+        var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of(upper.tile.coords(), upper));
         float metre = BoardRelief.metres(1);
         int contacts = 0;
         for (var drop : upper.waterfalls) {
@@ -174,7 +188,7 @@ class BoardWaterfallTest {
     void streamsLandOnTheGradedPoolAtTheirFinalHorizontalPosition() throws Exception {
         var scene = BoardScenes.installedScene("buildingsnobasement/lagomortis.board");
         var upper = new BoardSurface(scene, scene.tile(new Coords(42, 35)));
-        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(upper.tile.coords(), upper));
+        var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of(upper.tile.coords(), upper));
         int sloped = 0;
         for (var drop : upper.waterfalls) {
             var below = upper.tile.coords().translated(BoardGeometry.edgeDirection(drop.edge()));
@@ -197,9 +211,9 @@ class BoardWaterfallTest {
             var scene = feeder(depth, 0, 1, 5, false);
             var surface = new BoardSurface(scene, scene.tile(LIP));
             var drop = surface.waterfalls.getFirst();
-            var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(LIP, surface));
+            var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of(LIP, surface));
             var sheet = pools.sheet(surface, drop);
-            var impacts = GpuWaterShader.impacts(scene, scene.tile(LIP.translated(3)), pools);
+            var impacts = WaterField.impacts(scene, scene.tile(LIP.translated(3)), pools);
             assertEquals(2, impacts.size());
             for (var hit : impacts) {
                 assertEquals(sheet.rate(), hit.rate());
@@ -224,10 +238,10 @@ class BoardWaterfallTest {
 
     @Test
     void moltenFlowAcrossTheCrestIsClearOfTheWallInTheLowerPool() {
-        var scene = GpuMagmaSmokeTest.scene(false);
+        var scene = BoardScenes.magmaBasin(false);
         var surface = new BoardSurface(scene, scene.tile(new Coords(6, 3)));
         var drop = surface.waterfalls.getFirst();
-        var field = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(), true);
+        var field = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of(), true);
         var mouth = surface.waterBoundary(drop.edge());
         var center = new Vector3(mouth.getFirst()).lerp(mouth.getLast(), .5f);
         var sample = new float[4];
@@ -241,7 +255,7 @@ class BoardWaterfallTest {
 
     @Test
     void moltenSheetTracksTravelTimeFromTheCrestAndRejoinsBothPools() {
-        var scene = GpuMagmaSmokeTest.scene(false);
+        var scene = BoardScenes.magmaBasin(false);
         var surface = new BoardSurface(scene, scene.tile(new Coords(6, 3)));
         var drop = surface.waterfalls.getFirst();
         var streams = GpuWaterfall.streams(surface, drop);
@@ -262,15 +276,13 @@ class BoardWaterfallTest {
         var flight = new ArrayList<Float>();
         var weight = new ArrayList<Float>();
         var thickness = new ArrayList<Float>();
-        MeshPartBuilder mesh = mock(MeshPartBuilder.class);
-        when(mesh.vertex(any(MeshPartBuilder.VertexInfo.class))).thenAnswer(call -> {
-            MeshPartBuilder.VertexInfo vertex = call.getArgument(0);
-            flight.add(vertex.uv.y);
-            weight.add(vertex.color.r);
-            thickness.add(vertex.color.g);
-            return (short) (flight.size() - 1);
-        });
+        var mesh = new Sheet();
         GpuWaterfall.sheet(surface, drop, 0).draw(mesh, surface, drop, null);
+        for (float[] vertex : mesh.vertices) {
+            flight.add(vertex[7]);
+            weight.add(vertex[8]);
+            thickness.add(vertex[9]);
+        }
         int rows = paths.getFirst().length;
         assertEquals(paths.size() * rows, weight.size());
         for (int i = 0; i < paths.size(); i++) {
@@ -331,19 +343,18 @@ class BoardWaterfallTest {
             Vector3[][] grid = GpuWaterfall.grid(surface, drop);
             int columns = grid.length - 1, rows = grid[0].length;
             List<Vector3> normals = new ArrayList<>();
-            MeshPartBuilder mesh = mock(MeshPartBuilder.class);
-            when(mesh.vertex(any(MeshPartBuilder.VertexInfo.class))).thenAnswer(call -> {
-                MeshPartBuilder.VertexInfo vertex = call.getArgument(0);
-                assertTrue(Float.isFinite(vertex.normal.x) && Float.isFinite(vertex.normal.y)
-                      && Float.isFinite(vertex.normal.z), "Every sheet normal must be finite");
-                assertEquals(1, vertex.normal.len2(), .00001,
-                      "Zero CPU normals become undefined when normalized by the vertex shader");
-                normals.add(new Vector3(vertex.normal));
-                return (short) (normals.size() - 1);
-            });
+            var mesh = new Sheet();
             var sheet = GpuWaterfall.sheet(surface, drop, 1);
             assertEquals(1, sheet.streams().size());
             sheet.draw(mesh, surface, drop, null);
+            for (float[] vertex : mesh.vertices) {
+                Vector3 normal = new Vector3(vertex[3], vertex[4], vertex[5]);
+                assertTrue(Float.isFinite(normal.x) && Float.isFinite(normal.y)
+                      && Float.isFinite(normal.z), "Every sheet normal must be finite");
+                assertEquals(1, normal.len2(), .00001,
+                      "A sheet normal must have unit length before it reaches the vertex shader");
+                normals.add(normal);
+            }
             assertEquals(grid.length * rows, normals.size());
             for (int column : new int[] { 0, columns }) {
                 assertEquals(grid[column][0], grid[column][1], "Exercise the collapsed free-bank lip");
@@ -976,26 +987,26 @@ class BoardWaterfallTest {
             levels.put(new Coords(x, 4), 0);
         }
         BoardScene scene = BoardScenes.riverScene(levels, false);
-        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of());
-        Map<Coords, List<GpuWaterShader.Impact>> impacts = new HashMap<>();
+        var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of());
+        Map<Coords, List<WaterField.Impact>> impacts = new HashMap<>();
         for (int x = 1; x <= 7; x++) {
             for (int y = 3; y <= 4; y++) {
                 Coords coords = new Coords(x, y);
-                impacts.put(coords, GpuWaterShader.impacts(scene, scene.tile(coords), pools));
+                impacts.put(coords, WaterField.impacts(scene, scene.tile(coords), pools));
             }
         }
         assertFalse(impacts.get(new Coords(4, 3)).isEmpty(), "A pool below falls churns");
         for (var entry : impacts.entrySet()) {
             for (int direction = 0; direction < 6; direction++) {
-                List<GpuWaterShader.Impact> other = impacts.get(entry.getKey().translated(direction));
+                List<WaterField.Impact> other = impacts.get(entry.getKey().translated(direction));
                 if (other == null) { continue; }
                 int edge = Math.floorMod(1 - direction, 6);
                 Vector3 a = BoardGeometry.corner(entry.getKey(), 0, edge);
                 Vector3 b = BoardGeometry.corner(entry.getKey(), 0, edge + 1);
-                for (GpuWaterShader.Impact impact : entry.getValue()) {
-                    // The shader's boil reaches at most GpuWaterShader.BOIL_REACH radii from its landing; one that can
+                for (WaterField.Impact impact : entry.getValue()) {
+                    // The shader's boil reaches at most WaterField.BOIL_REACH radii from its landing; one that can
                     // reach the shared edge churns both sides of it, so no seam shows.
-                    float reach = GpuWaterShader.BOIL_REACH * impact.radius(), nearest = Float.MAX_VALUE;
+                    float reach = WaterField.BOIL_REACH * impact.radius(), nearest = Float.MAX_VALUE;
                     for (int k = 0; k <= 20; k++) {
                         Vector3 point = new Vector3(a).lerp(b, k / 20f);
                         nearest = Math.min(nearest, BoardScenes.distance(point, impact.from(), impact.to()));

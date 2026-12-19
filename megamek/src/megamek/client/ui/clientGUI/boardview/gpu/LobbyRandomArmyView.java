@@ -10,19 +10,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BalancedArmy;
 import megamek.client.lobby.BattleValueArmy;
@@ -43,6 +30,20 @@ import megamek.client.ui.gdx.UiKit.TokenSearch;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
 import megamek.common.loaders.MekSummary;
 import megamek.common.loaders.MekSummaryCache;
 import megamek.common.units.Entity;
@@ -222,7 +223,7 @@ final class LobbyRandomArmyView {
     private final Label where;
     private final Label found;
     private final UiButton back;
-    private final Label backTip;
+    private final UiTip backTip;
     private final TokenSearch search;
     private final Label rollingOn;
     private final Label chosen;
@@ -280,7 +281,7 @@ final class LobbyRandomArmyView {
             UiButton tile = kit.button("button-toggle", each.icon, each.title(), null);
             tile.setName("army-mode-" + each.key);
             tile.setProgrammaticChangeEvents(false);
-            kit.tip(tile, true).getActor().setText(each.about());
+            kit.tip(tile, true).setText(each.about());
             UiKit.onChange(tile, () -> mode(each));
             tiles.put(each, tile);
             strip.add(tile).uniformX().fillX().padRight(space("sm"));
@@ -300,7 +301,7 @@ final class LobbyRandomArmyView {
         search = kit.tokenSearch(Messages.getString("Lobby.randomArmy.search"), true);
         search.setName("army-search");
         search.field.setName("army-search-field");
-        kit.tip(search.field, true).getActor().setText(Messages.getString("Lobby.randomArmy.searchTip"));
+        kit.tip(search.field, true).setText(Messages.getString("Lobby.randomArmy.searchTip"));
         UiKit.onChange(search.field, () -> {
             if (!syncing) {
                 browser.search(search.field.getText());
@@ -311,7 +312,7 @@ final class LobbyRandomArmyView {
         Table crumbs = new Table();
         back = kit.button("button-quiet-compact", "chevron-left", null, null);
         back.setName("army-up");
-        backTip = kit.tip(back, true).getActor();
+        backTip = kit.tip(back, true);
         UiKit.onChange(back, () -> {
             if (browser.searching()) {
                 clearSearch();
@@ -336,7 +337,6 @@ final class LobbyRandomArmyView {
         list.top().left();
         countWidth = kit.typeLabel(String.valueOf(browser.size()), "small", "text.muted").getPrefWidth();
         listScroll = kit.scrollList(list, true, false);
-        listScroll.setScrollingDisabled(true, false);
         listScroll.setName("army-table-list");
         tablesPanel.add(listScroll).height(size("dialog.sm")).padTop(space("xs")).row();
         found = kit.typeLabel("", "small", "text.muted");
@@ -497,13 +497,12 @@ final class LobbyRandomArmyView {
             if (forcePane == null) {
                 forcePane = forcePane(factions.force());
                 forceScroll = kit.scrollList(forcePane.actor(), true, false);
-                forceScroll.setScrollingDisabled(true, false);
                 forceScroll.setName("army-force-scroll");
             }
             dealCell.setActor(forceScroll).height(tablesPanel.getPrefHeight());
             return;
         }
-        dealCell.setActor(deal).minHeight(Value.minHeight).prefHeight(Value.prefHeight).maxHeight(Value.zero);
+        dealCell.setActor(deal).minHeight(Value.MIN_HEIGHT).prefHeight(Value.PREF_HEIGHT).maxHeight(Value.ZERO);
     }
 
     private LobbyForceGeneratorPane forcePane(ForceGeneratorForm force) {
@@ -625,7 +624,6 @@ final class LobbyRandomArmyView {
         panel.setName("army-generator");
         panel.top().left();
         ScrollPane scroll = kit.scrollList(pane, true, false);
-        scroll.setScrollingDisabled(true, false);
         scroll.setName("army-generator-scroll");
         panel.add(scroll).grow().minHeight(0);
         leftPane.setActor(panel);
@@ -696,8 +694,8 @@ final class LobbyRandomArmyView {
 
     /** Back to the random army, its pane showing the filter now chosen. */
     private void closeFilter() {
-        bodyCell.setActor(main).minWidth(Value.minWidth).prefWidth(Value.prefWidth).maxWidth(Value.zero)
-              .minHeight(Value.minHeight).prefHeight(Value.prefHeight).maxHeight(Value.zero);
+        bodyCell.setActor(main).minWidth(Value.MIN_WIDTH).prefWidth(Value.PREF_WIDTH).maxWidth(Value.ZERO)
+              .minHeight(Value.MIN_HEIGHT).prefHeight(Value.PREF_HEIGHT).maxHeight(Value.ZERO);
         showPane();
         showChosen();
     }
@@ -984,7 +982,7 @@ final class LobbyRandomArmyView {
         Table frame = kit.card();
         frame.setName("army-card-" + index);
         frame.top().left().defaults().left();
-        Image sprite = new Image((Drawable) null, Scaling.fit);
+        Image sprite = new Image((Drawable) null, Scaling.FIT);
         sprite.setName(LobbyRequisitionPanel.spriteKey(unit));
         sprite.setDrawable(sprites.apply(LobbyRequisitionPanel.spriteKey(unit)));
         images.add(sprite);
@@ -1010,7 +1008,7 @@ final class LobbyRandomArmyView {
             });
             UiButton reroll = kit.button("button-quiet-compact", "replay", null, null);
             reroll.setName("army-reroll-" + index);
-            kit.tip(reroll, true).getActor().setText(Messages.getString("Lobby.randomArmy.reroll"));
+            kit.tip(reroll, true).setText(Messages.getString("Lobby.randomArmy.reroll"));
             UiKit.onChange(reroll, () -> run(() -> form.reroll(index)));
             cardControls.add(keep);
             cardControls.add(reroll);
@@ -1021,12 +1019,12 @@ final class LobbyRandomArmyView {
         }
         UiButton inspect = kit.button("button-quiet-compact", "info", null, null);
         inspect.setName("army-readout-" + index);
-        kit.tip(inspect, true).getActor().setText(Messages.getString("Lobby.randomArmy.readout"));
+        kit.tip(inspect, true).setText(Messages.getString("Lobby.randomArmy.readout"));
         UiKit.onChange(inspect, () -> host.readout(unit));
         actions.add(inspect).padLeft(space("xs"));
         UiButton discard = kit.button("button-quiet-compact", "close", null, null);
         discard.setName("army-discard-" + index);
-        kit.tip(discard, true).getActor().setText(Messages.getString("Lobby.randomArmy.discard"));
+        kit.tip(discard, true).setText(Messages.getString("Lobby.randomArmy.discard"));
         UiKit.onChange(discard, () -> {
             if (busy) {
                 return;

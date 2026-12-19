@@ -1,17 +1,16 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 
 /** A small screen-readable compass pinned to the selected hex's north edge, below all editor panels. */
@@ -44,7 +43,7 @@ final class GpuEditorNorth extends Group {
         base.scl(scale); tip.scl(scale);
         direction.set(tip).sub(base);
         if (direction.isZero(.001f)) { setVisible(false); return; }
-        length = MathUtils.clamp(direction.len() * .35f, 14, 22);
+        length = Math.clamp(direction.len() * .35f, 14, 22);
         direction.nor();
         setPosition(tip.x - 40, tip.y - 40);
         float textOffset = length / 2 + 6

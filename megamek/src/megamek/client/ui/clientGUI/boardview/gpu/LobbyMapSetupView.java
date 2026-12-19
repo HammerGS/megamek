@@ -15,32 +15,6 @@ import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton.TextButtonStyle;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyCommands;
 import megamek.client.lobby.MapSetupForm;
@@ -61,6 +35,32 @@ import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Scaling;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton.TextButtonStyle;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
+import megamek.client.ui.widgets.WidgetGroup;
 import megamek.common.board.BoardDimensions;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.loaders.MapSettings;
@@ -143,7 +143,7 @@ final class LobbyMapSetupView {
     private Cell<ScrollPane> drawerCell;
     private final Table inspector = new Table();
     private final UiButton viewToggle;
-    private final TextTooltip viewTip;
+    private final UiTip viewTip;
     private final Label boardCount;
     private final UiKit.TokenSearch search;
     private final Table list = new Table() {
@@ -200,7 +200,7 @@ final class LobbyMapSetupView {
     private final UiButton preview3D;
     private final Table previewActions = new Table();
     private final UiButton generate;
-    private final TextTooltip generateTip;
+    private final UiTip generateTip;
     private final Map<String, Texture> textures = new HashMap<>();
     private final Map<String, Drawable> drawables = new HashMap<>();
     private final Map<String, BoardEntry> rows = new HashMap<>();
@@ -401,7 +401,6 @@ final class LobbyMapSetupView {
 
         list.top().left();
         listScroll = kit.scrollList(list, true, false);
-        listScroll.setScrollingDisabled(true, false);
         listScroll.setName("map-board-list");
         // A few boards at least: on a short window the drawer scrolls rather than squeezing the list away
         float listMinimum = 4 * size("control.md");
@@ -422,7 +421,6 @@ final class LobbyMapSetupView {
         placing.add(addToStack);
         drawer.add(placing).growX().padTop(space("sm")).row();
         drawerScroll = kit.scrollList(drawer, true, false);
-        drawerScroll.setScrollingDisabled(true, false);
         drawerScroll.setName("map-drawer-scroll");
         drawerWidth = new Value() {
             @Override
@@ -569,7 +567,7 @@ final class LobbyMapSetupView {
         load.setDisabled(space);
         save.setDisabled(space);
         generate.setDisabled(!picture.generable());
-        generateTip.getActor().setText(plain(picture.generateTip()));
+        generateTip.setText(plain(picture.generateTip()));
         if (picture.hasGeneratedBoards() != generate.hasParent()) {
             previewActions.clearChildren();
             previewActions.add(preview3D);
@@ -578,7 +576,7 @@ final class LobbyMapSetupView {
             }
         }
         drawerScroll.setVisible(!space);
-        drawerCell.width(space ? Value.zero : drawerWidth).padLeft(space ? 0 : space("md"));
+        drawerCell.width(space ? Value.ZERO : drawerWidth).padLeft(space ? 0 : space("md"));
         drawerScroll.invalidateHierarchy();
         spaceHint.setVisible(space);
         table.show(picture);
@@ -957,7 +955,7 @@ final class LobbyMapSetupView {
         rows.clear();
         viewToggle.icons.forEach(icon -> ((Image) icon).setDrawable(kit.skin.getDrawable(
               thumbnails ? "icon-list" : "icon-grid")));
-        viewTip.getActor().setText(Messages.getString(thumbnails ? "Lobby.map.listView" : "Lobby.map.thumbnailView"));
+        viewTip.setText(Messages.getString(thumbnails ? "Lobby.map.listView" : "Lobby.map.thumbnailView"));
         for (int index = 0; index < listed.size(); index++) {
             Entry entry = listed.get(index);
             BoardEntry row = new BoardEntry(entry);
@@ -971,8 +969,8 @@ final class LobbyMapSetupView {
                     if (row.inspect != null && event.getTarget().isDescendantOf(row.inspect)) {
                         return;
                     }
-                    boolean several = Gdx.input != null && (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
-                          || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT));
+                    var window = event.getStage().host();
+                    boolean several = window.keyPressed(Keys.CONTROL_LEFT) || window.keyPressed(Keys.CONTROL_RIGHT);
                     pick(entry, several);
                     if (getTapCount() == 2 && !several) {
                         if (inspection.isVisible()) {
@@ -1199,7 +1197,6 @@ final class LobbyMapSetupView {
         }
         if (image != null) {
             Texture texture = GpuStartScreen.texture(image, true);
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
             textures.put(key, texture);
             drawables.put(key, new TextureRegionDrawable(texture));
         }
@@ -1266,7 +1263,7 @@ final class LobbyMapSetupView {
     // ---- Helpers ----
 
     private void tip(Actor actor, String text) {
-        kit.tip(actor, true).getActor().setText(text);
+        kit.tip(actor, true).setText(text);
     }
 
     private static String colonless(String key) {
@@ -1297,7 +1294,7 @@ final class LobbyMapSetupView {
         BoardEntry(Entry entry) {
             super(kit, UiTheme.TOKEN_ROW);
             this.entry = entry;
-            image.setScaling(Scaling.fit);
+            image.setScaling(Scaling.FIT);
             image.setName("map-board-picture");
             placeholder.add(kit.icon(entry.generated() ? "hex" : "map", size("icon.lg"),
                   UiTheme.tokenColor("text.muted")));
@@ -1381,7 +1378,7 @@ final class LobbyMapSetupView {
             columns = Math.max(1, picture.mapWidth());
             lines = Math.max(1, picture.mapHeight());
             aspect = aspect(picture);
-            if (space != picture.space() || getChildren().size != (picture.space() ? 1 : picture.slots().size())) {
+            if (space != picture.space() || getChildren().size() != (picture.space() ? 1 : picture.slots().size())) {
                 clearChildren();
             }
             space = picture.space();
@@ -1396,7 +1393,7 @@ final class LobbyMapSetupView {
                 }
             } else {
                 for (Slot slot : picture.slots()) {
-                    if (slot.index() >= getChildren().size) {
+                    if (slot.index() >= getChildren().size()) {
                         addActor(new SlotTile(slot.index()));
                     }
                     ((SlotTile) getChildren().get(slot.index())).show(slot, picture);
@@ -1440,7 +1437,7 @@ final class LobbyMapSetupView {
                 int line = index / columns;
                 child.setBounds(left + column * (tileWidth + gap), top - (line + 1) * tileHeight - line * gap,
                       tileWidth, tileHeight);
-                if (child instanceof com.badlogic.gdx.scenes.scene2d.utils.Layout layout) {
+                if (child instanceof Layout layout) {
                     layout.validate();
                 }
                 index++;
@@ -1470,13 +1467,13 @@ final class LobbyMapSetupView {
             }
         };
         private UiSelect theme;
-        private TextTooltip detail;
+        private UiTip detail;
         private List<Theme> offered = List.of();
 
         SlotTile(int index) {
             setName("map-slot-" + index);
             pad(space("xs"));
-            image.setScaling(Scaling.fit);
+            image.setScaling(Scaling.FIT);
             image.setName("map-slot-picture-" + index);
             Stack face = new Stack(image, placeholder);
             rotate = kit.button("button-icon" + UiTheme.COMPACT, "twist-right", null, null);
@@ -1537,8 +1534,8 @@ final class LobbyMapSetupView {
                     if (event.getTarget().isDescendantOf(bar)) {
                         return;
                     }
-                    boolean several = Gdx.input != null && (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
-                          || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT));
+                    var window = event.getStage().host();
+                    boolean several = window.keyPressed(Keys.CONTROL_LEFT) || window.keyPressed(Keys.CONTROL_RIGHT);
                     pickSlot(index, several);
                 }
             });
@@ -1594,7 +1591,7 @@ final class LobbyMapSetupView {
                 if (detail == null) {
                     detail = kit.tip(this, true);
                 }
-                detail.getActor().setText(hint);
+                detail.setText(hint);
             } else if (detail != null) {
                 detail.hide();
                 removeListener(detail);

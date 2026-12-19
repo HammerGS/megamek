@@ -10,7 +10,6 @@ import java.awt.Rectangle;
 import java.util.List;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
@@ -208,7 +207,7 @@ class BoardFireSmokeTest {
 
         // Vulkan packs each volume's wind in the sixth vec4, farthest volume first.
         float[] packed = new float[2 * GpuExplosionEffects.STRIDE];
-        assertEquals(2, effects.pack(new OrthographicCamera(64, 64), packed));
+        assertEquals(2, effects.pack(Camera.orthographic(64, 64), packed));
         assertTrue(packed[20] > 0);
         assertTrue(packed[GpuExplosionEffects.STRIDE + 20] < 0);
     }
@@ -252,7 +251,7 @@ class BoardFireSmokeTest {
         effects.playbackSource(event, seconds / GpuArtilleryBlast.SECONDS_PER_PLAYBACK);
         effects.add(new Vector3(0, 0, -5), 1, .5f, 0, 1, 1);
         float[] packed = new float[GpuExplosionEffects.STRIDE];
-        assertEquals(1, effects.pack(new OrthographicCamera(64, 64), packed));
+        assertEquals(1, effects.pack(Camera.orthographic(64, 64), packed));
         return packed;
     }
 

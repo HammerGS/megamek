@@ -1,7 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
@@ -17,6 +19,7 @@ import javax.swing.SwingUtilities;
 
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.ClientGUI;
+import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.common.Player;
 import megamek.common.board.Board;
@@ -27,6 +30,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.game.Game;
 import megamek.common.loaders.MekFileParser;
+import megamek.common.options.OptionsConstants;
 import megamek.common.units.Entity;
 import megamek.common.units.Mek;
 
@@ -96,6 +100,12 @@ final class GpuBoardFixture implements AutoCloseable {
         SwingUtilities.invokeAndWait(() -> {
             source.close();
             view.close();
+            // The optional menu entry belongs to the shared equipment type and outlives the game.
+            var eccm = game.getOptions().getOption(OptionsConstants.ADVANCED_TAC_OPS_ECCM);
+            if (eccm.booleanValue()) {
+                eccm.setValue(eccm.getDefault());
+                entity.setGameOptions();
+            }
         });
     }
 
@@ -111,6 +121,32 @@ final class GpuBoardFixture implements AutoCloseable {
         when(gui.getCurrentBoardState()).thenReturn(Optional.of(fixture.view));
         when(gui.getBoardState()).thenReturn(fixture.view);
         return gui;
+    }
+
+    /**
+     * The client's menu bar in a movement phase as GpuBoardActions captures it, with the two boards GpuBoardSource's
+     * capture adds as "Maps"; {@code ran} takes the action command of every item run.
+     */
+    static List<BoardScene.Command> menuBar(GpuBoardFixture fixture, List<String> ran) throws Exception {
+        return GpuTestSupport.onSwing(() -> {
+            CommonMenuBar menus = CommonMenuBar.getMenuBarForGame();
+            menus.setPhase(GamePhase.MOVEMENT);
+            menus.addActionListener(event -> ran.add(event.getActionCommand()));
+            Client client = mock(Client.class);
+            when(client.getGame()).thenReturn(fixture.game);
+            when(client.getLocalPlayer()).thenReturn(fixture.player);
+            ClientGUI gui = mock(ClientGUI.class);
+            when(gui.getMenuBar()).thenReturn(menus);
+            when(gui.getClient()).thenReturn(client);
+            BoardClientState view = spy(fixture.view);
+            doReturn(gui).when(view).getClientgui();
+            List<BoardScene.Command> commands = new ArrayList<>(new GpuBoardActions(view, () -> fixture.panel,
+                  () -> false, () -> { }).globalCommands());
+            commands.add(new BoardScene.Command("boards", "Maps", "", true, false,
+                  List.of(new BoardScene.Command("Map 0", true, () -> ran.add("Map 0")),
+                        new BoardScene.Command("Map 1", true, () -> ran.add("Map 1"))), () -> { }));
+            return commands;
+        });
     }
 
     /** EDT: {@code count} more Atlases of the fixture's player, ids from 2, in rows of four from 0708. */

@@ -10,10 +10,14 @@ import java.util.function.Supplier;
 /**
  * Immutable presentation settings shared by a terrain build and the frames displaying its result. {@code switches}: the
  * quality switches of the terrain that asked for the build, which its detail reads (TerrainLod#formations); a change of
- * them rebuilds nothing (GpuTerrain.sameSettings leaves them out).
+ * them rebuilds nothing (TerrainEdits.sameSettings leaves them out).
  */
 record TerrainSettings(BoardGeometry.Tuning geometry, BoardRelief.Tuning relief, int revision, int terrainRevision,
       BoardSwitches switches) {
+    // Leave cores for rendering and input while each chunk spreads its hexes across the terrain pool.
+    static final int DEFAULT_WORKERS = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors() / 2));
+    /** Sections built at once, so also the most task lines the loading screen shows. */
+    static final int BUILD_JOBS = 4;
     private static final ThreadLocal<TerrainSettings> CURRENT = new ThreadLocal<>();
     private static final AtomicInteger WORKERS = new AtomicInteger();
 
@@ -59,6 +63,12 @@ record TerrainSettings(BoardGeometry.Tuning geometry, BoardRelief.Tuning relief,
 
     /** As {@link #capture(BoardSwitches)} for a build no terrain asks for: the switches of a terrain given none. */
     static TerrainSettings capture() { return capture(BoardSwitches.BASE); }
+
+    /** A unit-scale edit changes the mesh only when the board contains a detached limb. */
+    boolean geometryCurrent(boolean hasLimbs) {
+        return revision == BoardGeometry.liveRevision()
+              && (!hasLimbs || geometry.unitScale() == BoardGeometry.unitScale());
+    }
 
     /** The switches of the build in this thread's scope, or of a terrain given none outside any build. */
     static BoardSwitches switchesInScope() {

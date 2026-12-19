@@ -6,6 +6,7 @@ import static java.awt.event.InputEvent.CTRL_DOWN_MASK;
 import static java.awt.event.InputEvent.SHIFT_DOWN_MASK;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.Side.ENEMY;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.Side.OWN;
+import static megamek.client.ui.gdx.UiTestStage.shown;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -16,51 +17,27 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
 
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Files;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Graphics;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
-import com.badlogic.gdx.scenes.scene2d.utils.UIUtils;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.MapMenu;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
@@ -69,19 +46,40 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiModal;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TestBatch;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.UiFont;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.equipment.MiscMounted;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * GpuHud's key dispatch, Esc chain, focus rule, presented units and board-click routing, without a GL context: the
- * source and its services are mocks, so every command the HUD posts is recorded and nothing reaches Swing.
+ * GpuHud's key dispatch, Esc chain, focus rule, presented units and board-click routing in a window without a
+ * renderer: the source and its services are mocks, so every command the HUD posts is recorded and nothing reaches
+ * Swing.
  */
 class GpuHudInputTest {
     private static final int SECOND = 2;
@@ -93,58 +91,64 @@ class GpuHudInputTest {
     /** A key as the board view passes it: the libGDX code and the AWT code and modifiers. */
     private record Key(int gdx, int awt, int modifiers) { }
 
-    private Application application;
-    private Files files;
-    private Graphics graphics;
-    private GL20 gl;
-    private GL20 gl20;
-    private Input input;
+    /** One phase of the local player's view: whose turn it is and whether the HUD plans the movement. */
+    private record Scenario(GamePhase phase, boolean myTurn, boolean planner) {
+        boolean planning() {
+            return myTurn && phase.isMovement() && planner;
+        }
+    }
+
+    private static final Scenario PLANNING = new Scenario(GamePhase.MOVEMENT, true, true);
+    private static final Scenario FIRING = new Scenario(GamePhase.FIRING, true, false);
+    private static final Scenario PHYSICAL = new Scenario(GamePhase.PHYSICAL, true, false);
+    private static final List<Scenario> SCENARIOS = List.of(new Scenario(GamePhase.INITIATIVE_REPORT, false, false),
+          new Scenario(GamePhase.DEPLOYMENT, true, false), PLANNING, new Scenario(GamePhase.MOVEMENT, true, false),
+          new Scenario(GamePhase.MOVEMENT, false, true), new Scenario(GamePhase.MOVEMENT_REPORT, false, false),
+          FIRING, new Scenario(GamePhase.FIRING, false, false), new Scenario(GamePhase.TARGETING, true, false),
+          new Scenario(GamePhase.OFFBOARD, true, false), new Scenario(GamePhase.FIRING_REPORT, false, false),
+          PHYSICAL, new Scenario(GamePhase.PHYSICAL_REPORT, false, false),
+          new Scenario(GamePhase.END_REPORT, false, false));
+
+    /** Who takes a key press; exactly one does. The window keeps its camera's binds and Swing's GUI scale keys. */
+    private enum Handler { HUD, WINDOW, MEGAMEK }
+
+    private static final Set<KeyCommandBind> WINDOW_BINDS = EnumSet.of(KeyCommandBind.SCROLL_NORTH,
+          KeyCommandBind.SCROLL_SOUTH, KeyCommandBind.SCROLL_EAST, KeyCommandBind.SCROLL_WEST,
+          KeyCommandBind.CAMERA_ROTATE_LEFT, KeyCommandBind.CAMERA_ROTATE_RIGHT, KeyCommandBind.CAMERA_TILT_UP,
+          KeyCommandBind.CAMERA_TILT_DOWN, KeyCommandBind.CAMERA_RESET, KeyCommandBind.CAMERA_FIT_BOARD,
+          KeyCommandBind.TOGGLE_ISO, KeyCommandBind.ZOOM_IN, KeyCommandBind.ZOOM_OUT,
+          KeyCommandBind.ZOOM_OVERVIEW_TOGGLE, KeyCommandBind.INC_GUI_SCALE, KeyCommandBind.DEC_GUI_SCALE);
+
+    private GpuHudTestStage.Window window;
     private final GpuBoardSource source = mock(GpuBoardSource.class);
     private final GpuMovePlan moves = mock(GpuMovePlan.class);
     private final GpuFireOrders fire = mock(GpuFireOrders.class);
     private final GpuPhysicalOptions physical = mock(GpuPhysicalOptions.class);
     private final GpuUnitRecord record = mock(GpuUnitRecord.class);
+    private final BoardCamera camera = new BoardCamera();
+    /** The window's key routing, which asks the HUD first. */
+    private final GpuBoardKeys keys = new GpuBoardKeys(camera);
     private GpuBoardSkin theme;
     private GpuHud hud;
 
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
-
     @BeforeEach
     void createHud() {
-        application = Gdx.app;
-        files = Gdx.files;
-        graphics = Gdx.graphics;
-        gl = Gdx.gl;
-        gl20 = Gdx.gl20;
-        input = Gdx.input;
-        // Scene2D reads these statics (a Table cell needs Gdx.files); the HUD never draws in this test. The components
-        // build their widgets from the HUD skin, which bakes its fonts and icons against the mocked GL (libGDX's
-        // desktop mipmap path reads Gdx.gl20).
-        Gdx.app = mock(Application.class);
-        Gdx.files = mock(Files.class);
-        // The HUD skin reads its enemy icon from the classpath.
-        when(Gdx.files.classpath(anyString())).thenAnswer(call -> new Lwjgl3Files().classpath(call.getArgument(0)));
-        Gdx.graphics = mock(Graphics.class, withSettings().stubOnly());
-        Gdx.gl = mock(GL20.class);
-        AtomicInteger textures = new AtomicInteger();
-        when(Gdx.gl.glGenTexture()).thenAnswer(call -> textures.incrementAndGet());
-        Gdx.gl20 = Gdx.gl;
-        Gdx.input = mock(Input.class);
+        // A window without a renderer: its held keys and pointer are the test's, and it draws nothing.
+        window = new GpuHudTestStage.Window();
         when(source.moves()).thenReturn(moves);
         when(source.fire()).thenReturn(fire);
         when(source.physical()).thenReturn(physical);
         when(source.record()).thenReturn(record);
+        // The window's key routing reads the captured binds.
+        when(source.uiPreferences()).thenReturn(GpuHudFixtures.preferences());
         theme = new GpuBoardSkin();
-        hud = new GpuHud(source, theme.skin, mock(Batch.class), new BoardCamera(), mock(GpuBoardTuning.class),
+        hud = new GpuHud(source, theme.skin, new TestBatch(window.host), camera, mock(GpuBoardTuning.class),
               new GpuPlaybackHistory(new UnitPlayback()));
         hud.resize(1920, 1080, 1);
     }
 
     @AfterEach
-    void restoreGdx() {
+    void disposeHud() {
         try {
             if (hud != null) {
                 hud.dispose();
@@ -153,12 +157,9 @@ class GpuHudInputTest {
                 theme.dispose();
             }
         } finally {
-            Gdx.app = application;
-            Gdx.files = files;
-            Gdx.graphics = graphics;
-            Gdx.gl = gl;
-            Gdx.gl20 = gl20;
-            Gdx.input = input;
+            if (window != null) {
+                window.close();
+            }
         }
     }
 
@@ -216,12 +217,12 @@ class GpuHudInputTest {
     void theGameMenuKeyTogglesTheMenuOverOtherDialogs() {
         update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 0,
               GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, false, true)));
-        assertTrue(press(Input.Keys.F10, KeyEvent.VK_F10, 0), "F10 is the HUD's");
+        assertTrue(press(Keys.F10, KeyEvent.VK_F10, 0), "F10 is the HUD's");
         assertEquals(GpuHudState.Dialog.MENU, hud.state.dialog);
-        assertTrue(press(Input.Keys.F10, KeyEvent.VK_F10, 0));
+        assertTrue(press(Keys.F10, KeyEvent.VK_F10, 0));
         assertEquals(GpuHudState.Dialog.NONE, hud.state.dialog, "F10 closes the Menu again");
         hud.state.dialog = GpuHudState.Dialog.HELP;
-        assertTrue(press(Input.Keys.F10, KeyEvent.VK_F10, 0));
+        assertTrue(press(Keys.F10, KeyEvent.VK_F10, 0));
         assertEquals(GpuHudState.Dialog.MENU, hud.state.dialog, "F10 over Help switches to the Menu");
     }
 
@@ -232,13 +233,14 @@ class GpuHudInputTest {
         GpuHudData panels = GpuHudFixtures.panels(GpuHudFixtures.move(true, List.of(STEP)), GpuFireOrders.Snapshot.EMPTY,
               GpuPhysicalOptions.Snapshot.EMPTY, record(GpuHudFixtures.FIRST));
         update(moving, panels, null);
-        hud.stage.getRoot().findActor("unit-card-close").fire(new ChangeListener.ChangeEvent());
+        hud.draw();
+        clickOn(find("unit-card-close"));
         assertTrue(hud.state.turnLocked(moving));
         assertEquals(Entity.NONE, hud.state.cardUnit());
         update(moving, panels, null);
         clearInvocations(source);
 
-        hud.boardClick(GpuHudFixtures.HEX, GpuHudFixtures.FIRST, Input.Buttons.RIGHT, 0, 100, 100, Float.NaN);
+        hud.boardClick(GpuHudFixtures.HEX, GpuHudFixtures.FIRST, Buttons.RIGHT, 0, 100, 100, Float.NaN);
         verify(source).inspect(GpuHudFixtures.HEX, GpuHudFixtures.FIRST, true);
         BoardScene.Command select = new BoardScene.Command("select-current", "Select current unit", "", true,
               false, false, List.of(), () -> {
@@ -258,7 +260,8 @@ class GpuHudInputTest {
         UiButton item = menuButton(menu, select.label());
         assertNotNull(item, "The menu captured without an actor can restore the cleared selection");
         assertFalse(item.isDisabled());
-        item.fire(new ChangeListener.ChangeEvent());
+        hud.draw();
+        clickOn(item);
 
         assertFalse(hud.state.turnLocked(moving));
         assertEquals(GpuHudFixtures.FIRST, hud.state.cardUnit());
@@ -283,21 +286,21 @@ class GpuHudInputTest {
         update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 0, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, false, true)));
         int[] keys = { KeyEvent.VK_F1, KeyEvent.VK_F2, KeyEvent.VK_F3, KeyEvent.VK_F4, KeyEvent.VK_F5, KeyEvent.VK_F6 };
         for (int index = 0; index < keys.length; index++) {
-            assertTrue(press(Input.Keys.F1 + index, keys[index], 0), "F" + (index + 1) + " is the HUD's");
+            assertTrue(press(Keys.F1 + index, keys[index], 0), "F" + (index + 1) + " is the HUD's");
             assertEquals(GpuHudState.SheetTab.values()[index], hud.state.sheetTab);
             assertTrue(hud.state.recordOpen);
         }
         update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 0, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, false, true)));
         verify(record).setSheetOpen(true);
-        assertTrue(press(Input.Keys.I, KeyEvent.VK_I, CTRL_DOWN_MASK));
+        assertTrue(press(Keys.I, KeyEvent.VK_I, CTRL_DOWN_MASK));
         assertFalse(hud.state.recordOpen, "Ctrl+I toggles the sheet");
         update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 0, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, false, true)));
         verify(record).setSheetOpen(false);
         hud.state.overview = true;
-        assertTrue(press(Input.Keys.I, KeyEvent.VK_I, CTRL_DOWN_MASK));
+        assertTrue(press(Keys.I, KeyEvent.VK_I, CTRL_DOWN_MASK));
         assertTrue(hud.state.recordOpen && !hud.state.overview, "over the overview it closes it and shows the sheet");
         update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 0, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, false, true)));
-        assertTrue(press(Input.Keys.I, KeyEvent.VK_I, CTRL_DOWN_MASK));
+        assertTrue(press(Keys.I, KeyEvent.VK_I, CTRL_DOWN_MASK));
         assertFalse(hud.state.recordOpen);
         assertEquals(GpuHudState.SheetTab.EXTRAS, hud.state.sheetTab, "the tab stays for the next opening");
     }
@@ -307,11 +310,11 @@ class GpuHudInputTest {
         // An aerospace or vector route is MegaMek's own (plan A.7 G20): its keys and CANCEL reach the phase display.
         update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, GpuHudFixtures.FIRST, 1, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true)),
               GpuHudFixtures.panels(GpuHudFixtures.move(false, List.of(STEP)), GpuPhysicalOptions.Snapshot.EMPTY), null);
-        for (Key key : List.of(new Key(Input.Keys.A, KeyEvent.VK_A, CTRL_DOWN_MASK),
-              new Key(Input.Keys.D, KeyEvent.VK_D, CTRL_DOWN_MASK),
-              new Key(Input.Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, 0),
-              new Key(Input.Keys.FORWARD_DEL, KeyEvent.VK_DELETE, 0), new Key(Input.Keys.NUM_1, KeyEvent.VK_1, 0),
-              new Key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0))) {
+        for (Key key : List.of(new Key(Keys.A, KeyEvent.VK_A, CTRL_DOWN_MASK),
+              new Key(Keys.D, KeyEvent.VK_D, CTRL_DOWN_MASK),
+              new Key(Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, 0),
+              new Key(Keys.FORWARD_DEL, KeyEvent.VK_DELETE, 0), new Key(Keys.NUM_1, KeyEvent.VK_1, 0),
+              new Key(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0))) {
             assertFalse(press(key.gdx(), key.awt(), key.modifiers()), "key " + key + " was consumed");
         }
         // A hex pick or a gear without a path is MegaMek's to drop as well.
@@ -339,7 +342,8 @@ class GpuHudInputTest {
               GpuHudFixtures.FIRST, FOE, List.of(FOE), List.of(kick)));
         update(turn, panels, null);
         UiButton option = hud.stage.getRoot().findActor("dock-option-kickLeft");
-        option.fire(new ChangeListener.ChangeEvent());
+        hud.draw();
+        clickOn(option);
         update(turn, panels, null);
         assertTrue(option.isChecked());
 
@@ -360,7 +364,7 @@ class GpuHudInputTest {
         grip.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (keycode == Input.Keys.UP && UIUtils.alt()) {
+                if (keycode == Keys.UP && event.getStage().host().alt()) {
                     source.fire().move(5, -1);
                     return true;
                 }
@@ -369,14 +373,14 @@ class GpuHudInputTest {
         });
         hud.stage.addActor(grip);
         hud.stage.setKeyboardFocus(grip);
-        when(Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn(true);
+        window.host.held.add(Keys.ALT_LEFT);
 
-        assertTrue(press(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK));
+        assertTrue(press(Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK));
         assertFalse(hud.state.allNameplates, "Alt with a focused grip belongs to the reordering, not to the nameplates");
-        assertTrue(press(Input.Keys.UP, KeyEvent.VK_UP, ALT_DOWN_MASK), "never forwarded as CALLED_SHOT_HIGH");
+        assertTrue(press(Keys.UP, KeyEvent.VK_UP, ALT_DOWN_MASK), "never forwarded as CALLED_SHOT_HIGH");
         verify(fire, times(1)).move(5, -1);
 
-        assertTrue(press(Input.Keys.R, KeyEvent.VK_R, CTRL_DOWN_MASK));
+        assertTrue(press(Keys.R, KeyEvent.VK_R, CTRL_DOWN_MASK));
         assertTrue(hud.state.logOpen(), "a key the grip does not use still reaches the hotkeys");
         assertTrue(escape());
         assertNull(hud.stage.getKeyboardFocus(), "the first Esc only ends the grip's focus");
@@ -396,19 +400,19 @@ class GpuHudInputTest {
         hud.stage.setKeyboardFocus(field);
 
         assertTrue(hud.isTextEditing());
-        assertTrue(press(Input.Keys.NUM_1, KeyEvent.VK_1, 0));
+        assertTrue(press(Keys.NUM_1, KeyEvent.VK_1, 0));
         assertTrue(hud.keyTyped('1'));
         assertEquals("1", field.getText());
         verify(moves, never()).setMode(any());
         // A shortcut the field itself ignores is kept from the hotkeys as well.
-        when(Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)).thenReturn(true);
-        assertTrue(press(Input.Keys.K, KeyEvent.VK_K, CTRL_DOWN_MASK));
-        when(Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)).thenReturn(false);
+        window.host.held.add(Keys.CONTROL_LEFT);
+        assertTrue(press(Keys.K, KeyEvent.VK_K, CTRL_DOWN_MASK));
+        window.host.held.remove(Keys.CONTROL_LEFT);
         assertEquals(GpuHudState.Dialog.NONE, hud.state.dialog);
 
         assertTrue(escape());
         assertFalse(hud.isTextEditing());
-        assertTrue(press(Input.Keys.NUM_1, KeyEvent.VK_1, 0));
+        assertTrue(press(Keys.NUM_1, KeyEvent.VK_1, 0));
         verify(moves, times(1)).setMode(GpuMovePlan.Mode.WALK);
         assertEquals("1", field.getText());
     }
@@ -416,7 +420,7 @@ class GpuHudInputTest {
     @Test
     void theEnterThatOpensTheChatIsNotTypedIntoIt() {
         update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 0));
-        assertTrue(press(Input.Keys.ENTER, KeyEvent.VK_ENTER, 0));
+        assertTrue(press(Keys.ENTER, KeyEvent.VK_ENTER, 0));
         assertTrue(hud.state.chatOpen);
         // GLFW follows Enter with a typed newline, which reaches the chat's input focused by then (G15).
         List<Character> typed = new ArrayList<>();
@@ -433,10 +437,10 @@ class GpuHudInputTest {
     @Test
     void releasingTheNameplateKeyEndsTheNameplates() {
         update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 0));
-        assertTrue(press(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK));
+        assertTrue(press(Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK));
         assertTrue(hud.state.allNameplates);
         // The release carries the key only, so a Shift or Ctrl still held does not keep the plates.
-        assertTrue(hud.keyUp(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT), "the consumed press's release is consumed too");
+        assertTrue(hud.keyUp(Keys.ALT_LEFT, KeyEvent.VK_ALT), "the consumed press's release is consumed too");
         assertFalse(hud.state.allNameplates);
     }
 
@@ -444,11 +448,11 @@ class GpuHudInputTest {
     void theToggleSettingKeepsTheNameplatesUntilTheNextPress() {
         hud.update(GpuHudFixtures.frame(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 0), GpuHudData.EMPTY),
               GpuHud.HudView.EMPTY, null, GpuHudFixtures.with(GpuHudFixtures.preferences(), Map.of("nameplates", NameplateMode.TOGGLE)));
-        assertTrue(press(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK));
-        hud.keyUp(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT);
+        assertTrue(press(Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK));
+        hud.keyUp(Keys.ALT_LEFT, KeyEvent.VK_ALT);
         hud.focusLost();
         assertTrue(hud.state.allNameplates, "neither the release nor a lost focus ends toggled nameplates");
-        assertTrue(press(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK));
+        assertTrue(press(Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK));
         assertFalse(hud.state.allNameplates);
     }
 
@@ -473,30 +477,30 @@ class GpuHudInputTest {
         });
         clearInvocations(source);
 
-        for (Key key : List.of(new Key(Input.Keys.NUM_1, KeyEvent.VK_1, 0), new Key(Input.Keys.T, KeyEvent.VK_T, 0),
-              new Key(Input.Keys.G, KeyEvent.VK_G, 0), new Key(Input.Keys.SPACE, KeyEvent.VK_SPACE, 0),
-              new Key(Input.Keys.FORWARD_DEL, KeyEvent.VK_DELETE, 0),
-              new Key(Input.Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, 0),
-              new Key(Input.Keys.A, KeyEvent.VK_A, SHIFT_DOWN_MASK),
-              new Key(Input.Keys.M, KeyEvent.VK_M, CTRL_DOWN_MASK),
-              new Key(Input.Keys.R, KeyEvent.VK_R, CTRL_DOWN_MASK),
-              new Key(Input.Keys.U, KeyEvent.VK_U, CTRL_DOWN_MASK),
-              new Key(Input.Keys.K, KeyEvent.VK_K, CTRL_DOWN_MASK),
-              new Key(Input.Keys.ENTER, KeyEvent.VK_ENTER, CTRL_DOWN_MASK),
-              new Key(Input.Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK),
-              new Key(Input.Keys.ENTER, KeyEvent.VK_ENTER, 0), new Key(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0),
-              new Key(Input.Keys.UP, KeyEvent.VK_UP, 0), new Key(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0),
-              new Key(Input.Keys.LEFT, KeyEvent.VK_LEFT, 0), new Key(Input.Keys.RIGHT, KeyEvent.VK_RIGHT, 0))) {
+        for (Key key : List.of(new Key(Keys.NUM_1, KeyEvent.VK_1, 0), new Key(Keys.T, KeyEvent.VK_T, 0),
+              new Key(Keys.G, KeyEvent.VK_G, 0), new Key(Keys.SPACE, KeyEvent.VK_SPACE, 0),
+              new Key(Keys.FORWARD_DEL, KeyEvent.VK_DELETE, 0),
+              new Key(Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, 0),
+              new Key(Keys.A, KeyEvent.VK_A, SHIFT_DOWN_MASK),
+              new Key(Keys.M, KeyEvent.VK_M, CTRL_DOWN_MASK),
+              new Key(Keys.R, KeyEvent.VK_R, CTRL_DOWN_MASK),
+              new Key(Keys.U, KeyEvent.VK_U, CTRL_DOWN_MASK),
+              new Key(Keys.K, KeyEvent.VK_K, CTRL_DOWN_MASK),
+              new Key(Keys.ENTER, KeyEvent.VK_ENTER, CTRL_DOWN_MASK),
+              new Key(Keys.ALT_LEFT, KeyEvent.VK_ALT, ALT_DOWN_MASK),
+              new Key(Keys.ENTER, KeyEvent.VK_ENTER, 0), new Key(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0),
+              new Key(Keys.UP, KeyEvent.VK_UP, 0), new Key(Keys.DOWN, KeyEvent.VK_DOWN, 0),
+              new Key(Keys.LEFT, KeyEvent.VK_LEFT, 0), new Key(Keys.RIGHT, KeyEvent.VK_RIGHT, 0))) {
             assertTrue(press(key.gdx(), key.awt(), key.modifiers()), "key " + key + " was not consumed");
         }
         assertTrue(hud.hit(10, 10), "the scrim takes every press");
         hud.boardPress();
-        hud.boardClick(GpuHudFixtures.HEX, Entity.NONE, Input.Buttons.LEFT, 0, 10, 10, Float.NaN);
+        hud.boardClick(GpuHudFixtures.HEX, Entity.NONE, Buttons.LEFT, 0, 10, 10, Float.NaN);
         assertSame(modal, hud.stage.getKeyboardFocus());
 
-        assertTrue(modalKeys.containsAll(List.of(Input.Keys.ENTER, Input.Keys.UP, Input.Keys.DOWN, Input.Keys.LEFT,
-              Input.Keys.RIGHT)), "the dialog's own controls receive Enter and the arrows: " + modalKeys);
-        assertFalse(modalKeys.contains(Input.Keys.ESCAPE), "Esc presses the dialog's cancel button instead");
+        assertTrue(modalKeys.containsAll(List.of(Keys.ENTER, Keys.UP, Keys.DOWN, Keys.LEFT,
+              Keys.RIGHT)), "the dialog's own controls receive Enter and the arrows: " + modalKeys);
+        assertFalse(modalKeys.contains(Keys.ESCAPE), "Esc presses the dialog's cancel button instead");
         verifyNoInteractions(moves, fire, physical);
         verify(source, never()).selectUnit(anyInt());
         verify(source, never()).locateUnit(anyInt());
@@ -521,7 +525,7 @@ class GpuHudInputTest {
               new GpuBoardSource.Bind(KeyCommandBind.CANCEL, KeyEvent.VK_Q, CTRL_DOWN_MASK, "Ctrl+Q"))));
         hud.update(GpuHudFixtures.frame(waiting, GpuHudData.EMPTY), GpuHud.HudView.EMPTY, message(), preferences);
         clearInvocations(source);
-        assertTrue(press(Input.Keys.Q, KeyEvent.VK_Q, CTRL_DOWN_MASK));
+        assertTrue(press(Keys.Q, KeyEvent.VK_Q, CTRL_DOWN_MASK));
         verify(source).answer(message().id(), GpuBoardWindow.DialogAnswer.cancelled(message()));
     }
 
@@ -607,12 +611,12 @@ class GpuHudInputTest {
         update(GpuHudFixtures.status(3, GamePhase.FIRING, false, Entity.NONE, 0));
         assertFalse(hud.state.logOpen(), "and the next phase closes it again");
 
-        assertTrue(press(Input.Keys.R, KeyEvent.VK_R, CTRL_DOWN_MASK));
+        assertTrue(press(Keys.R, KeyEvent.VK_R, CTRL_DOWN_MASK));
         update(GpuHudFixtures.status(3, GamePhase.FIRING_REPORT, false, Entity.NONE, 0));
         update(GpuHudFixtures.status(3, GamePhase.PHYSICAL, false, Entity.NONE, 0));
         assertTrue(hud.state.logOpen(), "a log the player opened stays open after the report phase");
 
-        assertTrue(press(Input.Keys.R, KeyEvent.VK_R, CTRL_DOWN_MASK));
+        assertTrue(press(Keys.R, KeyEvent.VK_R, CTRL_DOWN_MASK));
         update(GpuHudFixtures.status(4, GamePhase.INITIATIVE_REPORT, false, Entity.NONE, 0));
         assertFalse(hud.state.logOpen(), "the initiative report does not open it");
     }
@@ -661,7 +665,8 @@ class GpuHudInputTest {
             assertSame(own, hud.state.presentedRecord(GpuHudFixtures.FIRST));
             assertTrue(shown(hud.stage.getRoot().findActor("unit-card")));
             assertTrue(shown(hud.stage.getRoot().findActor("other-unit-card")));
-            hud.stage.getRoot().findActor("other-unit-card-close").fire(new ChangeListener.ChangeEvent());
+            hud.draw();
+            clickOn(find("other-unit-card-close"));
             update(moving, panels, null);
             assertEquals(Entity.NONE, hud.state.otherCardUnit());
             assertEquals(GpuHudFixtures.FIRST, hud.state.ownCardUnit());
@@ -714,7 +719,7 @@ class GpuHudInputTest {
         hud.update(GpuHudFixtures.frame(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 0, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, false, false),
               GpuHudFixtures.unit(FOE, ENEMY, false, false)), GpuHudData.EMPTY), playing, null, GpuHudFixtures.preferences());
 
-        assertTrue(press(Input.Keys.SPACE, KeyEvent.VK_SPACE, 0));
+        assertTrue(press(Keys.SPACE, KeyEvent.VK_SPACE, 0));
         assertEquals(UnitMotion.Speed.NORMAL, hud.state.history.speed(), "Space keeps its own binds");
         hud.state.inspected = FOE;
         assertTrue(escape());
@@ -730,7 +735,8 @@ class GpuHudInputTest {
         GpuBattleStatus.UnitStatus ready = GpuHudFixtures.unit(SECOND, OWN, true, true);
         GpuBattleStatus.UnitStatus foe = GpuHudFixtures.unit(FOE, ENEMY, false, false);
         GpuBattleStatus.UnitStatus blip = GpuHudFixtures.unit(BLIP, ENEMY, false, false, 1, true);
-        GpuBattleStatus.Snapshot moving = GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, GpuHudFixtures.FIRST, 1, actor, ready, foe);
+        GpuBattleStatus.Snapshot moving = GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, GpuHudFixtures.FIRST, 1,
+              actor, ready, foe, GpuHudFixtures.unit(THIRD, OWN, false, false));
         update(moving, GpuHudFixtures.panels(GpuHudFixtures.move(true, List.of()), GpuPhysicalOptions.Snapshot.EMPTY), null);
         click(GpuHudFixtures.HEX, Entity.NONE, CTRL_DOWN_MASK);
         verify(moves).planTo(GpuHudFixtures.HEX, 0, true, Float.NaN);
@@ -738,13 +744,15 @@ class GpuHudInputTest {
         verify(source).selectUnit(SECOND);
         click(GpuHudFixtures.HEX, FOE, 0);
         assertEquals(FOE, hud.state.inspected);
+        click(GpuHudFixtures.HEX, THIRD, 0);
+        assertEquals(THIRD, hud.state.inspected, "an own unit that cannot act now is inspected, not selected");
         // Selecting the acting unit again would reset its path (MovementDisplay.selectEntity clears it).
         click(GpuHudFixtures.HEX, GpuHudFixtures.FIRST, 0);
         assertEquals(Entity.NONE, hud.state.inspected, "selecting ends the inspection");
         click(GpuHudFixtures.HEX, Entity.NONE, CTRL_DOWN_MASK);
         verify(source, never()).measure(GpuHudFixtures.HEX, CTRL_DOWN_MASK, Float.NaN);
         // At the height the pointer shows, ser's decision of 2026-10-03), the terrain hit's world height.
-        hud.boardClick(GpuHudFixtures.HEX, Entity.NONE, Input.Buttons.LEFT, ALT_DOWN_MASK, 100, 100, 3.5f);
+        hud.boardClick(GpuHudFixtures.HEX, Entity.NONE, Buttons.LEFT, ALT_DOWN_MASK, 100, 100, 3.5f);
         verify(source).measure(GpuHudFixtures.HEX, ALT_DOWN_MASK, 3.5f);
         // Ctrl on an own unit pins a waypoint in its hex instead of selecting it.
         update(moving, GpuHudFixtures.panels(GpuHudFixtures.move(true, List.of(STEP)), GpuPhysicalOptions.Snapshot.EMPTY), null);
@@ -755,9 +763,13 @@ class GpuHudInputTest {
         update(GpuHudFixtures.status(3, GamePhase.FIRING, true, GpuHudFixtures.FIRST, 1, actor, ready, foe, blip), GpuHudData.EMPTY, null);
         click(GpuHudFixtures.HEX, FOE, 0);
         verify(fire).focusTarget(TargetKey.unit(FOE));
+        hud.state.armedWeapon = 4;
         click(GpuHudFixtures.HEX, BLIP, 0);
-        // The fire orders refuse a sensor contact with their toast (H19).
+        // The fire orders refuse a sensor contact with their toast (H19), and the armed weapon stays armed.
         verify(fire).focusTarget(TargetKey.unit(BLIP));
+        verify(fire, never()).assign(anyInt(), any(TargetKey.class));
+        assertEquals(4, hud.state.armedWeapon);
+        hud.state.armedWeapon = -1;
         click(GpuHudFixtures.HEX, SECOND, 0);
         click(GpuHudFixtures.HEX, GpuHudFixtures.FIRST, 0);
         verify(fire, times(1)).selectUnit(anyInt());
@@ -771,22 +783,33 @@ class GpuHudInputTest {
         click(GpuHudFixtures.HEX, FOE, 0);
         verify(physical).target(FOE);
 
-        update(GpuHudFixtures.status(3, GamePhase.DEPLOYMENT, true, GpuHudFixtures.FIRST, 1, actor), GpuHudData.EMPTY, null);
-        click(GpuHudFixtures.HEX, Entity.NONE, 0);
-        verify(source).hover(GpuHudFixtures.HEX, 0);
-        verify(source).click(GpuHudFixtures.HEX, false, 0);
+        // Deployment and the targeting display's phases keep MegaMek's board tool, on a hex as on an enemy.
+        for (GamePhase phase : List.of(GamePhase.DEPLOYMENT, GamePhase.TARGETING, GamePhase.OFFBOARD)) {
+            update(GpuHudFixtures.status(3, phase, true, GpuHudFixtures.FIRST, 1, actor, foe), GpuHudData.EMPTY, null);
+            clearInvocations(source, fire);
+            click(GpuHudFixtures.HEX, Entity.NONE, 0);
+            click(GpuHudFixtures.HEX, FOE, 0);
+            verify(source, times(2)).hover(GpuHudFixtures.HEX, 0);
+            verify(source, times(2)).click(GpuHudFixtures.HEX, false, 0);
+            verifyNoInteractions(fire);
+        }
 
-        // Outside the local turn an own unit becomes the shown unit, the focus:
-        // MegaMek selects nothing then, and the orders stay as they are.
-        update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 2, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, false, true),
-              GpuHudFixtures.unit(SECOND, OWN, false, true)), GpuHudFixtures.panels(GpuHudFixtures.move(true, List.of()), GpuPhysicalOptions.Snapshot.EMPTY), null);
+        // Outside the local turn an own unit becomes the shown unit, the focus, which a later capture keeps though
+        // no turn of the phase is left for it: MegaMek selects nothing then, and the orders stay as they are.
+        Supplier<GpuBattleStatus.Snapshot> waiting = () -> GpuHudFixtures.status(3, GamePhase.MOVEMENT, false,
+              Entity.NONE, 2, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, false, true),
+              GpuHudFixtures.unit(SECOND, OWN, false, false));
+        GpuHudData planned = GpuHudFixtures.panels(GpuHudFixtures.move(true, List.of()),
+              GpuPhysicalOptions.Snapshot.EMPTY);
+        update(waiting.get(), planned, null);
         assertEquals(GpuHudFixtures.FIRST, hud.state.focus());
         clearInvocations(moves, source);
         click(GpuHudFixtures.HEX, SECOND, 0);
+        update(waiting.get(), planned, null);
         assertEquals(Entity.NONE, hud.state.inspected);
         assertEquals(SECOND, hud.state.focus());
         verify(source, never()).selectUnit(anyInt());
-        hud.boardClick(GpuHudFixtures.HEX, SECOND, Input.Buttons.RIGHT, 0, 30, 40, Float.NaN);
+        hud.boardClick(GpuHudFixtures.HEX, SECOND, Buttons.RIGHT, 0, 30, 40, Float.NaN);
         verifyNoInteractions(moves);
     }
 
@@ -873,9 +896,9 @@ class GpuHudInputTest {
         update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, GpuHudFixtures.FIRST, 1, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true)),
               GpuHudFixtures.panels(GpuHudFixtures.move(true, List.of()), GpuPhysicalOptions.Snapshot.EMPTY), null);
         float floor = 21 * BoardGeometry.level();
-        hud.boardClick(GpuHudFixtures.HEX, Entity.NONE, Input.Buttons.LEFT, 0, 100, 100, floor);
+        hud.boardClick(GpuHudFixtures.HEX, Entity.NONE, Buttons.LEFT, 0, 100, 100, floor);
         verify(moves).planTo(GpuHudFixtures.HEX, 0, false, floor);
-        hud.boardClick(GpuHudFixtures.HEX, Entity.NONE, Input.Buttons.LEFT, CTRL_DOWN_MASK, 100, 100, floor);
+        hud.boardClick(GpuHudFixtures.HEX, Entity.NONE, Buttons.LEFT, CTRL_DOWN_MASK, 100, 100, floor);
         verify(moves).planTo(GpuHudFixtures.HEX, 0, true, floor);
     }
 
@@ -919,7 +942,7 @@ class GpuHudInputTest {
         verify(source, never()).hover(any(), anyInt());
         verify(source, never()).selectUnit(anyInt());
 
-        assertTrue(press(Input.Keys.ENTER, KeyEvent.VK_ENTER, CTRL_DOWN_MASK), "the Done key");
+        assertTrue(press(Keys.ENTER, KeyEvent.VK_ENTER, CTRL_DOWN_MASK), "the Done key");
         verify(players).endPick(true);
         assertTrue(escape());
         verify(players).endPick(false);
@@ -982,9 +1005,10 @@ class GpuHudInputTest {
         assertFalse(shown(hint));
         assertEquals(List.of(pick.instructions(), pick.status()), Stream.of("pick-instructions", "pick-status")
               .map(name -> hud.stage.getRoot().<Label>findActor(name).getText().toString()).toList());
-        hud.stage.getRoot().findActor("pick-done").fire(new ChangeListener.ChangeEvent());
+        hud.draw();
+        clickOn(find("pick-done"));
         verify(players).endPick(true);
-        hud.stage.getRoot().findActor("pick-cancel").fire(new ChangeListener.ChangeEvent());
+        clickOn(find("pick-cancel"));
         verify(players).endPick(false);
         GpuPlayers.Pick started = new GpuPlayers.Pick(pick.instructions(), "");
         update(moving, new GpuHudData(GpuBoardActions.PhaseInfo.EMPTY, GpuHudFixtures.move(true, List.of(STEP)),
@@ -1018,14 +1042,166 @@ class GpuHudInputTest {
         }
     }
 
-    /** Whether the actor and every group above it are visible. */
-    private static boolean shown(Actor actor) {
-        for (Actor current = actor; current != null; current = current.getParent()) {
-            if (!current.isVisible()) {
-                return false;
-            }
+    /**
+     * With nothing open, every default bind has exactly one handler in every phase: the HUD, which keeps it from the
+     * camera and from MegaMek, so no bind of a phase display (TURN_*, UNDO_*, CANCEL, MOVE_*, TWIST_*) runs twice; the
+     * window; or MegaMek.
+     */
+    @Test
+    void everyDefaultBindHasExactlyOneHandlerInEveryPhase() {
+        Map<Key, Set<KeyCommandBind>> defaults = defaultKeys();
+        assertTrue(defaults.size() > 80, "the sweep covers the default binds");
+        for (Scenario scenario : SCENARIOS) {
+            show(scenario);
+            defaults.forEach((key, binds) -> {
+                Handler expected = expected(scenario, key, binds, hud.state.logOpen());
+                assertEquals(expected, handler(key), scenario + ", " + binds);
+                if (binds.contains(KeyCommandBind.CANCEL)) {
+                    // With nothing else to close, Esc cleared the selection: the next keys start from it again.
+                    hud.state.restoreSelection();
+                    show(scenario);
+                }
+            });
         }
-        return true;
+    }
+
+    /**
+     * The card's close button clears the selection in the local turn: a hex click does nothing and an enemy is only
+     * inspected, and the keys of MegaMek's current unit stay with the HUD while the camera's keys and a menu-bar bind
+     * still act. A click on the own unit selects it again, afresh.
+     */
+    @Test
+    void withTheSelectionClearedNoKeyOrClickReachesTheUnitUntilAClickSelectsItAgain() {
+        Map<Key, Set<KeyCommandBind>> defaults = defaultKeys();
+        for (Scenario scenario : List.of(PLANNING, FIRING, PHYSICAL)) {
+            show(scenario);
+            hud.draw();
+            clickOn(find("unit-card-close"));
+            show(scenario);
+            assertEquals(List.of(Entity.NONE, Entity.NONE), List.of(hud.state.inspected, hud.state.cardUnit()),
+                  scenario + ": the close button clears the selection");
+            clearInvocations(source, moves, fire, physical);
+
+            click(GpuHudFixtures.HEX, Entity.NONE, 0);
+            click(GpuHudFixtures.HEX, FOE, 0);
+            assertEquals(FOE, hud.state.inspected, scenario + ": an enemy is inspected");
+            verify(source, never()).click(any(), anyBoolean(), anyInt());
+            verify(source, never()).selectUnit(anyInt());
+            assertEquals(Handler.WINDOW, handler(new Key(Keys.A, KeyEvent.VK_A, SHIFT_DOWN_MASK)),
+                  scenario + ": Shift+A pans even with no unit selected");
+            for (KeyCommandBind bind : List.of(KeyCommandBind.DONE, KeyCommandBind.TURN_LEFT,
+                  KeyCommandBind.UNDO_LAST_STEP, KeyCommandBind.FIRE, KeyCommandBind.NEXT_TARGET,
+                  KeyCommandBind.PHYS_PUNCH, KeyCommandBind.CENTER_ON_SELECTED)) {
+                assertEquals(Handler.HUD, handler(key(defaults, bind)), scenario + ": " + bind);
+            }
+            assertEquals(Handler.MEGAMEK, handler(key(defaults, KeyCommandBind.HEX_COORDS)),
+                  scenario + ": a menu-bar bind reaches MegaMek");
+            verifyNoInteractions(moves, fire, physical);
+
+            click(GpuHudFixtures.HEX, GpuHudFixtures.FIRST, 0);
+            if (scenario == FIRING) {
+                verify(fire).selectUnit(GpuHudFixtures.FIRST);
+            } else {
+                verify(source).selectUnit(GpuHudFixtures.FIRST);
+            }
+            assertEquals(GpuHudFixtures.FIRST, hud.state.cardUnit(), scenario + ": a click selects the unit again");
+        }
+    }
+
+    /**
+     * The dock's confirmation is no modal: its card takes the keys while it is open, so none is a hotkey or MegaMek's,
+     * and Esc closes it without touching the route; a press outside it closes it and goes on to what it hit, the board
+     * or another control.
+     */
+    @Test
+    void theDocksConfirmationKeepsTheKeysAndLetsAnOutsidePressThrough() {
+        BoardScene scene = mock(BoardScene.class);
+        when(scene.commands()).thenReturn(List.of(new BoardScene.Command(GpuBoardActions.SKIP_ID, "Hold position", "",
+              true, false, List.of(), () -> { }), extra("extra", () -> { })));
+        GpuHudData panels = new GpuHudData(new GpuBoardActions.PhaseInfo("", false, "", GpuBoardActions.SKIP_ID, "",
+              List.of(), List.of()), GpuHudFixtures.move(true, List.of(STEP)), GpuFireOrders.Snapshot.EMPTY,
+              GpuPhysicalOptions.Snapshot.EMPTY, GpuUnitRecord.Snapshot.EMPTY, GpuFirePreview.Snapshot.NONE,
+              GpuChat.Snapshot.EMPTY, GpuToasts.Snapshot.EMPTY, RulerModel.Snapshot.NONE, GpuPlayers.Snapshot.EMPTY);
+        GpuBoardSource.Frame frame = GpuHudFixtures.frame(GpuHudFixtures.status(3, GamePhase.MOVEMENT, true,
+              GpuHudFixtures.FIRST, 1, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true)), panels, scene);
+        draw(frame);
+        draw(frame);
+        Actor trigger = find("dock-hold-all");
+
+        clickOn(trigger);
+        assertTrue(shown(find("dock-confirm")));
+        assertFalse(hud.isModal(), "the board stays playable beside the card");
+        for (Key key : List.of(new Key(Keys.NUM_1, KeyEvent.VK_1, 0), new Key(Keys.F, KeyEvent.VK_F, 0),
+              new Key(Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, 0), new Key(Keys.W, KeyEvent.VK_W, 0))) {
+            tap(key.gdx(), key.awt(), key.modifiers());
+        }
+        verifyNoInteractions(moves);
+
+        // A press on the board closes the card and is the board's; one on another control is that control's.
+        Vector2 board = hud.stage.stageToScreenCoordinates(new Vector2(960, 700));
+        assertFalse(hud.hit((int) board.x, (int) board.y) || hud.stage.touchDown((int) board.x, (int) board.y, 0,
+              Buttons.LEFT), "the press is the board's");
+        hud.stage.touchUp((int) board.x, (int) board.y, 0, Buttons.LEFT);
+        assertFalse(shown(find("dock-confirm")));
+        clickOn(trigger);
+        clickOn(find("dock-more"));
+        assertFalse(shown(find("dock-confirm")));
+        assertTrue(shown(find("dock-more-drawer")), "More opened on the first click");
+
+        clickOn(trigger);
+        tap(Keys.TAB, KeyEvent.VK_TAB, SHIFT_DOWN_MASK);
+        assertSame(find("dock-confirm-yes"), hud.stage.getKeyboardFocus());
+        tap(Keys.ENTER, KeyEvent.VK_ENTER, 0);
+        verify(moves).holdAll();
+        assertFalse(shown(find("dock-confirm")));
+        clickOn(trigger);
+        assertTrue(escape());
+        assertFalse(shown(find("dock-confirm")));
+        verify(moves, never()).clearRoute();
+        verify(moves, times(1)).holdAll();
+    }
+
+    /** Esc on a page of the Menu goes back to its first page, where the next Esc closes the Menu. */
+    @Test
+    void escGoesBackFromAMenuPageBeforeItClosesTheMenu() {
+        GpuBattleStatus.Snapshot waiting = GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 1,
+              GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, false, true));
+        update(waiting);
+        assertTrue(press(Keys.F10, KeyEvent.VK_F10, 0));
+        update(waiting);
+        Group menu = find("menu-panel");
+        hud.draw();
+        clickOn(menu.findActor("Lobby.menu.help"));
+        update(waiting);
+        assertNotNull(menu.findActor(GpuGameMenu.BACK), "the Help page");
+
+        assertTrue(escape());
+        update(waiting);
+        assertEquals(GpuHudState.Dialog.MENU, hud.state.dialog, "Esc on a page goes back");
+        assertNull(menu.findActor(GpuGameMenu.BACK), "to the first page");
+        assertTrue(escape());
+        assertEquals(GpuHudState.Dialog.NONE, hud.state.dialog, "and Esc there closes the Menu");
+    }
+
+    /**
+     * The phase header is text over the board: a press on it is the board's, where a panel takes every press on its
+     * area, its padding included.
+     */
+    @Test
+    void pressesPassThroughThePhaseHeaderAndStopAtAPanel() {
+        GpuBoardSource.Frame frame = GpuHudFixtures.frame(GpuHudFixtures.status(3, GamePhase.MOVEMENT, true,
+              GpuHudFixtures.FIRST, 1, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true)), GpuHudData.EMPTY);
+        draw(frame);
+        draw(frame);
+        Actor header = find("phase-header");
+        Actor card = find("unit-card");
+        assertTrue(shown(header) && shown(card));
+        Vector2 text = hud.stage.stageToScreenCoordinates(header.localToStageCoordinates(
+              new Vector2(header.getWidth() / 2, header.getHeight() / 2)));
+        Vector2 padding = hud.stage.stageToScreenCoordinates(card.localToStageCoordinates(
+              new Vector2(3, card.getHeight() - 3)));
+        assertFalse(hud.hit((int) text.x, (int) text.y), "the header lets the press through");
+        assertTrue(hud.hit((int) padding.x, (int) padding.y), "the unit card keeps it");
     }
 
     @Test
@@ -1048,28 +1224,174 @@ class GpuHudInputTest {
         verify(source, never()).click(any(), anyBoolean(), anyInt());
 
         hud.state.armedWeapon = 5;
-        assertTrue(press(Input.Keys.FORWARD_DEL, KeyEvent.VK_DELETE, 0));
+        assertTrue(press(Keys.FORWARD_DEL, KeyEvent.VK_DELETE, 0));
         verify(fire).clearAll();
         assertEquals(-1, hud.state.armedWeapon);
+    }
+
+    /**
+     * The initiative card's Continue, Enter and the Done key each send the report's Done. An own unit picked meanwhile
+     * stays the focus into the next phase, whose first local turn selects it over the phase display's own choice.
+     */
+    @Test
+    void continueSendsTheReportsDoneAndTheNextTurnSelectsTheUnitPickedMeanwhile() {
+        AtomicInteger done = new AtomicInteger();
+        GpuBoardSource.Frame report = withDone(GpuHudFixtures.status(3, GamePhase.INITIATIVE_REPORT, false,
+              Entity.NONE, 0, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, false, true),
+              GpuHudFixtures.unit(SECOND, OWN, false, true)), GpuHudData.EMPTY, done);
+        draw(report);
+        draw(report);
+        clickOn(find("initiative-continue"));
+        assertEquals(1, done.get());
+        tap(Keys.ENTER, KeyEvent.VK_ENTER, 0);
+        assertEquals(2, done.get());
+        assertFalse(hud.state.chatOpen, "Enter answers the card instead of opening the chat");
+        tap(Keys.ENTER, KeyEvent.VK_ENTER, CTRL_DOWN_MASK);
+        assertEquals(3, done.get());
+
+        click(GpuHudFixtures.HEX, SECOND, 0);
+        assertEquals(SECOND, hud.state.focus());
+        // The movement display begins its turn on its own first unit.
+        update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, GpuHudFixtures.FIRST, 0,
+              GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true),
+              GpuHudFixtures.unit(SECOND, OWN, true, true)));
+        verify(source).selectUnit(SECOND);
+        assertEquals(SECOND, hud.state.focus());
+    }
+
+    /**
+     * While the Lay mine form is open, a plain click on the hex the mine goes in, the unit's own without a route, lays
+     * the chosen mine as the form's button does; there a click otherwise is the unit's, and elsewhere it still plots.
+     */
+    @Test
+    void aClickOnItsHexLaysTheMineWhileTheMineFormIsOpen() {
+        GpuGroundActions mines = new GpuGroundActions(null, null,
+              List.of(new GpuGroundActions.Mine(7, MiscMounted.MINE_CONVENTIONAL, 2, 0, false)), null, null);
+        GpuMovePlan.Snapshot plan = GpuHudFixtures.with(GpuHudFixtures.move(true, List.of()),
+              Map.of("traits", GpuHudFixtures.with(GpuMovePlan.Traits.MEK, Map.of("ground", mines))));
+        GpuBattleStatus.UnitStatus actor = GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true);
+        GpuBoardSource.Frame frame = GpuHudFixtures.frame(GpuHudFixtures.status(3, GamePhase.MOVEMENT, true,
+              GpuHudFixtures.FIRST, 1, actor), GpuHudFixtures.panels(plan, GpuPhysicalOptions.Snapshot.EMPTY));
+        draw(frame);
+        draw(frame);
+        click(actor.position(), GpuHudFixtures.FIRST, 0);
+        verifyNoInteractions(moves);
+
+        clickOn(find("dock-ground-mine"));
+        draw(frame);
+        assertTrue(shown(find("dock-mine-form")));
+        click(GpuHudFixtures.HEX, Entity.NONE, 0);
+        verify(moves).planTo(GpuHudFixtures.HEX, 0, false, Float.NaN);
+        verify(moves, never()).layMine(anyInt(), anyInt());
+        click(actor.position(), GpuHudFixtures.FIRST, 0);
+        verify(moves).layMine(7, 0);
+        verify(source, never()).selectUnit(anyInt());
+    }
+
+    /**
+     * The acting unit's keys post its orders. While planning, Backspace undoes the last plan command and the Done key
+     * sends the phase's Done. In the firing turn Backspace takes the last attack back, and a twist key twists at once
+     * with nothing queued but asks first while attacks are, Keep attacks twisting nothing.
+     */
+    @Test
+    void theOrderKeysUndoAndConfirmAndATwistAsksBeforeItClearsQueuedAttacks() {
+        AtomicInteger done = new AtomicInteger();
+        GpuBattleStatus.UnitStatus actor = GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true);
+        GpuBoardSource.Frame planned = withDone(GpuHudFixtures.status(3, GamePhase.MOVEMENT, true,
+              GpuHudFixtures.FIRST, 1, actor), GpuHudFixtures.panels(GpuHudFixtures.move(true, List.of(STEP)),
+              GpuPhysicalOptions.Snapshot.EMPTY), done);
+        draw(planned);
+        draw(planned);
+        tap(Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, 0);
+        verify(moves).undo();
+        tap(Keys.ENTER, KeyEvent.VK_ENTER, CTRL_DOWN_MASK);
+        assertEquals(1, done.get(), "the Done key sends the planned route");
+
+        GpuBattleStatus.Snapshot firing = GpuHudFixtures.status(3, GamePhase.FIRING, true, GpuHudFixtures.FIRST, 1,
+              actor, GpuHudFixtures.unit(FOE, ENEMY, false, false));
+        GpuFireOrders.Snapshot idle = GpuHudFixtures.with(focused(FOE), Map.of("canTwistLeft", true));
+        GpuFireOrders.Snapshot queued = GpuHudFixtures.with(idle, Map.of(
+              "targets", List.of(new GpuFireOrders.Target(TargetKey.unit(FOE), 'A', "Unit " + FOE, true, 0, true,
+                    null)),
+              "attacks", List.of(new GpuFireOrders.Attack(4, TargetKey.unit(FOE), "AC/20", "RT", "", "", -1, 8, 41.7,
+                    ""))));
+        GpuBoardSource.Frame declared = GpuHudFixtures.frame(firing, GpuHudFixtures.panels(GpuMovePlan.Snapshot.EMPTY,
+              queued, GpuPhysicalOptions.Snapshot.EMPTY, GpuUnitRecord.Snapshot.EMPTY));
+        draw(declared);
+        draw(declared);
+        tap(Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, 0);
+        verify(fire).removeLast();
+        tap(Keys.A, KeyEvent.VK_A, CTRL_DOWN_MASK);
+        draw(declared);
+        assertTrue(shown(find("dock-confirm")), "the twist would clear the queued attack");
+        clickOn(find("dock-confirm-no"));
+        assertFalse(shown(find("dock-confirm")));
+        verify(fire, never()).twist(anyInt());
+        update(firing, GpuHudFixtures.panels(GpuMovePlan.Snapshot.EMPTY, idle, GpuPhysicalOptions.Snapshot.EMPTY,
+              GpuUnitRecord.Snapshot.EMPTY), null);
+        tap(Keys.A, KeyEvent.VK_A, CTRL_DOWN_MASK);
+        verify(fire).twist(-1);
+    }
+
+    /**
+     * A left press on the minimap centres the camera on the ground under the pointer and a drag takes it along. The
+     * map keeps the press, so the board gets none and the plan stays.
+     */
+    @Test
+    void aPressOrDragOnTheMinimapCentresTheCameraThereAndLeavesThePlan() {
+        GpuBoardSource.Frame frame = GpuHudFixtures.frame(GpuHudFixtures.status(3, GamePhase.MOVEMENT, true,
+              GpuHudFixtures.FIRST, 1, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true)),
+              GpuHudFixtures.panels(GpuHudFixtures.move(true, List.of(STEP)), GpuPhysicalOptions.Snapshot.EMPTY),
+              BoardScenes.scene(hex -> BoardScenes.tile(hex, 0, 0)));
+        draw(frame);
+        draw(frame);
+        Actor map = find("minimap-canvas");
+        Vector2 west = hud.stage.stageToScreenCoordinates(map.localToStageCoordinates(
+              new Vector2(8, map.getHeight() - 8)));
+        Vector2 east = hud.stage.stageToScreenCoordinates(map.localToStageCoordinates(
+              new Vector2(map.getWidth() - 8, 8)));
+        float startX = camera.focus.x;
+        float startY = camera.focus.y;
+        assertTrue(hud.hit((int) east.x, (int) east.y) && hud.stage.touchDown((int) east.x, (int) east.y, 0,
+              Buttons.LEFT), "the map takes the press");
+        float pressedX = camera.focus.x;
+        float pressedY = camera.focus.y;
+        assertTrue(pressedX > startX && pressedY < startY, "the press centres the board's south-east corner");
+        hud.stage.touchDragged((int) west.x, (int) west.y, 0);
+        hud.stage.touchUp((int) west.x, (int) west.y, 0, Buttons.LEFT);
+        assertTrue(camera.focus.x < pressedX && camera.focus.y > pressedY, "the drag takes the camera north-west");
+        verifyNoInteractions(moves);
+    }
+
+    /** A frame whose phase display offers Done, which counts its runs in {@code done}. */
+    private static GpuBoardSource.Frame withDone(GpuBattleStatus.Snapshot status, GpuHudData panels,
+          AtomicInteger done) {
+        BoardScene scene = mock(BoardScene.class);
+        when(scene.commands()).thenReturn(List.of(extra(GpuBoardActions.DONE_ID, done::incrementAndGet)));
+        return GpuHudFixtures.frame(status, GpuHudFixtures.with(panels, Map.of("phase",
+              new GpuBoardActions.PhaseInfo("", false, GpuBoardActions.DONE_ID, "", "", List.of(), List.of()))),
+              scene);
     }
 
     @Test
     void moreRunsTheLatestCommandAfterAnUpdateAndAfterReopening() {
         List<String> ran = new ArrayList<>();
         updateMore(List.of(extra("extra", () -> ran.add("old"))));
-        change("dock-more");
+        clickOn(find("dock-more"));
         UiButton button = hud.stage.getRoot().findActor("dock-more-extra");
         updateMore(List.of(extra("extra", () -> ran.add("updated"))));
         assertSame(button, hud.stage.getRoot().findActor("dock-more-extra"), "unchanged captions keep their buttons");
-        change("dock-more-extra");
+        slideMore();
+        clickOn(button);
         assertEquals(List.of("updated"), ran);
         // The closing animation still draws the buttons, but they must no longer execute commands.
-        change("dock-more-extra");
+        clickOn(button);
         assertEquals(List.of("updated"), ran);
 
         updateMore(List.of(extra("extra", () -> ran.add("reopened"))));
-        change("dock-more");
-        change("dock-more-extra");
+        clickOn(find("dock-more"));
+        slideMore();
+        clickOn(find("dock-more-extra"));
         assertEquals(List.of("updated", "reopened"), ran);
     }
 
@@ -1077,7 +1399,7 @@ class GpuHudInputTest {
     void moreDoesNotRunACommandThatBecameUnavailable() {
         AtomicInteger ran = new AtomicInteger();
         updateMore(List.of(extra("extra", ran::incrementAndGet)));
-        change("dock-more");
+        clickOn(find("dock-more"));
         Actor oldButton = hud.stage.getRoot().findActor("dock-more-extra");
         updateMore(List.of(new BoardScene.Command("extra", "extra", "", false, false, List.of(),
               ran::incrementAndGet)));
@@ -1095,22 +1417,22 @@ class GpuHudInputTest {
         BoardScene.Command first = extra("first", () -> ran.add("first"));
         BoardScene.Command last = extra("last", () -> ran.add("old"));
         updateMore(List.of(first, last));
-        change("dock-more");
+        clickOn(find("dock-more"));
         assertSame(hud.stage.getRoot().findActor("dock-more-commands"), hud.stage.getKeyboardFocus());
-        assertTrue(press(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0));
-        assertTrue(press(Input.Keys.UP, KeyEvent.VK_UP, 0));
+        assertTrue(press(Keys.DOWN, KeyEvent.VK_DOWN, 0));
+        assertTrue(press(Keys.UP, KeyEvent.VK_UP, 0));
         assertTrue(hud.stage.getRoot().<UiButton>findActor("dock-more-last").isChecked(), "Up wraps to the last item");
-        assertTrue(press(Input.Keys.HOME, KeyEvent.VK_HOME, 0));
+        assertTrue(press(Keys.HOME, KeyEvent.VK_HOME, 0));
         assertTrue(hud.stage.getRoot().<UiButton>findActor("dock-more-first").isChecked());
-        assertTrue(press(Input.Keys.END, KeyEvent.VK_END, 0));
+        assertTrue(press(Keys.END, KeyEvent.VK_END, 0));
         updateMore(List.of(last, first, extra("new", () -> ran.add("new"))));
         assertTrue(hud.stage.getRoot().<UiButton>findActor("dock-more-last").isChecked(),
               "reordering the grid preserves the highlighted command");
-        assertTrue(press(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0));
+        assertTrue(press(Keys.DOWN, KeyEvent.VK_DOWN, 0));
         assertTrue(hud.stage.getRoot().<UiButton>findActor("dock-more-first").isChecked());
         updateMore(List.of(extra("last", () -> ran.add("latest"))));
-        assertTrue(press(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0));
-        assertTrue(press(Input.Keys.ENTER, KeyEvent.VK_ENTER, 0));
+        assertTrue(press(Keys.DOWN, KeyEvent.VK_DOWN, 0));
+        assertTrue(press(Keys.ENTER, KeyEvent.VK_ENTER, 0));
         assertEquals(List.of("latest"), ran, "removed buttons are not kept in the keyboard order");
         assertFalse(hud.state.chatOpen, "Enter chooses the command instead of opening chat");
         assertNull(hud.stage.getKeyboardFocus());
@@ -1120,18 +1442,22 @@ class GpuHudInputTest {
     void moreClosesOnOneEscapeAndReleasesFocusWhenHidden() {
         List<BoardScene.Command> commands = List.of(extra("extra", () -> { }));
         updateMore(commands);
-        change("dock-more");
+        clickOn(find("dock-more"));
         assertTrue(escape());
         assertNull(hud.stage.getKeyboardFocus());
         hud.stage.act(1);
         assertFalse(hud.stage.getRoot().findActor("dock-more-drawer").isVisible());
         verify(moves, never()).clearRoute();
 
-        change("dock-more");
+        clickOn(find("dock-more"));
         assertNotNull(hud.stage.getKeyboardFocus());
-        change("dock-more-close");
+        slideMore();
+        clickOn(find("dock-more-close"));
         assertNull(hud.stage.getKeyboardFocus());
-        change("dock-more");
+        hud.stage.act(1);
+        assertFalse(hud.stage.getRoot().findActor("dock-more-drawer").isVisible(), "its close button closes it");
+        clickOn(find("dock-more"));
+        assertNotNull(hud.stage.getKeyboardFocus());
         hud.state.overview = true;
         updateMore(commands);
         assertNull(hud.stage.getKeyboardFocus(), "a drawer covered by the overview cannot keep the keyboard");
@@ -1147,7 +1473,7 @@ class GpuHudInputTest {
                 List<BoardScene.Command> commands = IntStream.range(0, count)
                       .mapToObj(index -> extra("extra" + index, () -> { })).toList();
                 updateMore(commands);
-                change("dock-more");
+                clickOn(find("dock-more"));
                 updateMore(commands);
                 hud.stage.act(1);
                 validateLayout(hud.stage.getRoot());
@@ -1163,10 +1489,10 @@ class GpuHudInputTest {
                 } else {
                     assertTrue(scroll.getMaxY() > 0, "a panel taller than the window remains scrollable: " + context);
                     assertEquals(size[1] - gap, slot.getTop(), .5f, "use all free height before scrolling");
-                    assertTrue(press(Input.Keys.END, KeyEvent.VK_END, 0));
+                    assertTrue(press(Keys.END, KeyEvent.VK_END, 0));
                     assertTrue(scroll.getScrollY() > 0, "keyboard navigation reveals the last command");
                 }
-                change("dock-more");
+                clickOn(find("dock-more"));
                 hud.stage.act(1);
             }
         }
@@ -1178,7 +1504,7 @@ class GpuHudInputTest {
         List<BoardScene.Command> commands = IntStream.range(0, 2)
               .mapToObj(index -> extra("extra" + index, () -> { })).toList();
         updateMore(commands);
-        change("dock-more");
+        clickOn(find("dock-more"));
         updateMore(commands);
         hud.stage.act(1);
         validateLayout(hud.stage.getRoot());
@@ -1187,7 +1513,7 @@ class GpuHudInputTest {
         assertTrue(drawer.y >= dock.y + dock.height, "a narrow window leaves no room beside the dock");
         assertEquals(dock.x + dock.width, drawer.x + drawer.width, .5f, "it opens under More, at the dock's right");
         assertTrue(drawer.height < dock.height, "two commands need less than the dock's height");
-        change("dock-more");
+        clickOn(find("dock-more"));
         hud.stage.act(1);
     }
 
@@ -1199,7 +1525,7 @@ class GpuHudInputTest {
             List<BoardScene.Command> commands = IntStream.range(0, count)
                   .mapToObj(index -> extra("extra" + index, () -> { })).toList();
             updateMore(commands, prefs);
-            change("dock-more");
+            clickOn(find("dock-more"));
             updateMore(commands, prefs);
             hud.stage.act(1);
             validateLayout(hud.stage.getRoot());
@@ -1211,7 +1537,7 @@ class GpuHudInputTest {
                 Rectangle dock = GpuHudTestStage.bounds(hud.stage.getRoot().findActor("command-dock"));
                 assertTrue(drawer.x >= dock.x + dock.width, "short drawers still fit beside the dock");
             }
-            change("dock-more");
+            clickOn(find("dock-more"));
             hud.stage.act(1);
         }
     }
@@ -1224,8 +1550,8 @@ class GpuHudInputTest {
         for (GpuHudState.Dialog dialog : List.of(GpuHudState.Dialog.HELP, GpuHudState.Dialog.MENU,
               GpuHudState.Dialog.PLAYERS)) {
             updateMore(commands);
-            change("dock-more");
-            assertTrue(press(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0));
+            clickOn(find("dock-more"));
+            assertTrue(press(Keys.DOWN, KeyEvent.VK_DOWN, 0));
             hud.state.dialog = dialog;
             updateMore(commands);
             hud.stage.act(1);
@@ -1233,10 +1559,10 @@ class GpuHudInputTest {
             assertTrue(escape());
             updateMore(commands);
             assertEquals(GpuHudState.Dialog.NONE, hud.state.dialog);
-            change("dock-more");
+            clickOn(find("dock-more"));
             assertSame(hud.stage.getRoot().findActor("dock-more-commands"), hud.stage.getKeyboardFocus());
-            assertTrue(press(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0));
-            assertTrue(press(Input.Keys.ENTER, KeyEvent.VK_ENTER, 0));
+            assertTrue(press(Keys.DOWN, KeyEvent.VK_DOWN, 0));
+            assertTrue(press(Keys.ENTER, KeyEvent.VK_ENTER, 0));
         }
         assertEquals(3, ran.get());
     }
@@ -1246,16 +1572,16 @@ class GpuHudInputTest {
         List<BoardScene.Command> commands = IntStream.range(0, 40)
               .mapToObj(index -> extra("extra" + index, () -> { })).toList();
         updateMore(commands);
-        change("dock-more");
+        clickOn(find("dock-more"));
         updateMore(commands);
         hud.stage.act(1);
         validateLayout(hud.stage.getRoot());
-        assertTrue(press(Input.Keys.END, KeyEvent.VK_END, 0));
+        assertTrue(press(Keys.END, KeyEvent.VK_END, 0));
         for (int[] size : new int[][] { { 1280, 900 }, { 1280, 720 }, { 900, 600 } }) {
             hud.resize(size[0], size[1], 1);
             updateMore(commands);
             ScrollPane scroll = hud.stage.getRoot().findActor("dock-more-scroll");
-            // A draw updates the widget's position from the visual scroll amount; layout does the same without GL.
+            // A draw updates the widget's position from the visual scroll amount; layout does the same without drawing.
             scroll.updateVisualScroll();
             scroll.layout();
             UiMenuList grid = hud.stage.getRoot().findActor("dock-more-commands");
@@ -1281,7 +1607,7 @@ class GpuHudInputTest {
         updateMore(List.of(new BoardScene.Command("extra", "extra", "", false, false, List.of(), () -> { })));
         assertTrue(hud.stage.getRoot().<UiButton>findActor("dock-more").isDisabled(),
               "unavailable commands offer no More");
-        change("dock-more");
+        clickOn(find("dock-more"));
         assertFalse(hud.stage.getRoot().findActor("dock-more-drawer").isVisible(), "a disabled More opens nothing");
         updateMore(List.of(extra("extra", () -> { })));
         assertFalse(hud.stage.getRoot().<UiButton>findActor("dock-more").isDisabled());
@@ -1314,10 +1640,10 @@ class GpuHudInputTest {
         }
     }
 
-    private void change(String name) {
-        Actor actor = hud.stage.getRoot().findActor(name);
-        assertNotNull(actor, name);
-        actor.fire(new ChangeListener.ChangeEvent());
+    /** Runs the More panel's slide to its end: only then do its buttons lie where a click reaches them. */
+    private void slideMore() {
+        hud.stage.act(1);
+        validateLayout(hud.stage.getRoot());
     }
 
     private static void validateLayout(Actor actor) {
@@ -1330,15 +1656,127 @@ class GpuHudInputTest {
     }
 
     private boolean escape() {
-        return press(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
+        return press(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
     }
 
     private boolean press(int key, int awt, int modifiers) {
         return hud.keyDown(key, awt, modifiers);
     }
 
+    /** A key pressed and released, as a control that acts on the release needs it. */
+    private void tap(int key, int awt, int modifiers) {
+        assertTrue(press(key, awt, modifiers));
+        hud.keyUp(key, awt);
+    }
+
+    /** Every default key of MegaMek's binds that a desktop key reaches, with the binds it invokes. */
+    private static Map<Key, Set<KeyCommandBind>> defaultKeys() {
+        Map<Key, Set<KeyCommandBind>> keys = new LinkedHashMap<>();
+        for (KeyCommandBind bind : KeyCommandBind.values()) {
+            // Num Lock decides whether the keypad's navigation keys exist.
+            IntStream.rangeClosed(1, Keys.MAX_KEYCODE).filter(key -> GpuBoardKeys.awtKey(key) == bind.keyDefault)
+                  .findFirst().ifPresent(gdx -> keys.computeIfAbsent(new Key(gdx, bind.keyDefault,
+                        bind.modifiersDefault), key -> EnumSet.noneOf(KeyCommandBind.class)).add(bind));
+        }
+        return keys;
+    }
+
+    /** The default key of {@code bind}. */
+    private static Key key(Map<Key, Set<KeyCommandBind>> defaults, KeyCommandBind bind) {
+        return defaults.entrySet().stream().filter(entry -> entry.getValue().contains(bind)).findFirst().orElseThrow()
+              .getKey();
+    }
+
+    /** The HUD's hotkeys come first, then the window's binds, then MegaMek's own keys. */
+    private static Handler expected(Scenario scenario, Key key, Set<KeyCommandBind> binds, boolean logOpen) {
+        // Shift+WASD speeds the camera up instead of stepping, turning or twisting the unit.
+        boolean boost = key.modifiers() == SHIFT_DOWN_MASK
+              && Set.of(KeyEvent.VK_W, KeyEvent.VK_A, KeyEvent.VK_S, KeyEvent.VK_D).contains(key.awt());
+        if (!boost && binds.stream().anyMatch(bind -> hudBind(scenario, bind, logOpen))) {
+            return Handler.HUD;
+        }
+        return boost || binds.stream().anyMatch(WINDOW_BINDS::contains) ? Handler.WINDOW : Handler.MEGAMEK;
+    }
+
+    /**
+     * The hotkey table with nothing open and nothing to cancel, the actor framed in the local turn. The targeting
+     * display's phases keep MegaMek's keys, and the physical attack keys stay MegaMek's.
+     */
+    private static boolean hudBind(Scenario scenario, KeyCommandBind bind, boolean logOpen) {
+        GamePhase phase = scenario.phase();
+        boolean firing = scenario.myTurn() && phase.isFiring();
+        return switch (bind) {
+            // Esc clears the selection, or opens the Menu; F10 always toggles it.
+            case CANCEL, GAME_MENU, SHOW_NAMEPLATES, ROUND_REPORT, KEY_BINDS, BOT_COMMANDS, LOS_SETTING,
+                 UNIT_OVERVIEW, FORCE_DISPLAY, UNIT_DISPLAY, UD_GENERAL, UD_PILOT, UD_ARMOR, UD_WEAPONS, UD_SYSTEMS,
+                 UD_EXTRAS, TOGGLE_CHAT, TOGGLE_CHAT_CMD, DONE, TACTICAL_OVERLAYS -> true;
+            case MOVE_MODE_WALK, MOVE_MODE_RUN, MOVE_MODE_JUMP -> scenario.planning();
+            // The own deployment turns its placed unit as the board's arrows do.
+            case TURN_LEFT, TURN_RIGHT -> scenario.planning() || scenario.myTurn() && phase.isDeployment();
+            case TWIST_LEFT, TWIST_RIGHT -> firing;
+            case UNDO_LAST_STEP, CLEAR_ORDERS -> scenario.planning() || firing;
+            case PLAYBACK_TOGGLE, PLAYBACK_PREV, PLAYBACK_NEXT -> phase.isReport();
+            case CENTER_ON_SELECTED -> !phase.isReport() && scenario.myTurn();
+            case REPORT_KEY_NEXT, REPORT_KEY_PREV, REPORT_KEY_SELECT_NEXT, REPORT_KEY_SELECT_PREVIOUS,
+                 REPORT_FILTER_KEY_SELECT_NEXT, REPORT_KEY_FILTER -> logOpen;
+            default -> false;
+        };
+    }
+
+    /**
+     * Closes what is open, then presses and releases {@code key} through the window's key routing and returns its
+     * handler; fails when more than one took it.
+     */
+    private Handler handler(Key key) {
+        GpuHudState state = hud.state;
+        state.overview = state.chatOpen = state.recordOpen = state.allNameplates = false;
+        state.dialog = GpuHudState.Dialog.NONE;
+        state.inspected = Entity.NONE;
+        hud.stage.setKeyboardFocus(null);
+        hud.boardPress();
+        clearInvocations(source);
+        keys.down(key.gdx(), key.modifiers(), source, null, hud, false, false);
+        boolean held = !keys.held.isEmpty();
+        // The HUD answers for the release of a press it consumed.
+        boolean consumed = hud.keyUp(key.gdx(), key.awt());
+        keys.up(key.gdx(), source, hud);
+        if (camera.tactical()) {
+            camera.setTactical(false, null);
+        }
+        boolean forwarded = mockingDetails(source).getInvocations().stream()
+              .anyMatch(call -> call.getMethod().getName().equals("key"));
+        assertFalse(consumed && held || (consumed || held) && forwarded, key + " has more than one handler");
+        return consumed ? Handler.HUD : forwarded ? Handler.MEGAMEK : Handler.WINDOW;
+    }
+
+    /** A frame of the scenario's phase and turn: the first unit is the local player's, an enemy stands beside it. */
+    private void show(Scenario scenario) {
+        GpuPhysicalOptions.Snapshot adjacent = !scenario.phase().isPhysical() ? GpuPhysicalOptions.Snapshot.EMPTY
+              : new GpuPhysicalOptions.Snapshot(true, GpuHudFixtures.FIRST, Entity.NONE, List.of(FOE), List.of());
+        update(GpuHudFixtures.status(3, scenario.phase(), scenario.myTurn(),
+              scenario.myTurn() ? GpuHudFixtures.FIRST : Entity.NONE, 1,
+              GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, scenario.myTurn(), true),
+              GpuHudFixtures.unit(FOE, ENEMY, false, false)),
+              GpuHudFixtures.panels(GpuHudFixtures.move(scenario.planner(), List.of()), adjacent), null);
+    }
+
+    /** One frame of the window: the HUD takes the snapshots and lays itself out as it does to draw. */
+    private void draw(GpuBoardSource.Frame frame) {
+        hud.update(frame, GpuHud.HudView.EMPTY, null, GpuHudFixtures.preferences());
+        hud.draw();
+    }
+
+    /** A left click with the pointer on the middle of {@code actor}. */
+    private void clickOn(Actor actor) {
+        UiTestStage.click(hud.stage, actor, Buttons.LEFT);
+    }
+
+    private <T extends Actor> T find(String name) {
+        return hud.stage.getRoot().findActor(name);
+    }
+
     private void click(Coords coords, int unitId, int modifiers) {
-        hud.boardClick(coords, unitId, Input.Buttons.LEFT, modifiers, 100, 100, Float.NaN);
+        hud.boardClick(coords, unitId, Buttons.LEFT, modifiers, 100, 100, Float.NaN);
     }
 
     private void update(GpuBattleStatus.Snapshot status) {
@@ -1377,21 +1815,16 @@ class GpuHudInputTest {
               List.of("OK", "Cancel"), 0, 1, List.of(), List.of(), "", false, "", null, null, List.of());
     }
 
-    /** A real TextField whose font has glyphs for the digits and the space only, enough without a GL context. */
+    /** A real field with fixed digit advances, usable without a graphics context. */
     private static TextField textField() {
-        BitmapFont.BitmapFontData data = new BitmapFont.BitmapFontData();
-        for (char character : " 0123456789".toCharArray()) {
-            BitmapFont.Glyph glyph = new BitmapFont.Glyph();
-            glyph.id = character;
-            glyph.width = 6;
-            glyph.height = 10;
-            glyph.xadvance = 7;
-            data.setGlyph(character, glyph);
-        }
-        Texture page = mock(Texture.class);
-        when(page.getWidth()).thenReturn(64);
-        when(page.getHeight()).thenReturn(64);
-        BitmapFont font = new BitmapFont(data, new TextureRegion(page), false);
+        var font = new UiFont(10, 10, 0, 7, 1) {
+            @Override public List<Texture> textures() { return List.of(); }
+
+            @Override
+            protected Glyph load(int point) {
+                return new Glyph(point, 7, 0, 6, null);
+            }
+        };
         return new TextField("", new TextField.TextFieldStyle(font, Color.WHITE, null, null, null));
     }
 }

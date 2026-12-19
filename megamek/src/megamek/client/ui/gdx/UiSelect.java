@@ -1,23 +1,21 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.utils.Pools;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.UiFont;
 
 /**
  * A token select (docs/design-system/tokens.md, Select): a face showing the current item or a muted placeholder and a
@@ -38,7 +36,7 @@ public final class UiSelect extends Table {
     private final UiListPopup popup;
     private final ClickListener clicks;
     private final Cell<Label> labelCell;
-    private final BitmapFont font;
+    private final UiFont font;
     private final float border;
     private final float height;
     private float widest;
@@ -62,10 +60,8 @@ public final class UiSelect extends Table {
         label = new Label("", new Label.LabelStyle(font, Color.WHITE));
         label.setEllipsis(true);
         chevron = kit.icon("chevron-down", icon, Color.WHITE);
-        GlyphLayout layout = new GlyphLayout();
         for (String item : items) {
-            layout.setText(font, item);
-            widest = Math.max(widest, layout.width);
+            widest = Math.max(widest, font.layout(item).width());
         }
         float side = kind == Kind.INLINE ? tokens.space().get("xs") : border + tokens.space().get("md");
         float trailing = kind == Kind.INLINE ? tokens.space().get("xs") : border + tokens.space().get("sm");
@@ -95,7 +91,7 @@ public final class UiSelect extends Table {
                     return false;
                 }
                 return switch (keycode) {
-                    case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER, Input.Keys.SPACE, Input.Keys.DOWN -> {
+                    case Keys.ENTER, Keys.NUMPAD_ENTER, Keys.SPACE, Keys.DOWN -> {
                         open(UiSelect.this);
                         yield true;
                     }
@@ -144,15 +140,12 @@ public final class UiSelect extends Table {
         items[index] = text;
         popup.label(index).setText(text);
         popup.invalidateHierarchy();
-        GlyphLayout layout = new GlyphLayout();
         widest = 0;
         for (String item : items) {
-            layout.setText(font, item);
-            widest = Math.max(widest, layout.width);
+            widest = Math.max(widest, font.layout(item).width());
         }
         if (placeholder != null) {
-            layout.setText(font, placeholder);
-            labelCell.prefWidth(Math.max(widest, layout.width));
+            labelCell.prefWidth(Math.max(widest, font.layout(placeholder).width()));
         } else {
             labelCell.prefWidth(widest);
         }
@@ -164,8 +157,7 @@ public final class UiSelect extends Table {
     /** Shows {@code text} in the muted placeholder color until the user chooses an item; nothing is current. */
     public UiSelect placeholder(String text) {
         placeholder = text;
-        GlyphLayout layout = new GlyphLayout(font, text);
-        labelCell.prefWidth(Math.max(widest, layout.width));
+        labelCell.prefWidth(Math.max(widest, font.layout(text).width()));
         selected = -1;
         refresh();
         invalidateHierarchy();
@@ -241,12 +233,7 @@ public final class UiSelect extends Table {
         }
         selected = index;
         refresh();
-        ChangeListener.ChangeEvent event = Pools.obtain(ChangeListener.ChangeEvent.class);
-        try {
-            fire(event);
-        } finally {
-            Pools.free(event);
-        }
+        fire(new ChangeListener.ChangeEvent());
     }
 
     private void refresh() {

@@ -5,7 +5,6 @@ import static megamek.client.ui.gdx.UiKit.text;
 
 import java.util.List;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementMode;
 
@@ -108,7 +107,7 @@ final class GpuDeployHeight {
         int at = options.indexOf(from);
         int next = at < 0 ? choice.height()
               : wrap && at + step >= options.size() ? options.getFirst()
-              : options.get(MathUtils.clamp(at + step, 0, options.size() - 1));
+              : options.get(Math.max(0, Math.min(at + step, options.size() - 1)));
         if (next != from) {
             asked = next;
             askedAt = System.currentTimeMillis();

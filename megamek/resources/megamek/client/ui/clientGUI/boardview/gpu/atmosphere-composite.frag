@@ -210,11 +210,7 @@ void main() {
     }
     // Lens glare borrows the active sun's color, after terrain grading and before display conversion/FoV.
     linear += sunGlare() * u_exposure * lensCoverage;
-    if (u_flash.r > 0.0) {
-        // A nuclear flash whitens the whole view and glares around its fireball, beyond what any exposure holds.
-        vec2 offset = (v_uv - u_flashCentre.xy) * vec2(u_flashCentre.z, 1.0);
-        linear += u_flash.rgb * (.4 + 3.0 * exp(-dot(offset, offset) * u_flash.a)) * lensCoverage;
-    }
+    if (u_flash.r > 0.0) linear += flashGlare(v_uv, u_flash, u_flashCentre) * lensCoverage;
     if (u_transparentBackground > 0.5) linear = coverage > 0.0 ? linear / coverage : vec3(0.0);
 #endif
     color = displayScene(linear);

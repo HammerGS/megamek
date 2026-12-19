@@ -3,15 +3,15 @@ package megamek.client.ui.gdx;
 
 import java.util.function.DoubleConsumer;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TransformDrawable;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.TransformDrawable;
+import megamek.client.ui.widgets.Vector2;
+import megamek.client.ui.widgets.Widget;
 
 /**
  * A reusable angle input in degrees that reads as a compass: zero points up and positive turns clockwise. A straight
@@ -46,7 +46,7 @@ public final class UiAngleDial extends Widget {
             double aim;
             boolean dragged;
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                if (button != Input.Buttons.LEFT || pointer != 0) { return false; }
+                if (button != Buttons.LEFT || pointer != 0) { return false; }
                 float dx = x - getWidth() / 2, dy = y - getHeight() / 2;
                 aim = Math.hypot(dx, dy) < HUB / 2 ? Double.NaN : UP - Math.toDegrees(Math.atan2(dy, dx));
                 dragged = false;

@@ -10,7 +10,6 @@ import java.util.Set;
 import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -133,7 +132,7 @@ final class GpuHexMasks implements Disposable {
                 parameters[offset] = tint ? 0 : (float) entry.fill().border().padding();
                 parameters[offset + 1] = tint ? BoardGeometry.TILE_WIDTH : (float) entry.fill().border().width();
                 parameters[offset + 2] = tint ? 0 : BoardTacticalGeometry.layerLift(entry.layer());
-                chunks.add(new Coords(x / GpuTerrain.CHUNK_SIZE, y / GpuTerrain.CHUNK_SIZE));
+                chunks.add(new Coords(x / TerrainLod.CHUNK_SIZE, y / TerrainLod.CHUNK_SIZE));
             }
             color = new Texture(colors);
             values = new Texture(scene.width(), scene.height(), Pixmap.Format.RGBA8888);
@@ -177,7 +176,7 @@ final class GpuHexMasks implements Disposable {
         public void init() { }
 
         @Override
-        public void begin(Camera camera, RenderContext context) {
+        public void begin(com.badlogic.gdx.graphics.Camera camera, RenderContext context) {
             this.context = context;
             ShaderProgram program = shared.program();
             program.bind();

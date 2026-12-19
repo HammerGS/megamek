@@ -38,6 +38,8 @@ record VulkanTreeWindCheck(VulkanBoardSession view, VulkanBuffer readback) {
             board.atmosphere(new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0,
                   new BoardAtmosphere.Effects(0, 0, 0, 0, 0, .8f, 90)));
             reference.put(0, frame(5), 0, reference.capacity());
+            // The new atmosphere refreshes the water reflection once. Reusing that reflection must
+            // leave even the blended leaf edges in the same pose, with the same depth and owner.
             if (!reference.equals(frame(5))) { throw new AssertionError("Tree motion continued while paused"); }
             var later = frame(10);
             int changed = meadow(reference, later);

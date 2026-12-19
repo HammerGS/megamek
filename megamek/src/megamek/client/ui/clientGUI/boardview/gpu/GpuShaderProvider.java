@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -37,7 +36,7 @@ final class GpuShaderProvider implements ShaderProvider, GpuShaderManager.Target
         @Override public void init() { }
         @Override public int compareTo(Shader other) { return 0; }
         @Override public boolean canRender(Renderable instance) { return false; }
-        @Override public void begin(Camera camera, RenderContext context) { }
+        @Override public void begin(com.badlogic.gdx.graphics.Camera camera, RenderContext context) { }
         @Override public void render(Renderable renderable) { }
         @Override public void end() { }
         @Override public void dispose() { }
@@ -205,7 +204,7 @@ final class GpuShaderProvider implements ShaderProvider, GpuShaderManager.Target
         @Override
         public int compareTo(Shader other) { return shader.compareTo(unwrap(other)); }
         @Override
-        public void begin(Camera camera, RenderContext context) { shader.begin(camera, context); }
+        public void begin(com.badlogic.gdx.graphics.Camera camera, RenderContext context) { shader.begin(camera, context); }
         @Override
         public void render(Renderable renderable) { shader.render(renderable); }
         @Override

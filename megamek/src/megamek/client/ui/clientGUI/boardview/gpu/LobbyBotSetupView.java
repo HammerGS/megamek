@@ -1,8 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.forever;
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.run;
+import static megamek.client.ui.widgets.Actions.eachFrame;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -11,15 +10,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.bot.AIType;
 import megamek.client.bot.princess.CardinalEdge;
 import megamek.client.lobby.BotSetupForm;
@@ -42,6 +32,15 @@ import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiSummaryCard;
 import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The lobby's bot setup in a {@link UiDialog}, which leads with good defaults and tucks the tuning away. On top, what
@@ -145,7 +144,7 @@ final class LobbyBotSetupView {
         refresh();
         // An actor of its own: the layer's actions are its fade, which showing it clears
         Actor pump = new Actor();
-        pump.addAction(forever(run(this::drain)));
+        pump.addAction(eachFrame(this::drain));
         dialog.layer().addActor(pump);
     }
 
@@ -601,7 +600,7 @@ final class LobbyBotSetupView {
         if (inner) {
             page.prefHeight(scroll.getScrollHeight() - body.getPadTop() - body.getPadBottom());
         } else {
-            page.prefHeight(Value.prefHeight);
+            page.prefHeight(Value.PREF_HEIGHT);
         }
         page.setActor(shown);
         footer(!inner);
@@ -636,7 +635,6 @@ final class LobbyBotSetupView {
         content.add(search).padTop(space("sm")).row();
         pickerList.top().left();
         ScrollPane scroll = kit.scrollList(pickerList, true);
-        scroll.setScrollingDisabled(true, false);
         scroll.setFadeScrollBars(false);
         content.add(scroll).grow().minHeight(size("dialog.sm") * 0.25f).padTop(space("sm")).row();
         pickerCount = kit.typeLabel("", "small", "text.secondary");

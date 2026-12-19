@@ -14,7 +14,8 @@ import org.lwjgl.vulkan.*;
 /** World-space effects. One mapped upload per frame slot, read-only scene depth, no picking writes. */
 public final class VulkanEffects implements AutoCloseable {
     public enum Style {
-        SMOKE, GLOW, PROJECTILE, BEAM, SPRAY, MIST;
+        /** FLARE blends premultiplied colour: alpha 0 adds light, alpha 1 covers. */
+        SMOKE, GLOW, PROJECTILE, BEAM, SPRAY, MIST, FLARE, SPLASH;
 
         private boolean additive() { return this == GLOW || this == PROJECTILE || this == BEAM; }
     }
@@ -62,7 +63,8 @@ public final class VulkanEffects implements AutoCloseable {
                   .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
                   .depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL);
-            var blend = VulkanGraphicsPipeline.premultiplied(stack).srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA);
+            var blend = VulkanGraphicsPipeline.premultiplied(stack);
+            if (style != Style.FLARE) { blend.srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA); }
             if (style.additive()) {
                 blend.dstColorBlendFactor(VK_BLEND_FACTOR_ONE).srcAlphaBlendFactor(VK_BLEND_FACTOR_ZERO)
                       .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE);
@@ -77,7 +79,9 @@ public final class VulkanEffects implements AutoCloseable {
     public void prepareModels(long cache, VulkanTarget target, ByteBuffer modelVertex, ByteBuffer modelFragment,
           ByteBuffer volumeVertex, ByteBuffer volumeFragment) {
         if (modelsReady()) { return; }
-        if (volumePipeline == 0) { volumePipeline = createVolumePipeline(cache, target, volumeVertex, volumeFragment, 8); }
+        if (volumePipeline == 0) {
+            volumePipeline = createVolumePipeline(cache, target.linePass(), volumeVertex, volumeFragment, 8, 1);
+        }
         try (var stack = MemoryStack.stackPush()) {
             var bindings = VkVertexInputBindingDescription.calloc(2, stack);
             bindings.get(0).stride(7 * Float.BYTES);
@@ -100,13 +104,15 @@ public final class VulkanEffects implements AutoCloseable {
 
     public boolean terrainReady() { return terrainPipeline != 0; }
 
-    /** Prepare once on the first scene with persistent fire or smoke. Reuse the combat pass and descriptor set. */
+    /** Only fire and hex smoke contribute to the second output, which the unit outline shader samples. */
     public void prepareTerrain(long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer fragment) {
-        if (!terrainReady()) { terrainPipeline = createVolumePipeline(cache, target, vertex, fragment, 7); }
+        if (!terrainReady()) {
+            terrainPipeline = createVolumePipeline(cache, target.plumePass(), vertex, fragment, 7, 2);
+        }
     }
 
-    private long createVolumePipeline(long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer fragment,
-          int vectors) {
+    private long createVolumePipeline(long cache, long pass, ByteBuffer vertex, ByteBuffer fragment,
+          int vectors, int outputs) {
         // Both volume types occupy one quad slot. Terrain leaves the final vec4 unbound.
         try (var stack = MemoryStack.stackPush()) {
             var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(QUAD)
@@ -114,9 +120,9 @@ public final class VulkanEffects implements AutoCloseable {
             var attributes = VulkanVolumes.attributes(stack, vectors);
             var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
-            return VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), layout, vertex, fragment, input,
+            return VulkanGraphicsPipeline.create(gpu, cache, pass, layout, vertex, fragment, input,
                   VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default(),
-                  VulkanGraphicsPipeline.premultiplied(stack), VK_CULL_MODE_FRONT_BIT);
+                  VulkanGraphicsPipeline.premultiplied(stack, outputs), VK_CULL_MODE_FRONT_BIT);
         }
     }
 
@@ -143,7 +149,6 @@ public final class VulkanEffects implements AutoCloseable {
         var buffer = VulkanBuffer.fit(gpu, slots.get(cmd), bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
         slots.put(cmd, buffer);
         try (var stack = MemoryStack.stackPush()) {
-            target.beginLines(cmd);
             VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, stack.mallocFloat(16).put(0, view, 0, 16));
         }
@@ -156,7 +161,7 @@ public final class VulkanEffects implements AutoCloseable {
         private final FloatBuffer vertices;
         private final long stream;
         private int offset;
-        private boolean volumesBound;
+        private boolean volumesBound, begun, plumes;
 
         private Pass(VkCommandBuffer cmd, VulkanTarget target, VulkanBuffer buffer) {
             this.cmd = cmd;
@@ -165,10 +170,21 @@ public final class VulkanEffects implements AutoCloseable {
             vertices = buffer.mapped().asFloatBuffer();
         }
 
+        /** Start lazily so a smoke-only scene still records one pass. The instance stream spans both passes. */
+        private void begin(boolean terrain) {
+            if (begun && plumes == terrain) { return; }
+            if (begun) { target.end(cmd); }
+            if (terrain) { target.beginPlumes(cmd); }
+            else { target.beginLines(cmd); }
+            plumes = terrain;
+            begun = true;
+        }
+
         /** Opaque instances precede the blended streams. Poses are the first three rows of affine matrices. */
         public int draw(Model model, float[] transforms, int count) {
             if (count == 0) { return 0; }
             if (offset > 0) { throw new IllegalStateException("Opaque effects must precede quads"); }
+            begin(false);
             try (var stack = MemoryStack.stackPush()) {
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, models);
                 vkCmdBindVertexBuffers(cmd, 0, stack.longs(model.buffer.handle(), stream),
@@ -207,6 +223,7 @@ public final class VulkanEffects implements AutoCloseable {
         private int drawVolumes(long pipeline, float[] source, int count, float[] pixelToWorld) {
             if (count == 0) { return 0; }
             if (pipeline == 0) { throw new IllegalStateException("Volume pipeline not prepared"); }
+            begin(pipeline == terrainPipeline);
             append(source, 0, count);
             try (var stack = MemoryStack.stackPush()) {
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -225,6 +242,7 @@ public final class VulkanEffects implements AutoCloseable {
         public int draw(Style style, float[] source, int first, int count) {
             if (count == 0) { return 0; }
             if (!ready(style)) { throw new IllegalStateException("Unprepared quad style " + style); }
+            begin(false);
             append(source, first, count);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines[style.ordinal()]);
             vkCmdDraw(cmd, 4, count, 0, offset);
@@ -233,7 +251,7 @@ public final class VulkanEffects implements AutoCloseable {
         }
 
         @Override
-        public void close() { target.end(cmd); }
+        public void close() { if (begun) { target.end(cmd); } }
     }
 
     @Override

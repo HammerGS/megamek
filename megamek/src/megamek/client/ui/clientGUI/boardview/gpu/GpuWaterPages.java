@@ -44,14 +44,14 @@ final class GpuWaterPages implements Disposable {
         final Array<Renderable> copies = new Array<>();
         final GpuMeshPage mesh = new GpuMeshPage();
         GpuWaterShader.Field atlas;
-        List<GpuWaterShader.Field.Prepared> images = List.of();
+        List<WaterField> images = List.of();
         int stableFrames;
 
         boolean build() {
             var fields = new IdentityHashMap<GpuWaterShader.Field, Boolean>();
             for (Renderable source : sources) { fields.put(water(source).batchField(), Boolean.TRUE); }
             // Traversal order is stable, including when source padding overlaps at a chunk boundary.
-            var nextImages = new java.util.ArrayList<GpuWaterShader.Field.Prepared>();
+            var nextImages = new java.util.ArrayList<WaterField>();
             for (Renderable source : sources) {
                 var field = water(source).batchField();
                 if (fields.remove(field) != null) { nextImages.add(field.image); }
@@ -60,7 +60,7 @@ final class GpuWaterPages implements Disposable {
             for (int i = 0; !changed && i < images.size(); i++) { changed = !images.get(i).samePixels(nextImages.get(i)); }
             if (changed) {
                 disposeAtlas();
-                atlas = GpuWaterShader.Field.atlas(nextImages).upload(false);
+                atlas = GpuWaterShader.Field.upload(WaterField.atlas(nextImages), false);
             }
             images = nextImages;
             for (Renderable source : sources) {

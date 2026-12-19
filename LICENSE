@@ -53,10 +53,16 @@ All game data, artwork, and other non-code assets are licensed under CC-BY-NC-4.
 The licenses apply to the following directory structures:
 
 - `/megamek/src/megamek` directories: GPLv3
+- `/render-engine` and `/render-vulkan` contain the shared renderer and its Vulkan backend under GPLv3.
+- `/megamek/vulkan`, `/megamek/vulkanCompiler` and `/megamek/vulkanSmoke` contain the Vulkan client, shader compiler
+  and rendering checks under GPLv3.
 - `/megamek/data` directories: CC-BY-NC-4.0
 - `/megamek/docs` directories: CC-BY-NC-4.0
 - `/megamek/i18n` directories: CC-BY-NC-4.0
 - `/megamek/resources` directories: CC-BY-NC-4.0
+
+Bundled libraries and third-party shader code retain their own licenses. See [rendering notices](LICENSE.third-party)
+for LWJGL, MoltenVK, SMAA and FSR.
 
 ## Intellectual Property Notices
 

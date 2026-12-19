@@ -10,6 +10,9 @@
 uniform vec4 u_shocks[4];
 uniform int u_shockCount;
 #endif
+#ifndef SHOCK_FRONT
+#define SHOCK_FRONT(i) u_shocks[i]
+#endif
 
 // When the front of a blast of this radius reaches this distance, on its clock (GpuArtilleryBlast#shockArrival).
 float shockArrival(float distanceAway, float radius) {
@@ -22,9 +25,10 @@ float shockArrival(float distanceAway, float radius) {
 float shockReached(vec2 world) {
     float reached = 1.0;
     for (int i = 0; i < u_shockCount; i++) {
-        float d = distance(world, u_shocks[i].xy);
-        if (d >= u_shocks[i].z) { continue; }
-        if (u_shocks[i].w >= shockArrival(d, u_shocks[i].z)) { return 1.0; }
+        vec4 front = SHOCK_FRONT(i);
+        float d = distance(world, front.xy);
+        if (d >= front.z) { continue; }
+        if (front.w >= shockArrival(d, front.z)) { return 1.0; }
         reached = 0.0;
     }
     return reached;
@@ -37,12 +41,13 @@ float shockReached(vec2 world) {
 vec2 shockWind(vec2 world) {
     vec2 wind = vec2(0.0);
     for (int i = 0; i < u_shockCount; i++) {
-        vec2 away = world - u_shocks[i].xy;
+        vec4 front = SHOCK_FRONT(i);
+        vec2 away = world - front.xy;
         float d = length(away);
-        if (d >= abs(u_shocks[i].z) || d < 1e-3) { continue; }
-        float since = u_shocks[i].w - shockArrival(d, abs(u_shocks[i].z));
+        if (d >= abs(front.z) || d < 1e-3) { continue; }
+        float since = front.w - shockArrival(d, abs(front.z));
         if (since <= 0.0) { continue; }
-        float near = 1.0 - d / abs(u_shocks[i].z);
+        float near = 1.0 - d / abs(front.z);
         float gust = (1.0 - exp(-since / .04)) * exp(-since / .9) * cos(since * 2.6);
         wind += away / d * 3.0 * near * near * gust;
     }

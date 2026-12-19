@@ -99,7 +99,7 @@ final class GpuTextureCompression {
             boolean canopy = "canopy-cutout".equals(material);
             if (canopy && cutoff == .30f) { return CANOPY; }
             if (cutoff != .5f || image == null || image.file() == null
-                  || !(canopy || "canopy-snow-cutout".equals(material))) { return COLOR; }
+                  || !BoardFeatures.canopyCard(material)) { return COLOR; }
             return switch (new File(image.file()).getName()) {
                 case "conifer-cutout_albedo.png", "conifer-snow-cutout_albedo.png" -> CONIFER;
                 case "palm-frond-cutout_albedo.png", "date-palm-frond-cutout_albedo.png" -> canopy ? FROND : COLOR;
@@ -108,13 +108,7 @@ final class GpuTextureCompression {
         }
 
         GpuColorTexture.Cutout colorLevels(Pixmap image) {
-            return switch (this) {
-                case CANOPY -> GpuColorTexture.canopyLevels(image);
-                case CONIFER -> GpuColorTexture.coniferLevels(image);
-                case FROND -> GpuColorTexture.frondLevels(image);
-                case COLOR, PAINT -> GpuColorTexture.allLevels(image, this == PAINT);
-                default -> throw new IllegalArgumentException("Expected a colour texture");
-            };
+            return GpuColorTexture.levels(image, this, true);
         }
     }
 
@@ -208,10 +202,11 @@ final class GpuTextureCompression {
             }
         }
         long start = System.nanoTime();
+        image.dispose();
         byte[][] levels = switch (kind) {
-            case COLOR, CANOPY, CONIFER, FROND, PAINT -> colorLevels(image, rgba, kind);
-            case NORMAL -> unit(dataLevels(image, rgba));
-            case DATA, HEIGHT -> dataLevels(image, rgba);
+            case COLOR, CANOPY, CONIFER, FROND, PAINT -> ColorMipmaps.levels(rgba, width, height, kind);
+            case NORMAL -> unit(boxLevels(rgba, width, height, false));
+            case DATA, HEIGHT -> boxLevels(rgba, width, height, false);
         };
         ByteBuffer[] data = new ByteBuffer[levels.length];
         for (int level = 0, w = width, h = height; level < levels.length; level++, w = Math.max(1, w / 2), h = Math.max(1, h / 2)) {
@@ -247,9 +242,13 @@ final class GpuTextureCompression {
 
     private static final AtomicLong COOKED_HITS = new AtomicLong(), COOKED = new AtomicLong();
 
+    private static final String ABSENT = "absent";
+
     /** Verify the source contents with one bounded buffer shared by the files of a cache entry. */
     record Source(File file, String digest) {
-        boolean unchanged(byte[] buffer) {
+        boolean unchanged() {
+            if (digest.equals(ABSENT)) { return !file.isFile(); }
+            byte[] buffer = SOURCE_BUFFER.get();
             var crc = new CRC32();
             var castagnoli = new CRC32C();
             try (var in = Files.newInputStream(file.toPath())) {
@@ -268,6 +267,12 @@ final class GpuTextureCompression {
 
     /** The files {@link #used} notes while {@link #recording} work runs on this thread. */
     private static final ThreadLocal<Set<Source>> USED = new ThreadLocal<>();
+
+    /** Plain model images and standard materials depend on an optional side file remaining absent. */
+    static void absent(File file) {
+        var used = USED.get();
+        if (used != null) { used.add(new Source(file.getAbsoluteFile(), ABSENT)); }
+    }
 
     /** Record the definition as parsed, even if the file changed before the texture was packed. */
     static void used(GodotMaterial.Source source) {
@@ -340,6 +345,8 @@ final class GpuTextureCompression {
         private final int capacity;
         private ByteBuffer bytes;
         private ByteBuffer channel;
+        /** Sources of this layer, from either a successful read or the subsequent cook on a miss. */
+        final Set<Source> sources = new LinkedHashSet<>();
 
         /** Optional single-channel mip data, borrowed for the same lifetime as the array levels. */
         ByteBuffer channel() { return channel; }
@@ -359,9 +366,13 @@ final class GpuTextureCompression {
     /** With scratch, consume all returned levels before reading another file into it. */
     static Levels[] readArray(String key, int format, int width, int height, int levels, int count,
           ReadBuffer scratch) {
-        if (scratch != null) { scratch.channel = null; }
+        if (scratch != null) {
+            scratch.channel = null;
+            scratch.sources.clear();
+        }
         var kept = read(key, null, new Layout(format, width, height, levels, count), scratch, null);
         if (kept != null) { COOKED_HITS.incrementAndGet(); }
+        else if (scratch != null) { scratch.sources.clear(); }
         return kept;
     }
 
@@ -402,7 +413,7 @@ final class GpuTextureCompression {
               : ((width + 3) / 4) * ((height + 3) / 4) * blockBytes(format);
     }
 
-    private static MessageDigest sha256() {
+    static MessageDigest sha256() {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException missing) {
@@ -555,28 +566,6 @@ final class GpuTextureCompression {
         return levels;
     }
 
-    /** Level 0 and the colour levels below it as today's texture makes them (GpuColorTexture#allLevels); takes the image. */
-    private static byte[][] colorLevels(Pixmap image, byte[] rgba, Kind kind) {
-        var cutout = kind.colorLevels(image);
-        try {
-            byte[][] levels = new byte[cutout.levels().length + 1][];
-            levels[0] = rgba;
-            for (int level = 1; level < levels.length; level++) {
-                ByteBuffer below = cutout.levels()[level - 1];
-                levels[level] = new byte[below.remaining()];
-                below.get(below.position(), levels[level]);
-            }
-            return levels;
-        } finally { cutout.image().dispose(); }
-    }
-
-    /** Level 0 and box-filtered levels below it, as glGenerateMipmap makes them; takes the image. */
-    private static byte[][] dataLevels(Pixmap image, byte[] rgba) {
-        int width = image.getWidth(), height = image.getHeight();
-        image.dispose();
-        return boxLevels(rgba, width, height, false);
-    }
-
     /** Level 0 and box-filtered levels below it; {@code srgb}: RGB averaged in linear light. */
     static byte[][] boxLevels(byte[] rgba, int width, int height, boolean srgb) {
         var levels = new ArrayList<byte[]>();
@@ -592,11 +581,11 @@ final class GpuTextureCompression {
                     int at = (y * w + x) * 4;
                     for (int channel = 0; channel < 4; channel++) {
                         if (srgb && channel < 3) {
-                            float sum = GpuColorTexture.linearCode(from[a + channel])
-                                  + GpuColorTexture.linearCode(from[b + channel])
-                                  + GpuColorTexture.linearCode(from[c + channel])
-                                  + GpuColorTexture.linearCode(from[d + channel]);
-                            next[at + channel] = (byte) GpuColorTexture.srgbCode(.25f * sum);
+                            float sum = ColorMipmaps.linearCode(from[a + channel])
+                                  + ColorMipmaps.linearCode(from[b + channel])
+                                  + ColorMipmaps.linearCode(from[c + channel])
+                                  + ColorMipmaps.linearCode(from[d + channel]);
+                            next[at + channel] = (byte) ColorMipmaps.srgbCode(.25f * sum);
                         } else {
                             next[at + channel] = (byte) (((from[a + channel] & 255) + (from[b + channel] & 255)
                                   + (from[c + channel] & 255) + (from[d + channel] & 255) + 2) >> 2);
@@ -668,6 +657,8 @@ final class GpuTextureCompression {
      * level's size and data, every layer's in turn where {@code array}. One texture is a file of no array elements.
      */
     private static void write(String key, Levels[] layers, boolean array, Collection<Source> sources, byte[] auxiliary) {
+        // Unreadable declarations fall back to raw images. Never cache the fallback over a present declaration.
+        if (sources.stream().anyMatch(source -> source.digest.equals(ABSENT) && source.file.isFile())) { return; }
         Path temporary = null;
         try {
             Path directory = directory();
@@ -870,7 +861,7 @@ final class GpuTextureCompression {
                 auxiliary = metadata.slice(4 + CHANNEL.length, size - CHANNEL.length);
                 metadata.position(4 + (size + 3) / 4 * 4);
             }
-            if (!unchanged(metadata)) { return null; }
+            if (!unchanged(metadata, scratch == null ? USED.get() : scratch.sources)) { return null; }
             in.position(end);
             int layers = Math.max(1, count);
             if (destination != null && in.remaining() != Integer.BYTES * levels) { return damaged(file); }
@@ -902,9 +893,8 @@ final class GpuTextureCompression {
     }
 
     /** Whether every source the key/value data lists holds what it held when the file was made. */
-    private static boolean unchanged(ByteBuffer keyValues) {
+    private static boolean unchanged(ByteBuffer keyValues, Set<Source> sources) {
         if (!keyValues.hasRemaining()) { return true; }
-        byte[] buffer = SOURCE_BUFFER.get();
         boolean checked = false;
         while (keyValues.remaining() >= 4) {
             int size = keyValues.getInt();
@@ -919,7 +909,8 @@ final class GpuTextureCompression {
                 String[] parts = line.split(" ", 2);
                 if (parts.length < 2) { return false; }
                 var source = new Source(new File(parts[1]), parts[0]);
-                if (!source.unchanged(buffer)) { return false; }
+                if (!source.unchanged()) { return false; }
+                if (sources != null) { sources.add(source); }
                 checked = true;
             }
         }

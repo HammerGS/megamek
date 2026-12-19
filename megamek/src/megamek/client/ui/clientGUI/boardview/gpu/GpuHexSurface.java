@@ -7,9 +7,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -37,7 +37,7 @@ final class GpuHexSurface implements Disposable {
     private final Map<Coords, BoardTacticalGeometry.Surface> dependencies = new HashMap<>();
     private final BoundingBox bounds = new BoundingBox().inf();
 
-    /** Chunk coordinates, not tile coordinates: (1, 0) begins at column {@link GpuTerrain#CHUNK_SIZE}. */
+    /** Chunk coordinates, not tile coordinates: (1, 0) begins at column {@link TerrainLod#CHUNK_SIZE}. */
     GpuHexSurface(BoardScene scene, Coords chunk, Function<Coords, BoardTacticalGeometry.Surface> surfaces) {
         this(scene, chunk, surfaces, null);
     }
@@ -52,44 +52,33 @@ final class GpuHexSurface implements Disposable {
         MeshBuilder builder = null;
         ObjectIntMap<Vector3> indices = new ObjectIntMap<>();
         float[] vertex = new float[5];
-        int startX = chunk.getX() * GpuTerrain.CHUNK_SIZE, startY = chunk.getY() * GpuTerrain.CHUNK_SIZE;
+        List<BoardSurface.Face> near = new ArrayList<>();
+        Function<Coords, BoardTacticalGeometry.Surface> tracked = source -> dependencies.computeIfAbsent(source, surfaces);
+        int startX = chunk.getX() * TerrainLod.CHUNK_SIZE, startY = chunk.getY() * TerrainLod.CHUNK_SIZE;
         try {
-            for (int x = startX; x < Math.min(scene.width(), startX + GpuTerrain.CHUNK_SIZE); x++) {
-                for (int y = startY; y < Math.min(scene.height(), startY + GpuTerrain.CHUNK_SIZE); y++) {
+            for (int x = startX; x < Math.min(scene.width(), startX + TerrainLod.CHUNK_SIZE); x++) {
+                for (int y = startY; y < Math.min(scene.height(), startY + TerrainLod.CHUNK_SIZE); y++) {
                     indices.clear();
                     vertex[3] = x;
                     vertex[4] = y;
-                    float left = x * BoardGeometry.TILE_WIDTH * .75f;
-                    float top = (y + (x & 1) * .5f) * BoardGeometry.TILE_HEIGHT;
-                    float right = left + BoardGeometry.TILE_WIDTH, bottom = top + BoardGeometry.TILE_HEIGHT;
-                    // The same conservative candidate window as drape(), for a complete unscaled hex.
+                    near.clear();
                     // A whole-hex tint uses its terrain once, with no footprint clipping or neighbor duplication.
-                    int firstX = wholeHex ? x : Math.max(0, (int) Math.floor(left / (BoardGeometry.TILE_WIDTH * .75f)) - 1);
-                    int lastX = wholeHex ? x : Math.min(scene.width() - 1, (int) Math.floor(right / (BoardGeometry.TILE_WIDTH * .75f)));
-                    int firstY = wholeHex ? y : Math.max(0, (int) Math.floor(top / BoardGeometry.TILE_HEIGHT) - 1);
-                    int lastY = wholeHex ? y : Math.min(scene.height() - 1, (int) Math.floor(bottom / BoardGeometry.TILE_HEIGHT));
-                    float minX = left * BoardGeometry.hexScale(), maxX = right * BoardGeometry.hexScale();
-                    float minY = -bottom * BoardGeometry.hexScale(), maxY = -top * BoardGeometry.hexScale();
-                    for (int cx = firstX; cx <= lastX; cx++) {
-                        for (int cy = firstY; cy <= lastY; cy++) {
-                            Coords source = new Coords(cx, cy);
-                            var surface = dependencies.computeIfAbsent(source, surfaces);
-                            for (var faces : wholeHex ? whole(surface, bridges.apply(source))
-                                  : List.of(surface.top(), surface.slopes())) {
-                                for (BoardSurface.Face face : faces) {
-                                    if (!wholeHex && !intersects(face, minX, minY, maxX, maxY)) { continue; }
-                                    if (builder == null || builder.getNumVertices() + 3 > PAGE_VERTICES) {
-                                        if (builder != null) { finish(builder); }
-                                        builder = new MeshBuilder();
-                                        builder.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.TextureCoordinates,
-                                              GL20.GL_TRIANGLES);
-                                        indices.clear();
-                                    }
-                                    builder.triangle(vertex(builder, indices, face.a(), vertex),
-                                          vertex(builder, indices, face.b(), vertex), vertex(builder, indices, face.c(), vertex));
-                                }
-                            }
+                    if (wholeHex) {
+                        Coords source = new Coords(x, y);
+                        for (var faces : whole(tracked.apply(source), bridges.apply(source))) { near.addAll(faces); }
+                    } else {
+                        carriers(scene, x, y, tracked, near::add);
+                    }
+                    for (BoardSurface.Face face : near) {
+                        if (builder == null || builder.getNumVertices() + 3 > PAGE_VERTICES) {
+                            if (builder != null) { finish(builder); }
+                            builder = new MeshBuilder();
+                            builder.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.TextureCoordinates,
+                                  GL20.GL_TRIANGLES);
+                            indices.clear();
                         }
+                        builder.triangle(vertex(builder, indices, face.a(), vertex),
+                              vertex(builder, indices, face.b(), vertex), vertex(builder, indices, face.c(), vertex));
                     }
                 }
             }
@@ -119,6 +108,34 @@ final class GpuHexSurface implements Disposable {
         return (short) index;
     }
 
+    /**
+     * The terrain triangles that may carry hex (x, y)'s overlay: the tops and slopes of it and its neighbours that reach
+     * its footprint's box (the same conservative window as drape()). The overlay's shader discards what lies outside
+     * the hex. The Vulkan board drapes its E(C)CM over the same triangles.
+     */
+    static void carriers(BoardScene scene, int x, int y, Function<Coords, BoardTacticalGeometry.Surface> surfaces,
+          Consumer<BoardSurface.Face> carrier) {
+        float left = x * BoardGeometry.TILE_WIDTH * .75f;
+        float top = (y + (x & 1) * .5f) * BoardGeometry.TILE_HEIGHT;
+        float right = left + BoardGeometry.TILE_WIDTH, bottom = top + BoardGeometry.TILE_HEIGHT;
+        int firstX = Math.max(0, (int) Math.floor(left / (BoardGeometry.TILE_WIDTH * .75f)) - 1);
+        int lastX = Math.min(scene.width() - 1, (int) Math.floor(right / (BoardGeometry.TILE_WIDTH * .75f)));
+        int firstY = Math.max(0, (int) Math.floor(top / BoardGeometry.TILE_HEIGHT) - 1);
+        int lastY = Math.min(scene.height() - 1, (int) Math.floor(bottom / BoardGeometry.TILE_HEIGHT));
+        float minX = left * BoardGeometry.hexScale(), maxX = right * BoardGeometry.hexScale();
+        float minY = -bottom * BoardGeometry.hexScale(), maxY = -top * BoardGeometry.hexScale();
+        for (int cx = firstX; cx <= lastX; cx++) {
+            for (int cy = firstY; cy <= lastY; cy++) {
+                var surface = surfaces.apply(new Coords(cx, cy));
+                for (var faces : List.of(surface.top(), surface.slopes())) {
+                    for (BoardSurface.Face face : faces) {
+                        if (intersects(face, minX, minY, maxX, maxY)) { carrier.accept(face); }
+                    }
+                }
+            }
+        }
+    }
+
     private static boolean intersects(BoardSurface.Face face, float minX, float minY, float maxX, float maxY) {
         float area = (face.b().x - face.a().x) * (face.c().y - face.a().y)
               - (face.b().y - face.a().y) * (face.c().x - face.a().x);
@@ -136,9 +153,9 @@ final class GpuHexSurface implements Disposable {
 
     static BoundingBox bounds(BoardScene scene, Coords chunk, Function<Coords, BoardTacticalGeometry.Surface> surfaces,
           Function<Coords, BoardBridge.Shape> bridges) {
-        int startX = chunk.getX() * GpuTerrain.CHUNK_SIZE, startY = chunk.getY() * GpuTerrain.CHUNK_SIZE;
-        int endX = Math.min(scene.width(), startX + GpuTerrain.CHUNK_SIZE);
-        int endY = Math.min(scene.height(), startY + GpuTerrain.CHUNK_SIZE);
+        int startX = chunk.getX() * TerrainLod.CHUNK_SIZE, startY = chunk.getY() * TerrainLod.CHUNK_SIZE;
+        int endX = Math.min(scene.width(), startX + TerrainLod.CHUNK_SIZE);
+        int endY = Math.min(scene.height(), startY + TerrainLod.CHUNK_SIZE);
         float minX = startX * BoardGeometry.TILE_WIDTH * .75f * BoardGeometry.hexScale();
         float maxX = ((endX - 1) * BoardGeometry.TILE_WIDTH * .75f + BoardGeometry.TILE_WIDTH) * BoardGeometry.hexScale();
         float minY = -(endY + .5f) * BoardGeometry.TILE_HEIGHT * BoardGeometry.hexScale();

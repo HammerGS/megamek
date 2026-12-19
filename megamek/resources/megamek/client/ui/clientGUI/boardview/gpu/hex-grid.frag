@@ -5,20 +5,26 @@
 // codes come from the captured tiles and the battle status; nothing here decides a rule. Patterns lie in board space,
 // so they hold still while the view pans.
 layout(location = 0) out vec4 fragColor;
-in vec2 v_board;
-in vec2 v_local;          // tile pixels from the hex centre, y north; the hex spans BOARD_HEX
-flat in ivec3 v_style;    // x: cliffs topped (bits 0-5), cliffs below (6-11), 1-level (12-17) and 2-level steps (18-23)
-                          // y: area outline (0-5), fill code (6-11); z: smoke (0-1), fire (2), on a liquid (3)
-flat in vec4 v_overlay;   // the enemy's arc code (1 rear, 2 side, 3 front), distance, rear rays, side dashes
-flat in float v_level;    // the hex's level
-flat in float v_ink;
-flat in float v_space;
+#ifdef VK_BOARD
+#define GRID(n) layout(location=n)
+const int u_ground = 1, u_spaceOnly = 0;
+#else
+#define GRID(n)
 uniform int u_ground;     // 1: the Tactical View's ground layer; 0: the grid alone
 uniform int u_spaceOnly;  // Isometric Enhanced draws only the faint borders of transparent SPACE hexes.
 uniform vec3 u_levels;    // level shading: the board's lowest level, the lightening per level above it (0: off), its cap
 // LIGHT_MODEL
 // SCENE_RADIANCE
 // TERRAIN_PATTERNS
+#endif
+GRID(0) in vec2 v_board;
+GRID(1) in vec2 v_local;          // tile pixels from the hex centre, y north; the hex spans BOARD_HEX
+GRID(2) flat in ivec3 v_style;    // x: cliffs topped (bits 0-5), cliffs below (6-11), 1-level (12-17) and 2-level steps (18-23)
+                                  // y: area outline (0-5), fill code (6-11); z: smoke (0-1), fire (2), on a liquid (3)
+GRID(3) flat in vec4 v_overlay;   // the enemy's arc code (1 rear, 2 side, 3 front), distance, rear rays, side dashes
+GRID(4) flat in float v_level;    // the hex's level
+GRID(5) flat in float v_ink;
+GRID(6) flat in float v_space;
 
 // BOARD_HEX
 const float APOTHEM = BOARD_HEX.y * .5, HALF_WIDTH = BOARD_HEX.x * .5, QUARTER_WIDTH = BOARD_HEX.x * .25;
@@ -192,5 +198,9 @@ void main() {
     }
     // The tactical ground palette is authored in display colors, but blends into the linear scene.
     // The grid-only path above is drawn after the scene's final display conversion.
+#ifdef VK_BOARD
+    fragColor = vec4(toLinear(color.rgb) * color.a, color.a);
+#else
     fragColor = vec4(storeScene(toLinear(color.rgb)), color.a);
+#endif
 }

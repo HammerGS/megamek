@@ -36,17 +36,17 @@ package megamek.server.sbf;
 import java.util.List;
 import java.util.Optional;
 
-import megamek.common.board.BoardLocation;
 import megamek.common.Player;
 import megamek.common.alphaStrike.BattleForceSUA;
+import megamek.common.board.BoardLocation;
 import megamek.common.compute.Compute;
 import megamek.common.strategicBattleSystems.SBFElementType;
 import megamek.common.strategicBattleSystems.SBFFormation;
 import megamek.common.strategicBattleSystems.SBFGame.FormationLosses;
-import megamek.common.strategicBattleSystems.SBFMovementMode;
-import megamek.common.strategicBattleSystems.SBFScenarioProgress.LossCause;
 import megamek.common.strategicBattleSystems.SBFMovePath;
 import megamek.common.strategicBattleSystems.SBFMoveStep;
+import megamek.common.strategicBattleSystems.SBFMovementMode;
+import megamek.common.strategicBattleSystems.SBFScenarioProgress.LossCause;
 import megamek.common.strategicBattleSystems.SurfaceSBFMoveStep;
 import megamek.logging.MMLogger;
 

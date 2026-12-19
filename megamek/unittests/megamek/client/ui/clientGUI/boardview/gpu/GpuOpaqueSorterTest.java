@@ -8,7 +8,6 @@ import static org.mockito.Mockito.mock;
 import java.awt.geom.Area;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Renderable;
@@ -22,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class GpuOpaqueSorterTest {
     @Test
     void translucentFacetsKeepDepthOrderAtBoardCameraDistances() {
-        var camera = new OrthographicCamera();
+        var camera = Camera.orthographic();
         camera.position.set(10_000, 0, 0);
         Shader shader = mock(Shader.class);
         var near = part(shader, 20);
@@ -30,23 +29,23 @@ class GpuOpaqueSorterTest {
         near.material.set(new BlendingAttribute(true, .8f));
         far.material.set(new BlendingAttribute(true, .8f));
         var parts = new Array<>(new Renderable[] { near, far });
-        new GpuOpaqueSorter().sort(camera, parts);
+        new GpuOpaqueSorter().sort(GdxCamera.of(camera), parts);
         assertSame(far, parts.first());
         camera.position.set(-10_000, 0, 0);
-        new GpuOpaqueSorter().sort(camera, parts);
+        new GpuOpaqueSorter().sort(GdxCamera.of(camera), parts);
         assertSame(near, parts.first());
     }
 
     @Test
     void roadCoatsFollowTheirSurfaceOrderWithOtherTransparencyAndGroundCover() {
-        var camera = new OrthographicCamera();
+        var camera = Camera.orthographic();
         var sorter = new GpuOpaqueSorter();
         Shader a = mock(Shader.class), b = mock(Shader.class);
         Renderable base = part(a, 1), paint = part(b, 20), ground = part(a, 2);
-        base.material.set(new BlendingAttribute(true, 1), new TextureAttribute(GpuRoads.Mask.TYPE, mock(Texture.class)),
-              GpuRoads.attribute(new GpuRoads.Patch(new Area(), "roads/asphalt", Color.WHITE, 1, .04f, null)));
-        paint.material.set(new BlendingAttribute(true, 1), new TextureAttribute(GpuRoads.Mask.TYPE, mock(Texture.class)),
-              GpuRoads.attribute(new GpuRoads.Patch(new Area(), GpuRoads.MARKINGS, Color.WHITE, 1, .065f, null)));
+        base.material.set(new BlendingAttribute(true, 1), new TextureAttribute(GpuRoadMaterial.Mask.TYPE, mock(Texture.class)),
+              GpuRoadMaterial.attribute(new GpuRoads.Patch(new Area(), "roads/asphalt", Color.WHITE, 1, .04f, null)));
+        paint.material.set(new BlendingAttribute(true, 1), new TextureAttribute(GpuRoadMaterial.Mask.TYPE, mock(Texture.class)),
+              GpuRoadMaterial.attribute(new GpuRoads.Patch(new Area(), GpuRoads.MARKINGS, Color.WHITE, 1, .065f, null)));
         // ModelInstance copies must retain coat ordering as well as the shader's transition value.
         paint.material = new Material(paint.material);
         Renderable near = part(a, 3), far = part(b, 30);
@@ -55,7 +54,7 @@ class GpuOpaqueSorterTest {
         for (boolean grass : new boolean[] { false, true }) {
             if (grass) { ground.material.set(new GpuGroundCover.Wind()); }
             var parts = new Array<>(new Renderable[] { near, paint, ground, base, far });
-            sorter.sort(camera, parts);
+            sorter.sort(GdxCamera.of(camera), parts);
             assertSame(ground, parts.get(0));
             assertSame(base, parts.get(1), "A distant coat cannot be drawn before its own base");
             assertSame(paint, parts.get(2));
@@ -66,18 +65,18 @@ class GpuOpaqueSorterTest {
 
     @Test
     void recreatingProgramsPreservesDrawOrderAndDepthTies() {
-        var camera = new OrthographicCamera();
+        var camera = Camera.orthographic();
         var sorter = new GpuOpaqueSorter();
         Shader a = mock(Shader.class), b = mock(Shader.class);
         var parts = new Array<>(new Renderable[] { part(a, 3), part(b, 3), part(a, 1), part(b, 2) });
         var reference = new Array<>(parts);
-        sorter.sort(camera, reference);
+        sorter.sort(GdxCamera.of(camera), reference);
         for (int attempt = 0; attempt < 16; attempt++) {
             Shader nextA = mock(Shader.class), nextB = mock(Shader.class);
             parts.get(0).shader = parts.get(2).shader = nextA;
             parts.get(1).shader = parts.get(3).shader = nextB;
             var recreated = new Array<>(parts);
-            sorter.sort(camera, recreated);
+            sorter.sort(GdxCamera.of(camera), recreated);
             for (int i = 0; i < reference.size; i++) {
                 assertSame(reference.get(i), recreated.get(i), "Recompiling programs must not reorder the scene");
             }
@@ -86,7 +85,7 @@ class GpuOpaqueSorterTest {
 
     @Test
     void coverUsesDefaultOrderingForTheWholePassAndGroupingResumesWithoutIt() {
-        var camera = new OrthographicCamera();
+        var camera = Camera.orthographic();
         var sorter = new GpuOpaqueSorter();
         Shader a = mock(Shader.class), b = mock(Shader.class);
         Renderable nearA = part(a, 1), middleB = part(b, 2), middleA = part(a, 3);
@@ -97,15 +96,15 @@ class GpuOpaqueSorterTest {
         var source = new Array<>(new Renderable[] { farB, glassNear, middleA, nearA, glassFar, middleB, tiedB });
 
         Array<Renderable> grouped = new Array<>(source);
-        sorter.sort(camera, grouped);
+        sorter.sort(GdxCamera.of(camera), grouped);
         assertEquals(1, shaderChanges(grouped, 5), "An overview still groups its opaque shader programs");
         assertSame(glassFar, grouped.get(5));
         assertSame(glassNear, grouped.get(6));
 
         middleB.material.set(new GpuGroundCover.Wind());
         Array<Renderable> reference = new Array<>(source), covered = new Array<>(source);
-        new DefaultRenderableSorter().sort(camera, reference);
-        sorter.sort(camera, covered);
+        new DefaultRenderableSorter().sort(GdxCamera.of(camera), reference);
+        sorter.sort(GdxCamera.of(camera), covered);
         for (int i = 0; i < reference.size; i++) {
             assertSame(reference.get(i), covered.get(i), "Cover preserves every part's order, including depth ties");
         }
@@ -114,7 +113,7 @@ class GpuOpaqueSorterTest {
 
         middleB.material.remove(GpuGroundCover.Wind.TYPE);
         Array<Renderable> nextOverview = new Array<>(source);
-        sorter.sort(camera, nextOverview);
+        sorter.sort(GdxCamera.of(camera), nextOverview);
         for (int i = 0; i < grouped.size; i++) {
             assertSame(grouped.get(i), nextOverview.get(i), "Cover in an earlier pass must not disable later grouping");
         }

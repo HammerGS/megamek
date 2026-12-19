@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
-import java.util.stream.IntStream;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.math.Vector3;
@@ -91,11 +90,13 @@ class BoardGroundCaptureTest {
         }
         points.sort(Comparator.comparingDouble(p -> -p.y));
         assertTrue(points.size() > 10, "Exercise the complete east boundary through the last board row");
-        // The last corner lies on the board's edge and keeps its place there; the fitted runs end at the one before it.
-        var end = points.removeLast();
-        assertTrue(scene.tiles().stream().anyMatch(tile -> IntStream.range(0, 6)
-              .anyMatch(k -> BoardGeometry.corner(tile.coords(), 0, k).epsilonEquals(end, .001f))),
-              "The board keeps its hex outline where the fitted edge reaches it");
+        // The fitted run extends the bottom edge of 1317 into 1417, staying on the same border line.
+        var end = points.getLast();
+        var shore = new Coords(12, 16);
+        var corner = BoardGeometry.corner(shore, 0, 5);
+        assertTrue(shape.corner(shore, 5).epsilonEquals(end, .001f));
+        assertEquals(corner.y, end.y, .001f, "The fitted run reaches the bottom edge");
+        assertTrue(end.x > corner.x && end.x < BoardGeometry.corner(new Coords(13, 16), 0, 4).x);
         var directions = new ArrayList<Vector3>();
         for (int i = 1; i < points.size(); i++) {
             var direction = new Vector3(points.get(i)).sub(points.get(i - 1)).nor();

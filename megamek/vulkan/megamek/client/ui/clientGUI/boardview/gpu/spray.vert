@@ -20,8 +20,7 @@ vec3 u_cameraUp;
 
 // SPRAY_MOTION
 
-// One pulse for the whole fan. Recover a fixed birth time from the incident wave
-// so individual droplets can follow ballistic arcs while its reflected crest recedes.
+// Each sample along the fitted waterline breaks as the same crest reaches it.
 bool wallSpray(inout vec4 pos) {
     if (u_seaWind.z <= .21 || u_wavePixels <= 0.0) return false;
     vec4 clip = u_view * pos;
@@ -29,36 +28,52 @@ bool wallSpray(inout vec4 pos) {
           length(vec3(u_view[0].y, u_view[1].y, u_view[2].y))) * (6.0 * max(u_metre, sprayUnits().z));
     if (u_wavePixels < 52.0 * abs(clip.w) || any(greaterThan(abs(clip.xy), vec2(clip.w) + pad))) return false;
     vec2 p = pos.xy / u_boardScale.x;
-    float cycle = floor(coastTiming(p).x / COAST_PERIOD);
-    float peakTime = (cycle * COAST_PERIOD + COAST_PEAK) / COAST_RATE;
-    vec2 packet = coastTimingAt(p, peakTime);
+    float phase = coastTiming(p).x - COAST_HIT;
+    float beat = floor(phase / COAST_STEP);
     vec2 seaward = a_normal.xy;
-    float impact = coastImpact(seaward, packet.y);
-    if (impact < .07) return false;
-    float seed = fract(a_color.r + a_normal.z + cycle * .618);
-    float birth = peakTime + (cycle * COAST_PERIOD + .61 - packet.x) / COAST_RATE;
-    float t = u_fallTime - birth - .18 * seed;
-    float spread = fract(a_color.g + cycle * .414 + a_normal.z) * 2.0 - 1.0;
+    float impact = coastImpact(seaward, coastPower(p, beat));
+    if (impact < .055) return false;
+    vec3 random = fract(a_color.rgb + a_normal.z * vec3(1.0, 3.21, 7.54) + beat * vec3(.618, .414, .273));
+    float seed = random.r;
+    // Invert the local phase at contact, then let gravity carry the droplets
+    // independently of the changing wave speed.
+    float target = beat * COAST_STEP + COAST_HIT;
+    float birth = target / COAST_RATE;
+    for (int i = 0; i < 3; i++) {
+        birth += (target - coastTimingAt(p, birth).x) / COAST_RATE;
+    }
+    float t = u_fallTime - birth - .14 * seed;
+    float spread = random.g * 2.0 - 1.0;
     float droplet = step(.25, a_color.a);
     float scale = sqrt(impact);
-    float rise = (.57 + 1.83 * a_color.b) * (1.0 - .58 * spread * spread)
-          * (.62 + .38 * droplet) * scale;
+    float rise = (.92 + 1.61 * random.b + .82 * droplet) * (1.0 - .38 * spread * spread) * impact;
     float speed = sqrt(2.0 * SPRAY_GRAVITY * rise);
     float age = t * SPRAY_GRAVITY / (2.0 * speed);
     if (age < 0.0 || age >= 1.0) return false;
     vec2 tangent = vec2(-seaward.y, seaward.x);
-    vec2 rebound = seaward * (.45 + 1.32 * seed) + tangent * (spread * 2.65);
+    // The face redirects the normal momentum upward but retains the along-wall
+    // component. An oblique breaker leaves a low, swept trail of spindrift.
+    float sweep = dot(tangent, u_seaWind.xy) * u_seaWind.z;
+    vec2 rebound = seaward * (.53 + 1.47 * seed) + tangent * (spread * 1.56 + 3.55 * sweep);
     vec3 units = sprayUnits();
     vec3 velocity = vec3(rebound * scale, speed);
     vec3 origin = pos.xyz + vec3((seaward * .19 + tangent * spread * .43) * u_metre, 0.0);
     vec3 centre = origin + units * (velocity - vec3(0, 0, .5 * SPRAY_GRAVITY * t)) * t;
     velocity.z -= SPRAY_GRAVITY * t;
-    float size = mix(.32 + .34 * age, .051, droplet) * (.73 + .58 * seed) * u_metre * scale;
-    // Keep the first torn sheets attached to the impact. Only their tips break
-    // free, then fall back alongside the faster, finer droplets.
-    vec3 sheet = (centre - origin) * (.48 * (1.0 - smoothstep(.46, .84, age)) * (1.0 - droplet));
-    pos.xyz = sprayQuad(centre - sheet, sheet + velocity * units * (.018 * droplet), size);
-    v_color = vec4(age, seed, smoothstep(.07, .37, impact) * (.87 + .13 * droplet), a_color.a);
+    float size = mix(.62 + .65 * age, .062, droplet) * (.84 + .42 * seed) * u_metre * sqrt(scale);
+    if (landing.x > 0.0) {
+        // Overlap neighbouring roots along the actual wall. The narrow lip rises
+        // away from the rock and shears downwind while its foot stays attached.
+        float up = v_diffuseUV.y;
+        float width = landing.x * (1.47 - .67 * up) * u_metre;
+        vec3 foot = pos.xyz + vec3(seaward * (.16 * u_metre), -.18 * units.z);
+        vec3 tip = centre + vec3(0, 0, .61 * scale * units.z);
+        pos.xyz = mix(foot, tip, up) + vec3(tangent, 0.0) * width * (v_diffuseUV.x * 2.0 - 1.0);
+    } else {
+        vec3 sheet = (centre - origin) * (.38 * (1.0 - smoothstep(.36, .74, age)) * (1.0 - droplet));
+        pos.xyz = sprayQuad(centre - sheet, sheet + velocity * units * (.018 * droplet), size);
+    }
+    v_color = vec4(age, seed, smoothstep(.055, .35, impact), a_color.a);
     return true;
 }
 

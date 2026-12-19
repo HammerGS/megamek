@@ -5,8 +5,6 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.NetworkInformationForm.Kind;
 import megamek.client.lobby.NetworkInformationForm.Row;
 import megamek.client.ui.Messages;
@@ -14,6 +12,8 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * This computer's addresses and the game's host as a card over the battle, the native counterpart of the Swing Network

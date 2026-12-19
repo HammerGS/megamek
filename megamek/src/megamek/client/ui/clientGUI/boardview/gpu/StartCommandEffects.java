@@ -16,13 +16,14 @@ import java.util.Set;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Texture;
 
 /**
  * A command post's start screen effects ({@link StartScreenContent.Ambience#COMMAND}). The intro draws a star map that
@@ -286,7 +287,7 @@ final class StartCommandEffects implements Disposable {
           boolean planar) { }
 
     private final float[] edge;
-    private final PerspectiveCamera mapCamera = new PerspectiveCamera();
+    private final Camera mapCamera = Camera.perspective();
     private ShaderProgram rays;
     private ShaderProgram monitors;
     private ShaderProgram hologram;
@@ -523,10 +524,11 @@ final class StartCommandEffects implements Disposable {
     void drawHologram(Batch batch, Texture backdrop, double progress, float time) {
         float reveal = (float) Math.max(0, Math.min(1, progress));
         if (GpuHost.desktop != null) {
-            GpuHost.desktop.hologram(backdrop.getTextureObjectHandle(), bw, bh, time, reveal, edge);
+            GpuHost.desktop.hologram(backdrop, bw, bh, time, reveal, edge);
             return;
         }
-        batch.setShader(hologram);
+        SpriteBatch sprites = ((GdxBatch) batch).sprites();
+        sprites.setShader(hologram);
         batch.begin();
         hologram.setUniformf("u_progress", reveal);
         hologram.setUniformf("u_time", time);
@@ -535,7 +537,7 @@ final class StartCommandEffects implements Disposable {
         batch.setColor(1, 1, 1, 1);
         batch.draw(backdrop, 0, 0, bw, bh);
         batch.end();
-        batch.setShader(null);
+        sprites.setShader(null);
     }
 
     /**
@@ -610,7 +612,7 @@ final class StartCommandEffects implements Disposable {
         mapCamera.direction.set(targetX, targetY, 0).sub(mapCamera.position).nor();
         double roll = angle + 0.35 * rush;
         mapCamera.up.set((float) -Math.sin(roll), (float) Math.cos(roll), 0);
-        mapCamera.update();
+        mapCamera.update(false);
     }
 
     /** Drifts before the network, then rushes through it with a roll. */
@@ -622,7 +624,7 @@ final class StartCommandEffects implements Disposable {
         mapCamera.position.set(x, y, (float) (2.4 - 0.12 * t - 5.2 * rush));
         mapCamera.direction.set(-x * 0.3f, -y * 0.3f, -1).nor();
         mapCamera.up.set((float) Math.sin(roll), (float) Math.cos(roll), 0);
-        mapCamera.update();
+        mapCamera.update(false);
     }
 
     /**
@@ -906,13 +908,14 @@ final class StartCommandEffects implements Disposable {
         }
         float cell = 16 * scale;
         if (GpuHost.desktop != null) {
-            GpuHost.desktop.ambience(mask.getTextureObjectHandle(), bw, bh, time, strength, hasLight ? lightU : -1,
+            GpuHost.desktop.ambience(mask, bw, bh, time, strength, hasLight ? lightU : -1,
                   lightV, cell);
             return;
         }
-        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+        SpriteBatch sprites = ((GdxBatch) batch).sprites();
+        sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
         if (hasLight) {
-            batch.setShader(rays);
+            sprites.setShader(rays);
             batch.begin();
             rays.setUniformf("u_origin", lightU, lightV);
             rays.setUniformf("u_time", time);
@@ -920,15 +923,15 @@ final class StartCommandEffects implements Disposable {
             batch.draw(mask, 0, 0, bw, bh);
             batch.end();
         }
-        batch.setShader(monitors);
+        sprites.setShader(monitors);
         batch.begin();
         monitors.setUniformf("u_time", time);
         monitors.setUniformf("u_strength", strength);
         monitors.setUniformf("u_cells", bw / cell, bh / cell);
         batch.draw(mask, 0, 0, bw, bh);
         batch.end();
-        batch.setShader(null);
-        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        sprites.setShader(null);
+        sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     }
 
     static float luminance(int rgb) {
@@ -946,12 +949,12 @@ final class StartCommandEffects implements Disposable {
 
     @Override
     public void dispose() {
-        for (Disposable disposable : new Disposable[] { rays, monitors, hologram, stars, starMesh,
-                                                        mask }) {
+        for (Disposable disposable : new Disposable[] { rays, monitors, hologram, stars, starMesh }) {
             if (disposable != null) {
                 disposable.dispose();
             }
         }
+        if (mask != null) { mask.dispose(); }
         rays = null;
         monitors = null;
         hologram = null;

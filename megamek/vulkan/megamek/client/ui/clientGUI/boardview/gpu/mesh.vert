@@ -41,7 +41,7 @@ layout(location=10) flat out vec2 stoneTurn;
 layout(location=13) in vec4 crownWavesData;
 #endif
 #if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(LIQUID_PASS)
-layout(location=12) flat out float structurePaint;
+layout(location=12) flat out vec2 structure;
 #endif
 INSTANCE_PLACE
 invariant gl_Position;
@@ -50,19 +50,30 @@ void main() {
     // An indirect model draw can contain a trunk and leaves. Only authored fade triangles need a replay.
     if (material.z <= 1.0) { gl_Position = vec4(0.0, 0.0, -1.0, 1.0); return; }
 #endif
+#ifdef CROWN_WIND
+    precise vec3 placed = boardPoint(place, turn, crownWavesData, recordData, position);
+#else
     precise vec3 placed = placePoint(place, turn, position);
+#endif
     vec4 p = vec4(placed, 1.0);
 #ifdef CROWN_WIND
     // Camera and light compact the same travelling wind at the foot of each living plant.
     vec2 shear = vec2(0.0);
-    if (recordData.x > .5 && crownWavesData.z > 0.0) {
-        vec2 lean = vec2(recordData.x - 1.0, recordData.w);
+    vec2 lean = vec2(recordData.x - 1.0, recordData.w);
+    vec4 waves = crownWavesData;
+    mat3 rotation;
+    bool tipped = recordData.x >= 2.0;
+    if (tipped) { rotation = crownRotation(recordData, waves, lean); }
+    if (recordData.x > .5 && waves.z > 0.0) {
         vec3 local = placeTurn(turn, position * placeScale(place, turn));
         float tip = material.y == -2.0 || material.y == -3.0 ? branchTip(uv.y, material.y == -3.0) : 0.0;
-        p.xyz += crownOffset(local, lean, crownWavesData, tip, shear);
+        p.xyz += crownOffset(local, lean, waves, tip, shear);
     }
+    if (tipped) { p.xyz = place.xyz + rotation * (p.xyz - place.xyz); }
 #endif
-#ifdef LIQUID_PASS
+#ifdef WATER_PASS
+    p.z += waveLift(p, material, color, uv);
+#elif defined(LIQUID_PASS)
     p.z += waveLift(p, material, color);
 #endif
     vec3 light = vec3(dot(u_light[0], p), dot(u_light[1], p), dot(u_light[2], p));
@@ -71,6 +82,12 @@ void main() {
     // Each instanced volume stays in its small local frame, even on the far side of a large board.
     crystalLocal = position;
     crystalFrame = vec4(turn.xy, place.w, turn.z);
+#ifdef CROWN_WIND
+    if (fullPose(recordData)) {
+        crystalLocal = linearPose(place, turn, crownWavesData, recordData) * position;
+        crystalFrame = vec4(1.0, 0.0, 1.0, 1.0);
+    }
+#endif
 #endif
     tint = color;
 #ifdef SOIL_PASS
@@ -100,6 +117,13 @@ void main() {
             float levels = floor((-3.0 - tag) / 128.0);
             lowerCover.x = levels;
             bankProfile.xyz = vec3(material.y, 0.0, -3.0 - tag - levels * 128.0);
+            // Only an impact carries a plateau above the ordinary rim-distance range. Interpolate its signed
+            // height in metres over the bowl and ejecta. Clipped stones carry a waterline distance instead.
+            if (material.y >= 128.0 && uv.y >= 0.0) {
+                float plateau = floor(material.y / 128.0);
+                bankProfile.x -= 128.0 * plateau;
+                lowerCover.y = (p.z - (plateau - 65.0) * u_boardScale.y) / u_boardScale.z;
+            }
         } else {
             float kind = ceil(tag * 2.0) * .5;
             bankProfile.xyz = vec3(material.y, kind, (kind - tag) * 256.0);
@@ -109,13 +133,16 @@ void main() {
 #else
     surface = material;
 #endif
-#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH)
-    // Classic liquid atlas. Select the frame once per vertex, keeping all frames in a single layer.
+#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(LIQUID_PASS)
+    // Classic liquid atlas. Keep continuous UVs across the frame boundary for the fragment derivatives.
     if (material.y == -11.0 && material.w >= 0.0 && material.z == 0.0) {
-        float frame = floor(fract(u_levelClock * color.y) * color.x);
-        texCoord += vec2(mod(frame, color.w), floor(frame / color.w)) * color.z;
-        surface.y = 0.0;
-        tint = vec4(1.0);
+        float frame = floor(fract(u_fallTime * color.z) * floor(material.x));
+        float cell = fract(material.x);
+        float across = floor(1.0 / cell);
+        vec2 center = (vec2(mod(frame, across), floor(frame / across)) + .5) * cell;
+        texCoord += fract(u_fallTime * color.xy);
+        tint = vec4(center, cell, color.a);
+        surface = vec4(.5, 1.75, 0.0, material.w);
     }
 #endif
 #ifdef CAMERA_DEPTH
@@ -126,7 +153,7 @@ void main() {
 #else
     world = p.xyz;
     // Scatter carries a signed brightness variation derived once from the plant's turn.
-    tint.rgb *= 1.0 + recordData.z;
+    if (!fullPose(recordData)) { tint.rgb *= 1.0 + recordData.z; }
 #ifdef CROWN_WIND
     if (material.y == -2.0 && material.x >= 0.0 && material.z > 0.0) { tint.rgb *= crownPigment(turn.xy); }
 #endif
@@ -142,12 +169,19 @@ void main() {
         texCoord /= -color.a;
         tint.a = 1.0;
     }
-    direction = placeTurn(turn, normal / placeScale(place, turn));
 #ifdef CROWN_WIND
+    direction = boardNormal(place, turn, crownWavesData, recordData, normal);
     direction.z -= dot(direction.xy, shear);
+    if (tipped) { direction = rotation * direction; }
+#else
+    direction = placeTurn(turn, normal / placeScale(place, turn));
 #endif
 #if defined(VK_BOARD) && !defined(LIQUID_PASS)
-    structurePaint = recordData.x;
+    structure = vec2(structureInk(recordData), 0.0);
+#ifdef CROWN_WIND
+    // Static walls borrow the wind lane. Tumbling walls need it for their matrix and have no LOD group.
+    if (recordData.x < 0.0) { structure.y = fullPose(recordData) ? recordData.w : crownWavesData.w; }
+#endif
 #endif
     objectID = uint(recordData.y);
 #ifdef VK_BOARD
@@ -161,8 +195,15 @@ void main() {
     }
 #endif
     // Do not project structure damage onto foliage, road coats or scatter with the same picking ID.
-    surfaceOwner = recordData.x < 0.0 ? -int(objectID)
+    surfaceOwner = structureInk(recordData) < 0.0 ? -int(objectID)
           : (material.x < 0.0 || material.w < 0.0) ? int(objectID) : 0;
+#if defined(CROWN_WIND) && !defined(CRYSTAL_PASS)
+    // Static road coats need neither stone rotation nor a structure damage page.
+    if (material.z < 0.0 && material.x >= 0.0 && crownWavesData.z > 0.0) {
+        stoneTurn = crownWavesData.xy;
+        surfaceOwner = int(crownWavesData.z);
+    }
+#endif
 #endif
     lightPosition = light;
     v_levelDissolve = turn.w;

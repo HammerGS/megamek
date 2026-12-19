@@ -6,9 +6,6 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
@@ -29,44 +26,45 @@ final class UnitAttachments {
 
     void geometryChanged() { picking.clear(); }
 
-    void place(BoardScene scene, GpuUnitModels models, Map<String, ModelInstance> instances,
-          Map<String, UnitAnimator> animators, UnitAttachmentMotion motion, Camera camera,
-          Map<BoardScene.Unit, Vector3> anchors, float clock) {
-        if (models == null) { return; }
+    void place(BoardScene scene, Map<String, GpuUnitInstance> instances, Map<String, UnitAnimator> animators,
+          UnitAttachmentMotion motion, Vector3 cameraUp, Map<BoardScene.Unit, Vector3> anchors, float clock) {
         Map<Integer, BoardScene.Unit> units = new HashMap<>();
         scene.units().forEach(unit -> units.put(unit.id(), unit));
         Set<String> retained = new HashSet<>();
         for (var unit : scene.units()) {
             if (unit.sensorContact() || unit.model() == null) { continue; }
             String key = unit.id() + ":" + unit.part();
-            var instance = instances.get(key);
-            var model = displayed(models, unit, instance);
-            if (instance == null || model == null || !(model.infantry() || model.meeple())) { continue; }
+            var shown = instances.get(key);
+            if (shown == null) { continue; }
+            var model = shown.visual();
+            if (model == null || !(model.infantry() || model.meeple())) { continue; }
+            var instance = shown.pose();
             var transition = motion != null && motion.event.entityId() == unit.id() && motion.progress() < 1 ? motion : null;
             var binding = transition == null ? unit.attachment() : transition.boarding()
                   ? transition.event.after().attachment() : transition.event.before().attachment();
             var carrier = binding == null ? null : units.get(binding.carrierId());
-            var host = carrier == null ? null : instances.get(carrier.id() + ":" + carrier.part());
-            var hostModel = carrier == null ? null : displayed(models, carrier, host);
-            var members = model.meeple() ? java.util.List.of(instance.getNode(MeepleVisual.ROOT))
-                  : model.rigs().stream().filter(rig -> rig.container() != null && rig.trooper())
-                        .map(rig -> instance.getNode(rig.container())).filter(java.util.Objects::nonNull).toList();
-            Map<String, Matrix4> ground = new HashMap<>();
-            for (var member : members) {
-                ground.put(member.id, instance.transform.cpy().mul(member.globalTransform));
+            var mount = carrier == null ? null : instances.get(carrier.id() + ":" + carrier.part());
+            var host = mount == null ? null : mount.pose();
+            var hostModel = mount == null ? null : mount.visual();
+            var members = model.meeple() ? java.util.List.of(instance.joint(MeepleVisual.ROOT))
+                  : instance.rigs.stream().filter(rig -> rig.container() != null && rig.trooper())
+                        .map(rig -> instance.joint(rig.container())).filter(java.util.Objects::nonNull).toList();
+            var ground = new Matrix4[members.size()];
+            for (int i = 0; i < members.size(); i++) {
+                ground[i] = members.get(i).world(new Matrix4());
             }
             var animator = animators.get(key);
             if (animator != null && binding != null && host != null) {
                 animator.attachmentPose(binding.hostile(), clock, transition);
             }
-            int index = 0;
-            for (var member : members) {
+            for (int index = 0; index < members.size(); index++) {
+                var member = members.get(index);
                 String memberKey = key + ":" + member.id;
                 retained.add(memberKey);
-                Matrix4 destination = ground.get(member.id);
+                Matrix4 destination = ground[index];
                 if (binding != null && host != null && hostModel != null) {
                     int slot = member.id.startsWith("trooper-") ? Integer.parseInt(member.id.substring(8)) - 1 : index;
-                    Vector3 suitSize = UnitBounds.subtree(model.instance.getNode(member.id)).getDimensions(new Vector3())
+                    Vector3 suitSize = model.restPose().joint(member.id).bounds().getDimensions(new Vector3())
                           .scl(scale(instance.transform));
                     float suitHeight = suitSize.z;
                     Matrix4 socket = hostModel.meeple()
@@ -88,7 +86,8 @@ final class UnitAttachments {
                             // Travel/landing may finish in this tick. Release from the carrier's current pose,
                             // not a cached world position drawn partway through that earlier movement.
                             Matrix4 origin = !transition.boarding() ? socket.cpy()
-                                  : previous.containsKey(memberKey) ? previous.get(memberKey).cpy() : ground.get(member.id).cpy();
+                                  : previous.containsKey(memberKey) ? previous.get(memberKey).cpy()
+                                        : ground[index].cpy();
                             if (transition.boarding() && !previous.containsKey(memberKey)) {
                                 var before = transition.event.before().location();
                                 origin.trn(BoardGeometry.center(before.coords(), before.elevation())
@@ -98,7 +97,7 @@ final class UnitAttachments {
                             Vector3 outward = socket.getTranslation(new Vector3()).sub(host.transform.getTranslation(new Vector3()));
                             outward.z = 0;
                             if (outward.isZero(.001f)) { outward.set(slot % 2 == 0 ? -1 : 1, 0, 0); }
-                            var bounds = UnitBounds.world(host);
+                            var bounds = host.world();
                             boolean water = transition.event.release() == BoardScene.Release.WATER;
                             float clearance = transition.thrown() ? Math.max(bounds.getWidth(), bounds.getHeight()) * (water ? .2f : .6f) : 0;
                             // A launch that must cross the hull travels above it, including a destination on the other side.
@@ -137,21 +136,20 @@ final class UnitAttachments {
                     if (model.meeple()) { instance.transform.set(destination); }
                     else { setWorld(instance, member, destination); }
                 }
-                previous.put(memberKey, destination.cpy());
-                index++;
+                previous.put(memberKey, destination);
             }
-            if (binding != null && host != null) { anchors.put(unit, model.anchor(instance, camera)); }
+            if (binding != null && host != null) {
+                // The trooper containers are siblings. Update their descendants together once all grips are placed.
+                if (hostModel != null && !model.meeple() && !members.isEmpty()) { instance.calculateTransforms(); }
+                anchors.put(unit, model.anchor(instance, cameraUp));
+            }
         }
         previous.keySet().retainAll(retained);
     }
 
-    private static GpuUnitModel displayed(GpuUnitModels models, BoardScene.Unit unit, ModelInstance instance) {
-        return instance instanceof GpuUnitInstance displayed && displayed.visual() != null ? displayed.visual()
-              : models.get(unit.model(), unit.id(), unit.part());
-    }
-
     /** Fixed friendly/hostile surfaces avoid moving either squad when the other attaches or leaves. */
-    private static Matrix4 socket(GpuUnitModel model, ModelInstance host, int index, boolean hostile, Matrix4 suit, Vector3 suitSize) {
+    private static Matrix4 socket(GpuUnitModel model, UnitPose host, int index, boolean hostile, Matrix4 suit,
+          Vector3 suitSize) {
         UnitRig rig = model.rigs().isEmpty() ? null : model.rigs().getFirst();
         boolean mek = rig != null && rig.mek();
         String role = mek && index < 2 ? index == 0 ? "leftArm" : "rightArm" : mek ? "torso" : "hull";
@@ -160,23 +158,22 @@ final class UnitAttachments {
             // A quadruped's front legs provide the grips a biped carries on its arms.
             role = (index < 2 ? "F" : "R") + (index % 2 == 0 ? "L" : "R") + "L";
         }
-        Node rest = rig == null ? null : model.instance.getNode(rig.joints().getOrDefault(role, ""));
-        Node posed = rest == null ? null : host.getNode(rest.id);
-        boolean fallback = rest == null || posed == null || !UnitBounds.subtree(posed).isValid();
+        var restPose = model.restPose();
+        var rest = rig == null ? null : restPose.joint(rig.joints().getOrDefault(role, ""));
+        var posed = rest == null ? null : host.joint(rest.id);
+        boolean fallback = posed == null || !posed.visible();
         if (fallback) {
-            rest = model.instance.nodes.first();
-            posed = host.nodes.first();
+            rest = restPose.joints().getFirst();
+            posed = host.joints().getFirst();
         }
-        BoundingBox bounds = new BoundingBox().inf();
-        for (var part : rest.parts) {
-            var mesh = part.meshPart;
-            if (mesh.radius < 0) { mesh.update(); }
-            bounds.ext(mesh.center.cpy().sub(mesh.halfExtents));
-            bounds.ext(mesh.center.cpy().add(mesh.halfExtents));
-        }
-        if (!bounds.isValid()) { bounds = UnitBounds.subtree(rest).mul(rest.globalTransform.cpy().inv()); }
-        Matrix4 frame = host.transform.cpy().mul(posed.globalTransform);
-        Vector3 point = bounds.getCenter(new Vector3());
+        // All detail levels contribute to the same local socket, regardless of the current zoom.
+        var bounds = new BoundingBox().inf();
+        var frame = new Matrix4();
+        var point = new Vector3();
+        for (var part : rest.parts) { part.extend(bounds, point, frame); }
+        if (!bounds.isValid()) { bounds = rest.bounds().mul(rest.globalTransform.cpy().inv()); }
+        posed.world(frame);
+        bounds.getCenter(point);
         // A narrow central torso must still leave space between the two full-sized suits.
         float pairedSpacing = Math.max(bounds.getWidth() * .28f, suitSize.x * .6f / frame.getScaleX());
         float yaw;
@@ -213,14 +210,13 @@ final class UnitAttachments {
         return new Matrix4(point, orientation, suit.getScale(new Vector3()));
     }
 
-    static void setWorld(ModelInstance instance, Node member, Matrix4 world) {
+    private static void setWorld(UnitPose instance, UnitPose.Joint member, Matrix4 world) {
         Matrix4 parent = instance.transform.cpy();
-        if (member.getParent() != null) { parent.mul(member.getParent().globalTransform); }
+        if (member.parent != null) { parent.mul(member.parent.globalTransform); }
         Matrix4 local = parent.inv().mul(world);
         local.getTranslation(member.translation);
         member.rotation.set(rotation(local));
         member.scale.set(scale(local));
-        instance.calculateTransforms();
     }
 
     /** Remove column scale before extracting rotation: a toppled token has different horizontal/vertical scales. */

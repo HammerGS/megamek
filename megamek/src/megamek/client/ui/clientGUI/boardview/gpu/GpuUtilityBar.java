@@ -9,31 +9,31 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.StringJoiner;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.EventListener;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.EventListener;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * Top-right utilities, the Tactical View chip and the Tactical View's north mark (C.1 G4). One dark plate holds the
@@ -96,9 +96,9 @@ final class GpuUtilityBar implements GpuHud.Component {
     private final UiButton bots;
     private final Cell<UiButton> botsCell;
     private final UiButton menu;
-    private final Label menuTip;
+    private final UiTip menuTip;
     /** The row's tooltips, which the open popover takes off their buttons. */
-    private final Map<Actor, TextTooltip> tips = new HashMap<>();
+    private final Map<Actor, UiTip> tips = new HashMap<>();
     /** Closes the open popover on a press anywhere outside it and its button. */
     private final InputListener outside = new InputListener() {
         @Override
@@ -137,7 +137,7 @@ final class GpuUtilityBar implements GpuHud.Component {
         log = iconButton(ui, "report", Messages.getString("GpuBoard.hud.util.log"), "utility-log");
         bots = iconButton(ui, "bot", Messages.getString("GpuBoard.hud.bots.title"), "utility-bots");
         menu = iconButton(ui, "menu", Messages.getString("GpuBoard.hud.menu.title"), "utility-menu");
-        menuTip = tipLabel(menu);
+        menuTip = findTip(menu);
         // One plate: the playback speeds, then the board (Overlays, View), the panels (minimap, contacts, log, chat)
         // and the Menu, split by hairlines. The developer's Tuning is a pill on a line of its own under the plate's
         // right end, near the top where the developers look for it, and goes before release.
@@ -261,7 +261,7 @@ final class GpuUtilityBar implements GpuHud.Component {
                 button.add(icon).size(16);
                 tip = Messages.getString("GpuBoard.hud.util.instant");
             }
-            ui.tip(button).getActor().setText(tip);
+            ui.tip(button).setText(tip);
             onChange(button, () -> state.history.speed(speed));
         }
         return speeds;
@@ -337,11 +337,11 @@ final class GpuUtilityBar implements GpuHud.Component {
         }
         // The row's tooltips would cover the open popover.
         for (UiButton utility : utilities()) {
-            TextTooltip tip = tip(utility);
+            UiTip tip = tip(utility);
             if (menu != null) {
                 tip.hide();
                 utility.removeListener(tip);
-            } else if (!utility.getListeners().contains(tip, true)) {
+            } else if (!utility.getListeners().contains(tip)) {
                 utility.addListener(tip);
             }
         }
@@ -401,7 +401,7 @@ final class GpuUtilityBar implements GpuHud.Component {
         button.clearChildren();
         button.pad(0);
         button.icons.forEach(image -> button.add(image).size(19));
-        ui.tip(button).getActor().setText(caption);
+        ui.tip(button).setText(caption);
         return button;
     }
 
@@ -493,7 +493,7 @@ final class GpuUtilityBar implements GpuHud.Component {
         menuTip.setText(menuTip(inputs.preferences()));
         chip.setVisible(tacticalView);
         north.setVisible(tacticalView);
-        // Scene2D turns counterclockwise; the camera's azimuth turns the board's north that far clockwise on screen.
+        // The widget turns counterclockwise; the camera's azimuth turns the board's north that far clockwise on screen.
         north.setOrigin(Align.center);
         north.setRotation(-camera.azimuth());
     }
@@ -526,19 +526,14 @@ final class GpuUtilityBar implements GpuHud.Component {
               : Messages.getString("GpuBoard.hud.menu.tip", keys.toString());
     }
 
-    /** The text of the tooltip {@link #iconButton} gave {@code button}. */
-    private static Label tipLabel(Actor button) {
-        return findTip(button).getActor();
-    }
-
     /** The tooltip {@link #iconButton} gave {@code button}, remembered while the popover takes it off. */
-    private TextTooltip tip(UiButton button) {
+    private UiTip tip(UiButton button) {
         return tips.computeIfAbsent(button, GpuUtilityBar::findTip);
     }
 
-    private static TextTooltip findTip(Actor button) {
+    private static UiTip findTip(Actor button) {
         for (EventListener listener : button.getListeners()) {
-            if (listener instanceof TextTooltip tip) {
+            if (listener instanceof UiTip tip) {
                 return tip;
             }
         }

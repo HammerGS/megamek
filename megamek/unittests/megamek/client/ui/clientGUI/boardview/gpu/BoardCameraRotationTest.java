@@ -36,18 +36,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /** Continuous orbit and eased keyboard turns. */
 class BoardCameraRotationTest {
     private static final float TOLERANCE = 0.001f;
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
 
     private static BoardCamera camera(boolean isometric) {
         BoardCamera view = new BoardCamera();

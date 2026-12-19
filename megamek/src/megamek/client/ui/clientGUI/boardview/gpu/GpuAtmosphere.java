@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Random;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
@@ -43,20 +42,15 @@ final class GpuAtmosphere implements Disposable {
     /** Fog travel at full wind strength, in hex widths per second: the whole layer's speed ceiling. */
     static final float FOG_WIND_DRIFT = 0.6f;
     static final float MAX_SAND_OPACITY = 0.25f;
+    static final float HEAT_GLOW_STRENGTH = 0.12f;
     /** Particle colors are authored bright, so they take this share of the light on level ground. */
     private static final float PARTICLE_ALBEDO = 0.4f;
-    /**
-     * Rod vision's share of dim pixels at full night (atmosphere-grade.glsl nightVision): a moonlit board, kept bright
-     * enough to read, still looks like night; without a moon the eye relies on its rods more. It comes in after sunset,
-     * as the night falls (nightVision()), so dusk and dawn keep their warmth.
-     */
-    private static final float NIGHT_VISION = .65f, MOONLESS_NIGHT_VISION = .8f;
     private static final BoardAtmosphere.SkyPalette TACTICAL_BACKDROP = BoardAtmosphere.skyPalette(
           BoardAtmosphere.DEFAULTS, BoardAtmosphere.DEFAULT_TAINT_STRENGTH, false);
     /** Below this display brightness each hex uses white neutral ink; otherwise black. Zero disables adaptation. */
     static final float OVERLAY_BRIGHTNESS_THRESHOLD = 0.04f;
     /** A learned hex changes ink only beyond this small display-brightness band around the threshold. */
-    private static final float OVERLAY_BRIGHTNESS_HYSTERESIS = .02f;
+    static final float OVERLAY_BRIGHTNESS_HYSTERESIS = .02f;
 
     /** Local visual controls; weather and pressure still come from the scenario snapshot. */
     record Options(float rays, boolean fixedSun, float minCloudShadow, float maxCloudShadow, float sunGlare,
@@ -170,7 +164,7 @@ final class GpuAtmosphere implements Disposable {
     private final float[] glare = new float[4];
     /** A nuclear flash for the next composite (setFlash); NONE without one. */
     private GpuArtilleryBlast.Flash flash = GpuArtilleryBlast.Flash.NONE;
-    private final Vector3 flashScreen = new Vector3();
+    private final float[] flashParameters = new float[7];
     private FrameBuffer sceneColor;
     /** Disposable presentation history: R is binary ink, G says an in-viewport sample initialized it. */
     private FrameBuffer contrastRead;
@@ -466,13 +460,8 @@ final class GpuAtmosphere implements Disposable {
         return exposureLighting.exposure(settings.exposure());
     }
 
-    /**
-     * Rod vision's share now: none while the sun is up (daylight from .6), easing in as the twilight fades, to
-     * NIGHT_VISION once the daylight has gone, or MOONLESS_NIGHT_VISION without a moon.
-     */
     float nightVision() {
-        float night = MathUtils.clamp((.6f - lighting.daylight()) / .6f, 0, 1);
-        return (settings.moonlight() ? NIGHT_VISION : MOONLESS_NIGHT_VISION) * night * night * (3 - 2 * night);
+        return lighting.nightVision(settings.moonlight());
     }
 
     /** Linear light for smoke, spray and precipitation blended into the HDR scene. */
@@ -761,6 +750,20 @@ final class GpuAtmosphere implements Disposable {
     /** A nuclear flash over the next composited view: a whiteout that glares most around its fireball. */
     void setFlash(GpuArtilleryBlast.Flash next) { flash = next; }
 
+    /** Display-linear RGB with glare falloff, then the fireball in bottom-up UVs and the viewport aspect. */
+    static void projectFlash(Camera camera, GpuArtilleryBlast.Flash flash, Vector3 screen, float[] out, int offset) {
+        out[offset] = flash.intensity();
+        if (flash.intensity() == 0) { return; }
+        out[offset + 1] = flash.intensity() * (.97f - .37f * flash.warmth());
+        out[offset + 2] = flash.intensity() * (.9f - .62f * flash.warmth());
+        out[offset + 3] = 7;
+        boolean ahead = camera.direction.dot(screen.set(flash.centre()).sub(camera.position)) > 0;
+        if (ahead) { camera.project(screen.set(flash.centre()), 0, 0, 1, 1); }
+        out[offset + 4] = ahead ? screen.x : -10;
+        out[offset + 5] = ahead ? screen.y : -10;
+        out[offset + 6] = camera.viewportWidth / camera.viewportHeight;
+    }
+
     /** The depth cues' haze strength for the next board views ({@link GpuDepthCues}), 0 to 1; 0 is off. */
     void setDepthCues(float strength) { depthCueStrength = MathUtils.clamp(strength, 0, 1); }
 
@@ -873,15 +876,9 @@ final class GpuAtmosphere implements Disposable {
             if (fovActive) {
                 fieldOfView.bind(compositeShader, camera);
             }
-            // White-hot at once, warming to the fireball's orange; its glare stays round whatever the view's shape.
-            float warmth = flash.warmth();
-            compositeShader.setUniformf("u_flash", flash.intensity(), flash.intensity() * (.97f - .37f * warmth),
-                  flash.intensity() * (.9f - .62f * warmth), 7);
-            camera.project(flashScreen.set(flash.centre()), 0, 0, camera.viewportWidth, camera.viewportHeight);
-            boolean ahead = camera.direction.dot(flash.centre().x - camera.position.x,
-                  flash.centre().y - camera.position.y, flash.centre().z - camera.position.z) > 0;
-            compositeShader.setUniformf("u_flashCentre", ahead ? flashScreen.x / camera.viewportWidth : -10,
-                  ahead ? flashScreen.y / camera.viewportHeight : -10, camera.viewportWidth / camera.viewportHeight);
+            projectFlash(camera, flash, glareRight, flashParameters, 0);
+            compositeShader.setUniform4fv("u_flash", flashParameters, 0, 4);
+            compositeShader.setUniform3fv("u_flashCentre", flashParameters, 4, 3);
             if (water != null) { water.bind(6); }
             compositeShader.setUniformi("u_waterDepth", water == null ? 1 : 6);
             if (cued != null) {
@@ -896,7 +893,7 @@ final class GpuAtmosphere implements Disposable {
             compositeShader.setUniformi("u_weather", weatherDrawn ? 7 : 0);
             compositeShader.setUniformf("u_weatherEnabled", weatherDrawn ? 1 : 0);
             compositeShader.setUniformf("u_heatEnabled", molten ? 1 : 0);
-            compositeShader.setUniformf("u_heatGlowStrength", glowActive ? 0.12f : 0);
+            compositeShader.setUniformf("u_heatGlowStrength", glowActive ? HEAT_GLOW_STRENGTH : 0);
             compositeShader.setUniformf("u_fogEnabled", hasScattering() ? 1 : 0);
             if (hasScattering()) {
                 // renderFog just projected its volume. Sand may subsequently bind a different, lower volume.

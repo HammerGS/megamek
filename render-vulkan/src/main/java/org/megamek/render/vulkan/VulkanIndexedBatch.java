@@ -22,6 +22,9 @@ import org.megamek.render.vulkan.VulkanInstancePass.Slice;
  * must retire the last draw before overwriting the visibility ranges or closing this batch.
  */
 public final class VulkanIndexedBatch implements AutoCloseable {
+    private static final int USAGE = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
+          | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+    static final int MESH_USAGE = USAGE | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     private static final int VERTEX_FLOATS = 16;
     private static final int VERTEX_BYTES = VERTEX_FLOATS * Float.BYTES;
     private static final int MAX_UPDATE_BYTES = 64 << 10;
@@ -37,7 +40,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private final long[] pages;
     private long descriptor, wireDescriptor;
     private final Layout layout;
-    private final int count, boundVectors, indexCount;
+    private final int count, boundVectors, vertexCount, indexCount;
     private final int[] firstInstances, offsets;
     private final int writableRuns, singles;
     private ByteBuffer scratch;
@@ -51,7 +54,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         int vertexCount = geometry == null ? vertices.length / VERTEX_FLOATS : geometry.vertices();
         if (wire != null) { wire.checkBounds(vertexCount, commands.length / InstancePass.COMMAND_WORDS); }
         int align = Math.max(16, Math.toIntExact(gpu.storageAlignment()));
-        int indexOffset = Math.multiplyExact(vertexCount, VERTEX_BYTES);
+        int indexOffset = geometry == null ? Math.multiplyExact(vertexCount, VERTEX_BYTES) : geometry.indexOffset();
         int meshBytes = after(indexOffset, geometry == null ? indices.length : geometry.indices(), align);
         // A retained mesh has no instance or command data. Transient batches keep a single allocation.
         int source = geometry == null ? meshBytes : 0;
@@ -130,11 +133,12 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         return uploadBytes(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire, null, null);
     }
 
+    /** A retained batch may reserve its replacement here, before the caller sizes the upload buffer. */
     public static int uploadBytes(VulkanDevice gpu, float[] vertices, int[] indices, float[] instances, int[] jobs,
           int[] parts, float[] bounds, int[] commands, VulkanWireframe wire, VulkanGeometry geometry,
           VulkanGeometry.Cache retained) {
         var layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire, geometry);
-        int saved = retained == null ? 0 : retained.savedBytes(gpu, layout.meshBytes, geometry);
+        int saved = retained == null ? 0 : retained.reserve(gpu, layout.meshBytes, geometry);
         // Buffer copies skip the padding between independently aligned destinations.
         int placements = ordered(jobs, parts, commands.length / InstancePass.COMMAND_WORDS,
               instances.length / InstancePass.INSTANCE_FLOATS) ? initialWords(jobs, null) : instances.length;
@@ -172,6 +176,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               || (count != 0 && bounds.length == 0) || bounds.length % 4 != 0) {
             throw new IllegalArgumentException("Invalid indexed batch");
         }
+        vertexCount = geometry == null ? vertices.length / VERTEX_FLOATS : geometry.vertices();
         indexCount = geometry == null ? indices.length : geometry.indices();
         boundVectors = bounds.length / 4;
         firstInstances = new int[count + 1];
@@ -185,11 +190,9 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             arena = meshData = null;
             return;
         }
-        int usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
-              | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-        arena = new VulkanBuffer(gpu, layout.size, usage, false);
+        arena = new VulkanBuffer(gpu, layout.size, USAGE, false);
         try {
-            meshData = retained == null ? arena : retained.acquire(gpu, layout.meshBytes, usage);
+            meshData = retained == null ? arena : retained.acquire(gpu, layout.meshBytes, geometry);
             int[] indirect = Arrays.copyOf(commands, (layout.visible - layout.commands) / 4);
             writableRuns = ordered(jobs, parts, count, firstInstances[count]) ? jobs.length / InstancePass.JOB_WORDS : 0;
             for (int i = count - 1; i >= 0; i--) {
@@ -283,7 +286,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
      */
     public void updateVertices(VkCommandBuffer cmd, int firstVertex, float[] vertices) {
         if (vertices.length % VERTEX_FLOATS != 0) { throw new IllegalArgumentException("Expected complete vertices"); }
-        Objects.checkFromIndexSize(firstVertex, vertices.length / VERTEX_FLOATS, layout.indices / VERTEX_BYTES);
+        Objects.checkFromIndexSize(firstVertex, vertices.length / VERTEX_FLOATS, vertexCount);
         if (vertices.length == 0) { return; }
         if (retained != null) { retained.verticesChanged(firstVertex, vertices.length / VERTEX_FLOATS); }
         int start = firstVertex * VERTEX_BYTES, bytes = vertices.length * Float.BYTES;
@@ -315,6 +318,22 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         return firstInstances[draw + 1 == writableRuns ? count : draw + 1];
     }
 
+    private long sourceOffset(int first) {
+        return layout.source + (long) first * InstancePass.INSTANCE_FLOATS * Float.BYTES;
+    }
+
+    /**
+     * Replace disjoint source instances without changing any run counts. All alternative meshes sharing
+     * those records see the new placement. Record between beginUpdates and endUpdates, before culling.
+     */
+    public void updateInstances(VkCommandBuffer cmd, int firstInstance, float[] records) {
+        if (records.length % InstancePass.INSTANCE_FLOATS != 0) {
+            throw new IllegalArgumentException("Expected complete instances");
+        }
+        Objects.checkFromIndexSize(firstInstance, records.length / InstancePass.INSTANCE_FLOATS, firstInstances[count]);
+        updateFloats(cmd, arena, sourceOffset(firstInstance), records, records.length);
+    }
+
     /**
      * Update one disjoint draw once per pass. Offset and the new total count are in instances.
      * Unwritten instances retain their previous values. A growing run must include its entire new tail.
@@ -329,8 +348,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         if (floats % InstancePass.INSTANCE_FLOATS != 0) {
             throw new IllegalArgumentException("Incomplete instance update for draw " + draw);
         }
-        long start = layout.source + (long) (first + offset) * InstancePass.INSTANCE_FLOATS * Float.BYTES;
-        updateFloats(cmd, arena, start, records, floats);
+        updateFloats(cmd, arena, sourceOffset(first + offset), records, floats);
         // The fixed source, destination and mask remain intact, including when clearing a run.
         long countOffset = layout.runs + ((long) draw * InstancePass.JOB_WORDS + 2) * Integer.BYTES;
         vkCmdUpdateBuffer(cmd, arena.handle(), countOffset, scratch.clear().putInt(instances).flip());
@@ -363,7 +381,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
     }
 
-    private static void updateBarrier(VkCommandBuffer cmd, VulkanBuffer buffer, int offset, int bytes, int from, int sourceAccess,
+    static void updateBarrier(VkCommandBuffer cmd, VulkanBuffer buffer, int offset, int bytes, int from, int sourceAccess,
           int to, int destinationAccess) {
         try (var stack = MemoryStack.stackPush()) {
             var barrier = VkBufferMemoryBarrier.calloc(1, stack).sType$Default()
@@ -390,7 +408,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         cull(cmd, planes, radius, currentMask, previousMask, began, null);
     }
 
-    /** Supply phase and four wind coefficients for visible instances with a sway tag. Null keeps the rest pose. */
+    /** Supply the wind parameters for visible instances with a sway tag. Null keeps the rest pose. */
     public void cull(VkCommandBuffer cmd, float[] planes, float radius, int currentMask, int previousMask, float began,
           float[] wind) {
         cull(cmd, descriptor, planes, radius, 0, count, currentMask, previousMask, began, -1, wind);
@@ -459,7 +477,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     public void drawOverlay(VkCommandBuffer cmd, VulkanMeshPass mesh, int first, int length, int baseVertex,
           float[] parameters) {
         Objects.checkFromIndexSize(first, length, indexCount);
-        Objects.checkIndex(baseVertex, layout.indices / VERTEX_BYTES);
+        Objects.checkIndex(baseVertex, vertexCount);
         mesh.drawOverlay(cmd, first, length, baseVertex, parameters);
     }
 
@@ -470,9 +488,9 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     public void drawSource(VkCommandBuffer cmd, int firstIndex, int indexCount, int firstInstance, int baseVertex) {
         Objects.checkFromIndexSize(firstIndex, indexCount, this.indexCount);
         Objects.checkIndex(firstInstance, firstInstances[count]);
-        Objects.checkIndex(baseVertex, layout.indices / VERTEX_BYTES);
+        Objects.checkIndex(baseVertex, vertexCount);
         if (indexCount == 0) { return; }
-        long source = layout.source + (long) firstInstance * InstancePass.INSTANCE_FLOATS * Float.BYTES;
+        long source = sourceOffset(firstInstance);
         long buffer = meshData.handle();
         try (var stack = MemoryStack.stackPush()) {
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer, arena.handle()), stack.longs(0, source));

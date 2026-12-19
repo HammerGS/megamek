@@ -4,19 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
@@ -24,6 +11,19 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiNumber;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 
 /** One native ruler card for every native camera and map preview, tethered to the measurement's midpoint. */
 final class GpuLosPanel implements GpuHud.Component {
@@ -61,8 +61,8 @@ final class GpuLosPanel implements GpuHud.Component {
         root = new Group() {
             @Override public void draw(Batch batch, float parentAlpha) {
                 if (anchor != null) {
-                    float x = MathUtils.clamp(anchor.x, panel.getX(), panel.getRight());
-                    float y = MathUtils.clamp(anchor.y, panel.getY(), panel.getTop());
+                    float x = Math.max(panel.getX(), Math.min(anchor.x, panel.getRight()));
+                    float y = Math.max(panel.getY(), Math.min(anchor.y, panel.getTop()));
                     Vector2 line = new Vector2(anchor).sub(x, y);
                     float color = batch.getPackedColor();
                     batch.setColor(1, 1, 1, .75f * parentAlpha);
@@ -88,7 +88,7 @@ final class GpuLosPanel implements GpuHud.Component {
         status = label("", "hud-small", 11, UiTheme.MUTED);
         body.add(status).padBottom(4).row();
         modifiers = label("", "hud-small", 12, UiTheme.TEXT); modifiers.setName("los-modifiers");
-        ui.tip(modifiers).getActor().setText("From → To · LOS / terrain modifiers; movement and weapons excluded.");
+        ui.tip(modifiers).setText("From → To · LOS / terrain modifiers; movement and weapons excluded.");
         modifiersCell = body.add((Label) null); body.row();
         choices = new UiPopover(ui); stage.addActor(choices);
         start = new Side(true); end = new Side(false);
@@ -137,7 +137,7 @@ final class GpuLosPanel implements GpuHud.Component {
         String value = separator < 0 ? description : description.substring(0, separator);
         Label result = ui.label(direction + " " + value.trim(), "hud-small", 11, UiTheme.MUTED);
         result.setEllipsis(true);
-        ui.tip(result).getActor().setText(description);
+        ui.tip(result).setText(description);
         return result;
     }
 
@@ -155,7 +155,7 @@ final class GpuLosPanel implements GpuHud.Component {
         final Label result;
         final UiNumber height;
         final UiButton lock;
-        final Label lockTip;
+        final UiTip lockTip;
         final UiButton unit;
         final Cell<UiButton> unitCell;
         RulerModel.Endpoint endpoint;
@@ -184,10 +184,10 @@ final class GpuLosPanel implements GpuHud.Component {
                     });
                 }
                 choices.header("Endpoint", "Select a visible unit or use manual heights").content(menu).openedFrom(unit);
-                choices.showAbove(unit, 0);
+                choices.showAbove(unit);
             });
             lock = ui.button("hud-icon", "unlock", null, null); lock.setName(id + "-lock");
-            lockTip = ui.tip(lock).getActor();
+            lockTip = ui.tip(lock);
             UiKit.onChange(lock, () -> {
                 if (endpoint == null) { return; }
                 boolean value = !endpoint.locked();

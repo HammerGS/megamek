@@ -5,23 +5,28 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.concurrent.CompletableFuture;
 
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable;
 import megamek.client.ui.clientGUI.BoardGraphics;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
 
 /** The lobby inspection is a second render target on the desktop device. Only the scene build runs off-thread. */
-final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview.Inset {
+final class VulkanLobbyPreview extends Drawable implements LobbyBoardPreview.Inset {
     private static final int PAGE = -1;
     final BoardCamera camera;
     private final VulkanScene.Load load;
+    private final GpuGroundDamage.Dressing dressing = new GpuGroundDamage.Dressing();
+    private BoardScene.Landscape landscape;
+    /** The ground the inset was built for. */
+    private final BoardScene.Environment ground;
     private CompletableFuture<VulkanScene.Revision> pending;
     private VulkanBoardSession session;
     private final VulkanSwapchain chain;
+    private float resolution = 1;
     private boolean drawn;
     boolean closed;
 
@@ -31,20 +36,34 @@ final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview
         setMinHeight(1);
         this.camera = camera;
         this.chain = chain;
-        load = new VulkanScene.Load(frame.scene(), camera, frame.scenarioAtmosphere(), frame.boardState(), false,
+        landscape = BoardScene.Landscape.of(dressing.apply(frame.scene(), null), frame.scenarioAtmosphere(), null);
+        ground = BoardScene.Environment.of(frame.scenarioAtmosphere());
+        load = new VulkanScene.Load(landscape, camera, frame.scenarioAtmosphere(), frame.boardState(), false,
               preferences.display().switches(), preferences.graphics() == BoardGraphics.CLASSIC);
         pending = CompletableFuture.supplyAsync(load::build);
     }
 
     boolean ready() { return pending != null && pending.isDone() && !pending.isCompletedExceptionally() && !closed; }
 
-    VulkanScene.Revision install() {
-        var revision = pending.join();
+    VulkanScene.Revision install() { return pending.join(); }
+
+    void attach(VulkanBoardSession view) {
         pending = null;
-        return revision;
+        session = view;
     }
 
-    void attach(VulkanBoardSession view) { session = view; }
+    /** The nested desktop loop can also fail outside the inset, e.g. during presentation. Only
+     * installation and inset recording errors belong to the lobby's embedded-preview handler. */
+    boolean previewFailure(Throwable failure) {
+        if (pending == null) { return false; }
+        pending = CompletableFuture.failedFuture(failure);
+        return true;
+    }
+
+    @Override
+    public boolean outdated(BoardSource.Frame frame) {
+        return BoardScene.Environment.of(frame.scenarioAtmosphere()) != ground;
+    }
 
     @Override
     public LobbyBoardPreview.Pick pick(int x, int y) {
@@ -70,16 +89,28 @@ final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview
         }
         var target = session.target();
         int w = (int) camera.camera.viewportWidth, h = (int) camera.camera.viewportHeight;
-        if (target.width() != w || target.height() != h) {
+        var display = preferences.display();
+        boolean resize = target.width() != w || target.height() != h;
+        if (resize || resolution != display.resolution()) {
+            // Only the desktop swapchain knows when the previous frame finished sampling the inset.
             chain.await();
-            session.board().releaseOcclusionTargets();
+            resolution = display.resolution();
+        }
+        if (resize) {
+            session.filters().shadows().releaseTargets();
             target.resize(w, h);
         }
         var board = session.board();
         board.advance(delta);
         var overlays = preferences.overlays();
         try {
-            session.ui().update(board, frame.scene(), overlays.hexTypes(), overlays.hexLabelOutline(), "", scale,
+            board.switches(display.switches());
+            // The lobby's planetary conditions can change while the inset stays open.
+            board.atmosphere(frame.scenarioAtmosphere());
+            session.display(display);
+            // A label toggle can recapture the same terrain while this inset stays open.
+            landscape = BoardScene.Landscape.of(dressing.apply(frame.scene(), null), board.atmosphere(), landscape);
+            session.ui().update(board, landscape.shown(), overlays.hexTypes(), overlays.hexLabelOutline(), "", scale,
                   frame.panels().los());
             session.ui().hover(board, new GpuBoardClicks.Pick(hovered, Entity.NONE, height, hovered != null));
         } catch (IOException failure) {
@@ -98,14 +129,20 @@ final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview
     void render(VkCommandBuffer cmd, VulkanSprites sprites) {
         if (!drawn || closed) { return; }
         drawn = false;
-        session.accept(cmd, session.target());
-        sprites.capture(cmd, PAGE, session.target());
+        try {
+            session.accept(cmd, session.target());
+            sprites.capture(cmd, PAGE, session.target());
+        } catch (RuntimeException failure) {
+            pending = CompletableFuture.failedFuture(failure);
+            // The swapchain must discard this partial recording before the lobby can present again.
+            throw failure;
+        }
     }
 
     void detach(VulkanSprites sprites) {
+        session = null;
         chain.await();
         sprites.remove(PAGE);
-        session = null;
     }
 
     @Override

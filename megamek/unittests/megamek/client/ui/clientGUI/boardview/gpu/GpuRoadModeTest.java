@@ -36,9 +36,9 @@ class GpuRoadModeTest {
         TerrainSettings settings = TerrainSettings.capture();
         settings.run(() -> {
             float floor = BoardGeometry.floor(scene);
-            var classic = GpuTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), Set.of(), Map.of(), Map.of(),
+            var classic = PreparedTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), Set.of(), Map.of(), Map.of(),
                   () -> { }, new TerrainLoadProgress());
-            var enhanced = GpuTerrain.prepare(scene, 0, 0, floor, TerrainLod.FULL, Map.of(), settings, BoardDecals.index(scene),
+            var enhanced = PreparedTerrain.prepare(scene, 0, 0, floor, TerrainLod.FULL, Map.of(), settings, BoardDecals.index(scene),
                   () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks());
             assertFalse(classic.roads().isEmpty(), "Classic installs generated roads rather than only tileset art");
             assertEquals(enhanced.roads().keySet(), classic.roads().keySet(), "Spill receivers belong to both views");
@@ -61,7 +61,7 @@ class GpuRoadModeTest {
         });
     }
 
-    private static boolean samePaint(GpuTerrain.RoadPatch expected, GpuTerrain.RoadPatch patch) {
+    private static boolean samePaint(TerrainRoutes.RoadPatch expected, TerrainRoutes.RoadPatch patch) {
         Area difference = new Area(expected.patch().shape());
         difference.exclusiveOr(patch.patch().shape());
         return expected.source().equals(patch.source()) && expected.mask().equals(patch.mask())
@@ -70,13 +70,13 @@ class GpuRoadModeTest {
               && Objects.equals(expected.patch().fade(), patch.patch().fade()) && difference.isEmpty();
     }
 
-    private static float minZ(GpuTerrain.RoadPatch patch) {
+    private static float minZ(TerrainRoutes.RoadPatch patch) {
         float result = Float.POSITIVE_INFINITY;
         for (var t : patch.triangles()) { result = Math.min(result, Math.min(t.a().z, Math.min(t.b().z, t.c().z))); }
         return result;
     }
 
-    private static float maxZ(GpuTerrain.RoadPatch patch) {
+    private static float maxZ(TerrainRoutes.RoadPatch patch) {
         float result = Float.NEGATIVE_INFINITY;
         for (var t : patch.triangles()) { result = Math.max(result, Math.max(t.a().z, Math.max(t.b().z, t.c().z))); }
         return result;

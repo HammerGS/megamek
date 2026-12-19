@@ -20,23 +20,32 @@ configurations {
     }
 }
 
+def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def platform = os.startsWith('windows') ? 'windows' : (os.contains('mac') || os.contains('darwin')) ? 'macos' : 'linux'
+// Shader compilation runs in the Java toolchain, which can have different bitness than the Gradle daemon.
+def natives = javaToolchains.launcherFor(java.toolchain).map { launcher ->
+    def release = new Properties()
+    launcher.metadata.installationPath.file('release').asFile.withInputStream { release.load(it) }
+    def arch = release.getProperty('OS_ARCH').replace('"', '').toLowerCase(Locale.ROOT)
+    if (arch in ['aarch64', 'arm64']) { return "natives-${platform}-arm64".toString() }
+    if (platform == 'linux' && (arch.startsWith('arm') || arch == 'aarch32')) { return 'natives-linux-arm32' }
+    if (platform == 'windows' && (arch == 'x86' || arch ==~ /i[3-6]86/)) { return 'natives-windows-x86' }
+    return "natives-${platform}".toString()
+}
+
 dependencies {
     api project(':render-engine')
     api 'org.lwjgl:lwjgl-vulkan:3.3.3'
     // Only VulkanWindow uses GLFW. Desktop hosts provide the bindings and native libraries.
     compileOnly 'org.lwjgl:lwjgl-glfw:3.3.3'
-    def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
-    def arch = System.getProperty('os.arch')
-    def platform = os.startsWith('windows') ? 'windows' : (os.contains('mac') || os.contains('darwin')) ? 'macos' : 'linux'
-    def suffix = arch in ['aarch64', 'arm64'] ? '-arm64' : ''
     if (platform == 'macos') {
         // LWJGL's macOS Vulkan native contains MoltenVK. The Windows and Linux loaders come from the system.
-        runtimeOnly "org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos${suffix}"
+        runtimeOnly natives.map { "org.lwjgl:lwjgl-vulkan:3.3.3:${it}".toString() }
     }
     vulkanCompilerImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
-    vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl:3.3.3:natives-${platform}${suffix}"
-    vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:natives-${platform}${suffix}"
-    testRuntimeOnly "org.lwjgl:lwjgl:3.3.3:natives-${platform}${suffix}"
+    vulkanCompilerRuntimeOnly natives.map { "org.lwjgl:lwjgl:3.3.3:${it}".toString() }
+    vulkanCompilerRuntimeOnly natives.map { "org.lwjgl:lwjgl-shaderc:3.3.3:${it}".toString() }
+    testRuntimeOnly natives.map { "org.lwjgl:lwjgl:3.3.3:${it}".toString() }
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
 }
@@ -69,7 +78,8 @@ tasks.register('bakeUiShaders', JavaExec) {
     classpath = sourceSets.vulkanCompiler.runtimeClasspath
     mainClass = 'org.megamek.render.vulkan.tools.SpirvCompiler'
     outputs.dir(uiShaders)
-    args uiShaders.get().dir('org/megamek/render/vulkan/spv').asFile
+    outputs.cacheIf { true }
+    args project.relativePath(uiShaders.get().dir('org/megamek/render/vulkan/spv'))
 }
 
 processResources {

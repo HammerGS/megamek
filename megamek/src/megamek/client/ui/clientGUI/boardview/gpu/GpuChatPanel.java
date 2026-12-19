@@ -3,21 +3,21 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.gdx.UiKit.text;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.SplitPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.SplitPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
 
 /**
  * The chat panel at the top right, under the utility bar's Chat button: the game's chat lines
@@ -55,16 +55,16 @@ final class GpuChatPanel implements GpuHud.Component {
         this.state = state;
         root = ui.panel();
         root.setName("chat-panel");
-        Image grip = new Image(ui.skin.get("hud-split", SplitPane.SplitPaneStyle.class).handle);
+        Image grip = new Image(ui.skin.get("hud-split", SplitPane.SplitPaneStyle.class).handle());
         grip.setName("chat-resize");
-        ui.tip(grip).getActor().setText(text("GpuBoard.hud.chat.resize"));
+        ui.tip(grip).setText(text("GpuBoard.hud.chat.resize"));
         grip.addListener(new InputListener() {
             private float startY;
             private float startHeight;
 
             @Override
             public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                if (button != Input.Buttons.LEFT) { return false; }
+                if (button != Buttons.LEFT) { return false; }
                 startY = event.getStageY();
                 startHeight = root.getHeight();
                 return true;
@@ -73,8 +73,8 @@ final class GpuChatPanel implements GpuHud.Component {
             @Override
             public void touchDragged(InputEvent event, float x, float y, int pointer) {
                 // The grip is the bottom edge: dragging it down (stage y falls) makes the panel taller.
-                height = MathUtils.clamp(startHeight - (event.getStageY() - startY),
-                      Math.min(144, maximumHeight), maximumHeight);
+                height = Math.max(Math.min(144, maximumHeight),
+                      Math.min(startHeight - (event.getStageY() - startY), maximumHeight));
             }
         });
         root.add(ui.header(text("GpuBoard.hud.chat.title"), text("GpuBoard.hud.chat.allPlayers"),
@@ -93,7 +93,7 @@ final class GpuChatPanel implements GpuHud.Component {
         field.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (keycode == Input.Keys.ENTER || keycode == Input.Keys.NUMPAD_ENTER) {
+                if (keycode == Keys.ENTER || keycode == Keys.NUMPAD_ENTER) {
                     send();
                     return true;
                 }

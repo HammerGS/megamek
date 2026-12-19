@@ -10,25 +10,6 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.EventListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Pools;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiFileDialog;
 import megamek.client.ui.gdx.UiKit;
@@ -36,6 +17,20 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiSliderInput;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The developer GPU tuning utility (user correction 5, C.1 G17), which goes before release: its captioned utility
@@ -173,10 +168,10 @@ final class GpuTuningPanel implements GpuHud.Component {
         Label fps = header.findActor(UiKit.HEADER_COUNT);
         fps.setName("tuning-fps");
         if (tuning.frameRate != null) {
-            ui.tip(fps).getActor().setText(text("GpuBoard.hud.tuning.fpsHelp", GpuFrameRate.LOW_SECONDS));
+            ui.tip(fps).setText(text("GpuBoard.hud.tuning.fpsHelp", GpuFrameRate.LOW_SECONDS));
         }
         shows.add(() -> {
-            int rate = Gdx.graphics.getFramesPerSecond();
+            int rate = GpuHost.host().framesPerSecond();
             int low = tuning.frameRate == null ? -1 : tuning.frameRate.low();
             if (rate != fpsShown || low != lowShown) {
                 fpsShown = rate;
@@ -241,7 +236,7 @@ final class GpuTuningPanel implements GpuHud.Component {
                   filled, UiTheme.MINT);
             count.setText(tuning.assetReloadStatus().getText());
             file.setText(tuning.assetReloadFile());
-            fileTip.getActor().setText(tuning.assetReloadFile());
+            fileTip.setText(tuning.assetReloadFile());
         });
         // The model's footer buttons: Defaults, Reload assets with its outcome, and the shader editor (M1 rows 8, 9).
         Table foot = ui.footer(frame);
@@ -280,14 +275,14 @@ final class GpuTuningPanel implements GpuHud.Component {
             if (model instanceof Slider slider) {
                 page.add(slider(slider)).colspan(span).growX().minWidth(0).pad(4, 8, 4, 8);
             } else if (model instanceof CheckBox box) {
-                var shown = checkbox(box.getName(), box.getText().toString(), tooltip(box), box::isChecked,
+                var shown = checkbox(box.getName(), box.getText().toString(), tuning.help(box), box::isChecked,
                       value -> { if (!box.isDisabled()) { box.setChecked(value); } });
                 shows.add(() -> shown.getColor().a = box.isDisabled() ? .5f : 1);
                 page.add(shown).colspan(span).minWidth(shown.getPrefWidth()).left().pad(5, 0, 5, 0);
             } else if (model instanceof TextButton toggle) {
                 var buttonCell = page.add(toggle(toggle)).colspan(span).left().pad(2, 0, 2, 0);
                 if (span > 1) { buttonCell.growX(); } else { buttonCell.width(NAME_WIDTH); }
-            } else if (model instanceof SelectBox<?> choice) {
+            } else if (model instanceof TuningChoice<?> choice) {
                 // A button is never narrower than its text; the face's long choice ends in an ellipsis instead.
                 page.add(select(choice)).colspan(span).growX().minWidth(0).pad(3, 8, 3, 0);
             } else if (model instanceof Label reading && previous instanceof Slider) {
@@ -309,7 +304,7 @@ final class GpuTuningPanel implements GpuHud.Component {
                 Label shown = ui.label(name.getText().toString(), "hud-body", 12, UiTheme.ACCENT);
                 shown.setEllipsis(true);
                 page.add(shown).colspan(span).width(NAME_WIDTH).left();
-            } else if (model instanceof Table heading && heading.getChildren().first() instanceof Label title) {
+            } else if (model instanceof Table heading && heading.getChildren().getFirst() instanceof Label title) {
                 page.add(heading(heading, title)).colspan(span).growX().padTop(page.hasChildren() ? 12 : 0)
                       .padBottom(7);
             } else if (model instanceof Table buttons) {
@@ -355,7 +350,7 @@ final class GpuTuningPanel implements GpuHud.Component {
         });
         UiButton copy = ui.button("hud-mini", null, text("GpuBoard.hud.log.copy"), null);
         copy.setName("camera-view-copy");
-        onChange(copy, () -> Gdx.app.getClipboard().setContents(camera.readout()));
+        onChange(copy, () -> copy.getStage().host().clipboard(camera.readout()));
         Table readout = new Table();
         readout.add(view).growX().minWidth(0);
         readout.add(copy).top().padLeft(8);
@@ -428,9 +423,7 @@ final class GpuTuningPanel implements GpuHud.Component {
         if (model.getButtonGroup() != null) {
             model.setChecked(true);
         } else {
-            ChangeListener.ChangeEvent event = Pools.obtain(ChangeListener.ChangeEvent.class);
-            model.fire(event);
-            Pools.free(event);
+            model.fire(new ChangeListener.ChangeEvent());
         }
     }
 
@@ -440,7 +433,7 @@ final class GpuTuningPanel implements GpuHud.Component {
         UiKit.Checkbox box = ui.checkbox(label, value.getAsBoolean());
         box.setName(name);
         if (help != null) {
-            ui.tip(box).getActor().setText(help);
+            ui.tip(box).setText(help);
         }
         onChange(box, () -> set.accept(box.isTicked()));
         shows.add(() -> box.ticked(value.getAsBoolean()));
@@ -452,7 +445,7 @@ final class GpuTuningPanel implements GpuHud.Component {
      * drag or an arrow-key step sets the model's value.
      */
     private Slider slider(Slider model) {
-        Slider slider = new Slider(model.getMinValue(), model.getMaxValue(), model.getStepSize(), false, sliders);
+        Slider slider = new Slider(model.getMinValue(), model.getMaxValue(), model.getStepSize(), sliders);
         new UiSliderInput(slider);
         slider.setName(model.getName());
         tip(slider, model);
@@ -473,7 +466,7 @@ final class GpuTuningPanel implements GpuHud.Component {
     }
 
     /** A choice's face (.fsel) showing the model's choice; it opens the choices, and the one picked is the model's. */
-    private UiButton select(SelectBox<?> model) {
+    private UiButton select(TuningChoice<?> model) {
         UiButton face = ui.select(String.valueOf(model.getSelected()), false);
         face.setName(model.getName());
         tip(face, model);
@@ -486,9 +479,9 @@ final class GpuTuningPanel implements GpuHud.Component {
     }
 
     /** The choices of {@code model} in a list under its face, the current one checked. */
-    private <T> void open(SelectBox<T> model, UiButton face) {
+    private <T> void open(TuningChoice<T> model, UiButton face) {
         UiMenuList list = new UiMenuList(ui);
-        for (T item : model.getItems()) {
+        for (T item : model.items()) {
             list.item(String.valueOf(item), null, item == model.getSelected(), false, true, () -> {
                 model.setSelected(item);
                 choices.cancel();
@@ -501,20 +494,10 @@ final class GpuTuningPanel implements GpuHud.Component {
 
     /** The model control's tooltip on the shown widget, when it has one. */
     private void tip(Actor shown, Actor model) {
-        String help = tooltip(model);
+        String help = tuning.help(model);
         if (help != null) {
-            ui.tip(shown).getActor().setText(help);
+            ui.tip(shown).setText(help);
         }
-    }
-
-    /** The text of the model control's tooltip, or null. */
-    private static String tooltip(Actor model) {
-        for (EventListener listener : model.getListeners()) {
-            if (listener instanceof TextTooltip tooltip) {
-                return tooltip.getActor().getText().toString();
-            }
-        }
-        return null;
     }
 
     /**

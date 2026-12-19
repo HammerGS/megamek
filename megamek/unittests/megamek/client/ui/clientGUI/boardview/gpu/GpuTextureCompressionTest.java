@@ -48,6 +48,15 @@ class GpuTextureCompressionTest {
     }
 
     @Test
+    void oddCutoutsIncludeTheLastTexelWithoutTintingItsColour() {
+        byte[] rgba = { -1, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, -1 };
+        var levels = ColorMipmaps.levels(rgba, 3, 1, Kind.COLOR);
+        assertSame(rgba, levels[0]);
+        assertArrayEquals(new byte[] { 0, -1, 0, 85 }, levels[1]);
+        assertEquals(2, levels.length);
+    }
+
+    @Test
     void lowCutoffCanopiesKeepGapsWithoutChangingColourOrSharingOrdinaryMips() {
         assertEquals(Kind.CANOPY, Kind.albedo("canopy-cutout", .30f, null));
         assertEquals(Kind.COLOR, Kind.albedo("canopy-snow-cutout", .30f, null));
@@ -56,8 +65,8 @@ class GpuTextureCompressionTest {
 
         // Alternating three leaves and five holes per row. Plain averaging closes every gap at mip four.
         Texel leaf = i -> i % 8 < 3 ? new int[] { 10, 90, 15, 255 } : new int[] { 220, 0, 0, 0 };
-        var plain = GpuColorTexture.allLevels(image(128, 128, leaf), false);
-        var canopy = GpuColorTexture.canopyLevels(image(128, 128, leaf));
+        var plain = Kind.COLOR.colorLevels(image(128, 128, leaf));
+        var canopy = Kind.CANOPY.colorLevels(image(128, 128, leaf));
         try {
             assertEquals(plain.image().getPixels(), canopy.image().getPixels());
             for (int level = 0; level < plain.levels().length; level++) {
@@ -95,7 +104,7 @@ class GpuTextureCompressionTest {
         // More leaflets at the base than the tip. The higher coverage must survive in the 2x2 level alone.
         Texel frond = i -> i % 16 < (i < 128 * 64 ? 4 : 2)
               ? new int[] { 60, 95, 40, 255 } : new int[] { 200, 50, 0, 0 };
-        var plain = GpuColorTexture.allLevels(image(128, 128, frond), false);
+        var plain = Kind.COLOR.colorLevels(image(128, 128, frond));
         var chain = Kind.FROND.colorLevels(image(128, 128, frond));
         try {
             assertEquals(plain.image().getPixels(), chain.image().getPixels());
@@ -132,8 +141,8 @@ class GpuTextureCompressionTest {
         // One third of a spray survives in each quadrant. The 2x2 mip must still show needles.
         Texel needles = i -> i % 32 < 11
               ? new int[] { 20, 60, 10, 255 } : new int[] { 80, 0, 0, 0 };
-        var chain = GpuColorTexture.coniferLevels(image(128, 128, needles));
-        var plain = GpuColorTexture.allLevels(image(128, 128, needles), false);
+        var chain = Kind.CONIFER.colorLevels(image(128, 128, needles));
+        var plain = Kind.COLOR.colorLevels(image(128, 128, needles));
         try {
             assertEquals(plain.image().getPixels(), chain.image().getPixels());
             for (int i = 0; i < chain.levels().length; i++) {
@@ -185,6 +194,38 @@ class GpuTextureCompressionTest {
     }
 
     @Test
+    void aNewMaterialOnlyInvalidatesTheMatchingModelImage() throws IOException {
+        var sources = new HashSet<GpuTextureCompression.Source>();
+        var image = cache.resolve("depot_albedo.png").toFile();
+        BoardMaterialFiles.write(cache, image.getName(), new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB));
+        var key = GpuTextureCompression.cookKey(List.of("depot"));
+        var layers = twoLayers(ByteBuffer.allocate(24));
+        var bytes = Files.readAllBytes(image.toPath());
+        GpuTextureCompression.recording(sources, () -> {
+            assertNull(GpuMaterialMaps.modelMap(image, ModelTexture.USAGE_DIFFUSE, cache.toFile()));
+            GpuTextureCompression.used(image, bytes);
+            return null;
+        });
+        GpuTextureCompression.writeArray(key, layers, sources);
+        BoardMaterialFiles.tres(cache, "warehouse");
+        var scratch = new GpuTextureCompression.ReadBuffer(4096);
+        assertNotNull(GpuTextureCompression.readArray(key, layers[0].format(), 2, 1, 2, 2, scratch));
+        BoardMaterialFiles.tres(cache, "depot");
+        assertNull(GpuTextureCompression.readArray(key, layers[0].format(), 2, 1, 2, 2, scratch),
+              "the image now has an authored material");
+        sources.clear();
+        GpuTextureCompression.recording(sources, () -> {
+            var map = GpuMaterialMaps.modelMap(image, ModelTexture.USAGE_DIFFUSE, cache.toFile());
+            return GpuMaterialMaps.packPixels(map.material(), map.layout());
+        });
+        GpuTextureCompression.writeArray(key, layers, sources);
+        assertNotNull(GpuTextureCompression.readArray(key, layers[0].format(), 2, 1, 2, 2, scratch));
+        Files.writeString(cache.resolve("depot.gdshader"), "shader_type spatial;");
+        assertNull(GpuTextureCompression.readArray(key, layers[0].format(), 2, 1, 2, 2, scratch),
+              "a standard material cannot have an adjacent shader");
+    }
+
+    @Test
     void packedChannelSharesArraySourcesAndReaderLifetime() throws IOException {
         var source = Files.writeString(cache.resolve("finish.bin"), "a");
         var sources = new HashSet<GpuTextureCompression.Source>();
@@ -201,14 +242,17 @@ class GpuTextureCompressionTest {
             GpuTextureCompression.writeArray(key, layers, sources, channel);
             var kept = GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch);
             assertEquals(ByteBuffer.wrap(channel), scratch.channel());
+            assertEquals(sources, scratch.sources);
             assertEquals(List.of(layer.data()), List.of(kept[1].data()));
         }
         Files.writeString(source, "b");
         assertNull(GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch));
         assertNull(scratch.channel());
+        assertTrue(scratch.sources.isEmpty());
         GpuTextureCompression.writeArray(key, layers, Set.of(), new byte[] { 0, -1, 72 });
         assertNotNull(GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch));
         assertEquals(3, scratch.channel().remaining());
+        assertTrue(scratch.sources.isEmpty());
         GpuTextureCompression.writeArray(key, layers, Set.of());
         assertNotNull(GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch));
         assertNull(scratch.channel());
@@ -239,7 +283,9 @@ class GpuTextureCompressionTest {
 
         var plane = ByteBuffer.allocateDirect(26);
         var upload = twoLayers(plane.slice(1, 24));
-        assertTrue(GpuTextureCompression.readInto(key, upload));
+        var verified = new HashSet<GpuTextureCompression.Source>();
+        assertTrue(GpuTextureCompression.recording(verified, () -> GpuTextureCompression.readInto(key, upload)));
+        assertEquals(sources, verified);
         assertEquals(bytes, plane.slice(1, 24));
         assertEquals(0, plane.get(0));
         assertEquals(0, plane.get(25));

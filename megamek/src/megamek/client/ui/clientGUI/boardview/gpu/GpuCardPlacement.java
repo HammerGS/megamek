@@ -9,7 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Rectangle;
+import megamek.client.ui.widgets.Rectangle;
+
 
 /**
  * Where the target cards float over the board (C.1 G9, r2 section 5): the prototype's layout.js, in stage units with
@@ -37,6 +38,10 @@ final class GpuCardPlacement {
     /** A screen-space ruler and its clearance, including its endpoint markers. */
     record Line(float x1, float y1, float x2, float y2, float clearance) {
         boolean overlaps(Rectangle rectangle) { return overlaps(Box.of(rectangle)); }
+
+        boolean overlaps(float x, float y, float width, float height) {
+            return overlaps(new Box(x, y, width, height));
+        }
 
         private boolean overlaps(Box box) {
             return new Rectangle2D.Double(box.x() - clearance, box.y() - clearance,

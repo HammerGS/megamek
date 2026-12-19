@@ -18,13 +18,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
 
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
@@ -33,26 +31,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Files;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Graphics;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.EventListener;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
-import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuCriticalTable.Strike;
@@ -60,6 +39,21 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.EventListener;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.NinePatchDrawable;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TestBatch;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -75,7 +69,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The unit panel in the real HUD (unit panel design 14 U3), without a GL context, over records the board source
+ * The unit panel in the real HUD (unit panel design 14 U3) over records the board source
  * captured from real units: the sheet's slot at the three reference stages, the alert strip, the Atlas AS7-K's and the
  * Centurion CN11-OD's critical tables, the dolls of the card and the ARMOR tab, shields, the Esc chain and the blink
  * memory across units.
@@ -83,12 +77,7 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(180)
 class GpuUnitPanelTest {
     private static GpuUnitPanelFixture fixture;
-    private Application application;
-    private Files files;
-    private Graphics graphics;
-    private GL20 gl;
-    private GL20 gl20;
-    private Input input;
+    private GpuHudTestStage.Window window;
     private final GpuBoardSource source = mock(GpuBoardSource.class);
     private final GpuUnitRecord records = mock(GpuUnitRecord.class);
     private final GpuFireOrders orders = mock(GpuFireOrders.class);
@@ -110,35 +99,17 @@ class GpuUnitPanelTest {
 
     @BeforeEach
     void createHud() {
-        application = Gdx.app;
-        files = Gdx.files;
-        graphics = Gdx.graphics;
-        gl = Gdx.gl;
-        gl20 = Gdx.gl20;
-        input = Gdx.input;
-        // As GpuHudInputTest: Scene2D reads these statics and the HUD skin bakes its fonts against the mocked GL.
-        Gdx.app = mock(Application.class);
-        // The stage fires the mouse's enter and exit events in act() on a desktop only.
-        when(Gdx.app.getType()).thenReturn(Application.ApplicationType.Desktop);
-        Gdx.files = mock(Files.class);
-        // The HUD skin reads its enemy icon from the classpath.
-        when(Gdx.files.classpath(anyString())).thenAnswer(call -> new Lwjgl3Files().classpath(call.getArgument(0)));
-        Gdx.graphics = mock(Graphics.class, withSettings().stubOnly());
-        Gdx.gl = mock(GL20.class);
-        AtomicInteger textures = new AtomicInteger();
-        when(Gdx.gl.glGenTexture()).thenAnswer(call -> textures.incrementAndGet());
-        Gdx.gl20 = Gdx.gl;
-        Gdx.input = mock(Input.class);
+        window = new GpuHudTestStage.Window();
         when(source.record()).thenReturn(records);
         when(source.fire()).thenReturn(orders);
         theme = new GpuBoardSkin();
-        hud = new GpuHud(source, theme.skin, mock(Batch.class), new BoardCamera(), mock(GpuBoardTuning.class),
+        hud = new GpuHud(source, theme.skin, new TestBatch(window.host), new BoardCamera(), mock(GpuBoardTuning.class),
               new GpuPlaybackHistory(new UnitPlayback()));
         hud.resize(1920, 1080, 1.08f);
     }
 
     @AfterEach
-    void restoreGdx() {
+    void closeHud() {
         try {
             if (hud != null) {
                 hud.dispose();
@@ -147,12 +118,7 @@ class GpuUnitPanelTest {
                 theme.dispose();
             }
         } finally {
-            Gdx.app = application;
-            Gdx.files = files;
-            Gdx.graphics = graphics;
-            Gdx.gl = gl;
-            Gdx.gl20 = gl20;
-            Gdx.input = input;
+            window.close();
         }
     }
 
@@ -346,18 +312,33 @@ class GpuUnitPanelTest {
         assertFalse(hud.state.recordOpen);
     }
 
+    /** The card's Unit record opens the sheet, a tab's click shows that tab and the sheet's close button closes it. */
+    @Test
+    void theCardsUnitRecordOpensTheSheetATabsClickSwitchesItAndItsCloseButtonClosesIt() throws Exception {
+        show(ATLAS, SheetTab.SYSTEMS, false, GamePhase.FIRING);
+        click(find("unit-card-record"));
+        update(ATLAS, GamePhase.FIRING);
+        assertTrue(visible(find("record-sheet")), "the card's button opens the sheet");
+        click(find("record-tab-armor"));
+        update(ATLAS, GamePhase.FIRING);
+        assertEquals(SheetTab.ARMOR, hud.state.sheetTab);
+        click(find("record-sheet-close"));
+        update(ATLAS, GamePhase.FIRING);
+        assertFalse(visible(find("record-sheet")), "its close button closes it");
+    }
+
     /** Esc while a weapon row is dragged sends the row home first; the sheet stays, and the next Esc closes it. */
     @Test
     void escapeFirstSendsADraggedWeaponRowHome() throws Exception {
         show(ATLAS, SheetTab.WEAPONS, true, GamePhase.FIRING);
         hover(find("record-weapon-1"));
-        Vector2 start = centre(((Table) find("record-weapon-1")).getChildren().first());
+        Vector2 start = centre(((Table) find("record-weapon-1")).getChildren().getFirst());
         Vector2 end = centre(find("record-weapon-3"));
-        hud.stage.touchDown((int) start.x, (int) start.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) start.x, (int) start.y, 0, Buttons.LEFT);
         hud.stage.touchDragged((int) end.x, (int) end.y, 0);
         assertTrue(escape(), "Esc ends the drag");
         assertTrue(hud.state.recordOpen, "and only the drag");
-        hud.stage.touchUp((int) end.x, (int) end.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchUp((int) end.x, (int) end.y, 0, Buttons.LEFT);
         UiTestStage.settle(hud.stage);
         verify(records, never()).moveWeapon(anyInt(), anyInt(), anyInt());
         assertTrue(escape());
@@ -367,12 +348,12 @@ class GpuUnitPanelTest {
     @Test
     void arrowsMoveTheSelectionOnlyWhileTheSheetsListsHaveTheFocus() throws Exception {
         show(ATLAS, SheetTab.WEAPONS, true, GamePhase.FIRING);
-        assertFalse(hud.keyDown(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0), "without list focus the arrows go on");
+        assertFalse(hud.keyDown(Keys.DOWN, KeyEvent.VK_DOWN, 0), "without list focus the arrows go on");
         click(find("record-weapon-0"));
         update(ATLAS, GamePhase.FIRING);
-        assertTrue(hud.keyDown(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0), "the focused list takes them");
+        assertTrue(hud.keyDown(Keys.DOWN, KeyEvent.VK_DOWN, 0), "the focused list takes them");
         assertTrue(escape(), "the first Esc ends the list focus");
-        assertFalse(hud.keyDown(Input.Keys.DOWN, KeyEvent.VK_DOWN, 0));
+        assertFalse(hud.keyDown(Keys.DOWN, KeyEvent.VK_DOWN, 0));
     }
 
     @Test
@@ -421,13 +402,13 @@ class GpuUnitPanelTest {
         update(CENTURION, GamePhase.FIRING);
         hud.stage.setKeyboardFocus(find("record-sheet-body"));
         List<String> visited = new ArrayList<>();
-        for (int key : new int[] { Input.Keys.RIGHT, Input.Keys.RIGHT, Input.Keys.LEFT, Input.Keys.LEFT }) {
-            assertTrue(hud.keyDown(key, key == Input.Keys.LEFT ? KeyEvent.VK_LEFT : KeyEvent.VK_RIGHT, 0));
+        for (int key : new int[] { Keys.RIGHT, Keys.RIGHT, Keys.LEFT, Keys.LEFT }) {
+            assertTrue(hud.keyDown(key, key == Keys.LEFT ? KeyEvent.VK_LEFT : KeyEvent.VK_RIGHT, 0));
             update(CENTURION, GamePhase.FIRING);
             visited.add(hud.state.selectedLocation);
         }
         assertEquals(List.of("DCLA", "RL", "DCLA", "LA"), visited, "MegaMek's order, the shield after its arm");
-        assertTrue(hud.keyDown(Input.Keys.ENTER, KeyEvent.VK_ENTER, 0));
+        assertTrue(hud.keyDown(Keys.ENTER, KeyEvent.VK_ENTER, 0));
         update(CENTURION, GamePhase.FIRING);
         assertEquals(SheetTab.SYSTEMS, hud.state.sheetTab, "Enter opens the location as a click does");
         assertNotNull(((Table) find(GpuCriticalTable.blockName("LA"))).findActor("record-flash"));
@@ -457,9 +438,9 @@ class GpuUnitPanelTest {
         show(ATLAS, SheetTab.WEAPONS, true, GamePhase.FIRING);
         click(find("record-weapon-0"));
         update(ATLAS, GamePhase.FIRING);
-        when(Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn(true);
-        assertTrue(hud.keyDown(Input.Keys.DOWN, KeyEvent.VK_DOWN, KeyEvent.ALT_DOWN_MASK));
-        when(Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT)).thenReturn(false);
+        window.host.held.add(Keys.ALT_LEFT);
+        assertTrue(hud.keyDown(Keys.DOWN, KeyEvent.VK_DOWN, KeyEvent.ALT_DOWN_MASK));
+        window.host.held.remove(Keys.ALT_LEFT);
         verify(records, never()).moveWeapon(anyInt(), anyInt(), anyInt());
         UiTestStage.settle(hud.stage);
         verify(records).moveWeapon(ATLAS, weapons.get(0).eqNum(), 1);
@@ -472,7 +453,7 @@ class GpuUnitPanelTest {
         update(ATLAS, GamePhase.FIRING);
         hover(find("record-weapon-1"));
         Table second = find("record-weapon-1");
-        drag(second.getChildren().first(), find("record-weapon-3"));
+        drag(second.getChildren().getFirst(), find("record-weapon-3"));
         UiTestStage.settle(hud.stage);
         verify(records).moveWeapon(ATLAS, weapons.get(1).eqNum(), 2);
     }
@@ -957,11 +938,11 @@ class GpuUnitPanelTest {
               record.readout(), record.damage());
     }
 
-    /** The tooltip text of an actor (its TextTooltip's label). */
+    /** The help text attached to a control. */
     private static String tip(Actor actor) {
         for (EventListener listener : actor.getListeners()) {
-            if (listener instanceof TextTooltip tooltip) {
-                return tooltip.getActor().getText().toString();
+            if (listener instanceof UiTip tooltip) {
+                return tooltip.text();
             }
         }
         throw new AssertionError("no tooltip on " + actor);
@@ -1044,7 +1025,7 @@ class GpuUnitPanelTest {
         return label.strike();
     }
 
-    private com.badlogic.gdx.scenes.scene2d.ui.Cell<Actor> cell(String location, int slot) {
+    private Cell<Actor> cell(String location, int slot) {
         GpuCriticalTable.Line line = line(location, slot);
         return ((Table) line.getParent()).getCell(line);
     }
@@ -1094,7 +1075,7 @@ class GpuUnitPanelTest {
         for (String track : labels) {
             Label label = heading(UiTheme.upper(text("GpuBoard.hud.unit.track." + track)));
             Table box = (Table) label.getParent();
-            Table marks = (Table) box.getChildren().get(box.getChildren().indexOf(label, true) + 1);
+            Table marks = (Table) box.getChildren().get(box.getChildren().indexOf(label) + 1);
             hits.add((int) java.util.stream.StreamSupport.stream(marks.getChildren().spliterator(), false)
                   .filter(dot -> dot instanceof Image image && colourOf(image).equals(UiTheme.CORAL)).count());
         }
@@ -1102,7 +1083,7 @@ class GpuUnitPanelTest {
     }
 
     private static Color colourOf(Image image) {
-        return ((NinePatchDrawable) image.getDrawable()).getPatch().getColor();
+        return ((NinePatchDrawable) image.getDrawable()).tint();
     }
 
     private List<String> dollShields(int unit) throws Exception {
@@ -1136,17 +1117,17 @@ class GpuUnitPanelTest {
     /** Clicks an actor at its centre through the HUD's stage. */
     private void click(Actor actor) {
         Vector2 point = centre(actor);
-        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 
     /** Drags from one actor's centre to another's through the HUD's stage. */
     private void drag(Actor from, Actor to) {
         Vector2 start = centre(from);
         Vector2 end = centre(to);
-        hud.stage.touchDown((int) start.x, (int) start.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) start.x, (int) start.y, 0, Buttons.LEFT);
         hud.stage.touchDragged((int) end.x, (int) end.y, 0);
-        hud.stage.touchUp((int) end.x, (int) end.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchUp((int) end.x, (int) end.y, 0, Buttons.LEFT);
     }
 
     private Vector2 centre(Actor actor) {
@@ -1163,8 +1144,7 @@ class GpuUnitPanelTest {
 
     /** Moves the pointer off the sheet, to the window's bottom right corner. */
     private void away() {
-        hud.stage.mouseMoved(hud.stage.getViewport().getScreenWidth() - 1,
-              hud.stage.getViewport().getScreenHeight() - 1);
+        hud.stage.mouseMoved(hud.stage.screenWidth() - 1, hud.stage.screenHeight() - 1);
         hud.stage.act(0);
     }
 
@@ -1194,19 +1174,19 @@ class GpuUnitPanelTest {
         Vector2 centre = new Vector2();
         points.forEach(centre::add);
         centre.scl(1f / points.size());
-        return points.stream().min(java.util.Comparator.comparingDouble(point -> point.dst2(centre))).orElseThrow();
+        return points.stream().min(java.util.Comparator.comparingDouble(point -> point.dst(centre))).orElseThrow();
     }
 
     /** A weapon row's grip, its first cell. */
     private Actor grip(int row) {
-        return ((Table) find("record-weapon-" + row)).getChildren().first();
+        return ((Table) find("record-weapon-" + row)).getChildren().getFirst();
     }
 
     /** Clicks a doll inside a location. */
     private void clickRegion(GpuPaperdoll doll, String code) {
         Vector2 point = hud.stage.stageToScreenCoordinates(doll.localToStageCoordinates(inside(doll, code)));
-        hud.stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
-        hud.stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
+        hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
+        hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
     }
 
     private static GpuReportLog.CombatEvent shot(int attacker, int target, boolean hit,
@@ -1217,6 +1197,6 @@ class GpuUnitPanelTest {
     }
 
     private boolean escape() {
-        return hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
+        return hud.keyDown(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
     }
 }

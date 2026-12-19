@@ -3,7 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.AWTEvent;
 import java.awt.Component;
-import java.awt.Cursor;
 import java.awt.Dialog;
 import java.awt.FileDialog;
 import java.awt.Frame;
@@ -39,17 +38,15 @@ import javax.swing.JFileChooser;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
-import javax.swing.event.MenuEvent;
-import javax.swing.event.MenuListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Files.FileType;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Window;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter;
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowListener;
 import jakarta.annotation.Nullable;
 import megamek.client.Client;
 import megamek.client.lobby.GameMasterUnitTools;
@@ -200,8 +197,6 @@ public final class GpuBoardWindow {
     private static final AtomicBoolean BOT_README_DUE = new AtomicBoolean();
     /** Volatile so that {@link #ask} and {@link #dialogPendingFor} read it without the class monitor. */
     private static volatile GpuBoardWindow active;
-    /** Installed by the Vulkan launcher for every board window, including editors and previews. */
-    static Consumer<GpuBoardWindow> gameRenderer;
     /**
      * The Swing windows the user kept over the battle window (rebuild plan R9, closed by Z1). The last, Client Settings
      * (R6), is native now, so none is left. Message boxes and file choosers have no class of their own;
@@ -326,8 +321,8 @@ public final class GpuBoardWindow {
         this.editor = editor;
         this.mapGame = mapGame;
         preview = previewOwner != null && editor == null;
-        var renderer = gameRenderer;
-        standalone = renderer == null ? null : () -> renderer.accept(this);
+        var renderer = GpuHost.desktopRenderer;
+        standalone = renderer == null ? null : () -> renderer.play(this);
         opening = standalone == null ? null : new CompletableFuture<>();
         initialView = view;
         this.panel = panel;
@@ -626,10 +621,10 @@ public final class GpuBoardWindow {
     /** The board, the editor or a map preview as a scene of the one native window. */
     private final class HostScene implements GpuHost.Scene {
         @Override
-        public Runnable standalone() { return standalone; }
+        public Runnable standalone() { return GpuHost.desktopRenderer == null ? null : standalone; }
 
         @Override
-        public ApplicationListener listener() {
+        public GpuHost.Screen screen() {
             return new GpuBattleView(null) {
                 private boolean presentationRequested;
                 private boolean sourceAttached;
@@ -657,7 +652,12 @@ public final class GpuBoardWindow {
                     boolean tell = droppedArtDue;
                     long drawn = frames();
                     super.render();
-                    if (frames() > drawn) { boardDrawn(tell); }
+                    if (frames() > drawn) {
+                        if (drawn == 0 && standalone != null) {
+                            cards().message(title(), Messages.getString("GpuBoard.vulkanFallback"));
+                        }
+                        boardDrawn(tell);
+                    }
                     if (!presentationRequested) {
                         presentationRequested = true;
                         SwingUtilities.invokeLater(GpuBoardWindow.this::present);
@@ -1829,7 +1829,7 @@ public final class GpuBoardWindow {
         configuration.setDepthBits(24);
         configuration.disableAudio(true);
         GpuGlsl.configure(configuration);
-        configuration.setWindowListener(new WindowListener());
+        configuration.setWindowListener(WindowListener.INSTANCE);
         return configuration;
     }
 
@@ -1852,7 +1852,10 @@ public final class GpuBoardWindow {
     }
 
     /** Every board window's events: its context sets the shading language, and losing focus pauses the battle. */
-    private static class WindowListener extends Lwjgl3WindowAdapter {
+    private static final class WindowListener extends Lwjgl3WindowAdapter {
+        // Keep backend type resolution inside the GL window path. A map-only launch needs no desktop backend.
+        static final Lwjgl3WindowListener INSTANCE = new WindowListener();
+
         @Override
         public void created(Lwjgl3Window window) {
             GpuGlsl.detect();

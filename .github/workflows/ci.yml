@@ -88,12 +88,24 @@ jobs:
         working-directory: megamek
         run: ./gradlew build -x checkstyleMain -x checkstyleTest -PextraVersion="PR-${{ github.event.number}}-${{ env.COMMIT_SHORT_SHA }}"
 
+      - name: Check Vulkan rendering and client flow with Mesa
+        working-directory: megamek
+        timeout-minutes: 15
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 xvfb xauth
+          xvfb-run -a ./gradlew :render-vulkan:uiSmoke :megamek:vulkanSmoke :megamek:vulkanWindow \
+            :megamek:vulkanBoard :megamek:vulkanPreview -PcheckClient=true -PpreviewFrames=2 -PvulkanDevice=llvmpipe
+
       - name: Upload Test Logs on Failure
         uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: cd-failure-logs
-          path: ./megamek/megamek/build/reports/
+          path: |
+            ./megamek/megamek/build/reports/
+            ./megamek/render-vulkan/build/reports/tests/uiSmoke/
+            ./megamek/megamek/build/vulkan/logs/
 
       - name: CodeCov.io Coverage Report
         uses: codecov/codecov-action@v7

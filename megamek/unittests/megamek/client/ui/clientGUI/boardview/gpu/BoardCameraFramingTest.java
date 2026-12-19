@@ -11,20 +11,13 @@ import java.util.function.Consumer;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class BoardCameraFramingTest {
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
-
     @Test
     void playbackReturnRestoresTheViewAcrossHudClearanceAndForgetsAReplacedBoard() {
         var camera = camera(65);

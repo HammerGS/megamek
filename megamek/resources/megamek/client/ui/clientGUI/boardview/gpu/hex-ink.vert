@@ -1,5 +1,18 @@
 #version 330 core
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+#ifdef VK_BOARD
+layout(local_size_x=8, local_size_y=8) in;
+layout(std430, set=0, binding=0) buffer History { vec4 board; vec4 thresholds; vec2 cells[]; };
+layout(set=0, binding=1) uniform sampler2D u_scene;
+layout(push_constant) uniform View { mat4 u_projection; vec4 bounds; };
+#define u_hexSize vec3(board.zw, 1.0)
+#define u_thresholds thresholds.xyz
+const vec3 u_spaceClear = vec3(0.0);
+const float u_exposure = 1.0;
+vec3 loadScene(vec3 color) { return color; }
+// Sample the finished display without making a full-size copy. Its colour already includes the exposure.
+vec4 filteredScene(vec2 uv) { return vec4(toLinear(textureLod(u_scene, vec2(uv.x, 1.0 - uv.y), 0.0).rgb), 1.0); }
+#else
 in vec3 a_hex;
 uniform sampler2D u_history;
 uniform sampler2D u_scene;
@@ -10,8 +23,6 @@ uniform vec3 u_thresholds; // Initial, black-to-white, white-to-black; all linea
 uniform float u_exposure;
 uniform vec3 u_spaceClear; // Pre-composite clear color, removed from uncovered pixels behind a dark space backdrop.
 flat out vec2 v_ink;
-const vec2 corners[6] = vec2[6](vec2(.5, 0), vec2(.25, .5), vec2(-.25, .5),
-      vec2(-.5, 0), vec2(-.25, -.5), vec2(.25, -.5));
 // SCENE_RADIANCE
 
 // The scene uses nearest sampling for depth-aware composition. Filter these sparse brightness taps
@@ -27,12 +38,19 @@ vec4 filteredScene(vec2 uv) {
     vec4 d = texelFetch(u_scene, clamp(base + ivec2(1), ivec2(0), last), 0);
     return mix(mix(a, b, weight.x), mix(c, d, weight.x), weight.y);
 }
+#endif
+const vec2 corners[6] = vec2[6](vec2(.5, 0), vec2(.25, .5), vec2(-.25, .5),
+      vec2(-.5, 0), vec2(-.25, -.5), vec2(.25, -.5));
 
 vec4 source(vec3 world, bool edge) {
     vec4 clip = u_projection * vec4(world, 1.0);
     if (clip.w <= 0.0) return vec4(0.0);
     vec3 ndc = clip.xyz / clip.w;
+#ifdef VK_BOARD
+    if (ndc.z < 0.0 || ndc.z > 1.0) return vec4(0.0);
+#else
     if (ndc.z < -1.0 || ndc.z > 1.0) return vec4(0.0);
+#endif
     if (!edge && (any(lessThan(ndc.xy, vec2(-1.0))) || any(greaterThan(ndc.xy, vec2(1.0))))) return vec4(0.0);
     vec2 uv = clamp(ndc.xy * .5 + .5, vec2(0.0), vec2(1.0));
     vec4 sampled = filteredScene(uv);
@@ -64,9 +82,20 @@ bool footprintVisible(vec3 center) {
 }
 
 void main() {
+#ifdef VK_BOARD
+    vec2 offset = vec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(offset, bounds.zw))) return;
+    vec2 hex = bounds.xy + offset;
+    int index = int(hex.y) * int(board.x) + int(hex.x);
+    vec2 cell = cells[index];
+    if (cell.y > 1.0) return; // Always white on the space backdrop.
+    vec3 a_hex = vec3(hex, cell.x);
+    vec2 v_ink = vec2(cell.y, step(0.0, cell.y));
+#else
     gl_Position = vec4((a_hex.xy + .5) / u_boardSize * 2.0 - 1.0, 0.0, 1.0);
     gl_PointSize = 1.0;
     v_ink = texelFetch(u_history, ivec2(a_hex.xy), 0).rg;
+#endif
     vec3 center = vec3(a_hex.x * .75 + .5, -(a_hex.y + mod(a_hex.x, 2.0) * .5 + .5), a_hex.z) * u_hexSize;
     vec4 samples = source(center, false);
     for (int corner = 0; corner < 6; corner++) {
@@ -88,5 +117,9 @@ void main() {
         ink = v_ink.r > .5 ? (luminance > u_thresholds.z ? 0.0 : 1.0)
               : (luminance < u_thresholds.y ? 1.0 : 0.0);
     }
+#ifdef VK_BOARD
+    cells[index].y = visible ? ink : -1.0;
+#else
     v_ink = vec2(ink, visible ? 1.0 : 0.0);
+#endif
 }

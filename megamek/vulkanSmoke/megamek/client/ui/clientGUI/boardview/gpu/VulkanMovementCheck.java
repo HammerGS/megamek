@@ -7,11 +7,11 @@ import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 import java.io.IOException;
 import java.util.List;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Group;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -26,11 +26,11 @@ import megamek.common.units.EntityMovementType;
 final class VulkanMovementCheck {
     private enum Step {
         PRONE, RISK, TIP, RESET, OVERLAYS, ENABLE, DAMAGE, DISABLE, HIDE, START, WALK, PLAN, MAP, TURN, FACE,
-        CLEAR, REPLAN, DONE
+        ARROW, CLEAR, REPLAN, DONE
     }
 
     private Coords destination;
-    private int actor, frames, facing;
+    private int actor, frames, facing, turn;
     private boolean openedMap;
     private Entity unit;
     private Step step = Step.PRONE;
@@ -111,10 +111,10 @@ final class VulkanMovementCheck {
             case RISK -> {
                 if (plan.rolls().isEmpty()) { break; }
                 Group rolls = session.input().battle().stage().getRoot().findActor("route-rolls");
-                if (rolls.getChildren().isEmpty() || !rolls.getChildren().first().isVisible()) {
+                if (rolls.getChildren().isEmpty() || !rolls.getChildren().getFirst().isVisible()) {
                     throw new AssertionError("Plotted piloting roll has no board label");
                 }
-                var plate = rolls.getChildren().first();
+                var plate = rolls.getChildren().getFirst();
                 var point = plate.localToScreenCoordinates(new Vector2(plate.getWidth() / 2, plate.getHeight() / 2));
                 var metrics = session.window().metrics();
                 session.input().move(point.x / metrics.ratioX(), point.y / metrics.ratioY());
@@ -129,7 +129,7 @@ final class VulkanMovementCheck {
             case RESET -> {
                 if (!plan.route().isEmpty()) { break; }
                 Group rolls = session.input().battle().stage().getRoot().findActor("route-rolls");
-                if (rolls.getChildren().first().isVisible()
+                if (rolls.getChildren().getFirst().isVisible()
                       || session.input().battle().stage().getRoot().findActor("route-rolls-card").isVisible()) {
                     throw new AssertionError("Clearing the path left its risk label or tooltip");
                 }
@@ -204,10 +204,12 @@ final class VulkanMovementCheck {
                     step = Step.TURN;
                 } else if (step == Step.TURN) {
                     if (openedMap && VulkanClientCheck.visibleButton(session, "minimap-canvas") != null) { break; }
-                    facing = (plan.facing() + 1) % 6;
+                    turn = 1;
+                    facing = (plan.facing() + turn) % 6;
                     Coords aim = destination.translated(facing);
                     if (VulkanClientCheck.hexPoint(session, aim, false) == null) {
-                        facing = (plan.facing() + 5) % 6;
+                        turn = 5;
+                        facing = (plan.facing() + turn) % 6;
                         aim = destination.translated(facing);
                     }
                     VulkanClientCheck.endDrag(session, VulkanClientCheck.beginDrag(session, destination, aim));
@@ -226,6 +228,21 @@ final class VulkanMovementCheck {
                         throw new AssertionError("Dragging the route end did not turn in place");
                     }
                 });
+                // The board's Move chip turns on the same way. A reversed turn could cancel the drag's.
+                facing = (facing + turn) % 6;
+                VulkanClientCheck.button(session, turn == 1 ? "move-confirm-turn-right" : "move-confirm-turn-left");
+                step = Step.ARROW;
+            }
+            case ARROW -> {
+                if (plan.facing() != facing) { break; }
+                VulkanUiCheck.onSwing(() -> {
+                    MovePath path = display.getPlannedMovement();
+                    if (path.getFinalFacing() != facing || !destination.equals(path.getFinalCoords())
+                          || !path.isMoveLegal()) {
+                        throw new AssertionError("The Move chip's turn arrow did not turn the route's end");
+                    }
+                });
+                System.out.println("Verified the board Move chip's turn arrow turning the planned route's end");
                 VulkanClientCheck.button(session, "dock-clear-route");
                 step = Step.CLEAR;
             }
@@ -251,16 +268,16 @@ final class VulkanMovementCheck {
         var size = session.window().metrics();
         double x = (point.x + .5f) / size.ratioX(), y = (point.y + .5f) / size.ratioY();
         float start = camera.azimuth();
-        input.button(x, y, Input.Buttons.MIDDLE, GLFW_PRESS, 0);
+        input.button(x, y, Buttons.MIDDLE, GLFW_PRESS, 0);
         input.move(x + 32, y);
         if (start == camera.azimuth()) { throw new AssertionError("Minimap orbit did not reach the camera"); }
         input.move(x, y);
-        input.button(x, y, Input.Buttons.MIDDLE, GLFW_RELEASE, 0);
+        input.button(x, y, Buttons.MIDDLE, GLFW_RELEASE, 0);
     }
 
     private static boolean damageLabelVisible(VulkanBoardSession session) {
         Group labels = session.input().battle().stage().getRoot().findActor("board-tags");
-        return labels.getChildren().notEmpty() && labels.getChildren().first().isVisible();
+        return !labels.getChildren().isEmpty() && labels.getChildren().getFirst().isVisible();
     }
 
     private void verifySent() {

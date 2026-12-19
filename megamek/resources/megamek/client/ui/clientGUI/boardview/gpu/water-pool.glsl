@@ -40,8 +40,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     vec4 field = texture(u_waterField, rest * u_waterFieldMap.xy + u_waterFieldMap.zw);
     float shore = (field.r * 2.0 - 1.0) * SHORE_RANGE;
     float depth = field.g * WATER_DEPTH_RANGE;
-    float wetShore = falling ? 0.0 : clamp(dot(habitat.yzw, vec3(3.0)), 0.0, 1.0)
-          * (1.0 - smoothstep(.12, .65, depth)) * mix(.45, 1.0, mixture.x);
+    float wetShore = falling ? 0.0 : waterWetShore(habitat, depth, mixture);
     float agitation = (falling ? v_color.a : v_color.r) * effects;
     // What units stir (GpuWaterWake), one read: their churn is the water's own agitation, their foam its own
     // whitecaps below, so a unit's foam frays, laces and fades as all foam does.
@@ -185,8 +184,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
         broadSlope = slope;
         noise = large.b * 0.6 + small.b * 0.4;
     }
-    float marshShare = habitat.y / max(dot(habitat.yzw, vec3(1.0)), .0001);
-    float calmed = 1.0 - wetShore * mix(.75, .25, marshShare);
+    float calmed = waterSlopeScale(habitat, wetShore);
     slope *= calmed;
     broadSlope *= calmed;
     // Slopes are the surface's gradient: the normal leans away from the way the water rises.
@@ -293,9 +291,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
         body = materialReflectance(authored * tint) * facets;
     }
     // Suspended peat/silt joins shallow marsh pools and bare mud to open water over several metres.
-    vec3 wetColor = mix(toLinear(vec3(.105, .14, .072)), toLinear(vec3(.24, .195, .105)),
-          clamp((habitat.z + habitat.w) / max(dot(habitat.yzw, vec3(1.0)), .0001), 0.0, 1.0));
-    body = mix(body, wetColor * facets * bodyAlpha, wetShore);
+    body = mix(body, waterSediment(habitat) * facets * bodyAlpha, wetShore);
     body += glow * max(bodyAlpha, 0.35) * (1.0 - wetShore);
     // Raindrop rings: each crest and trough catches the light differently.
     body *= 1.0 + clamp(ripples.z, -1.0, 1.0) * 0.35;

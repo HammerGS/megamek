@@ -6,11 +6,33 @@ in vec2 v_effect;
 // A laser's colour (display RGB) and, in alpha, how white its hot core burns (GpuAttackEffects.laserTint).
 in vec4 v_color;
 // LIGHT_MODEL
-// Integer kind: laser, PPC / arc, charge, TAG line, TAG spot, tinted glare. Beam phase follows playback.
+// Integer kind: laser, PPC / arc, charge, TAG line, TAG spot, tinted glare, then a C3 network's link, node and relay
+// (GpuNetworkLinks). Beam phase follows playback.
 
 void main() {
     float kind = floor(v_effect.x);
-    if (kind > 4.5) {
+    if (kind > 5.5) {
+        // Faint light in the side's colour: a hair of light in a soft halo along a link, a small dot on each member,
+        // and a small open diamond for a network's relay. The pulse travelling along a link is in its alpha.
+        vec3 tint = toLinear(v_color.rgb);
+        vec3 hot = mix(tint, vec3(1.0), .6);
+        vec3 light;
+        if (kind < 6.5) {
+            float d = abs(v_uv.x);
+            float aa = max(.02, fwidth(v_uv.x));
+            float core = 1.0 - smoothstep(.13 - aa, .13 + aa, d);
+            float halo = exp(-d * d * 7.0) * (1.0 - smoothstep(.8, 1.0, d));
+            light = tint * halo * .5 + hot * core;
+        } else {
+            float r = length(v_uv);
+            float aa = max(.02, fwidth(r));
+            float halo = exp(-r * r * 6.0) * (1.0 - smoothstep(.75, 1.0, r));
+            float mark = kind < 7.5 ? 1.0 - smoothstep(.16 - aa, .16 + aa, r)
+                  : 1.0 - smoothstep(.05 - aa, .05 + aa, abs(abs(v_uv.x) + abs(v_uv.y) - .42));
+            light = tint * halo * .55 + hot * mark;
+        }
+        fragColor = vec4(light, v_effect.y);
+    } else if (kind > 4.5) {
         // A compact white source under a chromatic veil. The horizontal diffraction streak stays in screen space.
         float r2 = dot(v_uv, v_uv);
         float edge = 1.0 - smoothstep(.45, 1.0, r2);

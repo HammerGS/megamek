@@ -10,15 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.BitmapFontCache;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
@@ -36,12 +29,20 @@ import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Disposable;
+import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.ShortArray;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.GlyphQuads;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.UiFont;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 
@@ -150,11 +151,91 @@ final class GpuUnitBases implements Disposable {
         }
     }
 
-    /** A unit's two models and what they were built from: the spec, its oval in apothems and how a multi-hex unit rested. */
-    private record Shown(BaseSpec spec, UnitFootprint.Oval oval, float rest, Model base, Model badges, ModelInstance baseInstance,
-          ModelInstance badgeInstance) { }
+    /**
+     * One model's geometry, in apothems around the unit, north up: its groups (the model's nodes), each turned about
+     * the unit as a whole, of parts in drawing order.
+     */
+    record Geometry(List<Group> groups) { }
+
+    record Group(String id, List<Part> parts) { }
+
+    /**
+     * One material's triangles: {@link #VERTEX} floats a vertex (x, y, the packed display colour, u, v) over the
+     * skin's white texel, icon sheet or a font page. {@code material} names its opacity ({@link Shown#alpha}).
+     */
+    record Part(String material, boolean depth, Texture texture, float[] vertices, short[] indices) { }
+
+    /** Floats per {@link Part} vertex. */
+    static final int VERTEX = 5;
+
+    /**
+     * A unit's geometry, what it was built from (the spec, its oval in apothems and how a multi-hex unit rested), its
+     * OpenGL models (none for {@link #geometryOnly}) and where and how it shows in this frame.
+     */
+    static final class Shown {
+        private final BaseSpec spec;
+        private final UnitFootprint.Oval oval;
+        private final float rest;
+        private final Geometry base, badges;
+        private final Model baseModel, badgeModel;
+        private final ModelInstance baseInstance, badgeInstance;
+        private final Vector3 position = new Vector3();
+        private float ovalTurn, facingTurn, twistTurn, ring = 1, ready = 1, notch = 1, detail = 1, opacity = 1;
+
+        private Shown(BaseSpec spec, UnitFootprint.Oval oval, float rest, Geometry base, Geometry badges,
+              boolean models) {
+            this.spec = spec;
+            this.oval = oval;
+            this.rest = rest;
+            // Once uploaded, the OpenGL models own the geometry.
+            this.base = models ? null : base;
+            this.badges = models ? null : badges;
+            baseModel = models ? model(base) : null;
+            badgeModel = models ? model(badges) : null;
+            baseInstance = models ? new ModelInstance(baseModel) : null;
+            badgeInstance = models ? new ModelInstance(badgeModel) : null;
+        }
+
+        BaseSpec spec() { return spec; }
+
+        Geometry base() { return base; }
+
+        Geometry badges() { return badges; }
+
+        /** Where the unit stands this frame; the geometry is scaled from apothems to world units about it. */
+        Vector3 position() { return position; }
+
+        boolean visible(Camera camera) {
+            float reach = BoardGeometry.height() / 2 * (4 + Vector2.len(oval.x(), oval.y()) + oval.major() - RING);
+            return camera.frustum.sphereInFrustum(position, reach);
+        }
+
+        /** How far a group turns this frame, in degrees counterclockwise about +Z. */
+        float turn(String group) {
+            return switch (group) {
+                case "oval" -> ovalTurn;
+                case "facing" -> facingTurn;
+                case "twist" -> twistTurn;
+                default -> 0;
+            };
+        }
+
+        /** A material's opacity this frame: the dimmed ring and notches, the ready pulse, the badges' zoom fade. */
+        float alpha(String material) {
+            if (material.startsWith(RING_PART)) { return ring; }
+            if (material.startsWith(READY_PART)) { return ready; }
+            if (material.startsWith(NOTCH_PART)) { return notch; }
+            if (material.startsWith(DETAIL_PART)) { return detail; }
+            return 1;
+        }
+
+        /** The whole unit's opacity: a dying unit's fades away. */
+        float opacity() { return opacity; }
+    }
 
     private final Skin skin;
+    /** Whether {@link #update} builds the OpenGL models; a renderer of its own reads {@link #placed()}. */
+    private final boolean models;
     private final Map<String, Shown> shown = new HashMap<>();
     /** This frame's placed units, in drawing order. */
     private final List<Shown> placed = new ArrayList<>();
@@ -164,7 +245,22 @@ final class GpuUnitBases implements Disposable {
 
     /** {@code skin}: the HUD's skin, whose white texel, icon sheet and default font the badges borrow. */
     GpuUnitBases(Skin skin) {
+        this(skin, true);
+    }
+
+    private GpuUnitBases(Skin skin, boolean models) {
         this.skin = skin;
+        this.models = models;
+    }
+
+    /** Bases that build no OpenGL models: the Vulkan board draws {@link #placed()} itself. */
+    static GpuUnitBases geometryOnly(Skin skin) {
+        return new GpuUnitBases(skin, false);
+    }
+
+    /** This frame's placed units, in drawing order, as {@link #update} left them. */
+    List<Shown> placed() {
+        return placed;
     }
 
     /**
@@ -234,7 +330,7 @@ final class GpuUnitBases implements Disposable {
             }
         }
         for (GpuBattleStatus.Link link : links) {
-            if (link.fromId() == status.id()) {
+            if (link.fromId() == status.id() && !link.network()) {
                 all.add(new Condition(link.kind() == GpuBattleStatus.Link.Kind.SPOT ? "spotting" : "locate", "",
                       UnitStatusWords.Severity.PRECAUTION));
             }
@@ -246,12 +342,12 @@ final class GpuUnitBases implements Disposable {
     /** The unit models of this frame, as {@link #update} placed them. */
     ModelInstance base(BoardScene.Unit unit) {
         Shown entry = shown.get(key(unit));
-        return entry == null ? null : entry.baseInstance();
+        return entry == null ? null : entry.baseInstance;
     }
 
     ModelInstance badges(BoardScene.Unit unit) {
         Shown entry = shown.get(key(unit));
-        return entry == null ? null : entry.badgeInstance();
+        return entry == null ? null : entry.badgeInstance;
     }
 
     BaseSpec spec(BoardScene.Unit unit) {
@@ -337,15 +433,18 @@ final class GpuUnitBases implements Disposable {
         UnitFootprint.Oval oval = oval(unit, hexes).scaled(2 / BoardGeometry.height());
         // A circle's notches lie alike at every facing; an oval's rim depends on how the unit rests.
         float rest = hexes.size() > 1 ? unit.location().facing() : 0;
-        if (entry == null || !entry.spec().equals(spec) || !entry.oval().equals(oval) || entry.rest() != rest) {
+        if (entry == null || !entry.spec.equals(spec) || !entry.oval.equals(oval) || entry.rest != rest) {
             if (entry != null) { dispose(entry); }
             entry = build(spec, oval, rest);
             shown.put(key, entry);
         }
+        entry.opacity = opacity;
         place(entry, unit, pose);
-        for (var instance : List.of(entry.baseInstance(), entry.badgeInstance())) {
-            if (!(instance.userData instanceof GpuUnitShader.Shown)) { instance.userData = new GpuUnitShader.Shown(); }
-            ((GpuUnitShader.Shown) instance.userData).opacity = opacity;
+        if (entry.baseInstance != null) {
+            for (var instance : List.of(entry.baseInstance, entry.badgeInstance)) {
+                if (!(instance.userData instanceof GpuUnitShader.Shown)) { instance.userData = new GpuUnitShader.Shown(); }
+                ((GpuUnitShader.Shown) instance.userData).opacity = opacity;
+            }
         }
         placed.add(entry);
     }
@@ -369,26 +468,33 @@ final class GpuUnitBases implements Disposable {
 
     /** The frame's transforms and opacities: the pose's position, the notches turned with the animated facing. */
     private void place(Shown entry, BoardScene.Unit unit, UnitFootprint.Pose pose) {
-        float apothem = BoardGeometry.height() / 2;
-        Vector3 position = pose.position();
-        for (ModelInstance instance : List.of(entry.baseInstance(), entry.badgeInstance())) {
-            instance.transform.setToTranslation(position.x, position.y, position.z).scale(apothem, apothem, 1);
-        }
-        BaseSpec spec = entry.spec();
+        BaseSpec spec = entry.spec;
+        entry.position.set(pose.position());
         // Facings run clockwise seen from above; rotations about +Z run counterclockwise. The oval turns with the unit
         // as the board overlay's bands do.
         float facing = pose.facing();
-        for (Node node : entry.baseInstance().nodes) {
-            if (node.id.equals("oval")) { node.rotation.set(Vector3.Z, unit.location().facing() * 60 - facing); }
-            if (node.id.equals("facing")) { node.rotation.set(Vector3.Z, -facing); }
-            if (node.id.equals("twist")) { node.rotation.set(Vector3.Z, -facing - spec.twist() * 60); }
-        }
-        entry.baseInstance().calculateTransforms();
+        entry.ovalTurn = unit.location().facing() * 60 - facing;
+        entry.facingTurn = -facing;
+        entry.twistTurn = -facing - spec.twist() * 60;
         float pulse = READY_LOW + (1 - READY_LOW) * (.5f + .5f * MathUtils.cos(MathUtils.PI2 * clock));
-        opacity(entry.baseInstance(), RING_PART, spec.done() ? DONE_RING : spec.ready() ? pulse : 1);
-        opacity(entry.baseInstance(), READY_PART, pulse);
-        opacity(entry.baseInstance(), NOTCH_PART, spec.done() ? DONE_NOTCH : 1);
-        opacity(entry.badgeInstance(), DETAIL_PART, fade * (spec.done() ? DONE_BADGES : 1));
+        entry.ring = spec.done() ? DONE_RING : spec.ready() ? pulse : 1;
+        entry.ready = pulse;
+        entry.notch = spec.done() ? DONE_NOTCH : 1;
+        entry.detail = fade * (spec.done() ? DONE_BADGES : 1);
+        if (entry.baseInstance == null) { return; }
+        float apothem = BoardGeometry.height() / 2;
+        Vector3 position = entry.position;
+        for (ModelInstance instance : List.of(entry.baseInstance, entry.badgeInstance)) {
+            instance.transform.setToTranslation(position.x, position.y, position.z).scale(apothem, apothem, 1);
+        }
+        for (Node node : entry.baseInstance.nodes) {
+            node.rotation.set(Vector3.Z, entry.turn(node.id));
+        }
+        entry.baseInstance.calculateTransforms();
+        for (String material : List.of(RING_PART, READY_PART, NOTCH_PART)) {
+            opacity(entry.baseInstance, material, entry.alpha(material));
+        }
+        opacity(entry.badgeInstance, DETAIL_PART, entry.detail);
     }
 
     private static void opacity(ModelInstance instance, String id, float alpha) {
@@ -421,7 +527,7 @@ final class GpuUnitBases implements Disposable {
         Shown sample = build(spec(null, false, true, Entity.NONE, Entity.NONE, null, false, List.of(), true),
               new UnitFootprint.Oval(0, 0, RING, RING, 0), 0);
         try {
-            for (ModelInstance instance : List.of(sample.baseInstance(), sample.badgeInstance())) {
+            for (ModelInstance instance : List.of(sample.baseInstance, sample.badgeInstance)) {
                 for (Node node : instance.nodes) {
                     for (NodePart part : node.parts) {
                         batch().getShaderProvider().getShader(instance.getRenderable(new Renderable(), node, part));
@@ -441,15 +547,11 @@ final class GpuUnitBases implements Disposable {
     }
 
     private void render(Camera camera, boolean bases) {
-        if (placed.isEmpty()) { return; }
-        float apothem = BoardGeometry.height() / 2;
-        batch().begin(camera);
+        if (placed.isEmpty() || !models) { return; }
+        batch().begin(GdxCamera.of(camera));
         for (Shown entry : placed) {
-            ModelInstance instance = bases ? entry.baseInstance() : entry.badgeInstance();
-            Vector3 at = instance.transform.getTranslation(new Vector3());
-            UnitFootprint.Oval oval = entry.oval();
-            float reach = apothem * (4 + Vector2.len(oval.x(), oval.y()) + oval.major() - RING);
-            if (instance.nodes.notEmpty() && camera.frustum.sphereInFrustum(at, reach)) {
+            ModelInstance instance = bases ? entry.baseInstance : entry.badgeInstance;
+            if (instance.nodes.notEmpty() && entry.visible(camera)) {
                 batch.render(instance);
             }
         }
@@ -457,8 +559,10 @@ final class GpuUnitBases implements Disposable {
     }
 
     private static void dispose(Shown entry) {
-        entry.base().dispose();
-        entry.badges().dispose();
+        if (entry.baseModel != null) {
+            entry.baseModel.dispose();
+            entry.badgeModel.dispose();
+        }
     }
 
     @Override
@@ -475,12 +579,44 @@ final class GpuUnitBases implements Disposable {
     // Building the models, in apothems around the unit, north up (+y).
 
     private Shown build(BaseSpec spec, UnitFootprint.Oval oval, float rest) {
-        Model base = base(spec, oval, rest);
-        Model badges = badges(spec, oval);
-        return new Shown(spec, oval, rest, base, badges, new ModelInstance(base), new ModelInstance(badges));
+        return new Shown(spec, oval, rest, base(spec, oval, rest), badges(spec, oval), models);
     }
 
-    private Model base(BaseSpec spec, UnitFootprint.Oval oval, float rest) {
+    /** The OpenGL model of a geometry: a node for each group, a part for each of its materials, in order. */
+    private static Model model(Geometry geometry) {
+        ModelBuilder builder = new ModelBuilder();
+        builder.begin();
+        MeshPartBuilder.VertexInfo vertex = new MeshPartBuilder.VertexInfo();
+        Color colour = new Color();
+        for (Group group : geometry.groups()) {
+            builder.node().id = group.id();
+            for (Part part : group.parts()) {
+                Material material = new Material(part.material(), ColorAttribute.createDiffuse(1, 1, 1, 1),
+                      TextureAttribute.createDiffuse(GdxTexture.gdx(part.texture())),
+                      new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA),
+                      new DepthTestAttribute(GL20.GL_ALWAYS, part.depth()), IntAttribute.createCullFace(GL20.GL_NONE));
+                MeshPartBuilder mesh = builder.part(part.material(), GL20.GL_TRIANGLES, VertexAttributes.Usage.Position
+                      | VertexAttributes.Usage.ColorPacked | VertexAttributes.Usage.TextureCoordinates, material);
+                float[] vertices = part.vertices();
+                int first = -1;
+                for (int at = 0; at < vertices.length; at += VERTEX) {
+                    Color.abgr8888ToColor(colour, vertices[at + 2]);
+                    int index = mesh.vertex(vertex.setPos(vertices[at], vertices[at + 1], 0)
+                          .setCol(colour.r, colour.g, colour.b, colour.a)
+                          .setUV(vertices[at + 3], vertices[at + 4]));
+                    if (first < 0) { first = index; }
+                }
+                short[] indices = part.indices();
+                for (int at = 0; at < indices.length; at += 3) {
+                    mesh.triangle((short) (first + indices[at]), (short) (first + indices[at + 1]),
+                          (short) (first + indices[at + 2]));
+                }
+            }
+        }
+        return builder.end();
+    }
+
+    private Geometry base(BaseSpec spec, UnitFootprint.Oval oval, float rest) {
         Color side = color(spec.look());
         Shapes shapes = new Shapes();
         shapes.node("oval");
@@ -529,7 +665,7 @@ final class GpuUnitBases implements Disposable {
     }
 
     /** The badges north up, each band and column moved out with {@code oval}'s rim. */
-    private Model badges(BaseSpec spec, UnitFootprint.Oval oval) {
+    private Geometry badges(BaseSpec spec, UnitFootprint.Oval oval) {
         Shapes shapes = new Shapes();
         shapes.node("badges");
         if (spec.destroyed()) {
@@ -697,62 +833,89 @@ final class GpuUnitBases implements Disposable {
         return color;
     }
 
-    /**
-     * One model in the making: nodes of vertex-coloured triangles, one part per material and texture (the white
-     * texel, the icon sheet, the font's pages), in drawing order. Base parts write depth; the glow does not.
-     */
-    private final class Shapes {
-        private final ModelBuilder builder = new ModelBuilder();
-        private final Map<String, MeshPartBuilder> parts = new HashMap<>();
-        private final MeshPartBuilder.VertexInfo vertex = new MeshPartBuilder.VertexInfo();
-        private final Texture white = skin.get("white", Texture.class);
-        private final BitmapFont font = skin.getFont("default-font");
-        private final Vector2 shift = new Vector2();
+    /** One part in the making: its vertices ({@link #VERTEX} floats each) and triangles. */
+    private static final class PartBuilder {
+        private final String material;
+        private final boolean depth;
+        private final Texture texture;
+        private final FloatArray vertices = new FloatArray();
+        private final ShortArray indices = new ShortArray();
 
-        Shapes() {
-            builder.begin();
+        PartBuilder(String material, boolean depth, Texture texture) {
+            this.material = material;
+            this.depth = depth;
+            this.texture = texture;
         }
 
+        short vertex(float x, float y, float colour, float u, float v) {
+            vertices.add(x, y, colour);
+            vertices.add(u, v);
+            return (short) (vertices.size / VERTEX - 1);
+        }
+
+        void triangle(short a, short b, short c) {
+            indices.add(a, b, c);
+        }
+
+        Part part() {
+            return new Part(material, depth, texture, vertices.toArray(), indices.toArray());
+        }
+    }
+
+    /**
+     * One model's geometry in the making: groups of vertex-coloured triangles, one part per material and texture (the
+     * white texel, the icon sheet, the font's pages), in drawing order. Base parts write depth; the glow does not.
+     */
+    private final class Shapes {
+        private final List<Group> groups = new ArrayList<>();
+        /** Parts are told apart by the page they draw from, whichever renderer made it. */
+        private record PartKey(String id, boolean depth, Texture texture) { }
+
+        private final Map<PartKey, PartBuilder> parts = new LinkedHashMap<>();
+        private final Texture white = skin.get("white", Texture.class);
+        private final UiFont font = skin.getFont("default-font");
+        private final Vector2 shift = new Vector2();
+        private String group;
+
         void node(String id) {
-            builder.node().id = id;
-            parts.clear();
+            close();
+            group = id;
             shift.setZero();
         }
 
-        /** Moves what is drawn from now on in this node. */
+        /** Moves what is drawn from now on in this group. */
         void shift(float x, float y) {
             shift.set(x, y);
         }
 
-        Model end() {
-            return builder.end();
+        Geometry end() {
+            close();
+            return new Geometry(List.copyOf(groups));
         }
 
-        private MeshPartBuilder part(String id, boolean depth, Texture texture) {
-            String key = id + ":" + depth + ":" + texture.getTextureObjectHandle();
-            return parts.computeIfAbsent(key, ignored -> {
-                Material material = new Material(id + "-" + parts.size(), ColorAttribute.createDiffuse(Color.WHITE),
-                      TextureAttribute.createDiffuse(texture),
-                      new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA),
-                      new DepthTestAttribute(GL20.GL_ALWAYS, depth), IntAttribute.createCullFace(GL20.GL_NONE));
-                return builder.part(key + "-" + parts.size(), GL20.GL_TRIANGLES, VertexAttributes.Usage.Position
-                      | VertexAttributes.Usage.ColorPacked | VertexAttributes.Usage.TextureCoordinates, material);
-            });
+        private void close() {
+            if (group != null) { groups.add(new Group(group, parts.values().stream().map(PartBuilder::part).toList())); }
+            parts.clear();
         }
 
-        private short point(MeshPartBuilder part, float x, float y, Color color, float u, float v) {
-            return part.vertex(vertex.setPos(x + shift.x, y + shift.y, 0).setCol(color).setUV(u, v));
+        private PartBuilder part(String id, boolean depth, Texture texture) {
+            return parts.computeIfAbsent(new PartKey(id, depth, texture),
+                  ignored -> new PartBuilder(id + "-" + parts.size(), depth, texture));
+        }
+
+        private short point(PartBuilder part, float x, float y, Color color, float u, float v) {
+            return part.vertex(x + shift.x, y + shift.y, color.toFloatBits(), u, v);
         }
 
         void triangle(String id, boolean depth, float ax, float ay, float bx, float by, float cx, float cy,
               Color color) {
-            MeshPartBuilder part = part(id, depth, white);
+            PartBuilder part = part(id, depth, white);
             part.triangle(point(part, ax, ay, color, .5f, .5f), point(part, bx, by, color, .5f, .5f),
                   point(part, cx, cy, color, .5f, .5f));
         }
 
         void quad(String id, float x, float y, float width, float height, Color color) {
-            MeshPartBuilder part = part(id, false, white);
+            PartBuilder part = part(id, false, white);
             short a = point(part, x, y, color, .5f, .5f);
             short b = point(part, x + width, y, color, .5f, .5f);
             short c = point(part, x + width, y + height, color, .5f, .5f);
@@ -768,7 +931,7 @@ final class GpuUnitBases implements Disposable {
             float length = (float) Math.hypot(dx, dy);
             float nx = -dy / length * width / 2;
             float ny = dx / length * width / 2;
-            MeshPartBuilder part = part(id, false, white);
+            PartBuilder part = part(id, false, white);
             short a = point(part, ax + nx, ay + ny, color, .5f, .5f);
             short b = point(part, ax - nx, ay - ny, color, .5f, .5f);
             short c = point(part, bx - nx, by - ny, color, .5f, .5f);
@@ -796,7 +959,7 @@ final class GpuUnitBases implements Disposable {
         }
 
         private void band(String id, boolean depth, UnitFootprint.Oval oval, float inner, float outer, Color in, Color out) {
-            MeshPartBuilder part = part(id, depth, white);
+            PartBuilder part = part(id, depth, white);
             // A multi-hex unit's oval, several times a hex's ring, stays as smooth with twice the segments.
             int segments = oval.major() > 1 ? 2 * SEGMENTS : SEGMENTS;
             for (int i = 0; i < segments; i++) {
@@ -816,7 +979,7 @@ final class GpuUnitBases implements Disposable {
         }
 
         void disc(String id, float x, float y, float radius, Color color) {
-            MeshPartBuilder part = part(id, false, white);
+            PartBuilder part = part(id, false, white);
             short centre = point(part, x, y, color, .5f, .5f);
             int segments = SEGMENTS / 2;
             for (int i = 0; i < segments; i++) {
@@ -839,7 +1002,7 @@ final class GpuUnitBases implements Disposable {
         /** An icon of the HUD's icon sheet, {@code size} apothems square, centred. */
         void icon(String id, String name, float x, float y, float size, Color color) {
             TextureRegion region = ((TextureRegionDrawable) skin.getDrawable("icon-" + name)).getRegion();
-            MeshPartBuilder part = part(id, false, region.getTexture());
+            PartBuilder part = part(id, false, region.getTexture());
             float half = size / 2;
             short a = point(part, x - half, y - half, color, region.getU(), region.getV2());
             short b = point(part, x + half, y - half, color, region.getU2(), region.getV2());
@@ -851,30 +1014,30 @@ final class GpuUnitBases implements Disposable {
 
         /** The width of {@code text} at a cap height of {@code capHeight} apothems. */
         float textWidth(String text, float capHeight) {
-            return new GlyphLayout(font, text).width * capHeight / font.getCapHeight();
+            return font.layout(text).width() * capHeight / font.getCapHeight();
         }
 
         /** {@code text} (capitals and digits) from its left end at {@code x}, centred on {@code y}, in the HUD's font. */
         void text(String id, String text, float x, float y, float capHeight, Color color) {
             float scale = capHeight / font.getCapHeight();
-            BitmapFontCache cache = new BitmapFontCache(font, false);
-            cache.setText(text, 0, 0);
+            var cache = new GlyphQuads(font);
+            cache.add(font.layout(text), 0, 0, Color.WHITE);
             // Centred on its glyphs' own extent, whatever the font's line metrics.
             float low = Float.POSITIVE_INFINITY;
             float high = Float.NEGATIVE_INFINITY;
-            for (int page = 0; page < font.getRegions().size; page++) {
-                float[] vertices = cache.getVertices(page);
-                for (int at = 1; at < cache.getVertexCount(page); at += 5) {
+            for (int page = 0; page < cache.pageCount(); page++) {
+                float[] vertices = cache.vertices(page);
+                for (int at = 1; at < cache.floatCount(page); at += 5) {
                     low = Math.min(low, vertices[at]);
                     high = Math.max(high, vertices[at]);
                 }
             }
             float middle = (low + high) / 2;
-            for (int page = 0; page < font.getRegions().size; page++) {
-                float[] vertices = cache.getVertices(page);
-                int count = cache.getVertexCount(page);
+            for (int page = 0; page < cache.pageCount(); page++) {
+                float[] vertices = cache.vertices(page);
+                int count = cache.floatCount(page);
                 if (count == 0) { continue; }
-                MeshPartBuilder part = part(id, false, font.getRegions().get(page).getTexture());
+                PartBuilder part = part(id, false, font.textures().get(page));
                 for (int glyph = 0; glyph < count; glyph += 20) {
                     short[] corners = new short[4];
                     for (int corner = 0; corner < 4; corner++) {

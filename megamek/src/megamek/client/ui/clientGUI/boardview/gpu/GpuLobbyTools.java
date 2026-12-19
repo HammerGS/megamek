@@ -23,7 +23,6 @@ import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import jakarta.annotation.Nullable;
 import megamek.MegaMek;
 import megamek.SuiteConstants;
@@ -75,6 +74,7 @@ import megamek.client.ui.clientGUI.UnitRecipients;
 import megamek.client.ui.entityreadout.EntityReadout;
 import megamek.client.ui.panels.phaseDisplay.lobby.LobbyUtility;
 import megamek.client.ui.util.FontHandler;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.codeUtilities.MathUtility;
 import megamek.common.Player;
 import megamek.common.Team;

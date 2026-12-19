@@ -25,7 +25,21 @@ final class TerrainLoadProgress {
         int number(int index) {
             return 1 + (order == Order.MAP_COLUMNS ? index : displayIndex(index, columns, rows));
         }
+
+        Legend legend() {
+            int queued = 0, loading = 0;
+            for (var state : states) {
+                if (state == SectionState.WAITING) { queued++; }
+                if (state == SectionState.LOADING) { loading++; }
+            }
+            int total = states.size();
+            return new Legend(Messages.getString("GpuBoard.loadingLegend.waiting", queued),
+                  Messages.getString("GpuBoard.loadingLegend.active", loading),
+                  Messages.getString("GpuBoard.loadingLegend.ready", total - queued - loading, total));
+        }
     }
+
+    record Legend(String waiting, String active, String ready) { }
 
     /** The shader programs a load has linked, of those it needs so far (GpuTerrain.shaderProgress). */
     record Shaders(int linked, int total) { }

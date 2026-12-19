@@ -124,14 +124,37 @@ public final class VulkanSprites implements AutoCloseable {
      */
     public void upload(int id, int width, int height, Format format, ByteBuffer pixels, int maxLevel,
           boolean linear, boolean repeatU, boolean repeatV, int anisotropy) {
+        upload(id, width, height, format, pixels, maxLevel, linear, repeatU, repeatV, anisotropy, 0, height);
+    }
+
+    /**
+     * As the whole upload, for a page of which only {@code rows} whole rows from {@code top} changed since it was
+     * last given. The pixels are still those of the whole page. A page that is not on the device with these
+     * properties goes whole.
+     */
+    public void upload(int id, int width, int height, Format format, ByteBuffer pixels, int maxLevel,
+          boolean linear, boolean repeatU, boolean repeatV, int anisotropy, int top, int rows) {
         if (width < 1 || height < 1 || maxLevel < 0) { throw new IllegalArgumentException("Invalid sprite page"); }
+        if (top < 0 || rows < 1 || rows > height - top) { throw new IllegalArgumentException("Invalid sprite rows"); }
         int bytes = Math.multiplyExact(Math.multiplyExact(width, height), format.bytes);
         if (pixels.remaining() < bytes) { throw new IllegalArgumentException("Incomplete sprite pixels"); }
         int last = Integer.SIZE - 1 - Integer.numberOfLeadingZeros(Math.max(width, height));
         int levels = Math.min(maxLevel, last) + 1;
         int mode = (linear ? LINEAR : 0) | (repeatU ? REPEAT_U : 0) | (repeatV ? REPEAT_V : 0);
         if (linear) { mode |= (Math.clamp(anisotropy, 1, maxAnisotropy()) - 1) << 3; }
-        page(id, width, height, format, levels, mode).pixels = pixels.slice(pixels.position(), bytes);
+        var page = page(id, width, height, format, levels, mode);
+        if (page.image == null || !page.image.uploaded()) {
+            top = 0;
+            rows = height;
+        } else if (page.pixels != null) {
+            // Rows given earlier still wait for the page's next draw.
+            int bottom = Math.max(top + rows, page.top + page.rows);
+            top = Math.min(top, page.top);
+            rows = bottom - top;
+        }
+        page.top = top;
+        page.rows = rows;
+        page.pixels = pixels.slice(pixels.position(), bytes);
     }
 
     /** Copy a completed view before the UI pass. No readback or per-frame descriptor allocation. */
@@ -500,7 +523,9 @@ public final class VulkanSprites implements AutoCloseable {
         int stagingOffset;
         int references = 1; // The ID and each submitted slot hold one reference apiece.
         long lastDraw;
+        /** The whole page's pixels while rows of them wait to be sent, and which rows. */
         ByteBuffer pixels;
+        int top, rows;
         VulkanImage image;
         long set;
 
@@ -526,12 +551,14 @@ public final class VulkanSprites implements AutoCloseable {
             }
         }
 
+        int waitingBytes() { return rows * width * format.bytes; }
+
         void copy(VkCommandBuffer cmd, VulkanBuffer staging) {
             try (var stack = MemoryStack.stackPush()) {
                 allocate(stack);
-                staging.mapped().put(stagingOffset, pixels, 0, pixels.remaining());
+                staging.mapped().put(stagingOffset, pixels, top * width * format.bytes, waitingBytes());
                 pixels = null;
-                image.copy(stack, cmd, staging.handle(), stagingOffset);
+                image.copy(stack, cmd, staging.handle(), stagingOffset, top, rows);
             }
         }
     }
@@ -579,7 +606,7 @@ public final class VulkanSprites implements AutoCloseable {
                 pages.add(page);
                 if (page.pixels != null) {
                     page.stagingOffset = size;
-                    size = Math.addExact(size, VulkanUploads.alignedBytes(page.pixels.remaining()));
+                    size = Math.addExact(size, VulkanUploads.alignedBytes(page.waitingBytes()));
                 }
             }
             // Large first-use atlas uploads should not permanently size each frame's staging allocation.

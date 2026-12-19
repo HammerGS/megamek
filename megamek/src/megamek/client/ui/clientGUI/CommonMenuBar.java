@@ -284,7 +284,6 @@ public class CommonMenuBar extends JMenuBar implements ActionListener, IPreferen
         initMenuItem(viewDecGUIScale, menu, VIEW_DEC_GUI_SCALE);
         menu.addSeparator();
 
-        GUIP.setMinimapEnabled(false);
         initMenuItem(viewMinimap, menu, VIEW_MINI_MAP, VK_M, GUIP.getMinimapEnabled());
         initMenuItem(viewNovaNetworks, menu, VIEW_NOVA_NETWORKS);
         menu.addSeparator();

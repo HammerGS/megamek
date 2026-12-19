@@ -19,17 +19,6 @@ import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.VerticalGroup;
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.BehaviorSettingsFactory;
@@ -53,6 +42,17 @@ import megamek.client.ui.settings.SettingsForm;
 import megamek.client.ui.settings.SettingsForm.Page;
 import megamek.client.ui.settings.SettingsForm.Row;
 import megamek.client.ui.util.PlayerColour;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.VerticalGroup;
 import megamek.common.preference.ClientPreferences;
 import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
@@ -202,7 +202,7 @@ final class ClientSettingsView {
             reset = kit.button("button-quiet" + UiTheme.COMPACT, "restart", Messages.getString("ClientSettings.reset"),
                   null);
             reset.setName("client-reset-" + page.id());
-            kit.tip(reset, true).getActor().setText(Messages.getString("ClientSettings.reset.tooltip"));
+            kit.tip(reset, true).setText(Messages.getString("ClientSettings.reset.tooltip"));
             UiKit.onChange(reset, () -> {
                 form.defaults(page);
                 view.showAll();
@@ -252,7 +252,7 @@ final class ClientSettingsView {
             if (ClientPreferences.USER_DIR.equals(row.name()) && form.userDirOverridden()) {
                 Actor launcher = kit.chip(Messages.getString("ClientSettings.files.launcher"), UiKit.Tone.WARN, true);
                 launcher.setName("client-launcher");
-                kit.tip(launcher, true).getActor()
+                kit.tip(launcher, true)
                       .setText(Messages.getString("CommonSettingsDialog.userDir.launcherOverride"));
                 marks.add(launcher).padLeft(space("sm"));
             }
@@ -464,7 +464,7 @@ final class ClientSettingsView {
         }
 
         private void heatAt(float time) {
-            float share = 0.55f + 0.25f * MathUtils.sin(time * 1.6f);
+            float share = 0.55f + 0.25f * (float) Math.sin(time * 1.6f);
             heat.set(Math.round(share * 30) + " / 30", share, warning);
         }
 
@@ -749,8 +749,8 @@ final class ClientSettingsView {
                   null);
             UiButton go = kit.button("button-primary" + UiTheme.COMPACT, null,
                   Messages.getString("ClientSettings.prompt.go"), null);
-            cancel.setTouchable(com.badlogic.gdx.scenes.scene2d.Touchable.disabled);
-            go.setTouchable(com.badlogic.gdx.scenes.scene2d.Touchable.disabled);
+            cancel.setTouchable(Touchable.disabled);
+            go.setTouchable(Touchable.disabled);
             buttons.add(cancel);
             buttons.add(go).padLeft(space("sm"));
             prompt.add(buttons).padTop(space("md")).row();
@@ -846,7 +846,7 @@ final class ClientSettingsView {
         }
 
         private static void set(UiKit.Meter meter, int index, Color color) {
-            int value = MathUtils.clamp(index, 0, 10);
+            int value = Math.clamp(index, 0, 10);
             meter.set(value + " / 10", value / 10f, color);
         }
     }
@@ -1333,7 +1333,7 @@ final class ClientSettingsView {
                 for (Table cap : key.getValue()) {
                     cap.setBackground(kit.skin.getDrawable(UiTheme.TOKEN_CHIP + tone));
                     cap.pad(0);
-                    Label label = (Label) cap.getChildren().first();
+                    Label label = (Label) cap.getChildren().getFirst();
                     Label.LabelStyle style = label.getStyle();
                     style.fontColor = UiTheme.tokenColor("neutral".equals(tone) ? "text.muted" : "text.primary");
                     label.setStyle(style);

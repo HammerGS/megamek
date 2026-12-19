@@ -18,9 +18,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
 import megamek.common.Hex;
@@ -28,6 +26,7 @@ import megamek.common.board.Board;
 import megamek.common.board.BoardFile;
 import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
+import megamek.common.board.RailRoute;
 import megamek.common.game.Game;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
@@ -107,6 +106,56 @@ final class BoardScenes {
         return mask.pixels().rgba(py * mask.pixels().width() + px);
     }
 
+    /**
+     * A rock basin of magma (crust on its near half, or everywhere when {@code cooled}), with a gentle grade at the
+     * back and a three-level spill in front: both forms of flow.
+     */
+    static BoardScene magmaBasin(boolean cooled) {
+        List<BoardScene.Tile> tiles = new ArrayList<>();
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 6; y++) {
+                boolean inside = y > 0 && y < 5 && x > 0 && x < 8 && x != 4;
+                BoardLiquid liquid = inside ? new BoardLiquid(x < 4 || cooled ? BoardLiquid.Kind.MAGMA_CRUST
+                      : BoardLiquid.Kind.MAGMA, "", 0) : BoardLiquid.NONE;
+                tiles.add(newTile(new Coords(x, y), y < 2 ? 3 : y < 4 ? 2 : -1, -1, false, 0,
+                      BoardScene.Surface.ROCK, List.of(), List.of(), liquid, null));
+            }
+        }
+        return new BoardScene(0, 9, 6, tiles, List.of(), List.of(), -1, "", List.of());
+    }
+
+    /** Terraces of one surface family stepping down to water that deepens at the board's edge. */
+    static BoardScene reliefTerraces(BoardScene.Surface family) {
+        List<BoardScene.Tile> tiles = new ArrayList<>();
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 9; y++) {
+                int level = x > 1 && x < 7 && y < 6 ? y < 3 ? 5 : y < 5 ? 3 : 1 : 0;
+                boolean water = (x >= 6 && y >= 4) || y >= 6;
+                if (water) { level = 0; }
+                int depth = water ? x >= 7 ? 2 : 1 : -1;
+                tiles.add(newTile(new Coords(x, y), level, depth, false, 0, family, List.of(),
+                      List.of(), water ? BoardLiquid.WATER : BoardLiquid.NONE, null));
+            }
+        }
+        return new BoardScene(0, 9, 9, tiles, List.of(), List.of(), -1, "", List.of());
+    }
+
+    /** Two rising tracks: one on ballast with a crossing, the other embedded in an asphalt road. */
+    static BoardScene risingTracks(boolean rails) {
+        Board board = Board.createEmptyBoard(9, 9);
+        board.setNativeFormat(true);
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 9; y++) {
+                Hex hex = new Hex(y >= 4 ? 1 : 0);
+                if (x == 5) { hex.addTerrain(new Terrain(Terrains.ROAD, 1, true, 9)); }
+                if (x >= 1 && x <= 3 && y == 4) { hex.addTerrain(new Terrain(Terrains.ROAD, 1, true, 18)); }
+                if (rails && (x == 2 || x == 5)) { RailRoute.lay(hex, false, 9, 0, RailRoute.Kind.RAIL); }
+                board.setHex(x, y, hex);
+            }
+        }
+        return new BoardScene(0, 9, 9, BoardTiles.captureAll(board), List.of(), List.of(), -1, "", List.of());
+    }
+
     static BoardScene scene(String path) {
         return scene(new File("data/boards/" + path));
     }
@@ -158,17 +207,14 @@ final class BoardScenes {
               + open.stream().limit(5).toList());
     }
 
-    static void checkSubmergedShading(BoardSurface surface) throws Exception {
-        var encode = GpuTerrain.class.getDeclaredMethod("sculptVertex", Vector3.class, BoardRelief.Shade.class,
-              float.class, BoardSurface.class);
-        encode.setAccessible(true);
+    static void checkSubmergedShading(BoardSurface surface) {
         for (var face : surface.faces) {
             for (var point : List.of(face.a(), face.b(), face.c())) {
                 var shade = surface.relief.shade(point);
                 if (shade == null || point.z >= BoardGeometry.waterZ(surface.tile)) { continue; }
                 boolean rock = shade.kind() == BoardRelief.Kind.ROCK;
                 if (!rock && shade.kind() != BoardRelief.Kind.GROUND && shade.kind() != BoardRelief.Kind.SUBMERGED_CLIFF) { continue; }
-                var vertex = (MeshPartBuilder.VertexInfo) encode.invoke(null, point, shade, 0f, surface);
+                var vertex = TerrainSculpt.sculptVertex(point, shade, 0f, surface);
                 int packed = Float.floatToRawIntBits(vertex.color.toFloatBits());
                 int blue = packed >>> 16 & 255;
                 assertTrue((packed >>> 24 & 255) < 64 && (rock ? blue >= 224 && blue < 255 : blue < 32),
@@ -646,8 +692,8 @@ final class BoardScenes {
     }
 
     /** The ground's blended triangles as drawn: the plan's groups. */
-    static List<GpuSurfaceBlend.Triangle> blendedTriangles(GpuTerrain.SculptPlan plan) {
-        List<GpuSurfaceBlend.Triangle> triangles = new ArrayList<>();
+    static List<TerrainBlend.Triangle> blendedTriangles(TerrainSculpt.Plan plan) {
+        List<TerrainBlend.Triangle> triangles = new ArrayList<>();
         plan.blended().values().forEach(triangles::addAll);
         return triangles;
     }
@@ -939,8 +985,8 @@ final class BoardScenes {
           megamek.common.board.RailRoute.Corridor corridor, megamek.common.board.RailRoute.Corridor deckCorridor,
           BoardBackdrop backdrop, MinimapTerrain minimap, int roadCuts, megamek.common.board.RailRoute.Cuts railCuts) {
         return new BoardScene.Tile(coords, new BoardScene.Tile.Ground(elevation, waterDepth, frozen, roadExits,
-              surface, liquid, road, biome, cliffTopExits, bare, groundCover, ultraSublevel, appearance,
-              deckRoad, deckRoadExits, deckMud, railBed, corridor, deckCorridor, backdrop, roadCuts, railCuts, false),
+              surface, liquid, road, biome, cliffTopExits, BoardScene.Environment.of(false, bare), groundCover, ultraSublevel, appearance,
+              deckRoad, deckRoadExits, deckMud, railBed, corridor, deckCorridor, backdrop, roadCuts, railCuts, false, null),
               features, cover, barren, blackIce, text, tileset, tilesetScenery, fireSmoke, impassable, minimap);
     }
 }

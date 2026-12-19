@@ -37,6 +37,7 @@ package megamek;
 
 import java.awt.Color;
 import java.awt.Desktop;
+import java.awt.GraphicsEnvironment;
 import java.io.File;
 import java.io.ObjectInputFilter;
 import java.lang.management.ManagementFactory;
@@ -45,6 +46,7 @@ import java.nio.file.Path;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.StringJoiner;
 import java.util.jar.Attributes;
@@ -58,7 +60,7 @@ import io.sentry.Sentry;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.ButtonOrderPreferences;
 import megamek.client.ui.clientGUI.MegaMekGUI;
-import megamek.client.ui.clientGUI.boardview.gpu.GpuHost;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuGraphicsCard;
 import megamek.client.ui.design.swing.MegaMekDarkLaf;
 import megamek.client.ui.design.swing.MegaMekLightLaf;
 import megamek.client.ui.dialogs.MMAboutDialog;
@@ -86,6 +88,8 @@ import megamek.server.admin.MasterPasswordSetup;
  * @author mev
  */
 public class MegaMek {
+    public static final String RENDERER_PROPERTY = "megamek.renderer";
+
     private static final SuitePreferences mmPreferences = new SuitePreferences();
     private static final MMOptions mmOptions = new MMOptions();
 
@@ -100,6 +104,10 @@ public class MegaMek {
     public static void main(String... args) {
         // Must run before anything touches fonts or Swing; see FontRenderingDefaults (MekHQ #11387).
         FontRenderingDefaults.apply();
+        if (args.length > 0 && ("--opengl".equalsIgnoreCase(args[0]) || "--vulkan".equalsIgnoreCase(args[0]))) {
+            System.setProperty(RENDERER_PROPERTY, args[0].substring(2));
+            args = Arrays.copyOfRange(args, 1, args.length);
+        }
         Locale.setDefault(Locale.Category.FORMAT, SuiteOptions.getNumberFormatLocale());
         originProject = MMConstants.PROJECT_NAME;
         ObjectInputFilter.Config.setSerialFilter(sanityInputFilter);
@@ -129,13 +137,9 @@ public class MegaMek {
             LOGGER.errorDialog(t, message, title);
         });
 
-        // Second, let's handle logging
-        initializeLogging(MMConstants.PROJECT_NAME);
-
-        // Third, Command Line Arguments and Startup
+        // Parse before hardware detection. Command-line tools and dedicated servers do not need a desktop.
         MegaMekCommandLineParser parser = new MegaMekCommandLineParser(args);
 
-        // Parse the command line arguments and throw an error if needed.
         try {
             parser.parse();
         } catch (AbstractCommandLineParser.ParseException e) {
@@ -143,7 +147,7 @@ public class MegaMek {
             System.exit(1);
         }
 
-        // log jvm parameters
+        initializeLogging(MMConstants.PROJECT_NAME, !parser.dedicatedServer());
         LOGGER.info(ManagementFactory.getRuntimeMXBean().getInputArguments());
 
         String[] restArgs = parser.getRestArgs();
@@ -206,8 +210,14 @@ public class MegaMek {
     }
 
     public static void initializeLogging(final String originProject) {
+        initializeLogging(originProject, true);
+    }
+
+    private static void initializeLogging(String originProject, boolean desktop) {
         // On Optimus, even the hardware scan for the log header can commit this process to a GPU.
-        GpuHost.requestGraphicsCard();
+        if (desktop && !GraphicsEnvironment.isHeadless()) {
+            GpuGraphicsCard.prepare();
+        }
         LOGGER.info(getUnderlyingInformation(originProject));
     }
 

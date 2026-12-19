@@ -34,6 +34,7 @@ layout(location=2) in vec2 texCoord;
 layout(location=3) in vec4 tint;
 #endif
 layout(location=4) flat in vec4 surface;
+bool clampedUV() { return surface.w >= 0.0 && fract(surface.w) >= .5; }
 #ifdef IMPOSTOR_PASS
 layout(binding=8) uniform sampler2DArray u_albedo;
 #elif defined(VK_BOARD)
@@ -41,7 +42,6 @@ layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=15) uniform sampler meshFilter;
 layout(binding=16) uniform sampler groundFilter;
 layout(binding=18) uniform sampler edgeFilter;
-bool clampedUV() { return surface.w >= 0.0 && fract(surface.w) >= .5; }
 vec4 modelSample(texture2DArray image, vec3 uv, float lod) {
     return clampedUV() ? textureLod(sampler2DArray(image, edgeFilter), uv, lod)
                        : textureLod(sampler2DArray(image, meshFilter), uv, lod);
@@ -49,12 +49,13 @@ vec4 modelSample(texture2DArray image, vec3 uv, float lod) {
 #define u_albedo sampler2DArray(albedoMap, meshFilter)
 #define u_groundAlbedo sampler2DArray(albedoMap, groundFilter)
 #else
-uniform sampler2DArray u_albedo;
-#define albedoMap u_albedo
-#define finishMap u_finish
-#define metalMap u_metal
-#define modelSample(image, uv, lod) textureLod(image, uv, lod)
-bool clampedUV() { return false; }
+uniform sampler2DArray u_albedo, u_edgeAlbedo, u_edgeFinish, u_edgeMetal;
+#define albedoMap u_albedo, u_edgeAlbedo
+#define finishMap u_finish, u_edgeFinish
+#define metalMap u_metal, u_edgeMetal
+vec4 modelSample(sampler2DArray image, sampler2DArray edge, vec3 uv, float lod) {
+    return clampedUV() ? textureLod(edge, uv, lod) : textureLod(image, uv, lod);
+}
 #endif
 #if !defined(IMPOSTOR_PASS) && !defined(OPAQUE_GROUND)
 #ifdef VK_BOARD
@@ -238,15 +239,15 @@ vec4 materialVector(int at) {
 }
 
 #if defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
-layout(location=12) flat in float structurePaint;
+layout(location=12) flat in vec2 structure;
 
 // The paint mask belongs to the albedo, not the silhouette. Preserve the material factor on bare areas.
 vec4 modelPaint(int at, vec4 albedo) {
     vec4 info = materialVector(at + 12);
     int flags = int(info.w);
     vec4 color = tint;
-    if ((flags & 2) != 0 && structurePaint < -1.0) {
-        color.rgb *= toLinear(unpackUnorm4x8(uint(16777216.0 + structurePaint)).bgr);
+    if ((flags & 2) != 0 && structure.x < -1.0) {
+        color.rgb *= toLinear(unpackUnorm4x8(uint(16777216.0 + structure.x)).bgr);
     }
     if ((flags & 1) != 0) {
         color.rgb = mix(info.rgb, color.rgb, albedo.a);
@@ -260,11 +261,19 @@ vec4 modelPaint(int at, vec4 albedo) {
 vec3 materialEmission(int at, vec2 uv, float lod, float facing, inout vec3 diffuse, out vec2 finish) {
     vec4 properties = materialVector(at + 8);
     finish = properties.xy;
+#if defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
+    if (structure.y < 0.0) { return vec3(0.0); }
+#endif
     vec4 glow = materialVector(at + 4);
     float strength = glow.w == 1.0 ? 1.0 - u_daylight : 1.0;
-    if (glow.w == 2.0 && mod(u_levelClock, 1.5) >= .75) {
-        diffuse *= .3;
-        return vec3(0.0);
+    if (glow.w >= 2.0) {
+        // Amber signals flash once a second. Aviation lights retain their slower cycle.
+        bool traffic = glow.w == 3.0;
+        float period = traffic ? 1.0 : 1.5;
+        if (mod(u_levelClock, period) >= .5 * period) {
+            diffuse *= traffic ? .06 : .3;
+            return vec3(0.0);
+        }
     }
     if (strength <= 0.0) { return vec3(0.0); }
     if (properties.z > 0.0) { strength *= clamp(properties.z * (facing - properties.w), 0.0, 1.0); }
@@ -526,6 +535,13 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
 }
 
 #ifdef SOIL_PASS
+const float GRAVEL_UP = .68;
+bool gravelOnly = false;
+
+bool gravelBed() {
+    return hasShore && u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5;
+}
+
 // Ground, its settled floor and the raised fungal crust share the same world projection.
 // Use explicit gradients even when only a narrow slope contains both materials.
 float lowerCoverShare = 0.0;
@@ -727,6 +743,7 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
         float foot = exp(-above / (1.5 + 6.0 * variation));
         float scatter = foot * smoothstep(.28, .64, variation);
         float rubble = scatter;
+        bool bedrock = false;
         if (apron == 0 || apron == int(TROPICAL_FAMILY)) {
             rubble *= mix(.25, 1.0, rockiness(lowerCover.x));
         } else if (apron == 5) {
@@ -740,12 +757,15 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
             bare *= (1.0 - scatter) * (1.0 - .75 * foot) * smoothstep(.82, .97, up);
             float crest = 1.0 - smoothstep(.12, 1.6 + 3.8 * fields.x, below);
             float chips = crest * smoothstep(.26, .69, pockets) * rockiness(lowerCover.x);
-            rubble = max(rubble, max(.82 * chips, .9 * bare));
+            // Worn level dirt opens onto solid rock. Keep loose debris along the crest and foot.
+            rubble = max(rubble, .82 * chips);
+            bedrock = apron == 1 && bankProfile.y == 0.0 && .9 * bare > rubble;
+            rubble = max(rubble, .9 * bare);
         }
         float settled = 1.0 - smoothstep(-u_levelHeight, 0.0, world.z);
         float worn = rubble * smoothstep(.50, .88, share) * (1.0 - .37 * settled);
         if (worn > want) {
-            slot = u_cliffLayers[apron].z;
+            slot = bedrock ? u_cliffLayers[apron].w : u_cliffLayers[apron].z;
             want = worn;
         }
     }
@@ -873,6 +893,16 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
         }
     }
     if (topOnly || texCoord.x >= 0.0) { groundFields = groundPatches(world / u_metre, phaseOffset); }
+    // A single non-volcanic bed can be fully covered by the gravel below. Keep the fields for beach
+    // and biome overlays. Even snow's .12 m height offset cannot expose soil below -.16 - .12 m.
+    gravelOnly = gravelBed() && bankProfile.y <= -1.0 && bankProfile.x <= -.28 && n.z >= GRAVEL_UP
+          && surface.w >= 0.0 && texCoord.y >= 0.0 && int(round(tint.a)) != int(VOLCANO_FAMILY);
+    if (gravelOnly) {
+        color = vec4(0.0);
+        orm = vec3(0.0);
+        normal = n;
+        return vec4(0.0);
+    }
     // A stone below level zero still exposes its own grain above the basin floor.
     if (hasFloors && texCoord.y >= 0.0) {
         lowerCoverShare = sunkenShare(world / u_metre, n.z);
@@ -1047,11 +1077,15 @@ void rejectCutout(vec4 base, float lod) {
 }
 #endif
 #if defined(VK_BOARD) && defined(THIN_LIGHTING)
-// The contiguous stand draws contain only model UVs, never ground, sky, flags or damaged structures.
-layout(constant_id=0) const bool foliageOnly = false;
+// VulkanBoardSession selects a contiguous draw range. Terrain and projected stones stay in range 0.
+layout(constant_id=0) const int meshRange = 0;
+layout(constant_id=1) const bool editorCard = false;
 #else
-const bool foliageOnly = false;
+const int meshRange = 0;
+const bool editorCard = false;
 #endif
+const bool foliageOnly = meshRange >= 2;
+const bool plainFoliage = meshRange == 3;
 
 void main() {
 #ifdef SOIL_PASS
@@ -1097,11 +1131,12 @@ void main() {
     vec2 dx = dFdx(texels), dy = dFdy(texels);
     float footprint = max(dot(dx, dx), dot(dy, dy));
     float lod = 0.5 * log2(max(1.0, footprint));
+    float burned = 0.0;
 #ifdef ROAD_PASS
     const bool mixed = false, coat = true;
     float roadOpacity, roadWater, roadResponse;
 #else
-    bool mixed = !foliageOnly && surface.w < 0.0;
+    bool mixed = meshRange == 0 && surface.w < 0.0;
 #ifdef SHADOW_PASS
     bool coat = surface.z < 0.0;
 #else
@@ -1154,7 +1189,7 @@ void main() {
     }
     vec3 anchored = uv;
 #else
-    bool projected = topOnly || (!foliageOnly && (mixed || surface.x < 0.0));
+    bool projected = topOnly || (meshRange == 0 && (mixed || surface.x < 0.0));
 #endif
 #ifdef THIN_LIGHTING
     bool tunnel = !foliageOnly && !projected && surface.y == 2.0;
@@ -1165,14 +1200,24 @@ void main() {
     if (!foliageOnly) { portalDaylight(wx, wy); }
 #endif
 #ifdef VK_BOARD
+    // Opaque Classic magma uses the same animated atlas as the translucent pools in glass.frag.
+    if (!projected && meshRange == 0 && surface.y == 1.75) {
+        float span = tint.z - 6.0 / float(textureSize(u_albedo, 0).x);
+        uv.xy = tint.xy + (fract(texCoord) - .5) * span;
+        vec3 lava = modelSample(albedoMap, uv, max(0.0, lod + log2(span))).rgb;
+        vec3 lit = boardSurface(lava * toLinear(vec3(.35)), shadingNormal(N, face, V), face, V, .5, 0.0, 1.0, 0.0);
+        outColor = vec4(toDisplay(exposed(lit + lava * toLinear(vec3(.65)))), 1.0);
+        outID = objectID;
+        return;
+    }
     // Ultra-sublevels absorb even grazing reflections, with the same pick and depth as a solid hex.
-    if (!topOnly && !foliageOnly && !coat && surface.y == -12.0) {
+    if (!topOnly && meshRange == 0 && !coat && surface.y == -12.0) {
         outColor = vec4(0.0, 0.0, 0.0, 1.0);
         outID = objectID;
         return;
     }
     // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
-    if (!topOnly && !foliageOnly && !coat && surface.y == -10.0) {
+    if (!topOnly && meshRange == 0 && !coat && surface.y == -10.0) {
         float skyPixel = max(length(du), length(dv));
         vec3 sky = backdropClouds(texCoord, skyPixel, normalize(-u_light[2].xyz));
         outColor = vec4(toDisplay(exposed(sky)), 1.0);
@@ -1239,7 +1284,7 @@ void main() {
         if (!earlyCutout) {
             base = modelSample(albedoMap, uv, lod);
 #if defined(VK_BOARD) && defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
-        if (surface.x >= 16777216.0) { base = modelPaint(int(surface.x - 16777216.0), base); }
+        if (!plainFoliage && surface.x >= 16777216.0) { base = modelPaint(int(surface.x - 16777216.0), base); }
         else
 #endif
         if (!coat && !tunnel) { base *= tint; }
@@ -1249,6 +1294,13 @@ void main() {
         vec2 finish = vec2(factors >> 12, factors & 4095) / 4095.0;
 #else
         vec2 finish = surface.xy;
+#ifdef VK_BOARD
+        // Classic art uses its original UVs and shares only the elevation cue with projected terrain.
+        if (meshRange == 0 && surface.y == 1.25) {
+            finish.y = 0.0;
+            base.rgb = levelGrade(base.rgb, world.z / u_boardScale.y);
+        }
+#endif
 #ifdef THIN_LIGHTING
         if (tunnel || surface.y >= 3.0) { finish.y = 0.0; }
 #endif
@@ -1258,7 +1310,7 @@ void main() {
 #endif
 #if defined(VK_BOARD) && (defined(THIN_LIGHTING) || defined(ROAD_PASS))
         // Ordinary coats use at most 24 bits for their finish. Paint and lights reference four aligned vectors.
-        if (surface.x >= 16777216.0) {
+        if (!plainFoliage && surface.x >= 16777216.0) {
             emission = materialEmission(int(surface.x - 16777216.0), uv.xy, lod, dot(face, V), base.rgb, finish);
         }
 #endif
@@ -1283,6 +1335,7 @@ void main() {
         // Anchor cutouts to the unshifted height so changing parallax never changes depth or IDs.
         float grain = all(equal(uv.xy, anchored.xy)) ? base.a : textureLod(u_albedo, anchored, lod).a;
         roadOpacity = roadCoat(mask, tag, metres, pixel, anchored, lod, grain, base, orm, bump, roadWater, roadResponse);
+        if (surfaceOwner > 0) { burned = brokenEnd(surfaceOwner, world.xy, metres, pixel, roadOpacity); }
 #endif
         if (mapped) {
 #ifdef ROAD_PASS
@@ -1328,6 +1381,9 @@ void main() {
         settleGround(families, mixed ? 4 : 1, fungus, slopeNormal, wx.xy, wy.xy, base, orm, N, turf);
     }
     if (natural && !topOnly && bankProfile.y > 0.0 && texCoord.y >= 0.0 && tint.r >= 0.0) {
+        // Dense tropical cover reflects less light onto the shaded rock below it.
+        float tropical = dot(coverShares, vec4(equal(families, ivec4(int(TROPICAL_FAMILY)))));
+        groundReflectance = mix(GROUND_ALBEDO, TROPICAL_GROUND, tropical);
         float exposed = cliff.exposed.x + cliff.exposed.y;
         if (exposed > 0.0) {
             vec2 deposits = cliffDeposits(float(mixed ? families[cliff.indices.x] : families.x));
@@ -1349,7 +1405,7 @@ void main() {
     int apron = -1;
     float up = slopeNormal.z;
     bool weathered = bankProfile.y < 0.0 ? bankProfile.x > -1.0 : bankProfile.y == 0.0 || up > .75;
-    if (natural && up >= .25 && texCoord.y >= 0.0) {
+    if (natural && !gravelOnly && up >= .25 && texCoord.y >= 0.0) {
         int id = mixed ? families[dominantPair(coverShares).x] : families.x;
         bool mineral = mineralCap(id);
         bool exposed = bankProfile.y >= 0.0 || bankProfile.x > -.45;
@@ -1375,7 +1431,7 @@ void main() {
             }
         }
     }
-    if (natural && (weathered || turf.a > 0.0 || earth > 0.0 || sandstone > 0.0 || apron >= 0)) {
+    if (natural && !gravelOnly && (weathered || turf.a > 0.0 || earth > 0.0 || sandstone > 0.0 || apron >= 0)) {
         vec3 p = world / u_metre;
         vec3 fields = groundFields;
         bankFields = fields.xy;
@@ -1399,8 +1455,7 @@ void main() {
     // material there would expose white snow under the water. Rock faces have a separate tag.
     bool snowyBank = (flags & 4) != 0;
     float bedUp = snowyBank ? 1.0 : slopeNormal.z;
-    if (hasShore && u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5
-          && bankProfile.x < max(.34, waterLine) && bedUp > .32 && basalt < 1.0) {
+    if (gravelBed() && bankProfile.x < max(.34, waterLine) && bedUp > .32 && basalt < 1.0) {
         // The main slot names a triangle's palette. Its actual contribution can fall to zero along a bank.
         float arid = 0.0;
         if (u_aridGravel.x >= 0.0) {
@@ -1429,7 +1484,7 @@ void main() {
             float shallow = bank.x + .5 * dry * (bank.y - bank.x) + grass * (bank.x * bank.x * bank.x - bank.x);
             sediment = mix(sediment, shallow, clamp(2.0 * (bankProfile.y + 1.0), 0.0, 1.0));
         }
-        float wash = sediment * smoothstep(.32, .68, bedUp) * (1.0 - basalt);
+        float wash = sediment * smoothstep(.32, GRAVEL_UP, bedUp) * (1.0 - basalt);
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
         if (snowyBank) { weight = mix(wash, weight, .22); }
         base = mix(base, stones, weight);
@@ -1455,7 +1510,7 @@ void main() {
         damp = soil.y;
     }
 #endif
-#if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
+#if defined(VK_BOARD) && defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
     if (!projected && surface.y >= 3.0) {
         vec3 tissue = modelSample(albedoMap, vec3(uv.xy, surface.y - 3.0), lod).rgb;
         float pulse = .94 + .06 * sin(u_levelClock * .65 + dot(world.xy / u_boardScale.z, vec2(.073, .051)));
@@ -1476,7 +1531,7 @@ void main() {
 #endif
     // Only terrain and road coats receive ground marks. Use the continuous world gradients computed above
     // even at sparse tile boundaries, where adjacent fragments may sample different layers.
-    if ((projected || coat) && (u_groundDamageSize.x > 0.0 || u_groundScorch.x > 0.0)) {
+    if ((projected || coat) && (u_groundDamageSize.x > 0.0 || u_groundScorch.x > 0.0 || burned > 0.0)) {
         float exposed = 1.0;
 #ifdef CRUST_PASS
         exposed -= volcanic;
@@ -1500,7 +1555,7 @@ void main() {
             orm.b *= 1.0 - scar.r;
         }
         vec2 scorch = groundScorches(world.xy) * exposed;
-        float severity = max(scorch.x, scorch.y);
+        float severity = max(max(scorch.x, scorch.y), burned);
         if (severity > 0.0) {
             float top = smoothstep(.35, .65, face.z);
             float height = .5, referenceRoughness = .28, ao = 1.0;
@@ -1632,26 +1687,23 @@ void main() {
 #ifdef SOIL_PASS
         float dry = 1.0;
         if (bankProfile.y < 0.0) {
-            // The local water line sits one hexScale below its game level. Grade depth in levels.
+            // Keep the fractional level of a sloping stream, as in terrain-sculpt.frag. The local water
+            // line sits one hexScale below its game level, even between the two banks.
             float above = bankProfile.x * u_metre;
-            level = floor((world.z - above + u_boardScale.x / BOARD_HEX.x) / u_levelHeight + .5);
+            level = (world.z - above + u_boardScale.x / BOARD_HEX.x) / u_levelHeight;
             dry = 1.0 - smoothstep(0.0, .25, -above / u_levelHeight);
         }
         float snow = (flags & 4) != 0 ? smoothstep(.45, .7, dot(base.rgb, vec3(.2126, .7152, .0722))) : 0.0;
         vec3 graded = levelGrade(base.rgb, level, 0.0, dry);
         base.rgb = snow > 0.0 ? mix(graded, snowLevelGrade(base.rgb, level), snow) : graded;
-        // Only the bed receives focused sunlight. Its refracted image stays attached to the actual
-        // ground, and a unit or bridge in front of the bed receives none of this extra light.
+        // Only the clipped bed receives the sediment and submerged colour treatment.
         if (hasShore && bankProfile.y < 0.0 && bankProfile.x < 0.0) {
             bedDepth = -bankProfile.x * u_metre / u_levelHeight;
             float grains = bankProfile.y < -1.75 ? 1.0 : gravelCover;
             base.rgb *= washedGravel(bedDepth, 1.0 - grains);
-            mat2 footprint = mat2(wx.xy, wy.xy) / u_boardScale.x;
-            float detail = rainRippleDetail(footprint[0], footprint[1]);
-            // An interpolated frozen-bed tag needs a tolerance. Tinted open water still focuses light.
-            if (detail > 0.0 && abs(bankProfile.y + 1.5) > .25 && u_wavePixels > 0.0) {
-                caustic = waterBedCaustics(u_detail, world.xy / u_boardScale.x, footprint, bedDepth, u_levelClock) * detail;
-            }
+        }
+        if (hasShore && !topOnly && u_wavePixels > 0.0 && abs(bankProfile.y + 1.5) > .25) {
+            waterLight(u_detail, face, wx, wy, bankProfile.xy);
         }
 #else
         base.rgb = levelGrade(base.rgb, level);
@@ -1680,6 +1732,10 @@ void main() {
 #ifdef ROAD_PASS
         if (roadOpacity <= 0.0 || (!blendRoad && roadOpacity < .5)) { discard; }
 #else
+        // A loose track's mask contains its whole working width. Only roadCoat resolves the gaps
+        // in it. These films lie flush with their receiver and cast no shadow of their own.
+        int finish = (int(round(fract(-1.0 - surface.z) * 64.0)) & 15) - 8;
+        if (finish == -5 || finish == -7) { discard; }
         if (textureLod(u_mask, vec3(tint.xy, floor(-1.0 - surface.z)), 0.0).r < .5) { discard; }
 #endif
     } else if (!mixed && surface.z > 0.0) {
@@ -1743,7 +1799,7 @@ void main() {
 #ifdef THIN_LIGHTING
     if (canopy || scatteringModel()) {
         metal = orm.b;
-    } else if (!projected && !coat && surface.y < 0.0) {
+    } else if (!foliageOnly && !projected && !coat && surface.y < 0.0) {
         // Doubled fabric at the hem transmits less sunlight. Filter the narrow band at distance.
         vec2 edge = min(texCoord, 1.0 - texCoord) * vec2(1.6, 1.0);
         vec2 pixel = max((abs(du) + abs(dv)) * vec2(1.6, 1.0), vec2(.0001));
@@ -1769,7 +1825,8 @@ void main() {
 #ifdef FADE_PASS
     outColor = vec4(exposed(linear) * base.a, base.a);
 #else
-    outColor = vec4(toDisplay(exposed(linear)), 1.0);
+    // The editor composites card cutouts later. Opaque materials may carry height in the same channel.
+    outColor = vec4(toDisplay(exposed(linear)), editorCard && surface.z > 0.0 ? base.a : 1.0);
 #endif
 #ifdef ROAD_PASS
     if (blendRoad) { outColor.a = roadOpacity; }

@@ -3,19 +3,19 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.UiFont;
 
 /**
  * Planetary conditions beside the forces (C.1 G1, plan B11), shown while the View menu's planetary conditions
@@ -54,7 +54,7 @@ final class GpuConditionsCard implements GpuHud.Component {
         strip.add(summary).growX().minWidth(0).left();
         strip.add(ui.icon("chevron-down", 16, UiTheme.MUTED)).padLeft(8);
         strip.setTouchable(Touchable.enabled);
-        ui.tip(strip).getActor().setText(Messages.getString("GpuBoard.hud.conditions.expandTip"));
+        ui.tip(strip).setText(Messages.getString("GpuBoard.hud.conditions.expandTip"));
         strip.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
@@ -72,7 +72,7 @@ final class GpuConditionsCard implements GpuHud.Component {
               ui.icon("chevron-up", 16, UiTheme.MUTED), close);
         header.setName("conditions-header");
         header.setTouchable(Touchable.enabled);
-        ui.tip(header).getActor().setText(Messages.getString("GpuBoard.hud.conditions.collapseTip"));
+        ui.tip(header).setText(Messages.getString("GpuBoard.hud.conditions.collapseTip"));
         header.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
@@ -111,7 +111,7 @@ final class GpuConditionsCard implements GpuHud.Component {
         if (!next.equals(shown)) {
             shown = next;
             lines.clearChildren();
-            BitmapFont font = ui.skin.getFont(FONT);
+            UiFont font = ui.skin.getFont(FONT);
             for (String line : next) {
                 String text = drawable(line, font);
                 // A line of indicators only (labels and values off) may have nothing left to draw.
@@ -133,22 +133,11 @@ final class GpuConditionsCard implements GpuHud.Component {
         close.setDisabled(toggle == null);
     }
 
-    /**
-     * The line as {@code font} can draw it. The indicator characters that no face of the skin's font chain has are
-     * left out instead of drawing as blanks: the emoji outside the Basic Multilingual Plane (a BitmapFont keys its
-     * glyphs by UTF-16 char; the thermometer and flame of the temperature, the eye and wind face of fog and blowing
-     * sand) and such symbols as the fog's and pitch black's full block, the hail's shade or the calm wind's flag.
-     */
-    private static String drawable(String line, BitmapFont font) {
-        BitmapFont.BitmapFontData data = font.getData();
+    /** Omit unsupported weather indicators instead of adding question marks to the summary. */
+    private static String drawable(String line, UiFont font) {
         StringBuilder text = new StringBuilder();
-        line.codePoints().filter(point -> Character.isWhitespace(point)
-              || (Character.isBmpCodePoint(point) && hasGlyph(data, (char) point))).forEach(text::appendCodePoint);
+        line.codePoints().filter(point -> Character.isWhitespace(point) || font.glyph(point).codePoint() == point)
+              .forEach(text::appendCodePoint);
         return text.toString().strip();
-    }
-
-    private static boolean hasGlyph(BitmapFont.BitmapFontData data, char character) {
-        BitmapFont.Glyph glyph = data.getGlyph(character);
-        return glyph != null && glyph != data.missingGlyph;
     }
 }

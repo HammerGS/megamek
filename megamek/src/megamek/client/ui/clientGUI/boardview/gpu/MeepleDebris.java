@@ -3,6 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -13,6 +15,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.math.collision.Ray;
 
 /**
  * Broken pieces as rigid bodies: a meeple's thrown by its explosion, away from the hits and out from its middle; or
@@ -62,7 +65,7 @@ final class MeepleDebris {
     /** In place of a body's count of support points: it rests on the corners of its box ({@link #box}). */
     private static final int BOX = -1;
     /** The share of its lean a box on the ground loses in a step: a landed piece's rate in GpuDestruction's closed form. */
-    private static final float LIE_DOWN = 1 - (float) Math.exp(-GpuDestruction.GROUND_SPIN_DRAG * STEP);
+    private static final float LIE_DOWN = 1 - (float) Math.exp(-FallForm.GROUND_SPIN_DRAG * STEP);
     /** The floats of a hard landing kept until they are asked for ({@link #landings}): where, how fast, its size. */
     private static final int LANDING = 5;
 
@@ -73,6 +76,27 @@ final class MeepleDebris {
      */
     interface Ground {
         float height(float x, float y, float from, boolean own);
+    }
+
+    /** Use the board picker for solid surfaces. An open liquid catches pieces on its bed. */
+    static Ground surface(Supplier<BoardScene> scene, Function<Ray, BoardGeometry.Hit> picker) {
+        var ray = new Ray(new Vector3(), new Vector3(0, 0, -1));
+        return (x, y, from, own) -> {
+            var tile = BoardGeometry.tile(scene.get(), x, y);
+            if (tile == null) { return Float.NaN; }
+            float top = (tile.elevation() + 40) * BoardGeometry.level();
+            ray.origin.set(x, y, top);
+            var hit = picker.apply(ray);
+            float height = hit == null ? BoardGeometry.surfaceZ(tile) : top - (float) Math.sqrt(hit.distance());
+            if (hit != null && height > from
+                  && ("bridge".equals(hit.receiver()) || own && "building".equals(hit.receiver()))) {
+                ray.origin.set(x, y, from);
+                hit = picker.apply(ray);
+                height = hit == null ? BoardGeometry.surfaceZ(tile) : from - (float) Math.sqrt(hit.distance());
+            }
+            boolean liquid = tile.liquid().present() && !tile.frozen() && height <= BoardGeometry.surfaceZ(tile) + 1;
+            return (liquid ? BoardGeometry.groundZ(tile) : height) + .5f;
+        };
     }
 
     /**
@@ -146,6 +170,8 @@ final class MeepleDebris {
 
     /** A piece meeting the ground hard: where, how fast, and its size. */
     record Landing(Vector3 point, float speed, float size) { }
+
+    record WaterEntry(Vector3 origin, float start, float radius) { }
 
     /**
      * Heights sampled from a {@link Ground}, by the column and row of a square grid ({@link MeepleDebris#key}): an
@@ -260,6 +286,8 @@ final class MeepleDebris {
     private float[] landed = { };
     private int landedFloats;
     private float pending, seconds;
+    private float[] lastPosition;
+    private float lastSample;
     /** How far the pieces have sunk below where they lie, as a share of their size. */
     private float sunk;
     /** A step's own numbers: a point turned with its body ({@link #turned}), and the deepest one's depth and arm ({@link #dip}). */
@@ -500,15 +528,15 @@ final class MeepleDebris {
             // Past the board's edge nothing holds a piece: below its floor it shrinks to nothing, and is down.
             if (position[at + 2] < floor && height(position[at], position[at + 1]) <= NOWHERE) {
                 gone[body] += STEP;
-                asleep[body] = gone[body] >= GpuDestruction.EDGE_SECONDS;
+                asleep[body] = gone[body] >= FallForm.EDGE_SECONDS;
                 continue;
             }
             boolean contact = collide(body);
             if (contact) {
                 // A box loses its speed and its spin on the ground as its fall's closed form does (GpuDestruction).
                 boolean box = size[body] == BOX;
-                float drag = 1 - (box ? GpuDestruction.GROUND_DRAG : GROUND_DRAG) * STEP;
-                float spinDrag = 1 - (box ? GpuDestruction.GROUND_SPIN_DRAG : GROUND_SPIN_DRAG) * STEP;
+                float drag = 1 - (box ? FallForm.GROUND_DRAG : GROUND_DRAG) * STEP;
+                float spinDrag = 1 - (box ? FallForm.GROUND_SPIN_DRAG : GROUND_SPIN_DRAG) * STEP;
                 velocity[at] *= drag;
                 velocity[at + 1] *= drag;
                 velocity[at + 2] *= drag;
@@ -587,7 +615,7 @@ final class MeepleDebris {
         }
         float rest = floor + lift[body] + below, above = position[at + 2] - rest;
         boolean down = Math.abs(above) < .05f;
-        position[at + 2] = down ? rest : rest + above * (float) Math.exp(-GpuDestruction.GROUND_DRAG * STEP);
+        position[at + 2] = down ? rest : rest + above * (float) Math.exp(-FallForm.GROUND_DRAG * STEP);
         asleep[body] = flat && down;
     }
 
@@ -878,6 +906,33 @@ final class MeepleDebris {
     /** The seconds its pieces have run, in whole steps: what {@link #advance} was given, less under a step still owed. */
     float seconds() { return seconds; }
 
+    /** Sample only shattering figures. A fragment crosses the waterline before it lands on the bed. */
+    WaterEntry waterEntry(BoardScene scene, float clock) {
+        if (seconds == lastSample) { return null; }
+        float[] before = lastPosition == null ? rest : lastPosition;
+        WaterEntry entry = null;
+        for (int body = 0; body < count; body++) {
+            int at = body * 3;
+            float z = position[at + 2], drop = before[at + 2] - z;
+            if (drop <= 0 || gone[body] > 0) { continue; }
+            var tile = BoardGeometry.tile(scene, position[at], position[at + 1]);
+            if (tile == null || tile.waterDepth() <= 0 || tile.frozen() || tile.liquid().molten()) { continue; }
+            float line = BoardGeometry.waterZ(tile);
+            if (z > line || before[at + 2] <= line) { continue; }
+            float fraction = (line - z) / drop;
+            float start = clock - fraction * (seconds - lastSample);
+            if (entry != null && start >= entry.start()) { continue; }
+            float x = MathUtils.lerp(position[at], before[at], fraction);
+            float y = MathUtils.lerp(position[at + 1], before[at + 1], fraction);
+            if (BoardGeometry.tile(scene, x, y) != tile) { continue; }
+            entry = new WaterEntry(new Vector3(x, y, line), start, radius[body]);
+        }
+        if (lastPosition == null) { lastPosition = new float[3 * count]; }
+        System.arraycopy(position, 0, lastPosition, 0, lastPosition.length);
+        lastSample = seconds;
+        return entry;
+    }
+
     /**
      * Lowers each piece below where it lies by {@code share} of its own size, as rubble settling into the ground: at 1
      * every piece, large or small, has gone together.
@@ -894,7 +949,7 @@ final class MeepleDebris {
         pose[at + 2] = position[3 * body + 2] - sunk * 2 * radius[body];
         // Never quite to nothing: a singular transform has no normal matrix. Sinking, it shrinks too: at the board's
         // edge nothing pokes out through the board's side.
-        pose[at + 3] = Math.max(1e-3f, (1 - Interpolation.smooth.apply(Math.min(1, gone[body] / GpuDestruction.EDGE_SECONDS)))
+        pose[at + 3] = Math.max(1e-3f, (1 - Interpolation.smooth.apply(Math.min(1, gone[body] / FallForm.EDGE_SECONDS)))
               * (1 - sunk));
         System.arraycopy(turn, 4 * body, pose, at + 4, 4);
     }

@@ -11,18 +11,34 @@ import java.util.List;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardCameraPerspectiveTest {
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void cullingPlanesEncloseTheOffsetViewport(boolean perspective) {
+        var camera = new BoardProjectionCamera();
+        camera.viewportWidth = 384;
+        camera.viewportHeight = 192;
+        camera.perspective = perspective;
+        camera.near = 1;
+        camera.far = 100;
+        camera.position.set(6, -4, 10);
+        camera.lookAt(0, 0, 0);
+        camera.update(true, 23, -17);
+
+        var center = new Vector3().prj(camera.invProjectionView);
+        var faces = List.of(new Vector3(0, 0, -1), new Vector3(0, 0, 1),
+              new Vector3(-1, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, -1, 0));
+        for (int i = 0; i < faces.size(); i++) {
+            var plane = camera.frustum.planes[i];
+            assertTrue(plane.distance(center) > 0);
+            assertEquals(0, plane.distance(faces.get(i).prj(camera.invProjectionView)), .001f);
+        }
     }
 
     @Test

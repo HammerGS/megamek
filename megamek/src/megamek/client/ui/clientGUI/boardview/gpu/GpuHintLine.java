@@ -7,19 +7,19 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 
 /**
  * Hint line above the dock: the mouse gestures of the phase and the view, with the current keys (C.1 G4, L11). A bot
@@ -65,8 +65,8 @@ final class GpuHintLine implements GpuHud.Component {
     private final Label status;
     private final Cell<Label> statusCell;
     private final UiButton done;
-    private final Label doneKey;
-    private final Label cancelKey;
+    private final UiTip doneKey;
+    private final UiTip cancelKey;
     private final BoardCamera camera;
     private final GpuHudState state;
     private final Drawable plate;
@@ -96,10 +96,10 @@ final class GpuHintLine implements GpuHud.Component {
         statusCell = texts.add(status).growX().minWidth(0).left();
         done = ui.button("hud-mini", null, text("BotCommandPanel.HexPicker.done"), null);
         done.setName("pick-done");
-        doneKey = ui.tip(done).getActor();
+        doneKey = ui.tip(done);
         UiButton cancel = ui.button("hud-mini", null, text("BotCommandPanel.HexPicker.cancel"), null);
         cancel.setName("pick-cancel");
-        cancelKey = ui.tip(cancel).getActor();
+        cancelKey = ui.tip(cancel);
         onChange(done, () -> source.players().endPick(true));
         onChange(cancel, () -> source.players().endPick(false));
         chip.add(texts).growX().minWidth(0);
@@ -142,7 +142,7 @@ final class GpuHintLine implements GpuHud.Component {
                 items.addAll(0, List.of(text("GpuBoard.hud.deploy.overlay.DAMAGE"), legend));
             }
         }
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         if (!items.equals(shown)) {
             shown = items;
             changedAt = now;

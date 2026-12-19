@@ -3,39 +3,17 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.image.BufferedImage;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
-import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.ShortArray;
 import jakarta.annotation.Nullable;
 
 /**
- * A meeple's geometry for renderers outside the board: a picture's alpha contour extruded into a thick cutout, as the
- * board's unit tokens are. Plain arrays, so the caller owns its buffers, textures and shading; building it needs no GL
- * context, so any thread may.
+ * A picture's alpha contour extruded into the cutout shared by board tokens and standalone previews.
+ * Any thread can build the geometry. The renderer owns its buffers, textures and shading.
  */
 public final class GpuStandee {
     /** Floats per vertex: position, normal and texture coordinates. */
     public static final int STRIDE = 8;
-
-    private static final long ATTRIBUTES = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
-          | VertexAttributes.Usage.TextureCoordinates;
-    /** The whole picture, texture coordinates 0 to 1 with v down the image. */
-    private static final TextureRegion WHOLE = new TextureRegion() {
-        @Override
-        public float getU() { return 0; }
-
-        @Override
-        public float getV() { return 0; }
-
-        @Override
-        public float getU2() { return 1; }
-
-        @Override
-        public float getV2() { return 1; }
-    };
 
     private GpuStandee() { }
 
@@ -57,30 +35,38 @@ public final class GpuStandee {
 
     /** The cutout of {@code image}, {@code depth} pixels thick; null when the picture has nothing opaque. */
     public static @Nullable Geometry build(BufferedImage image, float depth) {
-        var pixels = new BoardScene.Pixels(image);
-        var front = new MeshBuilder();
-        var walls = new MeshBuilder();
-        var back = new MeshBuilder();
-        front.begin(ATTRIBUTES, GL20.GL_TRIANGLES);
-        walls.begin(ATTRIBUTES, GL20.GL_TRIANGLES);
-        back.begin(ATTRIBUTES, GL20.GL_TRIANGLES);
-        GpuCutout.extrude(pixels, WHOLE, Vector3.Zero, 1, depth, front, walls, back);
-        Color paint = GpuCutout.averageColor(pixels);
-        if (front.getNumVertices() == 0) {
-            return null;
-        }
-        return new Geometry(part(front), part(back), part(walls), new float[] { paint.r, paint.g, paint.b },
+        return build(new BoardScene.Pixels(image), depth);
+    }
+
+    static @Nullable Geometry build(BoardScene.Pixels pixels, float depth) {
+        var front = new Writer();
+        var walls = new Writer();
+        var back = new Writer();
+        GpuCutout.extrude(pixels, depth, front, walls, back);
+        if (front.vertices.size == 0) { return null; }
+        var paint = GpuCutout.averageColor(pixels);
+        return new Geometry(front.part(), back.part(), walls.part(), new float[] { paint.r, paint.g, paint.b },
               pixels.width(), pixels.height(), depth);
     }
 
-    private static Part part(MeshBuilder builder) {
-        if (builder.getAttributes().vertexSize / Float.BYTES != STRIDE) {
-            throw new IllegalStateException("Unexpected standee vertex layout");
+    /** Standee and unit meshes use unsigned short indices. Board meshes may have larger indices. */
+    private static final class Writer implements BoardMeshWriter {
+        private final FloatArray vertices = new FloatArray();
+        private final ShortArray indices = new ShortArray();
+
+        @Override
+        public int vertex(float... data) {
+            int index = vertices.size / STRIDE;
+            if (index > 0xffff) { throw new IllegalArgumentException("Too many vertices in the image contour"); }
+            vertices.addAll(data, 0, STRIDE);
+            return index;
         }
-        float[] vertices = new float[builder.getNumVertices() * STRIDE];
-        short[] indices = new short[builder.getNumIndices()];
-        builder.getVertices(vertices, 0);
-        builder.getIndices(indices, 0);
-        return new Part(vertices, indices);
+
+        @Override
+        public void triangle(int a, int b, int c) {
+            indices.add((short) a, (short) b, (short) c);
+        }
+
+        Part part() { return new Part(vertices.toArray(), indices.toArray()); }
     }
 }

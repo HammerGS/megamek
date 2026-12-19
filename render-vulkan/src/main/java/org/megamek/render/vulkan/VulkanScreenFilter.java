@@ -52,6 +52,8 @@ final class VulkanScreenFilter implements AutoCloseable {
         }
     }
 
+    long sampler() { return sampler; }
+
     /** Update after the previous frame using this set has retired. */
     void inputs(VulkanImage... sources) {
         if (sources.length != count) { throw new IllegalArgumentException("Unexpected filter inputs"); }

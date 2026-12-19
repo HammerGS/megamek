@@ -158,9 +158,9 @@ final class UnitDamageDisplay implements Disposable {
               ((seed >>> 8) & 0xFFF) / 64f, (seed >>> 20) / 64f);
     }
 
-    static FileHandle artwork(Stage stage) {
+    static File artwork(Stage stage) {
         String name = stage == null ? "destroyed-armor" : stage.file;
-        return new FileHandle(new File(Configuration.dataDir(), "models/units/textures/" + name + ".png"));
+        return new File(Configuration.dataDir(), "models/units/textures/" + name + ".png");
     }
 
     /** Alpha is a paint mask, never mesh transparency. Instances borrow these view-owned textures. */
@@ -240,7 +240,7 @@ final class UnitDamageDisplay implements Disposable {
     Texture overlay(Stage stage) {
         if (attemptedOverlays.add(stage)) {
             try {
-                Texture loaded = GpuColorTexture.create(artwork(stage), true);
+                Texture loaded = GpuColorTexture.create(new FileHandle(artwork(stage)), true);
                 loaded.setWrap(Texture.TextureWrap.MirroredRepeat, Texture.TextureWrap.MirroredRepeat);
                 loaded.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
                 overlays.put(stage, loaded);
@@ -262,23 +262,28 @@ final class UnitDamageDisplay implements Disposable {
         }
     }
 
-    void wreck(ModelInstance instance, GpuUnitModel model, int unitId) {
-        if (model.rigs().stream().anyMatch(UnitRig::trooper)) { return; }
-        if (model.rigs().stream().noneMatch(UnitRig::mek)) {
-            Texture overlay = overlay(Stage.BODY_100);
-            if (overlay != null) { paint(instance, "*", overlay, unitId); }
-            return;
-        }
-        for (var node : instance.nodes) { wreck(node); }
-        applyTexture(instance, unitId);
+    enum Wreck { NONE, BODY, PARTS }
+
+    /** A later attack may need the destroyed participant again. Keep soldiers in their captured state. */
+    static Wreck prepareWreck(UnitPose pose, GpuUnitModel model) {
+        if (model.rigs().stream().anyMatch(UnitRig::trooper)) { return Wreck.NONE; }
+        if (model.rigs().stream().noneMatch(UnitRig::mek)) { return Wreck.BODY; }
+        pose.forParts("*", (joint, part) -> part.wreck());
+        return Wreck.PARTS;
     }
 
-    private static void wreck(Node node) {
-        for (var part : node.parts) {
-            if (!part.material.id.endsWith(WRECKED_SUFFIX)) {
-                part.material = wrecked(part.material);
-            }
+    void wreck(ModelInstance instance, GpuUnitModel model, int unitId) {
+        var wreck = prepareWreck(GpuUnitInstance.pose(instance), model);
+        if (wreck == Wreck.BODY) {
+            Texture overlay = overlay(Stage.BODY_100);
+            if (overlay != null) { paint(instance, "*", overlay, unitId); }
+        } else if (wreck == Wreck.PARTS) {
+            applyTexture(instance, unitId);
         }
+    }
+
+    static void wreck(Node node) {
+        for (var part : node.parts) { part.material = wrecked(part.material); }
         node.getChildren().forEach(UnitDamageDisplay::wreck);
     }
 
@@ -294,7 +299,7 @@ final class UnitDamageDisplay implements Disposable {
                 if (!attempted) {
                     attempted = true;
                     try {
-                        texture = GpuColorTexture.create(artwork(null), true);
+                        texture = GpuColorTexture.create(new FileHandle(artwork(null)), true);
                         texture.setWrap(Texture.TextureWrap.MirroredRepeat, Texture.TextureWrap.MirroredRepeat);
                         texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
                     } catch (RuntimeException error) {
@@ -328,26 +333,13 @@ final class UnitDamageDisplay implements Disposable {
      *
      * @return the abbreviations the model has no part for, which therefore show nothing; empty when all were found
      */
-    static List<String> show(ModelInstance instance, BoardScene.LocationDamage damage) {
+    static List<String> show(UnitPose pose, BoardScene.LocationDamage damage) {
         List<String> missing = new ArrayList<>();
         for (String location : damage.removed()) {
-            List<NodePart> parts = locationParts(instance, location);
-            if (parts.isEmpty()) {
-                missing.add(location);
-            }
-            for (NodePart part : parts) {
-                part.enabled = false;
-            }
-            if (instance instanceof GpuUnitInstance unit) { unit.removeDetailParts(parts); }
+            if (!pose.forParts(location, (joint, part) -> part.remove())) { missing.add(location); }
         }
         for (String location : damage.wrecked()) {
-            List<NodePart> parts = locationParts(instance, location);
-            if (parts.isEmpty()) {
-                missing.add(location);
-            }
-            for (NodePart part : parts) {
-                part.material = wrecked(part.material);
-            }
+            if (!pose.forParts(location, (joint, part) -> part.wreck())) { missing.add(location); }
         }
         return missing;
     }
@@ -365,7 +357,7 @@ final class UnitDamageDisplay implements Disposable {
         return parts;
     }
 
-    static void forParts(ModelInstance instance, String location, BiConsumer<Node, NodePart> action) {
+    private static void forParts(ModelInstance instance, String location, BiConsumer<Node, NodePart> action) {
         if ("*".equals(location)) {
             for (Node root : instance.nodes) { collect(root, null, action); }
             return;
@@ -381,19 +373,21 @@ final class UnitDamageDisplay implements Disposable {
             action.accept(node, part);
         }
         for (Node child : node.getChildren()) {
-            boolean isSubPart = location == null || child.id.startsWith(location + "-") || child.id.startsWith(location + "@");
-            if (isSubPart) {
+            if (location == null || subPart(location, child.id)) {
                 collect(child, location, action);
             }
         }
     }
 
+    static boolean subPart(String location, String child) {
+        return child.startsWith(location + "-") || child.startsWith(location + "@");
+    }
+
     /** A copy, so that neither the shared model nor the unit's player tint on the other parts is touched. */
     static Material wrecked(Material material) {
+        if (material.id.endsWith(WRECKED_SUFFIX)) { return material; }
         Material copy = material.copy();
-        if (!copy.id.endsWith(WRECKED_SUFFIX)) {
-            copy.id += WRECKED_SUFFIX;
-        }
+        copy.id += WRECKED_SUFFIX;
         copy.remove(TextureAttribute.Diffuse | ColorAttribute.Emissive | TextureAttribute.Emissive | Overlay.TYPE);
         copy.set(ColorAttribute.createDiffuse(GpuLinearColors.authored(copy, WRECKED)));
         return copy;

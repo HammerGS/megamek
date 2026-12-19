@@ -245,7 +245,7 @@ class GpuShaderReloadTest {
             case "tree-instances.glsl" -> GpuTreeInstances.vertex(unitVertex());
             case "water-spray.glsl", "water-discharge.glsl" -> GpuWaterfall.vertex(unitVertex());
             case "water-sheet.glsl" -> GpuTerrain.litFragment("water-fall.frag");
-            case "road-mask.vert" -> GpuRoads.vertex(unitVertex());
+            case "road-mask.vert" -> GpuRoadMaterial.vertex(unitVertex());
             case "road-track.glsl", "road-wear.glsl" -> GpuTerrain.litFragment("terrain-road.frag");
             case "terrain-blend.vert" -> GpuSurfaceBlend.vertex(unitVertex());
             case "cloud-surface.glsl", "ground-surface.glsl" -> GpuTerrain.litFragment("terrain-normal.frag");

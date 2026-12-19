@@ -8,11 +8,10 @@ import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.IntArray;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
@@ -20,7 +19,6 @@ import org.megamek.render.vulkan.*;
 /** The editor's orthographic side camera borrows the installed mesh arena, textures and shadow map. */
 final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
     private static final int PAGE = -2, BED = -3;
-    private static final int MIP = 2, SIDE = VulkanTextures.SIZE >> MIP;
     private record Layer(ByteBuffer pixels, float repeats) { }
 
     /** Packed per-hex lists, in draw order. Retain neither vertices nor the indirect command buffers. */
@@ -29,13 +27,7 @@ final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
         private final String[] names;
         private final EnumMap<BoardScene.Surface, Layer> layers = new EnumMap<>(BoardScene.Surface.class);
 
-        /** Retain one small mip, never the entire board atlas. The material alpha encodes relief, not opacity. */
-        void layer(BoardScene.Surface family, VulkanTextures textures, VulkanModel.Material material, float scale) {
-            int bytes = SIDE * SIDE * 4;
-            int start = VulkanTextures.offset(MIP, textures.layers(), 4) + bytes * textures.layer(material);
-            var pixels = ByteBuffer.allocateDirect(bytes);
-            pixels.put(textures.albedo().slice(start, bytes)).flip();
-            for (int i = 3; i < bytes; i += 4) { pixels.put(i, (byte) 255); }
+        void layer(BoardScene.Surface family, ByteBuffer pixels, float scale) {
             layers.put(family, new Layer(pixels, scale * BoardGeometry.level()));
         }
 
@@ -44,7 +36,8 @@ final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
             this.names = names.toArray(String[]::new);
             var data = new IntArray();
             data.add(0);
-            int near = VulkanLod.NEAR | VulkanLod.authored(VulkanLod.NEAR) | VulkanLod.FINE_STONES | VulkanLod.SHRUBS;
+            int near = VulkanLod.NEAR | VulkanLod.authored(VulkanLod.NEAR) | VulkanLod.small(VulkanLod.NEAR)
+                  | VulkanLod.FINE_STONES | VulkanLod.SHRUBS;
             for (int job = batch.jobs().length / JOB_WORDS - 1; job >= 0; job--) {
                 int draw = job;
                 if (job >= trees.firstCaster()) {
@@ -61,7 +54,6 @@ final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
                     int record = i * INSTANCE_FLOATS;
                     int hex = (int) batch.instances()[record + 13];
                     int object = (int) batch.instances()[record + 8];
-                    batch.instances()[record + 8] = 0;
                     int head = data.size;
                     data.add(first[hex], draw, i, object);
                     data.add(batch.commands()[offset + 2], batch.commands()[offset], batch.commands()[offset + 3]);
@@ -90,13 +82,13 @@ final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
     @Override public com.badlogic.gdx.math.collision.BoundingBox roof(Coords at) { return board.roofBounds(at); }
 
     @Override
-    public GpuTerrain.EditorSectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate) {
+    public BoardEditorGeometry.SectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate) {
         var picking = board.picking();
         return picking.objects().sectionHit(picking, at, ray, isolate);
     }
 
     @Override
-    public void draw(Batch batch, OrthographicCamera camera, Coords at, String isolate, boolean changed,
+    public void draw(Batch batch, Camera camera, Coords at, String isolate, boolean changed,
           float left, float bottom, float width, float height) {
         var hud = (VulkanHudBatch) batch;
         if (changed || lighting != board.atmosphere()) {
@@ -132,7 +124,8 @@ final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
 
     void capture(VkCommandBuffer cmd, VulkanSprites sprites) {
         if (layer != null && uploaded != layer) {
-            sprites.upload(BED, SIDE, SIDE, VulkanSprites.Format.RGBA8, layer.pixels(), 7, true, true, true, 1);
+            int side = VulkanTextures.BED_SIZE;
+            sprites.upload(BED, side, side, VulkanSprites.Format.RGBA8, layer.pixels(), 7, true, true, true, 1);
             uploaded = layer;
         }
         var target = targets.computeIfAbsent(cmd,

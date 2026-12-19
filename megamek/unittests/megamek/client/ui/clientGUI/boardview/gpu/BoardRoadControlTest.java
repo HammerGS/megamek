@@ -491,6 +491,7 @@ class BoardRoadControlTest {
         var furniture = BoardFeatures.fittedControls(scene, tile).stream()
               .filter(feature -> BoardFeatures.submergedControl(tile, feature)).toList();
         assertFalse(furniture.isEmpty(), "Under open water the road keeps its furniture; Classic filters it by this test");
+        assertTrue(furniture.stream().noneMatch(feature -> BoardFeatures.columnFeature(tile, feature, ignored -> false)));
         var iced = waterRoad("road:1:27;water:1;ice:1");
         assertFalse(BoardRoad.rendered(iced.tile(AT)));
         assertTrue(BoardFeatures.fittedControls(iced, iced.tile(AT)).stream()

@@ -13,7 +13,6 @@ import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
@@ -64,6 +63,9 @@ import megamek.common.units.Terrains;
  * game, the same ghosts show the work under way ({@link #work}).
  */
 final class GpuEditorPreview implements Disposable {
+    /** Capital height of editor readouts in layout units. */
+    static final float LABEL_HEIGHT = 11;
+
     /**
      * The preview as the render thread draws it, made on the EDT ({@link #data}): the hex the event lands on, whether it
      * erases, the hexes it changes (while a route is drawn by hand, the hexes of its path), the objects it shows by hex
@@ -76,6 +78,15 @@ final class GpuEditorPreview implements Disposable {
           List<StandIn> standIns, int tint, String label, List<Coords> stubs, List<DeckOutline> decks,
           Map<Coords, BoardScene.Tile> routes, boolean routeBrush) {
         static final Data NONE = new Data(null, false, List.of(), Map.of(), List.of(), 0, "", List.of(), List.of(), Map.of(), false);
+
+        /** Anchor the label over the proposed surface, or the existing ground when there is no stand-in. */
+        Vector3 labelPoint(BoardScene scene) {
+            for (var volume : standIns) {
+                if (at.equals(volume.coords())) { return BoardGeometry.center(at, volume.high() + .5f); }
+            }
+            var tile = scene.tile(at);
+            return BoardGeometry.center(at, (tile == null ? 0 : tile.elevation()) + .5f);
+        }
     }
     record DeckOutline(Coords at, int level, boolean removed) { }
 
@@ -87,6 +98,7 @@ final class GpuEditorPreview implements Disposable {
 
     /** Erase's red: the editor's issue red. */
     private static final Color ERASE = Color.valueOf("FF554C");
+    private static final Color ERASE_LINE = new Color(1, .8f, .78f, 1);
     private static final Color ERASE_GLOW = new Color(ERASE.r * .5f, ERASE.g * .3f, ERASE.b * .3f, 1);
     private static final float FILL_OPACITY = .38f, HIDDEN = .4f;
     /** The stand-ins' tops lie this many levels above their level, over the drawn ground's small relief. */
@@ -118,7 +130,7 @@ final class GpuEditorPreview implements Disposable {
     /** The installed pending infrastructure; it stays until a comparison for a later preview replaces it. */
     private GpuTerrain.EditorRoutes routes;
     /** The route comparison under way on a worker ({@link GpuTerrain#compareRoutes}); stale once a later preview is built. */
-    private CompletableFuture<List<GpuTerrain.RouteChange>> comparing;
+    private CompletableFuture<List<TerrainRoutes.RouteChange>> comparing;
     private boolean stale;
     private FrameBuffer ghostLayer;
     private final SpriteBatch composite;
@@ -324,7 +336,7 @@ final class GpuEditorPreview implements Disposable {
                         material.set(new DepthTestAttribute(hidden ? GL20.GL_GREATER : GL20.GL_LEQUAL, false));
                         ((BlendingAttribute) material.get(BlendingAttribute.Type)).opacity = opacity(material) * (hidden ? HIDDEN : 1);
                     }
-                    batch.begin(camera);
+                    batch.begin(GdxCamera.of(camera));
                     batch.render(standIns, light);
                     batch.end();
                 }
@@ -362,7 +374,7 @@ final class GpuEditorPreview implements Disposable {
             Gdx.gl.glDepthMask(true);
             Gdx.gl.glClearColor(0, 0, 0, 0);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             ghosts.forEach(ghost -> batch.render(ghost, light));
             batch.end();
         } finally {
@@ -431,9 +443,7 @@ final class GpuEditorPreview implements Disposable {
             owned.add(model);
             standIns = new ModelInstance(model);
         }
-        var labelled = data.standIns().stream().filter(standIn -> standIn.coords().equals(data.at())).findFirst();
-        float top = labelled.map(StandIn::high).orElse(scene.tile(data.at()) == null ? 0f : scene.tile(data.at()).elevation());
-        labelPoint.set(BoardGeometry.center(data.at(), top + .5f));
+        labelPoint.set(data.labelPoint(scene));
     }
 
     /** Compares the built preview's pending route neighbourhood with the installed scene, on a worker. */
@@ -480,7 +490,7 @@ final class GpuEditorPreview implements Disposable {
      * scenery, not a route piece, and new or going.
      */
     static boolean objectGhost(BoardScene.Tile tile, BoardScene.Feature feature, boolean erase) {
-        return (feature.decoration() != null || feature.authoredPlacement()) && !GpuTerrain.routeFeature(tile, feature)
+        return (feature.decoration() != null || feature.authoredPlacement()) && !TerrainRoutes.routeFeature(tile, feature)
               && (erase || !tile.features().contains(feature));
     }
 
@@ -497,6 +507,8 @@ final class GpuEditorPreview implements Disposable {
             material.set(new DepthTestAttribute(GL20.GL_LEQUAL, true));
         }
     }
+
+    static Color centerline(boolean erase) { return erase ? ERASE_LINE : Color.WHITE; }
 
     /** The stand-ins as one mesh: their tinted tops and sides, and their centrelines in white (Erase: pale red). */
     private static Model standInModel(List<StandIn> standIns, Color tint, boolean erase) {
@@ -529,7 +541,7 @@ final class GpuEditorPreview implements Disposable {
             }
         }
         MeshPartBuilder lines = builder.part("lines", GL20.GL_TRIANGLES, VertexAttributes.Usage.Position,
-              material("lines", erase ? new Color(1, .8f, .78f, 1) : Color.WHITE));
+              material("lines", centerline(erase)));
         for (StandIn standIn : standIns) {
             Coords at = standIn.coords();
             float top = (standIn.high() + LIFT) * level;

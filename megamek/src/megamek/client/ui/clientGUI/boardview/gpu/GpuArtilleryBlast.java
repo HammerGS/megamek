@@ -316,6 +316,25 @@ final class GpuArtilleryBlast {
     }
 
     /**
+     * The hexes a round damages: the hex it came down on ({@link #landingHex}) and every ring of its area effect around
+     * it ({@link #areaEffect}), on the board or off it; none for a blast drawn without an attack.
+     */
+    static List<Coords> blastArea(@Nullable UnitAttack attack, @Nullable ResolvedAttack.Shot profile) {
+        Coords landing = landingHex(profile, attack);
+        return landing == null ? List.of()
+              : landing.allAtDistanceOrLess(areaEffect(weaponName(attack), profile).hexRadius());
+    }
+
+    /**
+     * Whether the round's blast is known while it flies: the server placed its landing and it goes off there, as a dud
+     * and a fuel-air round with no air to burn in do not.
+     */
+    static boolean blastsWherePlaced(@Nullable ResolvedAttack.Shot profile, AreaEffectHelper.FuelAirStrength fuelAir) {
+        return explodes(profile) && !isDud(profile) && (profile.impact() != null)
+              && !(isFuelAir(profile) && (fuelAir == AreaEffectHelper.FuelAirStrength.NONE));
+    }
+
+    /**
      * Whether the shot's landing should draw a blast: an artillery round, but not one that lays mines, screens with
      * smoke or lights the field, which keep their own presentation.
      */
@@ -403,6 +422,25 @@ final class GpuArtilleryBlast {
         Integer type = profile.nuclearType();
         if (type == null && profile.munitions().contains("M_DAVY_CROCKETT_M")) { type = DAVY_CROCKETT_TYPE; }
         return type == null ? null : AreaEffectHelper.getNukeStats(type);
+    }
+
+    /** Structures already condemned by this combat round give way with its visible front. */
+    static @Nullable BoardScene.Detonation strike(BoardScene scene, ResolvedAttack result, Coords landing) {
+        var stats = nuclearStats(result.shot());
+        var ground = scene == null ? null : scene.tile(landing);
+        if (stats == null || ground == null) { return null; }
+        // At the hex's level: the round's impact height adds its target's, which would drive the structures down.
+        var record = new megamek.common.NuclearDetonation(result.id(), scene.boardId(), landing,
+              ground.elevation(), stats.baseDamage, stats.degradation, stats.secondaryRadius, stats.craterDepth);
+        List<BoardScene.TileTransition.Collapse> falls = new ArrayList<>();
+        for (var at : result.collapses()) {
+            var tile = at.boardId() == scene.boardId() ? scene.tile(at.coords()) : null;
+            if (tile != null && BoardScene.TileTransition.structure(tile)) {
+                falls.add(BoardScene.TileTransition.collapse(scene, tile,
+                      BoardScene.TileTransition.blast(record, at.coords())));
+            }
+        }
+        return falls.isEmpty() ? null : new BoardScene.Detonation(record, falls);
     }
 
     /**

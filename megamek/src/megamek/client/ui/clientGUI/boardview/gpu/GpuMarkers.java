@@ -9,6 +9,7 @@ import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -19,11 +20,9 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -38,7 +37,6 @@ import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
@@ -48,6 +46,8 @@ import megamek.client.ui.clientGUI.boardview.TacticalStyle;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.FontHandler;
 import megamek.client.ui.util.UIUtil;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.common.board.Coords;
 
 /** Shared GL-owned marker artwork and camera-aware placement. No game rules or entity state live here. */
@@ -96,7 +96,7 @@ final class GpuMarkers implements Disposable {
     static final boolean DUG_IN_OUTLINE = true;
     static final boolean TAGGED_OUTLINE = true;
     static final int SENSOR_RGB = BoardMarker.Kind.SENSOR_CONTACT.rgb();
-    private static final int ART_SIZE = 96;
+    static final int ART_SIZE = 96;
     private static final Font LABEL_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 16);
     private static final Font TAG_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 26);
     private static final java.awt.Color TAG_AMBER = new java.awt.Color(240, 180, 60);
@@ -180,7 +180,9 @@ final class GpuMarkers implements Disposable {
         var sides = builder.part("edge", GL20.GL_TRIANGLES, VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal,
               new Material(ColorAttribute.createDiffuse(GpuCutout.averageColor(pixels)), new GpuLinearColors(),
                     IntAttribute.createCullFace(GL20.GL_NONE)));
-        GpuCutout.extrude(pixels, region, Vector3.Zero, 1, 1, caps, sides, caps);
+        caps.setUVRange(region);
+        var faces = new GpuMeshWriter(caps);
+        GpuCutout.extrude(pixels, 1, faces, new GpuMeshWriter(sides), faces);
         return builder.end();
     }
 
@@ -263,7 +265,7 @@ final class GpuMarkers implements Disposable {
     }
 
     /** Called after unit poses, movement and hover have been applied, using only this frame's rendered geometry. */
-    void update(Collection<ModelInstance> units, Camera camera) {
+    void update(Collection<? extends ModelInstance> units, Camera camera) {
         labels.begin(published);
         List<BoundingBox> bounds = groups.isEmpty() ? List.of() : units.stream().map(UnitBounds::world).toList();
         drag.place(groups.values(), bounds, camera, this::stand);
@@ -469,6 +471,57 @@ final class GpuMarkers implements Disposable {
         labels.draw(batch, camera, layoutScale, occupied, tagOpacity);
     }
 
+    static Rectangle spreadAnnotation(Rectangle preferred, List<Rectangle> occupied,
+          float viewportWidth, float viewportHeight, float gap) {
+        float maxX = Math.max(0, viewportWidth - preferred.width);
+        float maxY = Math.max(0, viewportHeight - preferred.height);
+        Rectangle origin = new Rectangle(MathUtils.clamp(preferred.x, 0, maxX),
+              MathUtils.clamp(preferred.y, 0, maxY), preferred.width, preferred.height);
+        // Most labels already fit. Only search the other columns if the preferred position is occupied.
+        boolean free = true;
+        for (Rectangle bounds : occupied) {
+            if (origin.x + origin.width + gap > bounds.x && origin.x < bounds.x + bounds.width + gap
+                  && origin.y + origin.height + gap > bounds.y && origin.y < bounds.y + bounds.height + gap) {
+                free = false;
+                break;
+            }
+        }
+        if (free) { return origin; }
+        Rectangle result = new Rectangle(origin);
+        float nearest = Float.POSITIVE_INFINITY;
+        List<Float> columns = new ArrayList<>(List.of(origin.x, 0f, maxX));
+        for (Rectangle bounds : occupied) {
+            columns.add(MathUtils.clamp(bounds.x - gap - origin.width, 0, maxX));
+            columns.add(MathUtils.clamp(bounds.x + bounds.width + gap, 0, maxX));
+        }
+        var sorted = occupied.stream().sorted(Comparator.comparingDouble(bounds -> bounds.y)).toList();
+        for (float left : columns) {
+            float dx = left - origin.x;
+            if (dx * dx >= nearest) { continue; }
+            float bottom = 0;
+            for (int index = 0; index <= sorted.size(); index++) {
+                Rectangle obstacle = index < sorted.size() ? sorted.get(index) : null;
+                if (obstacle != null && (left + origin.width + gap <= obstacle.x
+                      || left >= obstacle.x + obstacle.width + gap)) {
+                    continue;
+                }
+                float top = obstacle == null ? maxY : Math.min(maxY, obstacle.y - gap - origin.height);
+                if (bottom <= top) {
+                    float candidateY = MathUtils.clamp(origin.y, bottom, top);
+                    float distance = dx * dx + (candidateY - origin.y) * (candidateY - origin.y);
+                    if (distance < nearest) {
+                        nearest = distance;
+                        result.set(left, candidateY, result.width, result.height);
+                    }
+                }
+                if (obstacle != null) {
+                    bottom = Math.max(bottom, obstacle.y + obstacle.height + gap);
+                }
+            }
+        }
+        return result;
+    }
+
     /** Both renderers place the text and its collision bounds from the posed marker geometry. */
     static final class Labels implements Disposable {
         private record Symbol(BoardMarker marker, ModelInstance pose, float size) { }
@@ -568,7 +621,7 @@ final class GpuMarkers implements Disposable {
                 batch.setColor(1, 1, 1, opacity);
                 plate(batch, camera, minefieldTag(minefield.label()),
                       BoardGeometry.center(minefield.coords(), minefield.elevation()).add(down), layoutScale, true, occupied);
-                batch.setColor(Color.WHITE);
+                batch.setColor(1, 1, 1, 1);
             }
         }
 
@@ -576,11 +629,11 @@ final class GpuMarkers implements Disposable {
               List<Rectangle> occupied) {
             if (!camera.frustum.pointInFrustum(anchor)) { return; }
             Vector3 point = camera.project(anchor, 0, 0, camera.viewportWidth, camera.viewportHeight);
-            var region = textures.region(text);
+            var region = textures.sprite(text);
             float scale = Math.min(tag ? layoutScale / 2 : layoutScale, camera.viewportWidth / region.getRegionWidth());
             float width = region.getRegionWidth() * scale;
             float height = region.getRegionHeight() * scale;
-            Rectangle bounds = GpuBattleView.spreadAnnotation(new Rectangle(point.x - width / 2,
+            Rectangle bounds = spreadAnnotation(new Rectangle(point.x - width / 2,
                   tag ? point.y - height - 2 * layoutScale : point.y + 3 * layoutScale, width, height), occupied,
                   camera.viewportWidth, camera.viewportHeight, 2 * layoutScale);
             occupied.add(bounds);

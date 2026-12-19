@@ -40,7 +40,6 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import megamek.common.Hex;
-import megamek.common.board.BoardLocation;
 import megamek.common.actions.EntityAction;
 import megamek.common.actions.sbf.SBFArtilleryAttack;
 import megamek.common.actions.sbf.SBFStandardUnitAttack;
@@ -48,6 +47,7 @@ import megamek.common.actions.sbf.SBFStandardUnitAttack.WeaponMode;
 import megamek.common.alphaStrike.ASRange;
 import megamek.common.alphaStrike.AlphaStrikeElement;
 import megamek.common.alphaStrike.BattleForceSUA;
+import megamek.common.board.BoardLocation;
 import megamek.common.game.InGameObject;
 import megamek.common.options.OptionsConstants;
 import megamek.common.rolls.TargetRoll;

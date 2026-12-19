@@ -35,12 +35,10 @@ final class GpuUnitCamouflage implements Disposable {
         for (Node root : instance.nodes) {
             var effective = appearance;
             BoundingBox area = bounds;
-            for (var member : appearance.fighters().entrySet()) {
-                if (root.id.equals("fighter-" + member.getKey())) {
-                    effective = member.getValue();
-                    area = rest.getNode(root.id).extendBoundingBox(new BoundingBox(), true);
-                    break;
-                }
+            int fighter = appearance.fighter(root.id);
+            if (fighter >= 0) {
+                effective = appearance.fighters().get(fighter);
+                area = rest.getNode(root.id).extendBoundingBox(new BoundingBox(), true);
             }
             var normalization = new Matrix4().setToScaling(1 / Math.max(.0001f, area.getWidth()),
                   -1 / Math.max(.0001f, area.getHeight()), -1 / Math.max(.0001f, area.getDepth()))

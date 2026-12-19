@@ -4,10 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.lobby.AlphaStrikeStatsForm;
 import megamek.client.lobby.SbfStatsForm;
 import megamek.client.ui.Messages;
@@ -16,6 +12,9 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.alphaStrike.AlphaStrikeElement;
 import megamek.common.strategicBattleSystems.SBFFormation;
 import megamek.common.strategicBattleSystems.SBFUnit;
@@ -81,7 +80,7 @@ final class LobbyStatsView {
 
     /** A brief word on the footer that the stats are on the clipboard. */
     private static void copied(Label status, String text) {
-        Gdx.app.getClipboard().setContents(text);
+        status.getStage().host().clipboard(text);
         status.setText(Messages.getString("Lobby.stats.copied"));
     }
 
@@ -109,7 +108,7 @@ final class LobbyStatsView {
         bar.add(sort);
         UiButton order = kit.button("button-quiet-compact", null, direction(form), null);
         order.setName("stats-order");
-        kit.tip(order, true).getActor().setText(Messages.getString("Lobby.stats.reverse"));
+        kit.tip(order, true).setText(Messages.getString("Lobby.stats.reverse"));
         bar.add(order).padLeft(space("xs"));
         body.add(bar).row();
         Table roster = new Table();

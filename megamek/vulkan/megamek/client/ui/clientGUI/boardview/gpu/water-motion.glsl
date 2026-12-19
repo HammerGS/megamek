@@ -3,6 +3,41 @@ layout(binding=6) uniform sampler2DArray u_field;
 layout(binding=8) uniform sampler2DArray u_ocean;
 
 layout(location=11) out vec4 currentShape; // surface slope, then fractional eddy velocity
+layout(location=12) out float restHeight;
+layout(location=14) out float windLee;
+layout(location=15) flat out vec4 rowBearing;
+
+// Interpolate between fixed world bearings. Rotating one texture with the
+// wind would sweep the foam sideways faster the farther it is from the origin.
+vec4 foamBearing() {
+    float bearing = atan(u_waterWind.y, u_waterWind.x) / WINDROW_STEP;
+    float angle = mod(floor(bearing), WINDROW_SECTORS) * WINDROW_STEP;
+    float weight = smoothstep(0.0, 1.0, fract(bearing));
+    return vec4(cos(angle), sin(angle), normalize(vec2(1.0 - weight, weight)));
+}
+
+// Sample the skyline upwind of the undisturbed surface, never the displaced crest.
+// The eased ocean bearing turns continuously, including through a compass wrap.
+float windShadow(vec3 point) {
+    vec2 uv = point.xy * u_waterExposureMap.xy + u_waterExposureMap.zw + vec2(0.0, .5);
+    vec2 stepUV = u_waterWind.xy * (u_metre * u_waterExposureMap.xy);
+    vec2 margin = .5 / vec2(textureSize(u_waterExposure, 0));
+    float level = point.z / u_levelHeight + 64.0;
+    // Exponentially spread probes. Use the broader skyline only where the gap
+    // between samples could otherwise miss a single building.
+    const float metres[7] = float[7](14.0, 35.0, 60.0, 94.0, 141.0, 204.0, 288.0);
+    float horizon = 0.0;
+    for (int i = 0; i < 7; ++i) {
+        vec2 at = clamp(uv - stepUV * metres[i], vec2(0.0, .5) + margin, 1.0 - margin);
+        vec2 top = textureLod(u_waterExposure, at, 0.0).gb * 255.0;
+        float height = mix(top.x, top.y, smoothstep(60.0, 178.0, metres[i])) - level;
+        horizon = max(horizon, (height - .10) * (.25 * WATER_COLUMN_METRES / metres[i]));
+    }
+    // Half shelter at about four obstacle heights. Let the wind recover
+    // continuously behind tall cliffs, without a flat strip of dead water.
+    float slope = 4.5 * max(0.0, horizon - .035);
+    return slope * slope / (1.0 + slope * slope);
+}
 
 // Average the surface across a vertex footprint and slope it toward the lower side.
 // The signed height is in metres. Reconstructing the slope here keeps individual
@@ -20,14 +55,21 @@ float currentLift(vec2 uv, vec2 scale, float weight) {
 
 // Follow only wavelengths the triangulation can carry. The short ripples stay in the normal map.
 // Use the projected size at the shared vertex, independent of the chunk and its mesh LOD.
-float waveLift(vec4 p, vec4 patchData, vec4 contact) {
+float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing) {
+    restHeight = p.z;
+    rowBearing = u_waterWind.z > WINDROW_START ? foamBearing() : vec4(0.0);
     currentShape = vec4(0.0);
+    pressure = vec3(0.0);
     float pixels = u_wavePixels / max(abs((u_view * p).w), 1.0);
     float visible = smoothstep(40.0, 90.0, pixels);
     float breeze = smoothstep(CALM_BREEZE, .22, u_waterWind.z);
     // A board cut follows its pool at the top. Its foot and the waterfall sheets stay anchored.
-    if (visible <= 0.0 || (breeze <= 0.0 && u_transportMix < 0.0)
-          || patchData.x > 0.0 || (patchData.x < 0.0 && contact.g > .0001)) return 0.0;
+    bool pool = patchData.x == 0.0;
+    bool anchored = patchData.x > 0.0 || (patchData.x < 0.0 && contact.g > .0001);
+    windLee = breeze > 0.0 && u_wavePixels > 0.0 && !anchored ? breeze * windShadow(p.xyz) : 0.0;
+    bool plunge = pool && contact.x < 3.0;
+    if (anchored || visible <= 0.0
+          || (breeze <= 0.0 && u_transportMix < 0.0 && !plunge && u_wakeEnabled <= 0.0)) return 0.0;
     vec2 fieldPixel = 1.0 / vec2(textureSize(u_field, 0).xy);
     vec2 uv = (p.xy * patchData.y - patchData.zw) * fieldPixel;
     vec4 field = textureLod(u_field, vec3(uv, 0.0), 0.0);
@@ -41,19 +83,56 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact) {
         height = currentLift(uv, fieldPixel * (patchData.y * u_metre), reach);
     }
     if (breeze > 0.0) {
-        vec3 energy = waterWaveEnergy(p.xy, field, fetch);
+        vec3 energy = waterWaveEnergy(p.xy, field, fetch) * exposedBands(windLee);
         if (energy.y > 0.0 || energy.x > 0.0) {
             float spacing = max(3.5, 5.5 * pow(64.0 / pixels, .6));
             vec2 mip = max(vec2(0.0), log2(spacing * OCEAN_SIZE / WAVE_PATCHES.xy));
-            vec2 metres = p.xy / u_metre;
+            vec2 metres = p.xy / u_metre - shelfOffset(field) * HEX_METRES;
             float swell = textureLod(u_ocean, vec3(metres / WAVE_PATCHES.x, 3.0), mip.x).b;
             float chop = textureLod(u_ocean, vec3(metres / WAVE_PATCHES.y, 1.0), mip.y).b;
             height += breeze * (swell * energy.x + chop * energy.y);
         }
-        float wall = riverWall(field.g * 4.0, bank) * reach;
-        if (wall > 0.0) {
-            vec2 timing = coastTiming(p.xy / u_boardScale.x);
-            height += breeze * wall * coastReach(timing) * (1.35 * coastSurge(timing.x + 14.0 * bank) - .45);
+        float distance = max(0.0, bank) * HEX_METRES;
+        if (distance < 6.0 && reach > 0.0) {
+            float depth = field.g * WATER_COLUMN_METRES;
+            float lead = coastLead(distance, depth);
+            vec2 at = p.xy / u_boardScale.x;
+            float wall = riverWall(field.g * 4.0, bank);
+            float reflectance = windReflection(distance, depth);
+            if (wall > 0.0 || reflectance > 0.0) {
+                CoastSet waves = coastSet(at, lead);
+                float rise = wall * coastReach() * (1.35 * coastRun(waves, 0.0) - .45);
+                float echo = coastEcho(coastSet(at, -lead)).x;
+                height += breeze * reach * (1.0 - .72 * windLee) * (rise + reflectance * echo);
+            }
+        }
+    }
+    if (pool && field.r >= .5 && (u_wakeEnabled > 0.0 || plunge)) {
+        float depth = field.g * WATER_COLUMN_METRES;
+        float distance = bank * HEX_METRES;
+        float bounce = coastReflectance(distance, depth);
+        vec2 metre = fieldPixel * (patchData.y * u_metre);
+        if (u_wakeEnabled > 0.0) {
+            vec3 pulse = contactWaves(u_field, p.xyz, uv, metre, distance, bounce);
+            pressure.xy = pulse.xy;
+            height += pulse.z;
+        }
+        if (plunge) {
+            float volume = waterBoil(landing.x, landing.y, contact.y, contact.x);
+            float arrival = waterImpactTime(landing.y, contact.x);
+            float wave = cos(plungePhase(arrival, landing.x));
+            float core = 1.0 - smoothstep(.0, .85, contact.x);
+            float apron = 1.0 - smoothstep(.38, 3.0, contact.x);
+            height += volume * apron * (.23 * wave - .15 * core);
+            if (bounce > .01) {
+                // A hard bank sends the roller back after a round trip across the gap.
+                float speed = sqrt(9.81 * clamp(depth, .3, 8.0));
+                float phase = plungePhase(arrival + 2.0 * distance / speed, landing.x);
+                float reflected = .085 * bounce * volume * apron * smoothstep(.0, .85, contact.x);
+                height += reflected * cos(phase);
+                pressure.xy -= coastNormal(u_field, uv, metre) * (9.5 / speed * reflected * sin(phase));
+                pressure.z += max(0.0, reflected * cos(phase));
+            }
         }
     }
     // Shoaling limits the trough before the shallow bed can break through it.
@@ -61,5 +140,6 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact) {
     float ratio = height / limit;
     float attenuation = visible * inversesqrt(1.0 + ratio * ratio);
     currentShape *= attenuation;
+    pressure *= attenuation;
     return height * attenuation * u_metre;
 }

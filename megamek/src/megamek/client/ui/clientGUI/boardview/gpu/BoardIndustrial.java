@@ -13,7 +13,6 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
@@ -134,7 +133,7 @@ final class BoardIndustrial {
 
     /**
      * The roof's outline on a roof plant's hex in model units about the hex middle: the hex's building's floor pieces
-     * (its walls go straight up) for the sides its kit links across (GpuBuilding#outline, ConnectedKit#reach), placed as
+     * (its walls go straight up) for the sides its kit links across (GpuBuilding#footprint, ConnectedKit#reach), placed as
      * BoardConcrete places them, as polygons: the outline lists them one after another, a wedge from the hex middle
      * starting at (0, 0) and a junction piece closing on its first point. Null where the building has no generated outline.
      */
@@ -528,7 +527,7 @@ final class BoardIndustrial {
 
     private static List<ModelData> load() {
         java.io.File models = new java.io.File(megamek.common.Configuration.dataDir(), "models");
-        return RigidGlb.loadLods(new FileHandle(new java.io.File(models, PIECES)), models.toPath());
+        return RigidGlb.loadLods(new java.io.File(models, PIECES), models.toPath());
     }
 
     /**

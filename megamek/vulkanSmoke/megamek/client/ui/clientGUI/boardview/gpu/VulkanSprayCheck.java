@@ -181,6 +181,7 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
             }
         }
         System.out.printf("Verified lava shimmer in %d pixels, stable depth, picks, pause and vacuum%n", moving);
+        new VulkanHeatCheck(view, readback).verify();
     }
 
     /** Measure actual surface displacement with the wind off, independent of foam, reflections and light. */
@@ -316,7 +317,10 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
             throw new AssertionError("Expected tinted falls and pale spray, got " + tinted + "/" + saturated);
         }
         System.out.printf("Verified lower water between streams, %d lake, %d foam, %d sand pixels%n", lake, foam, sand);
-        transport(1);
+        // With no wind or units in this fixture, only the falling streams disturb the pool.
+        var first = transport(1);
+        var later = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 1.28f);
+        VulkanWakeCheck.checkWaves(later, first, BYTES, board.scene().tiles().size());
     }
 
     /** Replay with different frame intervals, then seek directly to the end without the history. */

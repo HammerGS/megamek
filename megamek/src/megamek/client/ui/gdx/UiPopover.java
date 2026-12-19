@@ -1,20 +1,19 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * A popover (.panel.pop with its .hd): the opaque frame, at least 240 units wide, with an optional header of an
@@ -150,7 +149,7 @@ public final class UiPopover extends Table {
         if (detail == null) {
             detailCell.height(0);
         } else if (token) {
-            detailCell.height(Value.prefHeight).padTop(DesignTokens.shipped().space().get("xxs"));
+            detailCell.height(Value.PREF_HEIGHT).padTop(DesignTokens.shipped().space().get("xxs"));
         } else {
             detailCell.height(Math.max(BODY_LINE, subtitle.getPrefHeight()));
         }
@@ -203,13 +202,13 @@ public final class UiPopover extends Table {
     }
 
     /**
-     * Opens the popover above {@code anchor}: its bottom 8 units above the anchor's top and its left edge {@code dx}
-     * units right of the anchor's (the prototype's More opens 150 to the left), kept 10 units inside its parent.
+     * Opens the popover above {@code anchor}: its bottom 8 units above the anchor's top and its left edge at the
+     * anchor's, kept 10 units inside its parent.
      */
-    public void showAbove(Actor anchor, float dx) {
+    public void showAbove(Actor anchor) {
         this.anchor = null;
         Vector2 corner = anchor.localToActorCoordinates(getParent(), new Vector2(0, anchor.getHeight()));
-        show(corner.x + dx, corner.y + ABOVE, true);
+        show(corner.x, corner.y + ABOVE, true);
     }
 
     /**
@@ -290,14 +289,14 @@ public final class UiPopover extends Table {
             float x = point.x + anchor.getWidth() - getWidth();
             float y = getHeight() <= roomAbove ? point.y + anchor.getHeight() + ABOVE
                   : point.y - ABOVE - getHeight();
-            setPosition(MathUtils.clamp(x, MARGIN, Math.max(MARGIN, parentWidth() - getWidth() - MARGIN)), y);
+            setPosition(Math.max(MARGIN, Math.min(x, Math.max(MARGIN, parentWidth() - getWidth() - MARGIN))), y);
             return;
         }
         setSize(getPrefWidth(), Math.min(getPrefHeight(), Math.max(0, parentHeight() - 2 * MARGIN)));
         validate();
         float bottom = above ? edge : edge - getHeight();
         setPosition(Math.max(MARGIN, Math.min(parentWidth() - getWidth() - MARGIN, left)),
-              MathUtils.clamp(bottom, MARGIN, Math.max(MARGIN, parentHeight() - getHeight() - MARGIN)));
+              Math.max(MARGIN, Math.min(bottom, Math.max(MARGIN, parentHeight() - getHeight() - MARGIN))));
     }
 
     // Stage's root group has no layout size; overlays added directly to it use the stage viewport.

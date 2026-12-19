@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.megamek.render.InstancePass.COMMAND_WORDS;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 class VulkanGeometryTest {
@@ -40,8 +43,19 @@ class VulkanGeometryTest {
         assertEquals(larger.firstIndex(1), next.firstIndex(1));
     }
 
+    @Test
+    void movingSectionKeepsItsIndicesAfterAnotherChunkOutgrowsItsSlot() {
+        var initial = fan(48, null, 1);
+        var grown = fan(80, initial.geometry(), 1);
+        assertEquals(2, grown.wire().pages());
+        assertTrue(grown.firstVertex(1) > initial.firstVertex(1));
+        for (int i = 1; i <= 3; i++) {
+            assertEquals(initial.indices()[initial.indices().length - i], grown.indices()[grown.indices().length - i]);
+        }
+    }
+
     /** The first section is an editable triangle fan. The second always has one unchanged triangle. */
-    private static Packed fan(int triangles, VulkanGeometry previous) {
+    private static Packed fan(int triangles, VulkanGeometry previous, int... pageStarts) {
         int vertices = triangles + 2, count = 3 * triangles;
         var geometry = new VulkanGeometry();
         geometry.section(vertices, count, 1, previous);
@@ -53,7 +67,54 @@ class VulkanGeometryTest {
         }
         for (int i = 0; i < 3; i++) { indices[count + i] = vertices + i; }
         int[] commands = { count, 1, 0, 0, 0, 3, 1, count, 0, 1 };
-        return pack(geometry, indices, commands, vertices + 3, 2);
+        return pack(geometry, indices, commands, vertices + 3, 2, pageStarts);
+    }
+
+    @Test
+    void uploadOnlyChangedRunsAndCountStagingBytesExactly() {
+        int block = VulkanGeometry.BLOCK_WORDS;
+        var vertices = new float[4 * block + 16];
+        var indices = new int[3 * block];
+        var original = sealed(vertices, indices);
+        vertices[block] = 1;
+        vertices[2 * block + 1] = 2;
+        vertices[4 * block] = 3;
+        indices[block + 1] = 4;
+        var edit = sealed(vertices, indices);
+        record Copy(int start, int words) { }
+        var copies = new ArrayList<Copy>();
+        int estimate = edit.retainedBytes(original, 0, null, null);
+        assertEquals(2 * block * Float.BYTES, estimate);
+        var moves = new ArrayList<Copy>();
+        assertEquals(estimate, edit.retainedBytes(original, 0, (start, n) -> copies.add(new Copy(start, n)),
+              (start, n) -> moves.add(new Copy(start, n))));
+        assertEquals(List.of(new Copy(0, block), new Copy(3 * block, block)), moves);
+        assertEquals(List.of(new Copy(block, 2 * block), new Copy(4 * block, 16)), copies);
+        copies.clear();
+        moves.clear();
+        int saved = edit.retainedBytes(original, 1, (start, n) -> copies.add(new Copy(start, n)),
+              (start, n) -> moves.add(new Copy(start, n)));
+        assertEquals(List.of(new Copy(0, block), new Copy(2 * block, block)), moves);
+        assertEquals(2 * block * Integer.BYTES, saved);
+        assertEquals(List.of(new Copy(block, block)), copies);
+        copies.clear();
+        moves.clear();
+        assertEquals(0, edit.retainedBytes(null, 0, (start, n) -> copies.add(new Copy(start, n)),
+              (start, n) -> moves.add(new Copy(start, n))));
+        assertTrue(moves.isEmpty());
+        assertEquals(List.of(new Copy(0, vertices.length)), copies);
+    }
+
+    @Test
+    void relocationCountsOnlyGuaranteedStagingSavings() {
+        // At 128 MiB the normal upload uses both 16 MiB windows. Copying in place of staging
+        // leaves two 12 MiB windows, freeing 8 MiB toward the transient growth budget.
+        assertTrue(VulkanGeometry.Cache.fitsGrowth(70 << 20, 128 << 20, 280L << 20));
+        assertFalse(VulkanGeometry.Cache.fitsGrowth(71 << 20, 128 << 20, 280L << 20));
+        // A small mesh may not fill either window. Its source must fit without assuming that saving.
+        assertTrue(VulkanGeometry.Cache.fitsGrowth(2 << 20, 3 << 20, 7L << 20));
+        assertFalse(VulkanGeometry.Cache.fitsGrowth((2L << 20) + 256, 3 << 20, 7L << 20));
+        assertFalse(VulkanGeometry.Cache.fitsGrowth(3 << 20, 3 << 20, 7L << 20));
     }
 
     @Test
@@ -86,6 +147,85 @@ class VulkanGeometryTest {
     }
 
     @Test
+    void addingRubbleKeepsTheStreetAndItsIndicesInPlace() {
+        var original = street(64, null);
+        var collapsed = street(67, original);
+        var restored = street(64, collapsed);
+        for (var edited : new VulkanGeometry[] { collapsed, restored }) {
+            assertTrue(edited.sameVertices(original, 0));
+            assertTrue(edited.sameIndices(original, 0));
+            assertEquals(original.indexOffset(), edited.indexOffset());
+        }
+        var large = street(512, collapsed);
+        assertFalse(large.sameIndices(original, 0));
+        assertTrue(large.indexOffset() >= large.vertices() * 16 * Float.BYTES);
+        assertEquals(original.indexOffset(), street(64, large).indexOffset());
+    }
+
+    private static VulkanGeometry street(int vertices, VulkanGeometry previous) {
+        var geometry = new VulkanGeometry();
+        geometry.section(3, 3, 1, previous);
+        int[] indices = { 0, 1, 2, 0, 1, 2 };
+        int[] commands = { 3, 1, 0, 0, 0, 3, 1, 3, vertices - 3, 1 };
+        pack(geometry, indices, commands, vertices, 2);
+        geometry.seal(new float[vertices * 16], indices);
+        return geometry;
+    }
+
+    @Test
+    void removingAndRestoringAnInteriorPieceKeepsEveryOtherAddress() {
+        var first = pieces(false, null);
+        var cut = pieces(true, first.geometry());
+        var restored = pieces(false, cut.geometry());
+        for (int i : new int[] { 0, 2, 3 }) {
+            assertTrue(cut.geometry().sameVertices(first.geometry(), i));
+            assertTrue(cut.geometry().sameIndices(first.geometry(), i));
+            assertTrue(restored.geometry().sameVertices(first.geometry(), i));
+            assertTrue(restored.geometry().sameIndices(first.geometry(), i));
+        }
+        assertEquals(first.firstVertex(2), cut.firstVertex(1));
+        assertEquals(first.firstIndex(2), cut.firstIndex(1));
+        assertEquals(9, cut.indices().length);
+        assertEquals(12, restored.indices().length);
+    }
+
+    private static Packed pieces(boolean cut, VulkanGeometry previous) {
+        var geometry = new VulkanGeometry();
+        int draws = cut ? 3 : 4;
+        int[] indices = new int[3 * draws];
+        int[] commands = new int[COMMAND_WORDS * draws];
+        int n = 0;
+        for (int i = 0; i < 4; i++) {
+            if (i != 1 || !cut) {
+                commands[COMMAND_WORDS * n] = 3;
+                commands[COMMAND_WORDS * n + 1] = 1;
+                commands[COMMAND_WORDS * n + 2] = 3 * n;
+                for (int j = 3 * n; j < 3 * n + 3; j++) { indices[j] = j; }
+                n++;
+            }
+            if (i < 3) { geometry.piece(3 * n, 3 * n, n, previous); }
+        }
+        var packed = pack(geometry, indices, commands, indices.length, draws);
+        geometry.seal(new float[indices.length * 16], indices);
+        return packed;
+    }
+
+    @Test
+    void mergeCopiesOnlyWhenSourceAndDestinationAreBothContiguous() {
+        record Transfer(int first, int at, int words) { }
+        var writes = new ArrayList<Transfer>();
+        var copies = new VulkanGeometry.Copies((first, at, words) -> writes.add(new Transfer(first, at, words)));
+        copies.add(0, 0, 3);
+        copies.add(3, 3, 9);
+        copies.add(12, 15, 3);
+        copies.add(21, 18, 6);
+        copies.add(27, 24, 3);
+        copies.flush();
+        copies.flush();
+        assertEquals(List.of(new Transfer(0, 0, 12), new Transfer(12, 15, 3), new Transfer(21, 18, 9)), writes);
+    }
+
+    @Test
     void clearingTheLastGeometryLeavesAnEmptyBatch() {
         var previous = fan(2, null).geometry();
         var cleared = new VulkanGeometry();
@@ -94,6 +234,7 @@ class VulkanGeometryTest {
         cleared.prepare(new int[0], new int[0], 0, 0);
         assertEquals(0, cleared.vertices());
         assertEquals(0, cleared.indices());
+        assertEquals(0, cleared.indexOffset());
     }
 
     @Test
@@ -103,6 +244,9 @@ class VulkanGeometryTest {
         geometry.section(3, 3, 1, null);
         geometry.section(3, 3, 1, null);
         geometry.section(6, 6, 2, null);
+        // Animated cloth records device offsets before the following trees are packed.
+        int clothVertex = 3 + geometry.tailVertexShift();
+        int clothIndex = 3 + geometry.tailIndexShift();
         geometry.section(6, 6, 2, null);
         int[] indices = { 0, 1, 2, 3, 4, 5, 0, 1, 2, 2, 3, 0, 0, 1, 2 };
         int[] commands = {
@@ -113,6 +257,8 @@ class VulkanGeometryTest {
               3, 1, 12, 10, 4
         };
         var packed = pack(geometry, indices, commands, 13, 4);
+        assertEquals(clothVertex, packed.firstVertex(1));
+        assertEquals(clothIndex, packed.firstIndex(1));
         assertEquals(packed.firstIndex(2), packed.firstIndex(3));
         assertEquals(packed.firstVertex(2), packed.firstVertex(3));
         assertEquals(packed.firstIndex(2) + 6, packed.firstIndex(4));
@@ -133,9 +279,10 @@ class VulkanGeometryTest {
     }
 
     /** Resolve each device index through the dense upload arrays and compare with the original triangle. */
-    private static Packed pack(VulkanGeometry geometry, int[] indices, int[] commands, int vertices, int opaque) {
+    private static Packed pack(VulkanGeometry geometry, int[] indices, int[] commands, int vertices, int opaque,
+          int... pageStarts) {
         int[] original = indices.clone(), draws = commands.clone();
-        var wire = geometry.prepare(indices, commands, vertices, opaque);
+        var wire = geometry.prepare(indices, commands, vertices, opaque, pageStarts);
         assertEquals(opaque, wire.draws());
         wire.checkBounds(geometry.vertices(), commands.length / COMMAND_WORDS);
         int page = 0;

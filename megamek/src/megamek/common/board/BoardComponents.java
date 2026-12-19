@@ -110,6 +110,9 @@ final class BoardComponents {
             boolean destroyed = !fields.isEmpty() && (!hex.containsTerrain(fields.getFirst().terrain()) || bed)
                   && hex.getRuin(fields.getFirst().terrain()) != null;
             if (destroyed) { component.put("destroyed", true); }
+            if (owner.equals("building") && hex.hasRoofRubble()) {
+                component.put("originalHeight", hex.originalBuildingHeight());
+            }
             if (bed) { component.put("bed", true); }
             if (destroyed && (owner.equals("rail") || owner.equals("bridgeRail"))) {
                 Integer elevation = hex.getRailRuinLevel(owner.equals("bridgeRail"));
@@ -242,6 +245,15 @@ final class BoardComponents {
                         hex.addTerrain(new Terrain(Terrains.RAIL, 0, true, exits));
                     }
                 } else { hex.addTerrain(terrain); }
+            }
+            if (owner.equals("building") && component.has("originalHeight")) {
+                int original = integer(component.get("originalHeight"), "building.originalHeight");
+                int standing = hex.terrainLevel(Terrains.BLDG_ELEV);
+                require(!destroyed && hex.containsTerrain(Terrains.BUILDING)
+                      && hex.terrainLevel(Terrains.BUILDING) != BuildingType.WALL.getTypeValue()
+                      && standing > 0 && standing < original,
+                      "building.originalHeight must exceed the height of a standing building");
+                hex.addRuin(new Terrain(Terrains.BLDG_ELEV, original));
             }
             if (visuals && HexAppearance.OWNERS.contains(owner) && component.has("appearance")) {
                 require(component.get("appearance").isObject(), owner + ".appearance must be an object");

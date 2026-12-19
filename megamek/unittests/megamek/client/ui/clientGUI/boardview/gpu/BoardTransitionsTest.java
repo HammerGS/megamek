@@ -43,12 +43,16 @@ class BoardTransitionsTest {
      * How far a hex's top reaches toward LOW across the middle third of the shared edge, in metres from the edge: the
      * outermost surface point for the high hex, the innermost for the low one.
      */
-    private static float reach(BoardScene scene, Coords coords, boolean outermost) {
+    private static float reach(BoardScene scene, Coords coords, float room) {
+        var surface = new BoardSurface(scene, scene.tile(coords));
+        boolean outermost = coords.equals(HIGH);
+        assertEquals(room, surface.relief.reach(outermost ? 0 : 3) / BoardRelief.metres(1), .0001f,
+              "The transition band on " + coords + " precedes the local rock and scree relief");
         Vector3[] edge = edge();
         Vector3 along = new Vector3(edge[1]).sub(edge[0]);
         float length = along.len(), result = outermost ? Float.NEGATIVE_INFINITY : Float.POSITIVE_INFINITY;
         along.scl(1 / length);
-        for (BoardSurface.Face face : new BoardSurface(scene, scene.tile(coords)).faces) {
+        for (BoardSurface.Face face : surface.faces) {
             if (face.finish() != BoardSurface.Finish.TOP) { continue; }
             // Sparse planar tops may have only their edge endpoints outside the middle third.
             for (Vector3 p : List.of(face.a(), face.b(), face.c(), new Vector3(face.a()).lerp(face.b(), .5f),
@@ -71,7 +75,8 @@ class BoardTransitionsTest {
                 for (float padding : new float[] { 4, BoardGeometry.MAX_PADDING }) {
                     String name = family + " " + step + " levels, padding " + padding;
                     BoardScenes.withPadding(padding, () -> {
-                        float rim = reach(scene, HIGH, true), foot = reach(scene, LOW, false), room = padding / 2;
+                        float room = padding / 2;
+                        float rim = reach(scene, HIGH, room), foot = reach(scene, LOW, room);
                         assertTrue(rim < -room + 1.5f && rim > -room - 1.5f,
                               name + ": the rim stands back by half the padding, " + rim);
                         assertTrue(foot > room - 1 && foot < room + 1.5f,
@@ -89,14 +94,19 @@ class BoardTransitionsTest {
             for (int step : new int[] { 1, 2, 3, 5 }) {
                 BoardScene scene = scene(step, family);
                 String name = family + " " + step + " levels";
-                BoardScenes.withTransitions(false, () -> assertTrue(reach(scene, HIGH, true) > -1.5f,
-                      name + ": without transitions the rim follows the edge"));
-                BoardScenes.withTransitions(true, () -> {
-                    float rim = reach(scene, HIGH, true), foot = reach(scene, LOW, false);
-                    // Dry cliffs retain wider plateau tops than gentle one/two-level slopes.
-                    float room = BoardRelief.TRANSITION * (step >= 3 ? .6f : 1);
-                    assertTrue(rim < -room + 1.5f && rim > -room - 1.5f, name + ": the rim stands back by the room, " + rim);
-                    assertTrue(foot > room - 1 && foot < room + 1.5f, name + ": the foot spreads out by the room, " + foot);
+                BoardScenes.withTransitions(false, () -> {
+                    float crest = reach(scene, HIGH, 0), toe = reach(scene, LOW, 0);
+                    assertTrue(crest > -1.5f, name + ": without transitions the rim follows the edge");
+                    BoardScenes.withTransitions(true, () -> {
+                        // Dry cliffs retain wider plateau tops than gentle one/two-level slopes.
+                        float room = BoardRelief.TRANSITION * (step >= 3 ? .6f : 1);
+                        float rim = reach(scene, HIGH, room), foot = reach(scene, LOW, room);
+                        // A jointed cliff may already stand back from the edge before the band is applied.
+                        assertEquals(room, crest - rim, 1.5f, name + ": the transition moves the rim inwards");
+                        assertTrue(rim < -room + 1.5f, name + ": the rim is inside the upper hex, " + rim);
+                        assertTrue(foot > toe && foot > room - 1 && foot < room + 1.5f,
+                              name + ": the foot spreads out by the room, " + foot);
+                    });
                 });
             }
         }
@@ -107,7 +117,7 @@ class BoardTransitionsTest {
         BoardScenes.withTransitions(true, () -> {
             // One/two-level concrete drops form fitted slopes; taller poured cliffs keep a vertical rim.
             BoardScene paving = scene(3, BoardScene.Surface.CONCRETE);
-            assertTrue(reach(paving, HIGH, true) > -1.5f, "A paved cliff rim stays on its edge");
+            assertTrue(reach(paving, HIGH, 0) > -1.5f, "A paved cliff rim stays on its edge");
         });
     }
 

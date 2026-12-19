@@ -7,7 +7,6 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.g3d.Shader;
@@ -78,7 +77,7 @@ final class GpuOpaqueSorter implements RenderableSorter {
     }
 
     @Override
-    public void sort(Camera camera, Array<Renderable> renderables) {
+    public void sort(com.badlogic.gdx.graphics.Camera camera, Array<Renderable> renderables) {
         groupShaders = true;
         shaderOrder.clear();
         groupOrder.clear();
@@ -205,7 +204,7 @@ final class GpuOpaqueSorter implements RenderableSorter {
 
     private static boolean road(Key key) {
         if (!key.roaded) {
-            key.road = key.part.material.has(GpuRoads.Mask.TYPE);
+            key.road = key.part.material.has(GpuRoadMaterial.Mask.TYPE);
             key.roaded = true;
         }
         return key.road;
@@ -213,7 +212,7 @@ final class GpuOpaqueSorter implements RenderableSorter {
 
     private static float layer(Key key) {
         if (!key.layered) {
-            key.layer = GpuRoads.layer(key.part.material);
+            key.layer = GpuRoadMaterial.layer(key.part.material);
             key.layered = true;
         }
         return key.layer;

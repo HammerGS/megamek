@@ -10,25 +10,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.units.Entity;
 
 /**
@@ -119,7 +118,7 @@ final class GpuRecordSheet implements GpuHud.Component {
         body.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                return tabs.key(keycode);
+                return tabs.key(keycode, event.getStage().host().alt());
             }
         });
         scroll = ui.scrollList(body);
@@ -186,13 +185,13 @@ final class GpuRecordSheet implements GpuHud.Component {
         }
         if (ready) {
             forget(record);
-            deltas = deltas.next(previousRecord, record, TimeUtils.millis());
+            deltas = deltas.next(previousRecord, record, System.currentTimeMillis());
             previousRecord = record;
         }
         float width = inputs.metrics().grid() - SIDES;
         Density density = Density.of(width);
         root.setBackground(unit.side() == GpuBattleStatus.Side.ENEMY ? foePanel : friendPanel);
-        GpuUnitSheetTabs.Inputs tabInputs = tabs.inputs(inputs, unit, deltas.shown(TimeUtils.millis()));
+        GpuUnitSheetTabs.Inputs tabInputs = tabs.inputs(inputs, unit, deltas.shown(System.currentTimeMillis()));
         showTabRow(unit, ready ? record : GpuUnitRecord.Snapshot.EMPTY, density, width, inputs);
         showAlerts(unit, ready ? record : GpuUnitRecord.Snapshot.EMPTY, inputs);
         Shown next = new Shown(unit, ready ? record : null, state.sheetTab, width, state.selectedLocation,
@@ -284,11 +283,11 @@ final class GpuRecordSheet implements GpuHud.Component {
             String reason = unused.get(tab);
             boolean usable = tab == SheetTab.WEAPONS && !weaponsTip(record).isEmpty();
             if (reason != null) {
-                ui.tip(button).getActor().setText(reason);
+                ui.tip(button).setText(reason);
                 button.getColor().a = .45f;
             } else if (icons && !active || usable) {
                 String tip = text("GpuBoard.hud.unit.tabTip", label, GpuHintLine.key(inputs.preferences(), tab.key));
-                ui.tip(button).getActor().setText(usable ? text("GpuBoard.hud.unit.tabTipDetail", tip,
+                ui.tip(button).setText(usable ? text("GpuBoard.hud.unit.tabTipDetail", tip,
                       weaponsTip(record)) : tip);
             }
             onChange(button, () -> state.sheetTab = tab);
@@ -333,7 +332,7 @@ final class GpuRecordSheet implements GpuHud.Component {
     private UiButton tabButton(String label, String icon, boolean small) {
         UiButton button = ui.button("hud-tab-caps", icon, label, null);
         if (icon != null) {
-            button.getCells().first().size(TAB_ICON);
+            button.getCells().getFirst().size(TAB_ICON);
         } else {
             if (small) {
                 UiKit.size(button.getLabel(), "hud-button", 11);

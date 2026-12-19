@@ -4,13 +4,12 @@ package megamek.client.ui.gdx;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Table;
 
 /**
  * A column of bands that show one after another (tokens.md, Motion): each fades in and rises {@code space.md} into
@@ -123,9 +122,6 @@ public class UiReveal extends Table {
         }
         elapsed += delta;
         done = elapsed >= delay(bands.size() - 1, step) + duration;
-        if (Gdx.graphics != null) {
-            Gdx.graphics.requestRendering();
-        }
     }
 
     /** One band of the column: drawn faded and lowered until it has shown. */

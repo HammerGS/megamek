@@ -4,18 +4,16 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * Short text on small plates over the board's hexes: the Damage overlay's expected damage centred on each tinted hex,
@@ -70,7 +68,7 @@ final class GpuBoardTags implements GpuHud.Component {
         root.setTransform(false);
         root.setTouchable(Touchable.disabled);
         card.setName(name + "-card");
-        card.setBackground(ui.skin.getDrawable("tip"));
+        card.setBackground(ui.skin.getDrawable("panel-pop"));
         card.pad(7, 9, 8, 9);
         card.setVisible(false);
         cardLayer.setName(name + "-card-layer");
@@ -115,11 +113,12 @@ final class GpuBoardTags implements GpuHud.Component {
 
     /** The shown plate under the pointer that carries a route roll, or null. */
     private Plate hovered(int shown) {
-        if (Gdx.input == null || root.getStage() == null) {
+        var stage = root.getStage();
+        if (stage == null) {
             return null;
         }
-        Vector2 pointer = root.stageToLocalCoordinates(root.getStage().screenToStageCoordinates(
-              new Vector2(Gdx.input.getX(), Gdx.input.getY())));
+        var pointer = root.stageToLocalCoordinates(stage.screenToStageCoordinates(
+              new Vector2(stage.host().pointerX(), stage.host().pointerY())));
         for (int index = shown - 1; index >= 0; index--) {
             Plate plate = plates.get(index);
             Table table = plate.table;
@@ -167,7 +166,7 @@ final class GpuBoardTags implements GpuHud.Component {
         if (y + card.getHeight() > root.getStage().getHeight() - EDGE) {
             y = table.getY() - CARD_GAP - card.getHeight();
         }
-        x = MathUtils.clamp(x, EDGE, Math.max(EDGE, root.getStage().getWidth() - card.getWidth() - EDGE));
+        x = Math.max(EDGE, Math.min(x, Math.max(EDGE, root.getStage().getWidth() - card.getWidth() - EDGE)));
         card.setPosition(Math.round(x), Math.round(Math.max(EDGE, y)));
     }
 

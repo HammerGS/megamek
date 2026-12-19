@@ -41,8 +41,8 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.common.Player;
-import megamek.common.strategicBattleSystems.SBFFormation;
 import megamek.common.alphaStrike.BattleForceSUA;
+import megamek.common.strategicBattleSystems.SBFFormation;
 import megamek.common.strategicBattleSystems.SBFGame;
 import megamek.common.strategicBattleSystems.SBFMovePath;
 import megamek.common.strategicBattleSystems.SBFUnit;

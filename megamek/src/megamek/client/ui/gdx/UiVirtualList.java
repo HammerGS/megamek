@@ -6,21 +6,20 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Cullable;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.WidgetGroup;
 
 /**
  * A list of any length whose rows all have one height, made for a {@link ScrollPane}: only the rows in view exist, a
@@ -31,7 +30,7 @@ import com.badlogic.gdx.scenes.scene2d.utils.Layout;
  *
  * @param <T> the items
  */
-public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
+public final class UiVirtualList<T> extends WidgetGroup {
 
     /** The rows from {@code first} to {@code last}, both included; empty when {@code last} is below {@code first}. */
     public record Range(int first, int last) {
@@ -57,6 +56,7 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
     private Range bound = Range.NONE;
     private int selected = -1;
     private int hovered = -1;
+    private int lastClick = -1;
     private BiConsumer<T, Integer> onSelect = (item, index) -> { };
     private BiConsumer<T, Integer> onActivate = (item, index) -> { };
 
@@ -67,10 +67,13 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
      * @param binder    shows an item in a row made by {@code rowMaker}, setting all it shows, as rows are reused
      */
     public UiVirtualList(UiKit kit, float rowHeight, Supplier<Actor> rowMaker, BiConsumer<Actor, T> binder) {
+        this(kit.skin.get(UiTheme.TOKEN_ROW, TextButton.TextButtonStyle.class), rowHeight, rowMaker, binder);
+    }
+
+    UiVirtualList(TextButton.TextButtonStyle row, float rowHeight, Supplier<Actor> rowMaker, BiConsumer<Actor, T> binder) {
         this.rowMaker = rowMaker;
         this.binder = binder;
         this.rowHeight = rowHeight;
-        TextButton.TextButtonStyle row = kit.skin.get(UiTheme.TOKEN_ROW, TextButton.TextButtonStyle.class);
         hover = row.over;
         selectedWash = row.checked;
         setTransform(false);
@@ -88,11 +91,18 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
             public void clicked(InputEvent event, float x, float y) {
                 int index = indexAt(y);
                 if (index < 0) {
+                    lastClick = -1;
                     return;
                 }
+                if (lastClick != index) {
+                    setTapCount(1);
+                }
+                lastClick = index;
+                T item = items.get(index);
                 select(index, true);
-                if (getTapCount() >= 2) {
-                    onActivate.accept(items.get(index), index);
+                if (getTapCount() == 2 && lastClick == index) {
+                    setTapCount(0);
+                    onActivate.accept(item, index);
                 }
             }
 
@@ -137,12 +147,12 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
             return -1;
         }
         int next = switch (keycode) {
-            case Input.Keys.UP -> (current < 0) ? count - 1 : current - 1;
-            case Input.Keys.DOWN -> current + 1;
-            case Input.Keys.HOME -> 0;
-            case Input.Keys.END -> count - 1;
-            case Input.Keys.PAGE_UP -> current - Math.max(1, page);
-            case Input.Keys.PAGE_DOWN -> Math.max(0, current) + Math.max(1, page);
+            case Keys.UP -> (current < 0) ? count - 1 : current - 1;
+            case Keys.DOWN -> current + 1;
+            case Keys.HOME -> 0;
+            case Keys.END -> count - 1;
+            case Keys.PAGE_UP -> current - Math.max(1, page);
+            case Keys.PAGE_DOWN -> Math.max(0, current) + Math.max(1, page);
             default -> current;
         };
         return Math.max(0, Math.min(count - 1, next));
@@ -167,6 +177,7 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
         items = List.copyOf(next);
         selected = (was == null) ? -1 : items.indexOf(was);
         hovered = -1;
+        lastClick = -1;
         bound = Range.NONE;
         invalidateHierarchy();
     }
@@ -217,7 +228,7 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
         if (items.isEmpty()) {
             return false;
         }
-        if ((keycode == Input.Keys.ENTER) || (keycode == Input.Keys.NUMPAD_ENTER)) {
+        if ((keycode == Keys.ENTER) || (keycode == Keys.NUMPAD_ENTER)) {
             if (selected >= 0) {
                 onActivate.accept(items.get(selected), selected);
                 return true;
@@ -226,7 +237,7 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
         }
         int page = (int) Math.max(1, Math.floor(viewHeight() / rowHeight) - 1);
         int next = step(selected, items.size(), keycode, page);
-        if ((next == selected) && (keycode != Input.Keys.HOME) && (keycode != Input.Keys.END)) {
+        if ((next == selected) && (keycode != Keys.HOME) && (keycode != Keys.END)) {
             return isNavigation(keycode);
         }
         select(next, true);
@@ -235,8 +246,8 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
 
     private static boolean isNavigation(int keycode) {
         return switch (keycode) {
-            case Input.Keys.UP, Input.Keys.DOWN, Input.Keys.HOME, Input.Keys.END, Input.Keys.PAGE_UP,
-                 Input.Keys.PAGE_DOWN -> true;
+            case Keys.UP, Keys.DOWN, Keys.HOME, Keys.END, Keys.PAGE_UP,
+                 Keys.PAGE_DOWN -> true;
             default -> false;
         };
     }
@@ -245,7 +256,11 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
         return (cullingArea != null) ? cullingArea.height : getHeight();
     }
 
-    private int indexAt(float y) {
+    float rowHeight() {
+        return rowHeight;
+    }
+
+    int indexAt(float y) {
         int index = (int) Math.floor((getHeight() - y) / rowHeight);
         return (index >= 0) && (index < items.size()) ? index : -1;
     }
@@ -307,7 +322,7 @@ public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
         sync();
         float alpha = getColor().a * parentAlpha;
         batch.setColor(1, 1, 1, alpha);
-        if (bound.contains(hovered) && (hovered != selected)) {
+        if (hover != null && bound.contains(hovered) && (hovered != selected)) {
             hover.draw(batch, getX(), getY() + getHeight() - (hovered + 1) * rowHeight, getWidth(), rowHeight);
         }
         if (bound.contains(selected)) {

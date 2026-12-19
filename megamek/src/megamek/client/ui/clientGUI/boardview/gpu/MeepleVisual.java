@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -14,15 +15,19 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 
 /** Token-only geometry, paint and attachment points. Shared renderers still own buffers, textures and effects. */
 final class MeepleVisual {
+    private static final VertexAttributes ATTRIBUTES = new VertexAttributes(
+          VertexAttribute.Position(), VertexAttribute.Normal(), VertexAttribute.TexCoords(0));
     static final String ROOT = "meeple";
+    static final String ARTWORK = "meeple-artwork";
     static final float HEIGHT = 32;
     /** How bright the token's plain underside is, as a share of its walls' colour. */
     private static final float UNDERSIDE = .4f;
@@ -33,7 +38,6 @@ final class MeepleVisual {
      * scene's water and effects see the board beneath an icon: its depth follows them (GpuUnitVisibility.renderDepth).
      */
     static final float ICON_DEPTH = .001f;
-    private static final long TOKEN_VERTEX = VertexAttributes.Usage.Position | VertexAttributes.Usage.TextureCoordinates | VertexAttributes.Usage.Normal;
 
     private MeepleVisual() { }
 
@@ -41,10 +45,9 @@ final class MeepleVisual {
         return instance != null && instance.getNode(ROOT) != null;
     }
 
-    static Vector3 nozzle(ModelInstance instance, int side) {
-        var bounds = UnitBounds.local(instance);
+    static Vector3 nozzle(BoundingBox bounds, Matrix4 placement, int side) {
         return new Vector3(bounds.getCenterX() + side * bounds.getWidth() * .18f, bounds.getCenterY(), bounds.min.z)
-              .mul(instance.transform);
+              .mul(placement);
     }
 
     /** Rock about the grip, rather than letting a swarmer drift across the carrier's surface. */
@@ -69,17 +72,17 @@ final class MeepleVisual {
 
     /** Links the icons' unlit program, for artwork in {@code texture}, behind the loading stage (GpuBattleView's warm-up): the first T links none. */
     static void prepareIcon(ModelBatch units, Texture texture) {
-        GpuUnitShader.prepareUnlit(units, artwork(texture, true), MeshBuilder.createAttributes(TOKEN_VERTEX));
+        GpuUnitShader.prepareUnlit(units, artwork(texture, true), ATTRIBUTES);
     }
 
     /** Whether {@code material} is one of a 3D meeple token's solid parts: its artwork cap, walls or underside. */
     static boolean solid(Material material) {
         return "paint".equals(material.id) || "underside".equals(material.id)
-              || "meeple-artwork".equals(material.id) && !material.has(DepthTestAttribute.Type);
+              || ARTWORK.equals(material.id) && !material.has(DepthTestAttribute.Type);
     }
 
     private static Material artwork(Texture texture, boolean icon) {
-        var artwork = new Material("meeple-artwork", new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE));
+        var artwork = new Material(ARTWORK, new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE));
         if (texture != null) { artwork.set(TextureAttribute.createDiffuse(texture)); }
         if (icon) { artwork.set(new DepthTestAttribute(GL20.GL_LEQUAL, 0, ICON_DEPTH, false)); }
         return artwork;
@@ -89,36 +92,32 @@ final class MeepleVisual {
         var builder = new ModelBuilder();
         builder.begin();
         builder.node().id = ROOT;
-        // ModelBuilder reuses builders for identical attributes; keep the textured caps and painted walls separate.
-        long attributes = TOKEN_VERTEX;
-        var caps = new MeshBuilder();
-        var sides = new MeshBuilder();
-        var underside = new MeshBuilder();
-        caps.begin(attributes, GL20.GL_TRIANGLES);
-        sides.begin(attributes, GL20.GL_TRIANGLES);
-        underside.begin(attributes, GL20.GL_TRIANGLES);
-        // The artwork shows on top only; underneath, as when the token lies on its back, it is plain and darker than its
-        // walls.
-        if (GpuCutout.extrude(pixels, region, Vector3.Zero, 1, HEIGHT, caps, sides, underside) == 0) {
-            return builder.end();
-        }
-        boolean cpu = region == null;
-        builder.part("cutout", finish(caps, cpu), GL20.GL_TRIANGLES, artwork(cpu ? null : region.getTexture(), icon));
+        var cutout = GpuStandee.build(pixels, HEIGHT);
+        if (cutout == null) { return builder.end(); }
+        builder.part("cutout", mesh(cutout.front(), region), GL20.GL_TRIANGLES,
+              artwork(region == null ? null : region.getTexture(), icon));
         if (icon) { return builder.end(); }
-        var color = GpuCutout.averageColor(pixels);
-        builder.part("sides", finish(sides, cpu), GL20.GL_TRIANGLES,
-              new Material("paint", ColorAttribute.createDiffuse(color), new GpuLinearColors(),
+        var rgb = cutout.paint();
+        builder.part("sides", mesh(cutout.walls(), region), GL20.GL_TRIANGLES,
+              new Material("paint", ColorAttribute.createDiffuse(rgb[0], rgb[1], rgb[2], 1), new GpuLinearColors(),
                     IntAttribute.createCullFace(GL20.GL_NONE)));
-        builder.part("underside", finish(underside, cpu), GL20.GL_TRIANGLES,
-              new Material("underside", ColorAttribute.createDiffuse(color.cpy().mul(UNDERSIDE, UNDERSIDE, UNDERSIDE, 1)),
-                    new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE)));
+        builder.part("underside", mesh(cutout.back(), region), GL20.GL_TRIANGLES,
+              new Material("underside", ColorAttribute.createDiffuse(rgb[0] * UNDERSIDE, rgb[1] * UNDERSIDE,
+                    rgb[2] * UNDERSIDE, 1), new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE)));
         return builder.end();
     }
 
-    private static Mesh finish(MeshBuilder builder, boolean cpu) {
-        if (!cpu) { return builder.end(); }
-        return builder.end(new Mesh(Mesh.VertexDataType.VertexArray, true,
-              builder.getNumVertices(), builder.getNumIndices(), builder.getAttributes()));
+    /** Only GL uploads use an atlas. The CPU pose and Vulkan upload share normalized vertices. */
+    private static Mesh mesh(GpuStandee.Part part, TextureRegion region) {
+        var vertices = part.vertices();
+        var indices = part.indices();
+        if (region == null) { return new UnitMesh(ATTRIBUTES, vertices, indices); }
+        for (int i = 6; i < vertices.length; i += GpuStandee.STRIDE) {
+            vertices[i] = MathUtils.lerp(region.getU(), region.getU2(), vertices[i]);
+            vertices[i + 1] = MathUtils.lerp(region.getV(), region.getV2(), vertices[i + 1]);
+        }
+        return new Mesh(true, vertices.length / GpuStandee.STRIDE, indices.length, ATTRIBUTES)
+              .setVertices(vertices).setIndices(indices);
     }
 
     /** Caps already contain the tileset's clean camouflage; paint only the walls through the shared material path. */
@@ -139,9 +138,9 @@ final class MeepleVisual {
     }
 
     /** Actual alpha-contour grips: friendly riders use the rear, hostile swarmers the front. */
-    static Matrix4 socket(ModelInstance host, int index, boolean hostile, Matrix4 suit, Vector3 suitSize,
+    static Matrix4 socket(UnitPose host, int index, boolean hostile, Matrix4 suit, Vector3 suitSize,
           UnitPicking picking) {
-        var bounds = UnitBounds.local(host);
+        var bounds = host.local(new BoundingBox(), new Vector3());
         var center = bounds.getCenter(new Vector3());
         float sign = hostile ? 1 : -1;
         var frame = host.transform;

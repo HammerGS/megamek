@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.UnitModelEquipment;
+import megamek.common.battlefieldSupport.OverlayStyle;
+import megamek.common.battlefieldSupport.StripeDirection;
 import megamek.common.loaders.EntityLoadingException;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Mek;
@@ -42,6 +44,8 @@ final class VulkanDamageCheck {
         var status = view.units().status();
         int sample;
         try {
+            preview(view, readback, intact);
+            tokenWalls(view, readback, scene, unit, index);
             tree(view, readback, scene, index, arm, intact, path.resolve(name + "-units-models-tree.png"));
             searchlight(view, readback, scene, unit, index, intact);
             var pattern = unit.model().state().appearance().camo();
@@ -73,6 +77,85 @@ final class VulkanDamageCheck {
         if (intact.mismatch(render(view.board(), target, view.commands(), readback, 0)) >= 0
               || !unit.equals(view.board().pickUnit(sample % w, sample / w, w, h))) {
             throw new AssertionError("Restoring the Atlas failed to restore color, ID, depth or arm pick");
+        }
+    }
+
+    /** Preview loss on rigs and meeples without editing the fixture or its geometry. */
+    private static void preview(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer intact) {
+        var units = view.units();
+        int shadows = units.shadowPasses();
+        int count = view.target().width() * view.target().height();
+        try {
+            units.damage(.8f, UnitDamageDisplay.Location.ALL);
+            var image = render(view.board(), view.target(), view.commands(), readback, 0);
+            int changed = 0;
+            for (int p = 0; p < count; p++) {
+                if (image.getInt(4 * p) != intact.getInt(4 * p)) { changed++; }
+            }
+            if (changed < 64 || shadows != units.shadowPasses()
+                  || image.slice(4 * count, 8 * count).mismatch(intact.slice(4 * count, 8 * count)) >= 0) {
+                throw new AssertionError("Damage preview moved the unit or changed only " + changed + " pixels");
+            }
+            System.out.printf("Damage preview changed %d pixels with unchanged shadows, IDs and depth%n", changed);
+        } finally {
+            units.damage(-1, UnitDamageDisplay.Location.ALL);
+        }
+        if (intact.mismatch(render(view.board(), view.target(), view.commands(), readback, 0)) >= 0) {
+            throw new AssertionError("Damage slider did not restore the original finish");
+        }
+    }
+
+    private static void tokenWalls(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene,
+          BoardScene.Unit unit, int index) {
+        var status = view.units().status();
+        view.display(UnitDisplayMode.ALL_MEEPLES);
+        var pixels = render(view.board(), view.target(), view.commands(), readback, 0);
+        var intact = ByteBuffer.allocate(pixels.remaining()).order(pixels.order()).put(pixels.duplicate()).flip();
+        var state = unit.model().state();
+        var original = state.appearance();
+        var camo = original.camo();
+        try {
+            preview(view, readback, intact);
+            repaint(view, readback, scene, unit, index, intact,
+                  new UnitModelState.Camo("", "", 0, 10, 0xff4b12, null, null));
+            var damage = new UnitModelState.Appearance(original.inoperableEquipment(), original.searchlightOn(), camo,
+                  original.fighters(), UnitDamageDisplay.Stage.BODY_100);
+            checkSurface(view, readback, scene, dress(unit, unit.model().damage(),
+                  new UnitModelState(state.structure(), damage, state.pose())), index, intact);
+
+            var band = new BufferedImage(48, 48, BufferedImage.TYPE_INT_ARGB);
+            for (int x = 0; x < 48; x++) {
+                for (int y = 12; y < 36; y++) { band.setRGB(x, y, 0xffffff00); }
+            }
+            var marker = new UnitModelState.Marker(0xffff00, StripeDirection.HORIZONTAL, OverlayStyle.BAND,
+                  new BoardScene.Pixels(band));
+            var striped = new UnitModelState.Camo(camo.category(), camo.filename(), camo.rotation(), camo.scale(),
+                  camo.rgb(), camo.image(), marker);
+            var painted = new UnitModelState.Appearance(original.inoperableEquipment(), original.searchlightOn(),
+                  striped, original.fighters(), original.bodyStage());
+            var roster = new ArrayList<>(scene.units());
+            var markedState = new UnitModelState(state.structure(), painted, state.pose());
+            roster.set(index, dress(unit, unit.model().damage(), markedState));
+            var next = scene.withUnits(roster);
+            view.replaceUnits(next);
+            install(view, next);
+            view.board().status(status);
+            var marked = render(view.board(), view.target(), view.commands(), readback, 0);
+            int count = view.target().width() * view.target().height();
+            int changed = 0;
+            for (int p = 0; p < count; p++) {
+                if (marked.getInt(4 * p) == intact.getInt(4 * p)) { continue; }
+                if (marked.getInt(4 * (count + p)) != scene.tiles().size() + 1 + index) {
+                    throw new AssertionError("Support stripe escaped its token");
+                }
+                changed++;
+            }
+            if (changed < 16) { throw new AssertionError("Missing support stripe"); }
+        } finally {
+            view.replaceUnits(scene);
+            install(view, scene);
+            view.board().status(status);
+            view.display(UnitDisplayMode.MODELS);
         }
     }
 

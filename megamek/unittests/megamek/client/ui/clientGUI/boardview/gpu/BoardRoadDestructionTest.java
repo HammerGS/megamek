@@ -16,6 +16,69 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 
 class BoardRoadDestructionTest {
+    @Test void losingAHillLeavesTheSurvivingHalfRampOnItsOwnGround() throws Exception {
+        var at = new Coords(2, 2);
+        var settings = TerrainSettings.capture();
+        for (int d = 0; d < 6; d++) {
+            var board = Board.createEmptyBoard(5, 5);
+            var lost = at.translated(d);
+            var back = at.translated((d + 3) % 6);
+            var state = new GpuBoardState();
+            board.setHex(at, new Hex(0, "road:1", ""));
+            board.setHex(lost, new Hex(d % 2 == 0 ? 1 : -1, "road:1", ""));
+            board.setHex(back, new Hex(0, "road:1", ""));
+            var before = state.update(BoardScenes.scene(board), settings);
+            var ramp = BoardRoadGrade.of(before, before.tile(at), true);
+            assertEquals(1 << d, BoardRoadGrade.ramps(before, before.tile(at)));
+            var crater = board.getHex(lost);
+            crater.destroyRoad(board::getHex);
+            for (int level : List.of(-2, -4)) {
+                crater.setLevel(level);
+                board.setHex(lost, crater);
+                var after = state.update(BoardScenes.scene(board), settings);
+                assertEquals(1 << d, after.tile(at).roadCuts());
+                assertFalse(BoardRoad.rendered(after.tile(lost)));
+                assertFalse(BoardSurface.hasRoadApproach(after.tile(at), after.tile(lost), d));
+                assertEquals(1 << d, BoardRoadGrade.ramps(after, after.tile(at)));
+                var bed = BoardRoadGrade.of(after, after.tile(at), true);
+                float[] border = RailRoute.border(d);
+                for (int step = 0; step <= 10; step++) {
+                    float t = step * .1f * BoardGeometry.hexScale();
+                    float x = BoardGeometry.centerX(at) + t * border[0];
+                    float y = BoardGeometry.centerY(at) + t * border[1];
+                    assertEquals(ramp.height(x, y), bed.height(x, y), .0001f);
+                }
+            }
+            board.setHex(lost, new Hex(0, "road:1", ""));
+            var restored = state.update(BoardScenes.scene(board), settings);
+            assertEquals(0, restored.tile(at).roadCuts());
+            assertEquals(0, BoardRoadGrade.ramps(restored, restored.tile(at)));
+        }
+    }
+
+    @Test void cuttingTheFlatEndKeepsTheRampButMovingItsOtherEndRequiresANewFit() throws Exception {
+        var board = Board.createEmptyBoard(5, 5);
+        var at = new Coords(2, 2);
+        var hill = at.translated(0);
+        var lost = at.translated(3);
+        board.setHex(at, new Hex(0, "road:1:9", ""));
+        board.setHex(hill, new Hex(1, "road:1:8", ""));
+        board.setHex(lost, new Hex(0, "road:1:1", ""));
+        var original = BoardScenes.scene(board);
+        var crater = board.getHex(lost);
+        crater.destroyRoad(board::getHex);
+        crater.setLevel(-2);
+        board.setHex(lost, crater);
+        var cut = BoardScenes.scene(board);
+        assertEquals(8, cut.tile(at).roadCuts());
+        assertEquals(1, BoardRoadGrade.ramps(cut, cut.tile(at)));
+        assertTrue(BoardRoadGrade.sameRamps(original, original.tile(at), cut, cut.tile(at)));
+        board.setHex(hill, new Hex(2, "road:1:8", ""));
+        var raised = BoardScenes.scene(board);
+        assertEquals(1, BoardRoadGrade.ramps(raised, raised.tile(at)));
+        assertFalse(BoardRoadGrade.sameRamps(cut, cut.tile(at), raised, raised.tile(at)));
+    }
+
     @Test void everyRoadSurfaceEndsAcrossItsFullWidthAtTheDestroyedBorder() throws Exception {
         var at = new Coords(2, 2);
         for (int kind : List.of(1, 2, 3, 4)) {
@@ -27,12 +90,17 @@ class BoardRoadDestructionTest {
                 board.setHex(lost, new Hex(0, "road:" + kind, ""));
                 Hex destroyed = board.getHex(lost);
                 destroyed.destroyRoad(board::getHex);
-                for (int level : List.of(0, -3)) {
+                for (int level : List.of(0, -1, -2, -3)) {
                     destroyed.setLevel(level);
                     board.setHex(lost, destroyed);
                     var scene = BoardScenes.scene(board);
                     var tile = scene.tile(at);
                     assertEquals(1 << direction, tile.roadCuts());
+                    var pit = scene.tile(lost);
+                    assertFalse(BoardSurface.hasRoadApproach(tile, pit, direction));
+                    assertFalse(BoardSurface.hasRoadApproach(pit, tile, (direction + 3) % 6));
+                    assertEquals(0, BoardRoadGrade.edgeLevel(tile, pit, direction));
+                    assertEquals(0, BoardRoadGrade.ramps(scene, tile) & (1 << direction));
                     var road = GpuRoads.painted(scene, tile, BoardRoad.of(scene, tile));
                     var shape = road.footprint(0);
                     assertTrue(shape.equals(GpuRoads.painted(scene, tile, BoardRoad.of(scene, tile), true).footprint(0)),

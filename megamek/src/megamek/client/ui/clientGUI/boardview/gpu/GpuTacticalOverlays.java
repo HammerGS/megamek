@@ -9,17 +9,18 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardSource.UiPreferences.Overlays;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 
 /**
  * The Overlays popover (battle HUD layout, zone 4), which the utility bar's Overlays button opens under itself: while
@@ -65,7 +66,7 @@ final class GpuTacticalOverlays implements GpuHud.Component {
     private final Label summary;
     private final UiKit.Checkbox damage;
     private final List<UiKit.Checkbox> boxes = new ArrayList<>();
-    private final List<Label> tips = new ArrayList<>();
+    private final List<UiTip> tips = new ArrayList<>();
     /** Each View row's item of the current frame, or null when it is missing; in the order of {@link #ROWS}. */
     private final BoardScene.Command[] items = new BoardScene.Command[ROWS.size()];
     /** Each View row's key as its tooltip names it, so the tooltip changes only with the key. */
@@ -95,7 +96,7 @@ final class GpuTacticalOverlays implements GpuHud.Component {
         damage = ui.checkbox(text(KEYS + "damage"), false);
         damage.setName("overlay-damage");
         damage.left();
-        ui.tip(damage).getActor().setText(text("GpuBoard.hud.deploy.overlayTip.DAMAGE"));
+        ui.tip(damage).setText(text("GpuBoard.hud.deploy.overlayTip.DAMAGE"));
         onChange(damage, () -> toggle.accept(GpuHudState.DeployOverlay.DAMAGE));
 
         Table grid = null;
@@ -123,11 +124,11 @@ final class GpuTacticalOverlays implements GpuHud.Component {
                     items[at].action().run();
                 }
             });
-            tips.add(ui.tip(box).getActor());
+            tips.add(ui.tip(box));
             tips.get(index).setText(text(KEYS + row.key() + "Tip"));
             boxes.add(box);
             grid.add(box).padRight(8);
-            if (grid.getCells().size % 2 == 0) {
+            if (grid.getCells().size() % 2 == 0) {
                 grid.row();
             }
         }

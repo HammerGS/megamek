@@ -16,23 +16,6 @@ import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.CombatPosture;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.Side;
@@ -43,7 +26,23 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
 import megamek.common.enums.GamePhase;
 import megamek.common.force.Force;
 import megamek.common.interfaces.IStartingPositions;
@@ -138,12 +137,12 @@ final class GpuForcesPanel implements GpuHud.Component {
     private final Label summaryVerb;
     private final Table pendingToggle = new Table();
     private final Drawable pressedFill;
-    private final TextTooltip pendingTip;
+    private final UiTip pendingTip;
     private final Label railCount;
     private final Container<Actor> railDisc = new Container<>();
     private final Container<Actor> openDisc = new Container<>();
     private final UiButton overview;
-    private final TextTooltip overviewTip;
+    private final UiTip overviewTip;
     private final UiButton searchToggle;
     private final UiButton pin;
     private final Table chips = new Table();
@@ -201,11 +200,11 @@ final class GpuForcesPanel implements GpuHud.Component {
         onChange(overview, () -> state.overview = !state.overview);
         searchToggle = ui.button("hud-icon", "search", null, null);
         searchToggle.setName("forces-search");
-        ui.tip(searchToggle).getActor().setText(text("GpuBoard.hud.forces.searchTip"));
+        ui.tip(searchToggle).setText(text("GpuBoard.hud.forces.searchTip"));
         onChange(searchToggle, this::toggleSearch);
         pin = ui.button("hud-icon", "pin", null, null);
         pin.setName("forces-pin");
-        ui.tip(pin).getActor().setText(text("GpuBoard.hud.forces.pinTip"));
+        ui.tip(pin).setText(text("GpuBoard.hud.forces.pinTip"));
         onChange(pin, () -> {
             state.forcesPinned = !state.forcesPinned;
             unfolded = state.forcesPinned || hovered;
@@ -225,7 +224,7 @@ final class GpuForcesPanel implements GpuHud.Component {
         // The count of units still to act doubles as the To move filter, for any force size; the order stays fixed.
         pendingToggle.setName("forces-pending-toggle");
         pendingToggle.pad(2, 5, 2, 6);
-        pendingToggle.add(openDisc).minWidth(Value.prefWidth).padRight(5);
+        pendingToggle.add(openDisc).minWidth(Value.PREF_WIDTH).padRight(5);
         pendingToggle.add(summary);
         // A narrow panel shows the count only: the word fits whole or not at all.
         pendingToggle.add(GpuHudKit.wholeOrNothing(summaryVerb)).minWidth(0).padLeft(4);
@@ -285,7 +284,7 @@ final class GpuForcesPanel implements GpuHud.Component {
         onChange(stripNext, this::runNext);
         UiButton restore = ui.button("hud-icon", "chevron-down", null, null);
         restore.setName("forces-restore");
-        ui.tip(restore).getActor().setText(text("GpuBoard.hud.forces.restoreTip"));
+        ui.tip(restore).setText(text("GpuBoard.hud.forces.restoreTip"));
         onChange(restore, () -> state.recordOpen = false);
         strip.setName("forces-strip");
         strip.pad(0, 12, 0, 6);
@@ -303,7 +302,7 @@ final class GpuForcesPanel implements GpuHud.Component {
             public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
                 if (pointer == -1 && !hovered && (fromActor == null || !fromActor.isDescendantOf(root))) {
                     hovered = true;
-                    enteredAt = TimeUtils.millis();
+                    enteredAt = System.currentTimeMillis();
                 }
             }
 
@@ -311,7 +310,7 @@ final class GpuForcesPanel implements GpuHud.Component {
             public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
                 if (pointer == -1 && (toActor == null || !toActor.isDescendantOf(root))) {
                     hovered = false;
-                    leftAt = TimeUtils.millis();
+                    leftAt = System.currentTimeMillis();
                 }
             }
         });
@@ -326,7 +325,7 @@ final class GpuForcesPanel implements GpuHud.Component {
     private UiButton nextIcon(String name) {
         UiButton button = ui.button("hud-icon", "skip", null, null);
         button.setName(name);
-        ui.tip(button).getActor().setText(text("GpuBoard.hud.forces.nextPending"));
+        ui.tip(button).setText(text("GpuBoard.hud.forces.nextPending"));
         onChange(button, this::runNext);
         return button;
     }
@@ -344,7 +343,7 @@ final class GpuForcesPanel implements GpuHud.Component {
     @Override
     public void update(GpuHud.Inputs inputs) {
         this.inputs = inputs;
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         if (state.forcesPinned || searching) {
             unfolded = true;
         } else if (hovered) {
@@ -397,7 +396,7 @@ final class GpuForcesPanel implements GpuHud.Component {
     }
 
     private void rebuild() {
-        overviewTip.getActor().setText(text("GpuBoard.hud.forces.overviewTip",
+        overviewTip.setText(text("GpuBoard.hud.forces.overviewTip",
               GpuHintLine.key(inputs.preferences(), KeyCommandBind.UNIT_OVERVIEW)));
         GamePhase phase = shown.status().phase();
         // The list holds the own and allied units; the enemy's are the contacts' and the target card's.
@@ -424,7 +423,7 @@ final class GpuForcesPanel implements GpuHud.Component {
         summaryVerb.setColor(filtered ? UiTheme.MINT : UiTheme.MUTED);
         pendingToggle.setTouchable(waiting ? Touchable.enabled : Touchable.disabled);
         pendingToggle.setBackground(filtered ? pressedFill : null);
-        pendingTip.getActor().setText(waiting ? text(filtered ? "GpuBoard.hud.forces.showAllTip"
+        pendingTip.setText(waiting ? text(filtered ? "GpuBoard.hud.forces.showAllTip"
               : "GpuBoard.hud.forces.showPendingTip", text(verb)) : "");
         railDisc.setActor(waiting ? disc(UiTheme.AMBER) : null);
         openDisc.setActor(waiting ? disc(UiTheme.AMBER) : null);
@@ -457,7 +456,7 @@ final class GpuForcesPanel implements GpuHud.Component {
             }
         });
         // While the same groups list the same units, only the rows' and headers' contents change: re-adding them would
-        // cancel a press on one (Scene2D unfocuses removed actors), and status updates arrive during the enemy's turn.
+        // cancel a press on one (the stage unfocuses removed actors), and status updates arrive during the enemy's turn.
         // A force not split into formations is one unassigned group: it lists its units without a header, as the
         // panel's header already counts them.
         boolean bare = groups.size() == 1 && groups.containsKey(text("GpuBoard.hud.forces.unassigned"));
@@ -775,7 +774,7 @@ final class GpuForcesPanel implements GpuHud.Component {
             about.setEllipsis(true);
             open = ui.button("hud-mini", "bot", text("GpuBoard.hud.bots.chip"), null);
             open.setName("forces-bot-open-" + botId);
-            ui.tip(open).getActor().setText(text("GpuBoard.hud.forces.botTip"));
+            ui.tip(open).setText(text("GpuBoard.hud.forces.botTip"));
             onChange(open, () -> state.toggleBot(botId));
             addListener(new ClickListener() {
                 @Override
@@ -1006,7 +1005,7 @@ final class GpuForcesPanel implements GpuHud.Component {
         /** The card's highlight: 0 none, 1 the selected focus, 2 an inspected unit. */
         private int highlight;
         /** Why the unit waits for a later deployment turn, while it does; else null. */
-        private TextTooltip waitTip;
+        private UiTip waitTip;
         /** Whether a click picks the unit: not in the local deployment turn while it cannot deploy now. */
         private boolean pickable = true;
 
@@ -1153,7 +1152,7 @@ final class GpuForcesPanel implements GpuHud.Component {
             if (waitTip == null) {
                 waitTip = ui.tip(this);
             }
-            waitTip.getActor().setText(tip);
+            waitTip.setText(tip);
         }
 
         private Actor tag(State state) {

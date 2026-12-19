@@ -7,8 +7,6 @@ import java.util.Set;
 import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
@@ -23,7 +21,9 @@ import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Color;
 import megamek.common.board.Coords;
+import megamek.common.board.HexTile;
 import megamek.common.units.Entity;
 
 /**
@@ -47,6 +47,8 @@ final class GpuElectronicWarfare implements Disposable {
     static final float PULSE_DURATION = 1.85f;
     /** The pulse glows in the side colour with this much more chroma: the pastel side colours vanish on pavement. */
     private static final float PULSE_CHROMA = 1.6f;
+    static final Color OWN_PULSE = chroma(UiTheme.MINT, PULSE_CHROMA);
+    static final Color ENEMY_PULSE = chroma(UiTheme.CORAL, PULSE_CHROMA);
 
     // The values in use: render-thread state that GpuBoardTuning's controls edit and its Defaults restores.
     static boolean pulse = PULSE;
@@ -59,14 +61,10 @@ final class GpuElectronicWarfare implements Disposable {
     private final GpuHexSurface.Cache carriers = new GpuHexSurface.Cache();
     private final Material material = new Material(new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA));
     private BoardScene scene;
-    private BoardElectronicWarfare shown = BoardElectronicWarfare.EMPTY;
-    private Open open;
-    private float border;
+    private State state = new State();
     private Texture cells;
     private Set<Coords> chunks = Set.of();
     private int tuning = -1;
-    private int selected = Entity.NONE;
-    private float pulseClock;
     private boolean tacticalView;
     private boolean fieldsAll;
     private boolean hatchAll;
@@ -82,20 +80,8 @@ final class GpuElectronicWarfare implements Disposable {
      */
     void update(BoardScene next, @Nullable Function<Coords, BoardTacticalGeometry.Surface> finished,
           @Nullable Coords hover, int hoveredUnit) {
-        BoardElectronicWarfare warfare = next.electronicWarfare();
-        if (Gdx.gl30 == null || warfare.width() != next.width() || warfare.height() != next.height()) {
-            warfare = BoardElectronicWarfare.EMPTY;
-        }
-        boolean selectionChanged = next.selectedId() != selected;
-        selected = next.selectedId();
-        Open opened = open(warfare, hoveredUnit, hover, selected);
-        if (pulseTime() >= 0 && (opened == null || !opened.hovered() && !selectionChanged)
-              && warfare.sources().contains(open.source())) {
-            opened = open;
-        }
-        if (opened != null && (open == null || !open.source().equals(opened.source()))) {
-            pulseClock = 0;
-        }
+        boolean changed = state.update(Gdx.gl30 == null ? BoardElectronicWarfare.EMPTY : State.shown(next),
+              next.selectedId(), hover, hoveredUnit);
         boolean reset = scene == null || scene.boardId() != next.boardId() || scene.width() != next.width()
               || scene.height() != next.height() || tuning != BoardGeometry.revision();
         if (reset) { carriers.clear(); }
@@ -104,12 +90,7 @@ final class GpuElectronicWarfare implements Disposable {
         }
         scene = next;
         tuning = BoardGeometry.revision();
-        if (warfare == shown && Objects.equals(opened, open) && !reset) { return; }
-        shown = warfare;
-        open = opened;
-        border = open == null ? 0 : open.source().hexes().stream()
-              .mapToInt(coords -> coords.distance(open.source().position())).max().orElse(0) + .5f;
-        upload();
+        if (changed || reset) { upload(); }
     }
 
     /**
@@ -146,22 +127,113 @@ final class GpuElectronicWarfare implements Disposable {
 
     /** Seconds into the open field's pulse, or -1 when nothing pulses or the pulse completed. */
     float pulseTime() {
-        return open == null || !pulse || pulseIntensity <= 0 || pulseClock >= pulseDuration ? -1 : pulseClock;
+        return state.pulseTime();
     }
 
     @Nullable Open opened() {
-        return open;
+        return state.opened();
+    }
+
+    /**
+     * The snapshot shown, the field open in full and its pulse clock: what both boards draw. Render thread only.
+     */
+    static final class State {
+        private static final Coords ORIGIN = new Coords(0, 0);
+        private BoardElectronicWarfare shown = BoardElectronicWarfare.EMPTY;
+        private Open open;
+        private float border;
+        private int selected = Entity.NONE;
+        private float pulseClock;
+
+        /** The scene's snapshot, or none when it does not match the board (a board switch in flight). */
+        static BoardElectronicWarfare shown(BoardScene scene) {
+            BoardElectronicWarfare warfare = scene.electronicWarfare();
+            return warfare.width() != scene.width() || warfare.height() != scene.height()
+                  ? BoardElectronicWarfare.EMPTY : warfare;
+        }
+
+        /**
+         * Follows the snapshot, the selection and the pointer, as {@link GpuElectronicWarfare#update} describes;
+         * true when the shown snapshot or the open field changed.
+         */
+        boolean update(BoardElectronicWarfare warfare, int selectedUnit, @Nullable Coords hover, int hoveredUnit) {
+            boolean selectionChanged = selectedUnit != selected;
+            selected = selectedUnit;
+            Open opened = open(warfare, hoveredUnit, hover, selected);
+            if (pulseTime() >= 0 && (opened == null || !opened.hovered() && !selectionChanged)
+                  && warfare.sources().contains(open.source())) {
+                opened = open;
+            }
+            if (opened != null && (open == null || !open.source().equals(opened.source()))) {
+                pulseClock = 0;
+            }
+            if (warfare == shown && Objects.equals(opened, open)) { return false; }
+            shown = warfare;
+            open = opened;
+            border = open == null ? 0 : open.source().hexes().stream()
+                  .mapToInt(coords -> coords.distance(open.source().position())).max().orElse(0) + .5f;
+            return true;
+        }
+
+        void advance(float deltaSeconds) {
+            pulseClock += Math.min(Math.max(deltaSeconds, 0), .1f);
+        }
+
+        float pulseTime() {
+            return open == null || !pulse || pulseIntensity <= 0 || pulseClock >= pulseDuration ? -1 : pulseClock;
+        }
+
+        @Nullable Open opened() {
+            return open;
+        }
+
+        BoardElectronicWarfare shown() {
+            return shown;
+        }
+
+        int[] texels() {
+            return GpuElectronicWarfare.texels(shown, open == null ? null : open.source());
+        }
+
+        /** The open field's edge, in hexes from its source. */
+        float border() {
+            return border;
+        }
+
+        /** The kinds the open field draws in full: its side's ECM and ECCM bits. */
+        int openKinds() {
+            if (open == null) { return 0; }
+            var source = open.source();
+            int ecm = source.own() ? BoardElectronicWarfare.OWN_ECM : BoardElectronicWarfare.ENEMY_ECM;
+            int eccm = source.own() ? BoardElectronicWarfare.OWN_ECCM : BoardElectronicWarfare.ENEMY_ECCM;
+            return (source.ecm() ? ecm : 0) | (source.eccm() ? eccm : 0);
+        }
+
+        /** The pulse's origin: the open source's hex centre, in board pixels (y down), or the origin's when none. */
+        float centreX() {
+            return HexTile.centerX(open == null ? ORIGIN : open.source().position(), BoardGeometry.TILE_WIDTH);
+        }
+
+        float centreY() {
+            return -HexTile.centerY(open == null ? ORIGIN : open.source().position(), BoardGeometry.TILE_HEIGHT);
+        }
+
+        /** Whether the open field is the player's or an ally's, whose pulse glows mint rather than coral. */
+        boolean ownPulse() {
+            return open != null && open.source().own();
+        }
     }
 
     private void upload() {
         if (cells != null) { cells.dispose(); }
         cells = null;
         chunks = Set.of();
+        BoardElectronicWarfare shown = state.shown();
         if (shown.hexes().isEmpty()) {
             carriers.retain(chunks);
             return;
         }
-        int[] texels = texels(shown, open == null ? null : open.source());
+        int[] texels = state.texels();
         Pixmap pixels = new Pixmap(shown.width(), shown.height(), Pixmap.Format.RGBA8888);
         Set<Coords> covered = new LinkedHashSet<>();
         try {
@@ -171,7 +243,7 @@ final class GpuElectronicWarfare implements Disposable {
                     int texel = texels[x * shown.height() + y];
                     pixels.drawPixel(x, y, texel);
                     if (texel >>> 24 != 0) {
-                        covered.add(new Coords(x / GpuTerrain.CHUNK_SIZE, y / GpuTerrain.CHUNK_SIZE));
+                        covered.add(new Coords(x / TerrainLod.CHUNK_SIZE, y / TerrainLod.CHUNK_SIZE));
                     }
                 }
             }
@@ -193,7 +265,7 @@ final class GpuElectronicWarfare implements Disposable {
      */
     void submit(ModelBatch batch, Camera camera, float deltaSeconds, boolean tactical, boolean fields, boolean hatch,
           boolean fill) {
-        pulseClock += Math.min(Math.max(deltaSeconds, 0), .1f);
+        state.advance(deltaSeconds);
         fillAll = fill;
         if (cells == null) { return; }
         prepare();
@@ -207,15 +279,6 @@ final class GpuElectronicWarfare implements Disposable {
         return cells != null;
     }
 
-    /** The kinds the open field draws in full: its side's ECM and ECCM bits. */
-    private int openKinds() {
-        if (open == null) { return 0; }
-        var source = open.source();
-        int ecm = source.own() ? BoardElectronicWarfare.OWN_ECM : BoardElectronicWarfare.ENEMY_ECM;
-        int eccm = source.own() ? BoardElectronicWarfare.OWN_ECCM : BoardElectronicWarfare.ENEMY_ECCM;
-        return (source.ecm() ? ecm : 0) | (source.eccm() ? eccm : 0);
-    }
-
     /** The colour with its chroma scaled about its luminance, clamped. */
     static Color chroma(Color color, float factor) {
         float luma = .2126f * color.r + .7152f * color.g + .0722f * color.b;
@@ -226,8 +289,6 @@ final class GpuElectronicWarfare implements Disposable {
 
     /** Uses the same transparent sorting and GL-state owner as the hex masks and tactical pages. */
     private final class FieldShader implements Shader {
-        private final Color ownPulse = chroma(UiTheme.MINT, PULSE_CHROMA);
-        private final Color enemyPulse = chroma(UiTheme.CORAL, PULSE_CHROMA);
         private ShaderProgram program;
 
         FieldShader() {
@@ -239,7 +300,7 @@ final class GpuElectronicWarfare implements Disposable {
         public void init() { }
 
         @Override
-        public void begin(Camera camera, RenderContext context) {
+        public void begin(com.badlogic.gdx.graphics.Camera camera, RenderContext context) {
             program.bind();
             program.setUniformMatrix("u_projTrans", camera.combined);
             program.setUniformf("u_board", scene.width(), scene.height(), BoardGeometry.TILE_WIDTH, BoardGeometry.TILE_HEIGHT);
@@ -249,15 +310,13 @@ final class GpuElectronicWarfare implements Disposable {
             program.setUniformi("u_fieldsAll", fieldsAll ? 1 : 0);
             program.setUniformi("u_hatchAll", hatchAll ? 1 : 0);
             program.setUniformi("u_fill", fillAll ? 1 : 0);
-            program.setUniformi("u_openKinds", openKinds());
-            program.setUniformf("u_strength", shown.strength() / 128f);
-            Coords centre = open == null ? new Coords(0, 0) : open.source().position();
-            program.setUniformf("u_pulseCentre", (centre.getX() * .75f + .5f) * BoardGeometry.TILE_WIDTH,
-                  (centre.getY() + (centre.getX() & 1) * .5f + .5f) * BoardGeometry.TILE_HEIGHT);
-            program.setUniformf("u_pulseBorder", border);
-            program.setUniformf("u_pulseTime", pulseTime());
+            program.setUniformi("u_openKinds", state.openKinds());
+            program.setUniformf("u_strength", state.shown().strength() / 128f);
+            program.setUniformf("u_pulseCentre", state.centreX(), state.centreY());
+            program.setUniformf("u_pulseBorder", state.border());
+            program.setUniformf("u_pulseTime", state.pulseTime());
             program.setUniformf("u_pulseDuration", pulseDuration);
-            Color glow = open != null && open.source().own() ? ownPulse : enemyPulse;
+            Color glow = state.ownPulse() ? OWN_PULSE : ENEMY_PULSE;
             program.setUniformf("u_pulseColour", glow.r, glow.g, glow.b, pulseIntensity);
             program.setUniformf("u_own", UiTheme.MINT.r, UiTheme.MINT.g, UiTheme.MINT.b);
             program.setUniformf("u_enemy", UiTheme.CORAL.r, UiTheme.CORAL.g, UiTheme.CORAL.b);
@@ -298,7 +357,6 @@ final class GpuElectronicWarfare implements Disposable {
         if (shader != null) { shader.dispose(); }
         shader = null;
         scene = null;
-        shown = BoardElectronicWarfare.EMPTY;
-        open = null;
+        state = new State();
     }
 }

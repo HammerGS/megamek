@@ -15,9 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -71,7 +69,7 @@ class BoardFungusTest {
 
     @Test
     void sporesRetainTheWindSinceBirthWhenTheAirGoesStill() {
-        var camera = new OrthographicCamera(200, 200);
+        var camera = Camera.orthographic(200, 200);
         camera.position.set(0, 0, 50);
         camera.update();
         var mist = new GpuFungus();
@@ -101,7 +99,7 @@ class BoardFungusTest {
         var floor = BoardGeometry.center(cell, -1);
         var bounds = new BoundingBox(floor.cpy().add(-3, -3, 0), floor.cpy().add(3, 3, 4));
         var source = GpuFungus.cloud(cell, bounds);
-        var camera = new OrthographicCamera(200, 200);
+        var camera = Camera.orthographic(200, 200);
         camera.far = 300;
         var mist = new GpuFungus();
         var wind = new BoardWind.Motion();
@@ -242,7 +240,7 @@ class BoardFungusTest {
     void everyFungalGlbLoadsThroughTheRuntimeLoaderWithItsExternalAtlas() {
         var root = new File("data/models/board").toPath().toAbsolutePath();
         Stream.of(BoardFungus.COVER, BoardFungus.CLIFF, BoardFungus.SCATTER).flatMap(List::stream).forEach(name -> {
-            var levels = RigidGlb.loadLods(new FileHandle(root.resolve(name + ".glb").toFile()), root);
+            var levels = RigidGlb.loadLods(root.resolve(name + ".glb").toFile(), root);
             assertEquals(4, levels.size());
             assertFalse(levels.getFirst().meshes.isEmpty(), name);
             boolean textured = false;
@@ -256,7 +254,7 @@ class BoardFungusTest {
     @Test
     void hangingMyceliumGlowsByItsMaterialsEmissionMap() {
         var root = new File("data/models/board").toPath().toAbsolutePath();
-        var near = RigidGlb.loadLods(new FileHandle(root.resolve("fungus/cliff-mycelium.glb").toFile()), root).getFirst();
+        var near = RigidGlb.loadLods(root.resolve("fungus/cliff-mycelium.glb").toFile(), root).getFirst();
         List<String> emission = new ArrayList<>();
         for (var material : near.materials) {
             if (!material.id.equals("mycelium")) { continue; }

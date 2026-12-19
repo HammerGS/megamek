@@ -15,12 +15,11 @@ import java.util.function.BooleanSupplier;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 
-import com.badlogic.gdx.utils.Os;
-import com.badlogic.gdx.utils.SharedLibraryLoader;
 import com.formdev.flatlaf.ui.FlatNativeWindowsLibrary;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.system.Platform;
 import org.lwjgl.system.jawt.JAWTWin32DrawingSurfaceInfo;
 
 /**
@@ -80,7 +79,7 @@ class GpuNativeDialogOwnerJawtTest {
 
     @Test
     void onMacOsTheDialogBecomesAChildWindowOfTheBoardUntilReleased() throws Exception {
-        assumeTrue(SharedLibraryLoader.os == Os.MacOsX);
+        assumeTrue(Platform.get() == Platform.MACOSX);
         owner = GpuTestSupport.onSwing(() -> GpuNativeDialogOwner.forSwingWindow(board));
         assertNotNull(owner, "the board's NSWindow");
 
@@ -105,7 +104,7 @@ class GpuNativeDialogOwnerJawtTest {
 
     @Test
     void onLinuxTheDialogsTopLevelWindowIsMarkedTransientForTheBoard() throws Exception {
-        assumeTrue(SharedLibraryLoader.os == Os.Linux);
+        assumeTrue(Platform.get() == Platform.LINUX);
         owner = GpuTestSupport.onSwing(() -> GpuNativeDialogOwner.forSwingWindow(board));
         assumeTrue(owner != null, "an X11 display (not native Wayland)");
 

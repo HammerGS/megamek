@@ -16,9 +16,10 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.utils.TimeUtils;
 import megamek.common.units.EntityMovementType;
 
-/** One GL-owned event queue for both cameras. The game remains free to receive updates while it plays. */
+/** One render-thread event queue for both cameras. The game remains free to receive updates while it plays. */
 final class UnitPlayback {
     static final double COMPLETION_HOLD_SECONDS = 1;
     /**
@@ -69,14 +70,14 @@ final class UnitPlayback {
     private BoardScene.Animation stepFrom;
     /** A retained attack that a review re-presents over the waiting live queue (A.10), or null. */
     private UnitAttack review;
+    static final long MATERIALIZE_MILLIS = 750;
     /**
      * An action whose attacks involve a unit already destroyed (a review: one the game has destroyed or removed since;
      * live: one whose death played before) builds it up from its feet before them, as a deployed unit does, and back
      * down after them, with a pause between each (the user's design of 2026-11-14): the build's and the pause's
      * playback seconds, a deployed unit's build and half a second of real time at 1x, and their sum before the attacks.
      */
-    static final float BUILD_SECONDS =
-          (float) (GpuUnitShader.Shown.MATERIALIZE_MILLIS / 1000.0 * UnitMotion.Speed.NORMAL.rate);
+    static final float BUILD_SECONDS = (float) (MATERIALIZE_MILLIS / 1000.0 * UnitMotion.Speed.NORMAL.rate);
     static final float BUILD_PAUSE_SECONDS = (float) (.5 * UnitMotion.Speed.NORMAL.rate);
     private static final float BUILD_LEAD = BUILD_SECONDS + BUILD_PAUSE_SECONDS;
     /** The review's playback seconds so far, its build and pauses included, and their share before the attack. */
@@ -91,6 +92,7 @@ final class UnitPlayback {
     /** The shoves that pushed their target off the board as they played live, which a review of them plays again. */
     private final Set<UUID> pushedOffResults = new HashSet<>();
     private List<UnitAttack> reviewed = List.of();
+    private final Set<Integer> gone = new HashSet<>();
     private Predicate<BoardScene.Unit> transports = ignored -> false;
     private final Consumer<BoardScene.Movement> completeMovement;
     private final java.util.function.BiConsumer<UnitAttack, Boolean> soundCue;
@@ -420,6 +422,14 @@ final class UnitPlayback {
 
     List<UnitAttack> attacks() { return review != null ? reviewed : visibleAttacks; }
 
+    /** A fatal hit can be queued ahead of its impact and before the next unit snapshot arrives. */
+    UnitAttack death(BoardScene.Unit unit) {
+        for (var shot : attacks()) {
+            if (shot.death() && shot.event.entityId() == unit.id()) { return shot; }
+        }
+        return null;
+    }
+
     List<UnitAttack> takeCompletedAttacks() {
         var result = List.copyOf(completedAttacks.values());
         completedAttacks.clear();
@@ -481,6 +491,7 @@ final class UnitPlayback {
      * again afterwards. Null ends a review.
      */
     void review(BoardScene.Combat event) {
+        gone.clear();
         review = event == null ? null : new UnitAttack(event);
         reviewed = review == null ? List.of() : List.of(review);
         reviewClock = 0;
@@ -488,6 +499,55 @@ final class UnitPlayback {
     }
 
     boolean reviewing() { return review != null; }
+
+    /** Only the live roster can tell whether a captured participant needs rebuilding for a review. */
+    void prepareReview(BoardScene live) {
+        if (review == null) { return; }
+        gone.clear();
+        checkParticipant(live, review.event.attacker());
+        checkParticipant(live, review.event.target());
+        reviewGone(!gone.isEmpty());
+    }
+
+    private void checkParticipant(BoardScene live, BoardScene.Unit participant) {
+        if (participant == null || participant.sensorContact()) { return; }
+        for (var unit : live.units()) {
+            if (unit.id() == participant.id() && !unit.dead()) { return; }
+        }
+        gone.add(participant.id());
+    }
+
+    boolean reviewedDead(BoardScene.Unit unit) { return gone.contains(unit.id()); }
+
+    /** The live pose and the occupied-hex pick retire together, on the fatal contact or before a review rebuild. */
+    boolean destroyed(BoardScene.Unit unit, UnitAttack death) {
+        return death == null ? unit.dead() || reviewedDead(unit) : death.seconds >= 0;
+    }
+
+    private static final float GHOST_FADE_SECONDS = .25f;
+
+    /**
+     * How much shows of a destroyed unit: attacks resolve together, and one it fired or took after its death plays on
+     * the unit itself. It shows {@code whole} while its action builds it up and down, as long as any of it is built
+     * (UnitPlayback#built); else, as
+     * when it dies in that action, it fades in as that attack or the death begins and out as the attack ends. None
+     * without one: the hit that killed it plays on the unit.
+     */
+    float ghost(BoardScene.Unit unit, UnitAttack death, boolean whole) {
+        float shown = 0;
+        for (var attack : attacks()) {
+            var attacker = attack.event.attacker();
+            var target = attack.event.target();
+            if (attack.death() || death != null && death.cause == attack
+                  || (attacker == null || attacker.id() != unit.id()) && (target == null || target.id() != unit.id())) { continue; }
+            // Nothing at all, hologram included, before it builds up and once it has built down.
+            if (whole) { return built() > 0 ? 1 : 0; }
+            float since = death == null ? attack.seconds : Math.min(attack.seconds, death.seconds);
+            shown = Math.max(shown, MathUtils.clamp(since / GHOST_FADE_SECONDS, 0, 1)
+                  * MathUtils.clamp((attack.duration - attack.seconds) / GHOST_FADE_SECONDS, 0, 1));
+        }
+        return shown;
+    }
 
     /**
      * Whether the review re-presents a participant the game has destroyed or removed since, as the view sees it before
@@ -515,8 +575,15 @@ final class UnitPlayback {
         }
         float left = review != null ? Math.min(reviewClock, review.duration + 2 * reviewLead - reviewClock)
               : actionBuild <= actionLead ? actionBuild : 2 * actionLead - actionBuild;
-        return GpuUnitShader.Shown.eased(MathUtils.clamp(left / BUILD_SECONDS, 0, 1));
+        return eased(MathUtils.clamp(left / BUILD_SECONDS, 0, 1));
     }
+
+    /** How far a deployment has built up, or one when whole or never started. */
+    static float materialized(long start) {
+        return start == 0 ? 1 : eased(Math.min(1, TimeUtils.timeSinceMillis(start) / (float) MATERIALIZE_MILLIS));
+    }
+
+    private static float eased(float t) { return 1 - (1 - t) * (1 - t); }
 
     /**
      * Whether a live attack involves a unit whose death already played: its captured attacker or target is dead, and
@@ -745,7 +812,7 @@ final class UnitPlayback {
     /** The latest moment a shot in the volley changes the terrain, never after the volley ends. */
     private double terrainRelease() {
         double release = attacks.stream().filter(item -> item.cause == null)
-              .mapToDouble(item -> item.delay + item.contactSeconds + item.terrainDelaySeconds()).max().orElseThrow();
+              .mapToDouble(UnitAttack::terrainSeconds).max().orElseThrow();
         return Math.min(release, combatDuration);
     }
 
@@ -777,6 +844,14 @@ final class UnitPlayback {
         return pending.peekFirst() instanceof BoardScene.SceneUpdate update ? update.scene() : null;
     }
 
+    /**
+     * The live volley's shots while the terrain change it makes is still to show ({@link #terrainRelease}); none once
+     * it is due. A review plays over the waiting queue and leaves them incoming.
+     */
+    List<UnitAttack> incomingShots() {
+        return active instanceof BoardScene.Combat && !completed && beforeTerrainRelease() ? visibleAttacks : List.of();
+    }
+
     private boolean sameVolley(BoardScene.Combat next) {
         var primary = attacks.stream().filter(shot -> !shot.defensive()).findFirst().orElse(attack);
         boolean defensive = next.result().shot() != null && next.result().shot().defensive();
@@ -804,9 +879,28 @@ final class UnitPlayback {
         return active instanceof BoardScene.TileTransition ? (float) Math.min(1, combatSeconds / combatDuration) : 0;
     }
 
+    /** A passenger's captured position already includes the platform's destination height. */
+    float liftOffset(megamek.common.board.Coords at) {
+        var lifts = transition();
+        if (lifts != null) {
+            for (var change : lifts.changes()) {
+                if (change.coords().equals(at)) {
+                    return change.height(transitionProgress()) - BoardGeometry.surfaceZ(change.after());
+                }
+            }
+        }
+        return 0;
+    }
+
     UnitConversion conversion() { return conversion; }
 
     UnitAttachmentMotion attachment() { return attachment; }
+
+    /** The unit's way into or out of its carrier's bay while it plays, or null. */
+    UnitAttachmentMotion bay(BoardScene.Unit unit) {
+        return attachment != null && attachment.bay() && attachment.progress() < 1
+              && attachment.event.entityId() == unit.id() ? attachment : null;
+    }
 
     boolean busy() { return active != null || !pending.isEmpty(); }
 

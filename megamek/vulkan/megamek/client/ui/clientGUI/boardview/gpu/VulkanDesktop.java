@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.vulkan.VK11.*;
 
+import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -11,8 +12,8 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.locks.LockSupport;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.Batch;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Texture;
 import org.lwjgl.glfw.Callbacks;
 import org.megamek.render.vulkan.*;
 
@@ -35,9 +36,9 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     private final VulkanPipelineCache cache;
     private VulkanLobbyPreview preview;
     private boolean visible;
-    private final double[] x = new double[1], y = new double[1];
     private float red, green, blue;
     private File shot;
+    private Runnable afterShot;
 
     private VulkanDesktop(VulkanSprites sprites, VulkanSwapchain chain, VulkanPipelineCache cache,
           VulkanTarget target) {
@@ -46,7 +47,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
         this.sprites = sprites;
         this.target = target;
         batch = new VulkanHudBatch(sprites);
-        textures = new VulkanHudTextures(sprites, batch);
+        textures = new VulkanHudTextures(sprites);
     }
 
     private VulkanSprites.Background effect(String shader, int pages, int bytes, boolean composite) {
@@ -81,37 +82,41 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     }
 
     @Override
-    public void hologram(int art, int width, int height, float time, float reveal, float[] tint) {
+    public void hologram(Texture art, int width, int height, float time, float reveal, float[] tint) {
         overlay.clear().putFloat(width).putFloat(height).putFloat(time).putFloat(reveal);
         overlay.putFloat(tint[0]).putFloat(tint[1]).putFloat(tint[2]).putFloat(0);
         command(art);
     }
 
     @Override
-    public void ambience(int mask, int width, int height, float time, float strength, float lightU, float lightV, float cell) {
+    public void ambience(Texture mask, int width, int height, float time, float strength, float lightU, float lightV,
+          float cell) {
         overlay.clear().putFloat(width).putFloat(height).putFloat(time).putFloat(strength);
         overlay.putFloat(lightU).putFloat(lightV).putFloat(0).putFloat(cell);
         command(mask);
     }
 
-    private void command(int texture) {
+    private void command(Texture page) {
         if (command == null) { command = effect("command-menu.frag", 1, overlay.capacity(), true); }
-        source[0] = texture;
+        source[0] = VulkanHudTextures.id(page);
         command.queue(overlay.flip(), source);
     }
 
     @Override public void close() {
+        batch.dispose();
         if (chart != null) { chart.close(); }
         if (command != null) { command.close(); }
         if (battle != null) { battle.close(); }
+        shotOver();
     }
 
     @Override
-    public void battle(int art, int mask, int blasts, float time, float strength, int count, float[] ends, float[] colours) {
+    public void battle(Texture art, Texture mask, Texture blasts, float time, float strength, int count, float[] ends,
+          float[] colours) {
         if (battle == null) { battle = effect("battle-menu.frag", pages.length, parameters.capacity(), false); }
-        pages[0] = art;
-        pages[1] = mask;
-        pages[2] = blasts;
+        pages[0] = VulkanHudTextures.id(art);
+        pages[1] = VulkanHudTextures.id(mask);
+        pages[2] = VulkanHudTextures.id(blasts);
         // Four pairs of normalized 16-bit values per beam keep the whole block under Vulkan's 128-byte guarantee.
         parameters.clear().putFloat(time).putFloat(strength).putInt(count).putInt(0);
         for (int i = 0; i < count * 4; i += 4) {
@@ -127,7 +132,19 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
 
     @Override public Batch batch() { return batch; }
     @Override public void clear(float r, float g, float b) { red = r; green = g; blue = b; }
-    @Override public void capture(File destination) { shot = destination; }
+    @Override public void capture(File destination, Runnable then) {
+        shotOver();
+        shot = destination;
+        afterShot = then;
+    }
+
+    /** What waited for a shot goes on, saved or not: once it is written, replaced, or the desktop closes first. */
+    private void shotOver() {
+        Runnable then = afterShot;
+        shot = null;
+        afterShot = null;
+        if (then != null) { then.run(); }
+    }
 
     @Override
     public LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences) {
@@ -136,23 +153,23 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     }
 
     static void run(GpuHost.Root root, VulkanWindow window, VulkanDevice gpu, VulkanPipelineCache cache) {
-        try (var target = new VulkanTarget(gpu, window.width(), window.height(), VulkanTarget.Mode.COLOR);
+        // A board can return to the menu while the shared window is minimized at 0 x 0.
+        try (var target = new VulkanTarget(gpu, Math.max(1, window.width()), Math.max(1, window.height()),
+                    VulkanTarget.Mode.COLOR);
               var sprites = new VulkanSprites(gpu, cache.handle(), target);
               var chain = new VulkanSwapchain(gpu)) {
             var desktop = new VulkanDesktop(sprites, chain, cache, target);
-            try (desktop; var services = new VulkanHudServices(window, target, desktop.textures.api())) {
+            // Retire submissions before disposing the listener. Cleanup failures stay suppressed on
+            // the original submit, allocation or presentation failure, including after device loss.
+            try (desktop; var services = new VulkanHudServices(window, target, desktop.textures);
+                  Closeable scene = root::releaseDesktop;
+                  Closeable retire = chain::await;
+                  Closeable callbacks = () -> Callbacks.glfwFreeCallbacks(window.handle())) {
                 GpuHost.desktop = desktop;
-                desktop.input(window.handle(), services);
+                services.desktopInput();
                 chain.vsync(GpuBoardWindow.DEFAULT_VSYNC);
-                System.out.println("Vulkan desktop on " + gpu.name());
-                try {
-                    root.create();
-                    desktop.loop(root, window, gpu, target, sprites, services, null);
-                } finally {
-                    Callbacks.glfwFreeCallbacks(window.handle());
-                    chain.await();
-                    root.dispose();
-                }
+                root.create();
+                desktop.loop(root, window, gpu, target, sprites, services, null);
             }
         } catch (IOException failure) {
             throw new UncheckedIOException("Could not load desktop shaders", failure);
@@ -168,16 +185,18 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             if (active == null && preview != null && preview.ready()) {
                 // Retain the map's pipelines only for the frames in which the inspection is open.
                 var inset = preview;
-                VulkanBoardSession.run(gpu, cache, null, VulkanTarget.Mode.DISPLAY, inset.camera,
-                      ignored -> inset.install(), true, false, null, view -> {
-                          inset.attach(view);
-                          try {
-                              loop(root, window, gpu, target, sprites, services, inset);
-                          } finally {
-                              inset.detach(sprites);
-                          }
-                          return false;
-                      });
+                try {
+                    VulkanBoardSession.run(gpu, cache, null, VulkanTarget.Mode.DISPLAY, inset.camera,
+                          ignored -> inset.install(), true, false, null, view -> {
+                              inset.attach(view);
+                              try (Closeable detach = () -> inset.detach(sprites)) {
+                                  loop(root, window, gpu, target, sprites, services, inset);
+                              }
+                              return false;
+                          });
+                } catch (IOException | RuntimeException failure) {
+                    if (!inset.previewFailure(failure)) { throw failure; }
+                }
                 previous = System.nanoTime();
                 continue;
             }
@@ -192,12 +211,14 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             services.begin(Math.min(.1f, (now - previous) * 1e-9f));
             previous = now;
             if (!drawable) {
-                glfwWaitEventsTimeout(.05);
+                root.advanceScene(false);
+                if (!services.exiting) { glfwWaitEventsTimeout(.05); }
                 continue;
             }
             batch.resize(target.width(), target.height());
             if (size != window.metrics()) { root.resize(target.width(), target.height()); }
             sprites.clear();
+            batch.tooltips.begin();
             root.render();
             if (services.exiting) { break; }
             textures.upload();
@@ -206,18 +227,21 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 image.begin(cmd, red, green, blue);
                 image.end(cmd);
                 sprites.draw(cmd, image);
+                batch.tooltips.draw(cmd, gpu, cache.handle(), image);
             });
             if (presented) {
                 services.frameRate.presented(System.nanoTime());
                 if (!visible) {
                     window.show();
-                    root.shown();
+                    // Quit can exit the JVM directly from Swing without closing this long-lived desktop.
+                    if (!GpuHost.everOpened() && !cache.loaded()) { cache.save(); }
+                    GpuHost.windowOpened();
                     chain.invalidate();
                     visible = true;
                 }
                 if (shot != null) {
                     capture(gpu, target);
-                    shot = null;
+                    shotOver();
                 }
             }
             int fps = services.foregroundFps;
@@ -234,43 +258,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
             commands.submit();
             commands.await();
-            GpuStartScreen.savePixels(shot, target.width(), target.height(), buffer.mapped(), false);
+            GpuHost.savePixels(shot, target.width(), target.height(), buffer.mapped(), false);
         }
-    }
-
-    private void input(long window, VulkanHudServices services) {
-        glfwSetCursorPosCallback(window, (handle, sx, sy) -> {
-            pointer(services, sx, sy);
-            var listener = Gdx.input.getInputProcessor();
-            if (listener == null) { return; }
-            if (Gdx.input.isTouched()) { listener.touchDragged(Gdx.input.getX(), Gdx.input.getY(), 0); }
-            else { listener.mouseMoved(Gdx.input.getX(), Gdx.input.getY()); }
-        });
-        glfwSetMouseButtonCallback(window, (handle, button, action, mods) -> {
-            glfwGetCursorPos(handle, x, y);
-            pointer(services, x[0], y[0]);
-            services.button(button, action == GLFW_PRESS);
-            var listener = Gdx.input.getInputProcessor();
-            if (listener == null) { return; }
-            if (action == GLFW_PRESS) { listener.touchDown(Gdx.input.getX(), Gdx.input.getY(), 0, button); }
-            else { listener.touchUp(Gdx.input.getX(), Gdx.input.getY(), 0, button); }
-        });
-        glfwSetScrollCallback(window, (handle, horizontal, vertical) -> {
-            var listener = Gdx.input.getInputProcessor();
-            if (listener != null) { listener.scrolled((float) -horizontal, (float) -vertical); }
-        });
-        glfwSetKeyCallback(window, (handle, key, scan, action, mods) -> services.key(null, key, action, 0));
-        glfwSetCharCallback(window, (handle, codepoint) -> {
-            var listener = Gdx.input.getInputProcessor();
-            if (listener != null) {
-                for (char c : Character.toChars(codepoint)) { listener.keyTyped(c); }
-            }
-        });
-        glfwSetWindowFocusCallback(window, (handle, focused) -> { if (!focused) { services.reset(); } });
-    }
-
-    private static void pointer(VulkanHudServices services, double x, double y) {
-        var size = services.metrics();
-        services.pointer((int) Math.floor(x * size.ratioX()), (int) Math.floor(y * size.ratioY()));
     }
 }

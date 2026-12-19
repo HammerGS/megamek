@@ -9,15 +9,15 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiMenuList;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
 
 /**
  * The scrolling menu list of a dialog that shows MegaMek's command trees (C.2 G14: the Menu and Players panels).
@@ -161,7 +161,7 @@ final class GpuCommandTree {
             ((Image) item.icons.getLast()).setDrawable(ui.skin.getDrawable("icon-chevron-down"));
         }
         if (!row.tip().isEmpty()) {
-            ui.tip(item).getActor().setText(row.tip());
+            ui.tip(item).setText(row.tip());
         }
         return item;
     }

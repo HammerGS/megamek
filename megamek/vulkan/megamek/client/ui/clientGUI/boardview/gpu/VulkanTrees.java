@@ -35,11 +35,13 @@ final class VulkanTrees {
         final VulkanLod.Group group;
         final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand(INSTANCE_FLOATS);
         float scale = Float.NaN, settles;
+        int tilted;
 
         Chunk(VulkanLod.Group group) { this.group = group; }
 
         boolean update(float now, boolean rewind, boolean dissolve) {
-            float pixels = group.pixels();
+            // An impostor can only represent an upright crown. Keep the edited stand on its meshes during a tilt.
+            float pixels = tilted > 0 ? Float.MAX_VALUE : group.pixels();
             if (!rewind && pixels == scale && (settles == 0 || (dissolve && now < settles))) { return false; }
             if (rewind || now <= 0) { stand.resetLevels(); }
             scale = pixels;
@@ -114,7 +116,7 @@ final class VulkanTrees {
     private final BoundingBox crown = new BoundingBox();
     private final List<Crowns> casters = new ArrayList<>();
     private final float[] sample = new float[InstancePass.WIND_FLOATS];
-    private boolean blowing;
+    private boolean blowing, shocked;
     private VulkanIndexedBatch batch;
     private VulkanMeshPass depth;
     private BitSet transmitting;
@@ -133,6 +135,8 @@ final class VulkanTrees {
             placement[12] = 1;
             crown(bounds, transform);
         } else {
+            // Rigid plants respond to a passing front but never to the ambient wind.
+            placement[12] = .25f;
             bounds.span = Math.max(bounds.span, diameter);
         }
         if (chunks.isEmpty() || chunks.getLast().group != group) { chunks.add(new Chunk(group)); }
@@ -206,6 +210,30 @@ final class VulkanTrees {
     /** End of the stationary prop draws, before the first tree or shrub. */
     int firstDraw() { return firstDraw; }
 
+    /** The camera reorders a stand by level. An edit updates the original tree and invalidates just this stand. */
+    record Placement(Chunk chunk, FloatArray source, int offset) {
+        void replace(float[] pose) {
+            if (VulkanPlacement.fullPose(source.items[offset + 12])) { chunk.tilted--; }
+            if (VulkanPlacement.fullPose(pose[12])) { chunk.tilted++; }
+            System.arraycopy(pose, 0, source.items, offset, INSTANCE_FLOATS);
+            chunk.stand.resetLevels();
+            chunk.scale = Float.NaN;
+        }
+    }
+
+    void editor(VulkanEditorInstances instances, List<String> names) {
+        for (var chunk : chunks) {
+            for (var data : chunk.stand.trees.values()) {
+                for (int i = 0; i < data.size; i += INSTANCE_FLOATS) {
+                    int name = (int) data.items[i + 8];
+                    if (name == 0) { continue; }
+                    data.items[i + 8] = 0;
+                    instances.tree(names.get(name - 1), new Placement(chunk, data, i));
+                }
+            }
+        }
+    }
+
     void reserve(String name, int level, FloatArray instances, boolean impostor) {
         var slot = new Slot(name, level, instances, impostor, species.get(name));
         slots.add(slot);
@@ -276,8 +304,20 @@ final class VulkanTrees {
         this.depth = depth;
     }
 
+    /** On entry and exit only, transfer rigid and distant crowns between the static and moving shadow layers. */
+    boolean fronts(VkCommandBuffer cmd, int first, float[] fronts, boolean active) {
+        if (active) {
+            batch.beginUpdates(cmd);
+            batch.updateBounds(cmd, first, fronts);
+            batch.endUpdates(cmd);
+        }
+        boolean changed = shocked != active;
+        shocked = active;
+        return changed;
+    }
+
     void wind(float[] wind) {
-        boolean changed = wind != null && (!blowing || !Arrays.equals(wind, sample));
+        boolean changed = shocked || wind != null && (!blowing || !Arrays.equals(wind, sample));
         blowing = wind != null;
         if (changed) { System.arraycopy(wind, 0, sample, 0, sample.length); }
         wide.changed = changed && wide.active;
@@ -296,6 +336,7 @@ final class VulkanTrees {
         private float texels;
 
         private int split(float strength) {
+            if (shocked) { return firstFlexible; }
             float scale = texels * BoardWind.peak(strength) * MAX_LEAN;
             int draw = firstFlexible;
             while (draw < end && casters.get(draw - firstCaster).span * scale < 1) { draw++; }
@@ -325,6 +366,13 @@ final class VulkanTrees {
             firstMoving = split(strength);
             levels(rigid, firstCaster, firstFlexible);
             levels(flexible, firstFlexible, end);
+            if (shocked) {
+                // A front can also tip rigid plants outside the normal wind envelope. The overlay
+                // owns all tree shadows until the last front subsides, including its returning swing.
+                area.setBounds(0, 0, size, size);
+                active = true;
+                return;
+            }
             // Project individual crowns only on a refit. A world-space union can span the whole near map
             // even when only a handful of trees project into its corner.
             area.setBounds(0, 0, 0, 0);
@@ -364,14 +412,19 @@ final class VulkanTrees {
         }
 
         void drawStatic(VkCommandBuffer cmd, VulkanMeshPass pass) {
+            if (shocked) { return; }
             draw(cmd, pass, rigid, firstCaster, firstFlexible);
             draw(cmd, pass, flexible, firstFlexible, firstMoving);
         }
 
-        void cull(VkCommandBuffer cmd, VulkanCamera light) { cull(cmd, light, flexible, firstMoving, end, sample); }
+        void cull(VkCommandBuffer cmd, VulkanCamera light) {
+            if (shocked) { cull(cmd, light, rigid, firstCaster, firstFlexible, sample); }
+            cull(cmd, light, flexible, firstMoving, end, sample);
+        }
 
         void draw(VkCommandBuffer cmd, VulkanCamera light, int size) {
             depth.bind(cmd, size, size, light.camera);
+            if (shocked) { draw(cmd, depth, rigid, firstCaster, firstFlexible); }
             draw(cmd, depth, flexible, firstMoving, end);
         }
     }

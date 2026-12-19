@@ -4,12 +4,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Plane;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.TimeUtils;
+import megamek.client.ui.widgets.Buttons;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 
@@ -105,8 +104,8 @@ final class GpuBoardFacing {
         // A menu can open in the same input batch as the release.
         if (hud.isModal()) { return; }
         hud.clicks.cancelClick();
-        hud.boardClick(from, Entity.NONE, Input.Buttons.LEFT, modifiers, x, y, Float.NaN);
-        if (aim != null) { released = TimeUtils.millis(); }
+        hud.boardClick(from, Entity.NONE, Buttons.LEFT, modifiers, x, y, Float.NaN);
+        if (aim != null) { released = System.currentTimeMillis(); }
     }
 
     void update(BoardSource.Frame next) {
@@ -115,12 +114,12 @@ final class GpuBoardFacing {
         if (released == 0) { return; }
         if (hud.isModal()) {
             // For example, the player may still be choosing a level in a building.
-            released = TimeUtils.millis();
+            released = System.currentTimeMillis();
         } else if (hud.facesFrom(from)) {
             hud.faceToward(aim);
             hud.unpinPlacement();
             clear();
-        } else if (TimeUtils.timeSinceMillis(released) > PLACEMENT_WAIT) {
+        } else if (System.currentTimeMillis() - released > PLACEMENT_WAIT) {
             cancel();
         }
     }

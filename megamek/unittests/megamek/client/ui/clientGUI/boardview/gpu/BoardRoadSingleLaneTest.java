@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.math.Vector2;
 import megamek.common.Configuration;
 import megamek.common.Hex;
@@ -805,7 +804,7 @@ class BoardRoadSingleLaneTest {
           "keep-right-sign", "direction-sign-a", "direction-sign-r", "direction-sign-hl-hr", "direction-sign-hl-l-a-r-hr" })
     void signModelsShipANearAndAFarLevel(String asset) {
         var root = Configuration.dataDir().toPath().resolve("models/board");
-        var levels = RigidGlb.loadLods(new FileHandle(root.resolve("scenery/road/" + asset + ".glb").toFile()), root)
+        var levels = RigidGlb.loadLods(root.resolve("scenery/road/" + asset + ".glb").toFile(), root)
               .stream().distinct().toList();
         assertTrue(levels.size() >= 2, "Expected distinct near and far meshes for " + asset);
         int previous = Integer.MAX_VALUE;

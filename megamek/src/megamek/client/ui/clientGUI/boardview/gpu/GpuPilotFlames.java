@@ -1,8 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
@@ -34,7 +32,7 @@ final class GpuPilotFlames implements Disposable {
     }
 
     /** Call after bone animation, placement and hover. No sensor contact, meeple or broken flamer has a pilot. */
-    void update(GpuUnitModel model, ModelInstance instance, BoardScene.Unit unit) {
+    void update(GpuUnitModel model, UnitPose pose, BoardScene.Unit unit) {
         if (model.meeple() || unit.sensorContact() || unit.model().state() == null) {
             return;
         }
@@ -44,17 +42,17 @@ final class GpuPilotFlames implements Disposable {
                 continue;
             }
             for (var emitter : binding.emitters()) {
-                var node = instance.getNode(emitter.node());
+                var node = pose.joint(emitter.node());
                 if (!"flame".equals(emitter.effect()) || node == null || count == MAX_PILOTS
-                      || !UnitModelAttachment.visible(node)) {
+                      || !node.emits()) {
                     continue;
                 }
                 if (positions[count] == null) {
                     positions[count] = new Vector3();
                     directions[count] = new Vector3();
                 }
-                UnitModelAttachment.emitter(instance, node, emitter, positions[count], directions[count]);
-                sizes[count] = NOZZLE * node.globalTransform.getScaleX() * instance.transform.getScaleX();
+                emitter.world(pose, node, positions[count], directions[count]);
+                sizes[count] = NOZZLE * node.globalTransform.getScaleX() * pose.transform.getScaleX();
                 seeds[count++] = (unit.id() * 31 + binding.index()) * 31 + emitter.id().hashCode();
             }
         }
@@ -63,9 +61,23 @@ final class GpuPilotFlames implements Disposable {
     int pilotCount() { return count; }
 
     void render(Camera camera) {
+        int tongues = collect(camera);
+        if (batch.size() > 0) {
+            // Tongues blend over the scene like the flame stream; the blue core adds its light.
+            batch.render(camera, tongues);
+        }
+    }
+
+    /**
+     * Queues the tongues, then the blue cores; the Vulkan board draws the queue ({@link #vertices}) in its own effects
+     * pass, the tongues blended and the cores added.
+     *
+     * @return how many of the queued quads are tongues
+     */
+    int collect(Camera camera) {
         batch.begin();
         if (count == 0) {
-            return;
+            return 0;
         }
         right.set(camera.direction).crs(camera.up).nor();
         for (int index = 0; index < count; index++) {
@@ -102,9 +114,13 @@ final class GpuPilotFlames implements Disposable {
             along.set(forward).scl(size * 1.5f * flicker);
             batch.quad(positions[index], across, along, 0, 1, .75f * flicker);
         }
-        // Tongues blend over the scene like the flame stream; the blue core adds its light.
-        batch.render(camera, tongues);
+        return tongues;
     }
+
+    /** The quads {@link #collect} queued, borrowed until it next runs. */
+    float[] vertices() { return batch.vertices(); }
+
+    int quads() { return batch.size(); }
 
     /** Links its program now (GpuBattleView's warm-up), not at the first flamer in view. */
     void prepare() { batch.prepare(); }

@@ -576,7 +576,7 @@ class BoardRiverTest {
         int joins = 0;
         for (var face : surface.faces) {
             if (face.finish() != BoardSurface.Finish.BED) { continue; }
-            GpuWaterShader.waterline(edges, surface, face);
+            WaterField.waterline(edges, surface, face);
             for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
                 if (p.z <= water + .1f || surface.outline.stream().noneMatch(q -> Math.hypot(p.x - q.x, p.y - q.y) < .001f)) {
                     continue;

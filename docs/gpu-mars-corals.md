@@ -58,26 +58,18 @@ add separate modeled snow caps or cosmetic cliff/scatter colonies.
 
 `BoardMarsCoralTest` covers theme selection and overrides, densities, deterministic
 placement, unchanged rules, road clearance, bare ground, and real GLB loading,
-textures, grounding, height and decreasing mesh counts. `GpuMarsCoralSmokeTest`
-captures dry and snowy colonies in both projections and at close range, renders
-the far view, checks board picking and checks for OpenGL errors.
+textures, grounding, height and decreasing mesh counts.
 
 Focused verification commands:
 
 ```powershell
 .\gradlew.bat :megamek:test --tests '*BoardMarsCoralTest' --tests '*BoardFungusTest' --tests '*BoardFeaturesTest' --tests '*TreeLodTest'
-.\gradlew.bat :megamek:gpuBoardSmoke --tests '*GpuMarsCoralSmokeTest'
 ```
 
-Native screenshots are written under `megamek/build/gpu-board-review/mars-corals/`.
-
-Verified on 2026-10-04: all 44 focused tests, the native GPU coral smoke test and
+Verified on 2026-10-04: all 44 focused tests and
 `checkstyleMain` passed. The dry-ground, snow and material-detail captures were
 visually reviewed against the final detailed assets.
 
 The subsequent scatter-color and grounding fix passed 26 focused tests across
 `BoardScatterTest`, `BoardMarsCoralTest` and `BoardObstaclesTest`, plus
-`GpuMarsCoralSmokeTest` and `checkstyleMain`. The native test now checks transformed
-root geometry against the rendered terrain, including adjacent hexes, rejecting
-both floating roots and excessive burial on narrow terraces. Updated captures
-include `mars-root-contact.png` and `mars-scatter-bedrock.png`.
+`checkstyleMain`.

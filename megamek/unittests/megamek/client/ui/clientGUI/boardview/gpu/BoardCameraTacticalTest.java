@@ -9,10 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -21,11 +19,6 @@ import org.junit.jupiter.api.Test;
  */
 class BoardCameraTacticalTest {
     private static final float TOLERANCE = 0.0001f;
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
 
     /** A manual 3D pose: turned, tilted, panned and zoomed away from every preset. */
     private static BoardCamera orbiting() {

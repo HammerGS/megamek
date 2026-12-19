@@ -8,21 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Input.Keys;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
@@ -43,6 +28,22 @@ import megamek.client.ui.settings.SettingsForm.Kind;
 import megamek.client.ui.settings.SettingsForm.Page;
 import megamek.client.ui.settings.SettingsForm.Row;
 import megamek.client.ui.settings.SettingsForm.Section;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 
 /**
  * The settings screen the game options and the Client Settings share, built for the stage rather than after a Swing
@@ -252,7 +253,7 @@ final class GpuSettingsView {
 
         search = kit.tokenSearch(texts.search(), true);
         search.field.setName(prefix + "-search");
-        kit.tip(search.field, true).getActor().setText(texts.searchTip());
+        kit.tip(search.field, true).setText(texts.searchTip());
         UiKit.onChange(search.field, () -> {
             if (!syncing) {
                 this.form.search(search.field.getText());
@@ -277,7 +278,6 @@ final class GpuSettingsView {
             nav.add(railFlow).padTop(space("sm")).row();
         } else {
             ScrollPane railScroll = kit.scrollList(railColumn, true);
-            railScroll.setScrollingDisabled(true, false);
             nav.add(railScroll).expandY().fill().padTop(space("sm")).row();
         }
         flavor.navExtras(nav);
@@ -285,7 +285,6 @@ final class GpuSettingsView {
         page.top().left().defaults().left().growX();
         page.setName(prefix + "-page");
         pageScroll = kit.scrollList(page, true);
-        pageScroll.setScrollingDisabled(true, false);
         pageScroll.setFadeScrollBars(false);
         Table column = new Table();
         column.top().left().defaults().left().growX();
@@ -557,7 +556,7 @@ final class GpuSettingsView {
                 line.add(field).width(fieldWidth).left();
             }
             case SLIDER -> {
-                Slider slider = new Slider(row.min(), row.max(), row.step(), false, kit.tokenSliderStyle());
+                Slider slider = new Slider(row.min(), row.max(), row.step(), kit.tokenSliderStyle());
                 new UiSliderInput(slider);
                 slider.setValue(number(form.text(row.name()), row.min()));
                 UiKit.onChange(slider, () -> {
@@ -648,7 +647,7 @@ final class GpuSettingsView {
         flavor.marks(row, marks);
         Image changed = new Image(kit.skin.getDrawable("token-dot"));
         changed.setName(name + "-changed");
-        kit.tip(changed, true).getActor().setText(Messages.getString("Lobby.gameOptions.changedMark"));
+        kit.tip(changed, true).setText(Messages.getString("Lobby.gameOptions.changedMark"));
         marks.add(changed).padLeft(space("sm"));
         // Beside a field's input rather than its label
         line.add(marks).left().top().padTop(field == null ? size("control.sm") / 2 - changed.getPrefHeight() / 2
@@ -660,7 +659,7 @@ final class GpuSettingsView {
             line.row();
             key.problemCell = line.add((Label) null).colspan(line.getColumns()).left().growX();
         }
-        line.setTouchable(com.badlogic.gdx.scenes.scene2d.Touchable.enabled);
+        line.setTouchable(Touchable.enabled);
         pointable(line, row);
         controls.put(row.name(), new Control(row, input, field, reading, picker, changed, key, order, null, lines));
         return line;
@@ -838,10 +837,10 @@ final class GpuSettingsView {
         private UiButton arrow(UiButton item, String name, String icon, String tip, int delta) {
             UiButton arrow = kit.button("button-quiet" + UiTheme.COMPACT, icon, null, null);
             arrow.setName(name);
-            kit.tip(arrow, true).getActor().setText(Messages.getString(tip));
+            kit.tip(arrow, true).setText(Messages.getString(tip));
             UiKit.onChange(arrow, () -> {
                 if (!disabled && !syncing && !flavor.busy()) {
-                    list.move(list.getChildren().indexOf(item, true), delta);
+                    list.move(list.getChildren().indexOf(item), delta);
                 }
             });
             return arrow;
@@ -974,7 +973,7 @@ final class GpuSettingsView {
                 chip.add(text);
                 UiButton remove = kit.button("button-quiet" + UiTheme.COMPACT, "close", null, null);
                 remove.setName(name + "-remove-" + index);
-                kit.tip(remove, true).getActor().setText(Messages.getString("ClientSettings.lines.remove", phrase));
+                kit.tip(remove, true).setText(Messages.getString("ClientSettings.lines.remove", phrase));
                 UiKit.onChange(remove, () -> remove(phrase));
                 removes.add(remove);
                 chip.add(remove).padLeft(space("xxs"));
@@ -989,7 +988,7 @@ final class GpuSettingsView {
     /** A key binding's keycap, which takes the next key on a click, and its buttons back to the default and to unbind. */
     private KeyControl keyControl(Row row, String name) {
         UiButton cap = kit.button("button-secondary" + UiTheme.COMPACT, null, null, null);
-        kit.tip(cap, true).getActor().setText(Messages.getString("ClientSettings.controls.capture.tooltip"));
+        kit.tip(cap, true).setText(Messages.getString("ClientSettings.controls.capture.tooltip"));
         UiKit.onChange(cap, () -> {
             if (row.equals(capturing)) {
                 endCapture();
@@ -1000,7 +999,7 @@ final class GpuSettingsView {
         });
         UiButton restore = kit.button("button-quiet" + UiTheme.COMPACT, "restart", null, null);
         restore.setName(name + "-restore");
-        kit.tip(restore, true).getActor().setText(Messages.getString("ClientSettings.controls.restore"));
+        kit.tip(restore, true).setText(Messages.getString("ClientSettings.controls.restore"));
         UiKit.onChange(restore, () -> {
             String shipped = form.defaultText(row.name());
             if (shipped != null) {
@@ -1009,7 +1008,7 @@ final class GpuSettingsView {
         });
         UiButton unbind = kit.button("button-quiet" + UiTheme.COMPACT, "close", null, null);
         unbind.setName(name + "-unbind");
-        kit.tip(unbind, true).getActor().setText(Messages.getString("ClientSettings.controls.unbind"));
+        kit.tip(unbind, true).setText(Messages.getString("ClientSettings.controls.unbind"));
         UiKit.onChange(unbind, () -> changed(row, () -> form.text(row.name(), SettingsForm.key(0, 0))));
         Label problem = wrapped("", "small", "status.danger");
         problem.setName(name + "-problem");
@@ -1115,11 +1114,11 @@ final class GpuSettingsView {
                 refresh();
                 return true;
             }
-            int awt = GpuBattleView.awtKey(keycode);
+            int awt = GpuBoardKeys.awtKey(keycode);
             if (modifier(awt)) {
                 lonelyModifier = lonelyModifier == 0 ? awt : -1;
             } else if (awt != KeyEvent.VK_UNDEFINED) {
-                captured(awt, GpuBattleView.modifiers());
+                captured(awt, GpuBoardKeys.modifiers());
             }
             return true;
         }
@@ -1130,7 +1129,7 @@ final class GpuSettingsView {
                 return false;
             }
             event.cancel();
-            int awt = GpuBattleView.awtKey(keycode);
+            int awt = GpuBoardKeys.awtKey(keycode);
             if (modifier(awt) && awt == lonelyModifier) {
                 captured(awt, 0);
             }

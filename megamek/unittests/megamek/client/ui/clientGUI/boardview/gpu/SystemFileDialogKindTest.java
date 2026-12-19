@@ -9,8 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.utils.Os;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.system.Platform;
 
 /** Which file dialog each system gets, and that the switch and a failed dialog fall back to Swing's. */
 class SystemFileDialogKindTest {
@@ -19,33 +19,33 @@ class SystemFileDialogKindTest {
 
     @Test
     void eachSystemGetsItsOwnDialog() {
-        assertEquals(NATIVE, SystemFileDialog.kind(Os.Windows, null, WINDOWS_TOOLKIT, null, true, true));
-        assertEquals(AWT, SystemFileDialog.kind(Os.MacOsX, null, MAC_TOOLKIT, null, false, true));
-        assertEquals(AWT, SystemFileDialog.kind(Os.Linux, null, X11_TOOLKIT, null, false, true));
+        assertEquals(NATIVE, SystemFileDialog.kind(Platform.WINDOWS, null, WINDOWS_TOOLKIT, null, true, true));
+        assertEquals(AWT, SystemFileDialog.kind(Platform.MACOSX, null, MAC_TOOLKIT, null, false, true));
+        assertEquals(AWT, SystemFileDialog.kind(Platform.LINUX, null, X11_TOOLKIT, null, false, true));
     }
 
     @Test
     void theSwitchTurnsEverySystemsDialogOff() {
-        assertEquals(SWING, SystemFileDialog.kind(Os.Windows, "false", WINDOWS_TOOLKIT, null, true, true));
-        assertEquals(SWING, SystemFileDialog.kind(Os.MacOsX, " FALSE ", MAC_TOOLKIT, null, false, true));
-        assertEquals(SWING, SystemFileDialog.kind(Os.Linux, "false", X11_TOOLKIT, null, false, true));
-        assertEquals(AWT, SystemFileDialog.kind(Os.MacOsX, "true", MAC_TOOLKIT, null, false, true));
-        assertEquals(NATIVE, SystemFileDialog.kind(Os.Windows, "", WINDOWS_TOOLKIT, null, true, true));
+        assertEquals(SWING, SystemFileDialog.kind(Platform.WINDOWS, "false", WINDOWS_TOOLKIT, null, true, true));
+        assertEquals(SWING, SystemFileDialog.kind(Platform.MACOSX, " FALSE ", MAC_TOOLKIT, null, false, true));
+        assertEquals(SWING, SystemFileDialog.kind(Platform.LINUX, "false", X11_TOOLKIT, null, false, true));
+        assertEquals(AWT, SystemFileDialog.kind(Platform.MACOSX, "true", MAC_TOOLKIT, null, false, true));
+        assertEquals(NATIVE, SystemFileDialog.kind(Platform.WINDOWS, "", WINDOWS_TOOLKIT, null, true, true));
     }
 
     @Test
     void aDialogThatFailedOrCantShowGtksFallsBackToSwings() {
-        assertEquals(SWING, SystemFileDialog.kind(Os.Windows, null, WINDOWS_TOOLKIT, null, false, true));
-        assertEquals(SWING, SystemFileDialog.kind(Os.MacOsX, null, MAC_TOOLKIT, null, false, false));
-        assertEquals(SWING, SystemFileDialog.kind(Os.Linux, null, X11_TOOLKIT, null, false, false));
-        assertEquals(SWING, SystemFileDialog.kind(Os.Linux, null, X11_TOOLKIT, "true", false, true));
-        assertEquals(SWING, SystemFileDialog.kind(Os.Linux, null, "sun.awt.wl.WLToolkit", null, false, true));
-        assertEquals(SWING, SystemFileDialog.kind(Os.Android, null, null, null, false, true));
+        assertEquals(SWING, SystemFileDialog.kind(Platform.WINDOWS, null, WINDOWS_TOOLKIT, null, false, true));
+        assertEquals(SWING, SystemFileDialog.kind(Platform.MACOSX, null, MAC_TOOLKIT, null, false, false));
+        assertEquals(SWING, SystemFileDialog.kind(Platform.LINUX, null, X11_TOOLKIT, null, false, false));
+        assertEquals(SWING, SystemFileDialog.kind(Platform.LINUX, null, X11_TOOLKIT, "true", false, true));
+        assertEquals(SWING, SystemFileDialog.kind(Platform.LINUX, null, "sun.awt.wl.WLToolkit", null, false, true));
+        assertEquals(SWING, SystemFileDialog.kind(null, null, null, null, false, true));
     }
 
     @Test
     void onlyMacOsSavePanelIsTrustedToConfirmAReplace() {
-        assertTrue(SystemFileDialog.awtAsksReplace(Os.MacOsX));
-        assertFalse(SystemFileDialog.awtAsksReplace(Os.Linux));
+        assertTrue(SystemFileDialog.awtAsksReplace(Platform.MACOSX));
+        assertFalse(SystemFileDialog.awtAsksReplace(Platform.LINUX));
     }
 }

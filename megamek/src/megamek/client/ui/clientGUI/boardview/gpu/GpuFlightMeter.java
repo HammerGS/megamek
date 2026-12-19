@@ -3,11 +3,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.function.IntSupplier;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Widget;
 
 /**
  * A flight's meter in the dock. THRUST: a cell per thrust point up to the maximum, spent cells filled (mint within the

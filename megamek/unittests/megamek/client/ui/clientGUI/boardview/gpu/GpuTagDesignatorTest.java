@@ -7,9 +7,11 @@ import java.util.List;
 import java.util.UUID;
 import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.common.ResolvedAttack;
 import megamek.common.TagInfo;
+import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.units.Targetable;
@@ -24,6 +26,27 @@ class GpuTagDesignatorTest {
     @BeforeAll
     static void loadEquipment() {
         EquipmentType.initializeTypes();
+        GdxNativesLoader.load();
+    }
+
+    /** A held designation queues its line and its spot, which each renderer draws in its own beam pass. */
+    @Test
+    void aHeldDesignationQueuesItsLineAndItsSpot() {
+        var camera = Camera.orthographic(800, 600);
+        camera.direction.set(0, 0, -1);
+        camera.up.set(0, 1, 0);
+        var designation = new BoardScene.Designation(1, new BoardScene.Waypoint(new Coords(2, 2), 0, 0), 2,
+              new BoardScene.Waypoint(new Coords(6, 3), 0, 0));
+        var designators = new GpuDesignators();
+        try {
+            assertEquals(0, designators.collect(camera, List.of(), 0));
+            assertEquals(2, designators.collect(camera, List.of(designation), 0));
+            float[] quads = designators.vertices();
+            assertEquals(GpuDesignators.LINE, quads[5], "The line first");
+            assertEquals(GpuDesignators.SPOT, quads[32 + 5], "Then the spot on the target");
+        } finally {
+            designators.dispose();
+        }
     }
 
     @Test

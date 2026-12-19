@@ -12,17 +12,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.util.UIUtil;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
 import megamek.common.board.Coords;
 
 /** Editor-only stacks of terrain badges. Both cameras share the captured state, anchor and cached artwork. */
-final class GpuEditorBadges implements Disposable {
+final class GpuEditorBadges {
     private static final int BASE_WIDTH = 64, ROW_HEIGHT = 32, STEM_HEIGHT = 12, RESOLUTION = 3;
     private static final float BORDER_WIDTH = 1.4f, STACK_STEP = 26 + BORDER_WIDTH;
     private static final Font FONT = new Font(Font.SANS_SERIF, Font.BOLD, 14);
@@ -59,7 +57,7 @@ final class GpuEditorBadges implements Disposable {
                 if (coords.equals(hovered)) { size = Math.max(size, 48 * layoutScale); }
                 else if (size < 26 * layoutScale) { continue; }
                 float scale = size / (BASE_WIDTH * RESOLUTION);
-                var region = textures.region(entry.getValue());
+                var region = textures.sprite(entry.getValue());
                 float width = region.getRegionWidth() * scale, height = region.getRegionHeight() * scale;
                 batch.draw(region, screen.x - width / 2, screen.y, width, height);
             }
@@ -163,7 +161,7 @@ final class GpuEditorBadges implements Disposable {
         }
     }
 
-    @Override public void dispose() {
+    public void dispose() {
         textures.dispose();
         images.clear();
         previous = null;

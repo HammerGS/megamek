@@ -4,13 +4,62 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import megamek.common.board.Coords;
+import megamek.common.board.HexAppearance;
 
 /** Ground dependencies shared by the per-hex and whole-chunk builders. Read in the build's TerrainSettings scope. */
 final class TerrainEdits {
     private TerrainEdits() { }
+
+    static boolean sameBoard(BoardScene a, BoardScene b) {
+        return a.boardId() == b.boardId() && a.width() == b.width() && a.height() == b.height();
+    }
+
+    static boolean sameSettings(TerrainSettings a, TerrainSettings b) {
+        return a != null && a.geometry().sameTerrain(b.geometry()) && a.terrainRevision() == b.terrainRevision();
+    }
+
+    /** Whether a build from {@code next} would draw the same as {@code tiles} with the selected Classic mode. */
+    static boolean sameTerrain(List<BoardScene.Tile> tiles, List<BoardScene.Tile> next, boolean columns) {
+        if (tiles == next) { return true; }
+        if (tiles == null || tiles.size() != next.size()) { return false; }
+        for (int i = 0; i < tiles.size(); i++) {
+            BoardScene.Tile before = tiles.get(i), after = next.get(i);
+            if (!before.sameGeometry(after) || before.blackIce() != after.blackIce()
+                  || columns && !sameColumnArt(before, after)) { return false; }
+        }
+        return true;
+    }
+
+    /** The art only a Classic build draws: the tileset ground and terrain sprites. */
+    static boolean sameColumnArt(BoardScene.Tile a, BoardScene.Tile b) {
+        return Objects.equals(a.tileset(), b.tileset()) && Objects.equals(a.tilesetScenery(), b.tilesetScenery());
+    }
+
+    /** Inputs to BoardFlow, including the land that determines a level river's outlet. */
+    static boolean changesFlow(BoardScene scene, BoardScene.Tile before, BoardScene.Tile tile) {
+        if (!before.coords().equals(tile.coords()) || !before.liquid().equals(tile.liquid())) { return true; }
+        if (tile.liquid().present()) {
+            return before.elevation() != tile.elevation() || before.frozen() != tile.frozen()
+                  || HexAppearance.current(before.appearance()) != HexAppearance.current(tile.appearance());
+        }
+        if (before.elevation() == tile.elevation()) { return false; }
+        // BoardFlow.outlet compares mean land elevations within two hexes of each unfrozen edge mouth.
+        Coords at = tile.coords();
+        int lastX = scene.width() - 1, lastY = scene.height() - 1;
+        if (at.getX() > 2 && at.getX() < lastX - 2 && at.getY() > 2 && at.getY() < lastY - 2) { return false; }
+        for (int x = Math.max(0, at.getX() - 2); x <= Math.min(lastX, at.getX() + 2); x++) {
+            for (int y = Math.max(0, at.getY() - 2); y <= Math.min(lastY, at.getY() + 2); y++) {
+                var mouth = scene.tile(x, y);
+                if (mouth.liquid().present() && !mouth.frozen() && boundary(scene, mouth.coords())
+                      && at.distance(x, y) <= 2) { return true; }
+            }
+        }
+        return false;
+    }
 
     /**
      * Chunks to prepare again after local edits, in chunk coordinates. An empty set keeps all geometry.
@@ -18,7 +67,7 @@ final class TerrainEdits {
      * The caller checks settings and rebuilds every layer in a changed chunk, including the planting and picking.
      */
     static Set<Coords> changedChunks(BoardScene before, BoardScene after, float previousFloor, float nextFloor) {
-        if (before == null || !GpuTerrain.sameBoard(before, after)
+        if (before == null || !sameBoard(before, after)
               || before.ground().tiles() != before.tiles() || after.ground().tiles() != after.tiles()) {
             return null;
         }
@@ -50,6 +99,55 @@ final class TerrainEdits {
 
     private static void addChunk(Set<Coords> chunks, Coords at) {
         chunks.add(new Coords(at.getX() / TerrainLod.CHUNK_SIZE, at.getY() / TerrainLod.CHUNK_SIZE));
+    }
+
+    /**
+     * A game keeps the original foundations as buildings come down. Compare those separately from the live
+     * scenery. A new crater can also displace a distant pavement corner or change a bridge approach or outlet.
+     * The emitting backend decides which sections it can retain.
+     */
+    static Set<Coords> gameTiles(BoardScene before, BoardScene after) {
+        if (!sameBoard(before, after) || before.environment() != after.environment()) { return null; }
+        if (before.tiles() == after.tiles() && before.ground() == after.ground()) { return Set.of(); }
+        var from = before.groundScene();
+        var to = after.groundScene();
+        boolean sameGround = before.ground() == after.ground();
+        var oldFit = sameGround ? null : BoardConcrete.of(from);
+        var newFit = sameGround ? null : BoardConcrete.of(to);
+        Set<Coords> affected = new HashSet<>();
+        Set<Coords> objects = new HashSet<>();
+        boolean flow = false;
+        for (int i = 0; i < after.tiles().size(); i++) {
+            var was = before.tiles().get(i);
+            var tile = after.tiles().get(i);
+            var at = tile.coords();
+            if (!at.equals(was.coords())) { return null; }
+            boolean fit = oldFit != newFit && !newFit.sameCorners(oldFit, at);
+            boolean formed = !sameGround && !BoardGround.sameInputs(from.tiles().get(i), to.tiles().get(i));
+            boolean bridge = (BoardBridge.feature(was) != null || BoardBridge.feature(tile) != null)
+                  && !java.util.Objects.equals(BoardBridge.deck(before, was), BoardBridge.deck(after, tile));
+            if (!fit && !formed && !bridge && (was == tile || was.sameGeometry(tile)
+                  && was.blackIce() == tile.blackIce() && was.cover().equals(tile.cover()))) { continue; }
+            flow |= changesFlow(after, was, tile);
+            if (fit || formed || bridge || reshapes(was, tile)) {
+                dependents(before, after, at, true, affected, null);
+            } else {
+                affected.add(at);
+                dependents(before, after, at, false, objects, null);
+            }
+        }
+        // A lost building can change connected walls, doors and neighbouring plant layouts. Its original
+        // footing still shapes the street. Leave bare ground and road paint alone until the ground changes.
+        for (var at : objects) {
+            if (!after.tile(at).features().isEmpty()) { affected.add(at); }
+        }
+        if (flow) {
+            // An outlet can reverse a remote stretch even when none of its banks changed.
+            for (var tile : after.tiles()) {
+                if (tile.liquid().present()) { affected.add(tile.coords()); }
+            }
+        }
+        return affected;
     }
 
     /** A tree or stone is placed again on its support. Routes and authored objects can span other chunks. */

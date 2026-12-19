@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-/** The arc diagram's geometry and fill, without a GL context (LobbyDossierTabsSmokeTest draws one). */
+/** The arc diagram's geometry and fill. */
 class UiArcDiagramTest {
 
     @Test

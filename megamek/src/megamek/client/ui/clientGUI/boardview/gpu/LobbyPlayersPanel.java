@@ -1,32 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.forever;
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.run;
+import static megamek.client.ui.widgets.Actions.eachFrame;
 
 import java.util.HashMap;
 import java.util.Map;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.ChatFold;
 import megamek.client.lobby.ChatHistory;
@@ -47,6 +26,27 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Board;
 
@@ -132,7 +132,7 @@ final class LobbyPlayersPanel {
     private final Cell<ScrollPane> chatCell;
     private final float chatHeight;
     private final UiButton foldButton;
-    private final Label foldTip;
+    private final UiTip foldTip;
     /** The open picker: a player's team or deployment area. */
     private final UiPopover menu;
     /** Each shown local player's deployment button, by player id. */
@@ -173,7 +173,7 @@ final class LobbyPlayersPanel {
         chatList.top().left();
         chatScroll = kit.scrollList(chatList, true);
         chatScroll.setName("lobby-chat-log");
-        chatScroll.addAction(forever(run(this::keepChatAtEnd)));
+        chatScroll.addAction(eachFrame(this::keepChatAtEnd));
         Label sample = kit.typeLabel("", "body", "text.secondary");
         Drawable frame = chatScroll.getStyle().background;
         chatHeight = CHAT_LINES * sample.getStyle().font.getLineHeight() * sample.getFontScaleY()
@@ -191,8 +191,8 @@ final class LobbyPlayersPanel {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
                 String line = switch (keycode) {
-                    case Input.Keys.UP -> history.older();
-                    case Input.Keys.DOWN -> history.newer();
+                    case Keys.UP -> history.older();
+                    case Keys.DOWN -> history.newer();
                     default -> null;
                 };
                 if (line == null) {
@@ -206,7 +206,7 @@ final class LobbyPlayersPanel {
         input.setName("lobby-chat-input");
         foldButton = kit.button("button-icon" + UiTheme.COMPACT, "chevron-down", null, null);
         foldButton.setName("lobby-chat-fold");
-        foldTip = kit.tip(foldButton, true).getActor();
+        foldTip = kit.tip(foldButton, true);
         UiKit.onChange(foldButton, () -> openChat(!chat.open()));
         Table inputRow = new Table();
         inputRow.add(input).growX();
@@ -283,9 +283,9 @@ final class LobbyPlayersPanel {
         roster.scrollTo(at.x, at.y, card.getWidth(), card.getHeight(), false, true);
         card.clearActions();
         card.setBackground(kit.skin.getDrawable("token-card-selected"));
-        card.addAction(com.badlogic.gdx.scenes.scene2d.actions.Actions.sequence(
-              com.badlogic.gdx.scenes.scene2d.actions.Actions.delay(REVEAL_SECONDS),
-              com.badlogic.gdx.scenes.scene2d.actions.Actions.run(() -> card.setBackground(cardBackground(id)))));
+        card.addAction(megamek.client.ui.widgets.Actions.sequence(
+              megamek.client.ui.widgets.Actions.delay(REVEAL_SECONDS),
+              megamek.client.ui.widgets.Actions.run(() -> card.setBackground(cardBackground(id)))));
     }
 
     /** Marks player {@code id}'s card as receiving the units being added; -1 marks none. */
@@ -387,12 +387,12 @@ final class LobbyPlayersPanel {
         card.top().left();
 
         Drawable camo = player.camo().isEmpty() ? null : actions.camo(player.camo());
-        Image swatch = camo == null ? kit.solid(new Color(player.colour() << 8 | 0xFF)) : new Image(camo, Scaling.fill);
+        Image swatch = camo == null ? kit.solid(new Color(player.colour() << 8 | 0xFF)) : new Image(camo, Scaling.FILL);
         swatch.setName("lobby-player-swatch-" + player.id());
         float swatchSize = size("icon.lg");
         card.add(swatch).size(swatchSize).padRight(space("md"));
         if (player.local()) {
-            kit.tip(swatch, true).getActor().setText(Messages.getString("Lobby.camo"));
+            kit.tip(swatch, true).setText(Messages.getString("Lobby.camo"));
             swatch.addListener(new ClickListener() {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {
@@ -453,7 +453,7 @@ final class LobbyPlayersPanel {
         float gap = space("xs");
         HorizontalGroup icons = new HorizontalGroup() {
             private void fitIcons() {
-                int count = getChildren().size;
+                int count = getChildren().size();
                 float fullWidth = count * normalSize + Math.max(0, count - 1) * gap;
                 float side = getWidth() > 0 && fullWidth > getWidth() ? normalSize / 2 : normalSize;
                 boolean changed = false;
@@ -487,7 +487,7 @@ final class LobbyPlayersPanel {
             if (unit.ownerId() != ownerId || unit.hidden()) {
                 continue;
             }
-            Image image = new Image(actions.sprite(unit.id()), Scaling.fit);
+            Image image = new Image(actions.sprite(unit.id()), Scaling.FIT);
             image.setName("lobby-player-unit-" + unit.id());
             icons.addActor(new Container<>(image).size(normalSize).fill());
         }
@@ -536,7 +536,7 @@ final class LobbyPlayersPanel {
         row.left();
         if (!player.startValid()) {
             UiKit.Icon warn = kit.icon("warn", size("icon.sm"), UiTheme.tokenColor("status.warning"));
-            kit.tip(warn, true).getActor().setText(Messages.getString("Lobby.startInvalid"));
+            kit.tip(warn, true).setText(Messages.getString("Lobby.startInvalid"));
             row.add(warn).size(size("icon.sm")).padRight(space("xs"));
         }
         String start = player.start().isEmpty() ? "" : Messages.getString("Lobby.start", player.start());
@@ -576,7 +576,7 @@ final class LobbyPlayersPanel {
         // A narrow column cuts the caption short rather than the card running out of it
         button.getLabel().setEllipsis(true);
         button.getCell(button.getLabel()).minWidth(0);
-        kit.tip(button, true).getActor().setText(tip);
+        kit.tip(button, true).setText(tip);
         return button;
     }
 
@@ -609,7 +609,7 @@ final class LobbyPlayersPanel {
     private void cardAction(Table strip, String icon, String tipKey, String name, Runnable action) {
         UiButton button = kit.button("button-icon" + UiTheme.COMPACT, icon, null, null);
         button.setName(name);
-        kit.tip(button, true).getActor().setText(Messages.getString(tipKey));
+        kit.tip(button, true).setText(Messages.getString(tipKey));
         UiKit.onChange(button, () -> choose(action));
         strip.add(button).size(size("control.sm")).padLeft(strip.hasChildren() ? space("xxs") : 0);
     }
@@ -624,13 +624,13 @@ final class LobbyPlayersPanel {
                 Actor check = toggle.icons.removeFirst();
                 toggle.iconColors.put(check, UiTheme.tokenColor("status.success"));
             }
-            kit.tip(toggle, true).getActor().setText(Messages.getString("Lobby.readyToggle"));
+            kit.tip(toggle, true).setText(Messages.getString("Lobby.readyToggle"));
             UiKit.onChange(toggle, actions::ready);
             return toggle;
         }
         UiKit.Icon mark = kit.icon(icon, size("icon.md"),
               UiTheme.tokenColor(player.ready() ? "status.success" : "text.muted"));
-        kit.tip(mark, true).getActor().setText(Messages.getString(player.ready() ? "Lobby.isReady" : "Lobby.notReady"));
+        kit.tip(mark, true).setText(Messages.getString(player.ready() ? "Lobby.isReady" : "Lobby.notReady"));
         Table holder = new Table();
         holder.add(mark).size(size("icon.md"));
         return holder;

@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.LinkedHashMap;
@@ -39,9 +40,41 @@ class BoardSwitchesTest {
                 default -> false;
             };
             assertEquals(!unsupported, s.available(true), s.name());
-            assertEquals(s != BoardSwitch.GROUND_SECOND_LAYER && s != BoardSwitch.GROUND_WEAR_THROUGH,
+            assertEquals(s != BoardSwitch.GROUND_SECOND_LAYER && s != BoardSwitch.GROUND_WEAR_THROUGH
+                  && s != BoardSwitch.WATER_REFLECTIONS,
                   s.available(false), s.name());
         }
+    }
+
+    @Test
+    void waterQualityScalesByPresetAndRemembersCustomChoices() {
+        var low = BoardSwitches.of(BoardSwitches.Preset.LOW);
+        var medium = BoardSwitches.of(BoardSwitches.Preset.MEDIUM);
+        var high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
+        assertFalse(low.on(BoardSwitch.WATER_EFFECTS));
+        assertFalse(low.on(BoardSwitch.WATER_REFLECTIONS));
+        assertTrue(medium.on(BoardSwitch.WATER_EFFECTS));
+        assertFalse(medium.on(BoardSwitch.WATER_REFLECTIONS));
+        assertTrue(high.on(BoardSwitch.WATER_EFFECTS));
+        assertTrue(high.on(BoardSwitch.WATER_REFLECTIONS));
+
+        var custom = medium.with(BoardSwitch.WATER_REFLECTIONS, true).with(BoardSwitch.WATER_EFFECTS, false);
+        assertEquals(medium.programKey(), custom.programKey());
+        BoardSwitches.save(preferences, custom, custom);
+        assertEquals(custom, BoardSwitches.saved(preferences));
+    }
+
+    @Test
+    void qualityFollowsVisibleValuesWithoutResettingTheOtherRenderer() {
+        var high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
+        var tessellated = high.with(BoardSwitch.TESSELLATION, true);
+        assertEquals(BoardSwitches.Preset.HIGH, tessellated.displayedPreset(true));
+        assertEquals(BoardSwitches.Preset.CUSTOM, tessellated.displayedPreset(false));
+        var unworn = high.with(BoardSwitch.GROUND_WEAR_THROUGH, false);
+        assertEquals(BoardSwitches.Preset.HIGH, unworn.displayedPreset(false));
+        assertEquals(BoardSwitches.Preset.CUSTOM, unworn.displayedPreset(true));
+        BoardSwitches.save(preferences, tessellated, tessellated);
+        assertEquals(tessellated, BoardSwitches.saved(preferences));
     }
 
     @Test

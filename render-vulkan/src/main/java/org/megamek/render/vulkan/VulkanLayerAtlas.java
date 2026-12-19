@@ -109,7 +109,7 @@ public final class VulkanLayerAtlas implements AutoCloseable {
         cmd = null;
     }
 
-    private static void transition(VkImageMemoryBarrier barrier, VulkanImage image, int first, int count, int levels,
+    static void transition(VkImageMemoryBarrier barrier, VulkanImage image, int first, int count, int levels,
           int from, int to, int before, int after) {
         barrier.sType$Default().image(image.handle()).oldLayout(from).newLayout(to)
               .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
@@ -119,7 +119,7 @@ public final class VulkanLayerAtlas implements AutoCloseable {
 
     private void grow(int capacity) {
         int previous = capacity();
-        var next = VulkanImage.layerAtlas(gpu, side, levels, capacity);
+        var next = VulkanImage.layerAtlas(gpu, side, levels, capacity, VK_FORMAT_R8G8B8A8_UNORM);
         slot.retired = image;
         image = next;
         offsets = new int[capacity];

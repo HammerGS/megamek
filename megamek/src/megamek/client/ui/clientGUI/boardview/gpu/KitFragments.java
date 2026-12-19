@@ -349,7 +349,7 @@ final class KitFragments implements Disposable {
         }
 
         /**
-         * The kit's node that {@code drawn}, a placement's copy of it (GpuBuilding#instance), stands for, as the source of
+         * The kit's node that {@code drawn}, a placement's copy of it, stands for, as the source of
          * its cut; null for a node that draws nothing itself. Render thread.
          */
         Source source(Node drawn) {

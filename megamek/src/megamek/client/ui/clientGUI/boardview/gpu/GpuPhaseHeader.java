@@ -6,20 +6,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Widget;
 import megamek.common.enums.GamePhase;
 
 /**
@@ -137,8 +136,8 @@ final class GpuPhaseHeader implements GpuHud.Component {
               ? status.turns().get(status.turnIndex()) : null;
         who.setText(UiTheme.upper(who(status, current, inputs)));
         // An empty line keeps its room but shows no plate.
-        nameLine.setVisible(name.getText().notEmpty());
-        whoLine.setVisible(who.getText().notEmpty());
+        nameLine.setVisible(!name.getText().isEmpty());
+        whoLine.setVisible(!who.getText().isEmpty());
         // Under double blind the server reports no turn order, and the header shows none.
         order.show(status.turnOrderHidden() ? List.of() : status.turns(), status.turnIndex(), phase != shownPhase);
         shownPhase = phase;
@@ -266,7 +265,7 @@ final class GpuPhaseHeader implements GpuHud.Component {
 
     /** A block's width for {@code count} turns in a row {@code width} wide: their share, within the least and most. */
     static float blockWidth(int count, float width) {
-        return MathUtils.clamp((width - BLOCK_GAP * (count - 1)) / count, BLOCK_MIN, BLOCK_MAX);
+        return Math.clamp((width - BLOCK_GAP * (count - 1)) / count, BLOCK_MIN, BLOCK_MAX);
     }
 
     /**
@@ -279,8 +278,8 @@ final class GpuPhaseHeader implements GpuHud.Component {
         if (total <= width) {
             return 0;
         }
-        float centre = MathUtils.clamp(current, 0, count - 1) * (block + BLOCK_GAP) + block / 2;
-        return MathUtils.clamp(centre - width / 2, 0, total - width);
+        float centre = Math.max(0, Math.min(current, count - 1)) * (block + BLOCK_GAP) + block / 2;
+        return Math.max(0, Math.min(centre - width / 2, total - width));
     }
 
     /**
@@ -402,7 +401,7 @@ final class GpuPhaseHeader implements GpuHud.Component {
                 float width = Math.min(step, right - slice);
                 float middle = slice + width / 2;
                 float fade = Math.min(moreLeft ? middle / FADE : 1, moreRight ? (getWidth() - middle) / FADE : 1);
-                ui.fill(batch, color, alpha * MathUtils.clamp(fade, 0, 1), getX() + slice, getY() + bottom, width,
+                ui.fill(batch, color, alpha * Math.clamp(fade, 0, 1), getX() + slice, getY() + bottom, width,
                       height);
             }
         }

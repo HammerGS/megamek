@@ -70,6 +70,12 @@ final class BoardGeometry {
             return transitions || padding > 0;
         }
 
+        /** Only these controls change the board mesh. Fallen limbs additionally depend on unit scale. */
+        boolean sameTerrain(Tuning other) {
+            return hexScale == other.hexScale && levelHeight == other.levelHeight
+                  && transitions == other.transitions && padding == other.padding;
+        }
+
         Tuning withGridShade(float shade) {
             return new Tuning(hexScale, unitScale, unitHeightScale, levelHeight, shade, multiHexUnitScale, transitions,
                   padding);
@@ -94,6 +100,7 @@ final class BoardGeometry {
     private static Tuning tuning;
     private static int revision;
     private static int terrainRevision;
+    static int unitRevision;
 
     static {
         tune(DEFAULTS);
@@ -113,9 +120,10 @@ final class BoardGeometry {
         Tuning settings = tuning();
         return settings.levelHeight() * settings.hexScale();
     }
-    static float unitScale() { return tuning().unitScale(); }
-    static float multiHexUnitScale() { return tuning().multiHexUnitScale(); }
-    static float unitHeightScale() { return tuning().unitHeightScale(); }
+    // Poses use the live controls, even while drawing a board whose geometry was captured earlier.
+    static float unitScale() { return tuning.unitScale(); }
+    static float multiHexUnitScale() { return tuning.multiHexUnitScale(); }
+    static float unitHeightScale() { return tuning.unitHeightScale(); }
 
     /**
      * The hex frame shade the board draws with now. Unlike {@link #tuning()} it ignores a build's captured settings:
@@ -127,8 +135,9 @@ final class BoardGeometry {
         if (next.equals(tuning)) {
             return;
         }
-        // A new frame shade alone keeps the revision: nothing built from the geometry changes.
-        boolean shadeOnly = tuning != null && tuning.withGridShade(next.gridShade()).equals(next);
+        if (tuning == null || !tuning.sameTerrain(next)) { revision++; }
+        if (next.unitScale() != UNIT_SCALE || next.multiHexUnitScale() != MULTI_HEX_UNIT_SCALE
+              || next.unitHeightScale() != UNIT_HEIGHT_SCALE) { unitRevision++; }
         tuning = next;
         HEX_SCALE = next.hexScale();
         WIDTH = TILE_WIDTH * HEX_SCALE;
@@ -137,7 +146,6 @@ final class BoardGeometry {
         UNIT_SCALE = next.unitScale();
         MULTI_HEX_UNIT_SCALE = next.multiHexUnitScale();
         UNIT_HEIGHT_SCALE = next.unitHeightScale();
-        if (!shadeOnly) { revision++; }
     }
 
     /** Current controls even inside the scope of a previously installed terrain build. */
@@ -305,6 +313,37 @@ final class BoardGeometry {
         Hit(Coords coords, float distance, boolean hardSurface, String receiver) { this(coords, distance, hardSurface, receiver, null); }
         Hit(Coords coords, float distance, boolean hardSurface) { this(coords, distance, hardSurface, "ground"); }
         Hit(Coords coords, float distance) { this(coords, distance, false); }
+    }
+
+    /** Nearest forward intersection, measured along the ray in the mesh's own frame. */
+    static float meshDistance(Ray ray, List<Vector3> triangles) {
+        float nearest = Float.POSITIVE_INFINITY;
+        for (int i = 0; i < triangles.size(); i += 3) {
+            float t = triangleDistance(ray, triangles.get(i), triangles.get(i + 1), triangles.get(i + 2));
+            if (t < nearest) { nearest = t; }
+        }
+        return nearest;
+    }
+
+    /**
+     * Two-sided Möller–Trumbore. A ray in the plane of a wall must pass through to the roof or floor.
+     * Keep all scratch local because editor placement and live picking can overlap.
+     */
+    static float triangleDistance(Ray ray, Vector3 a, Vector3 b, Vector3 c) {
+        float bx = b.x - a.x, by = b.y - a.y, bz = b.z - a.z;
+        float cx = c.x - a.x, cy = c.y - a.y, cz = c.z - a.z;
+        var d = ray.direction;
+        float px = d.y * cz - d.z * cy, py = d.z * cx - d.x * cz, pz = d.x * cy - d.y * cx;
+        float det = bx * px + by * py + bz * pz;
+        if (Math.abs(det) < 1e-6f) { return Float.POSITIVE_INFINITY; }
+        float x = ray.origin.x - a.x, y = ray.origin.y - a.y, z = ray.origin.z - a.z;
+        float u = (x * px + y * py + z * pz) / det;
+        if (u < 0 || u > 1) { return Float.POSITIVE_INFINITY; }
+        float qx = y * bz - z * by, qy = z * bx - x * bz, qz = x * by - y * bx;
+        float v = (d.x * qx + d.y * qy + d.z * qz) / det;
+        if (v < 0 || u + v > 1) { return Float.POSITIVE_INFINITY; }
+        float t = (cx * qx + cy * qy + cz * qz) / det;
+        return t >= 0 ? t : Float.POSITIVE_INFINITY;
     }
 
     static Coords pick(BoardScene scene, Ray ray) {

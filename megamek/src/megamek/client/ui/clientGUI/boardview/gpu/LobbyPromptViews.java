@@ -5,9 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.AssetForm;
 import megamek.client.lobby.ForceNameRequest;
 import megamek.client.lobby.TrainOrderForm;
@@ -19,6 +16,9 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.enums.SkillLevel;
 import megamek.common.units.Entity;
 
@@ -119,7 +119,7 @@ final class LobbyPromptViews {
         grade.setDisabled(!form.editable() || form.gradeLocked());
         UiKit.onChange(grade, () -> form.grade(grades.get(grade.getSelectedIndex())));
         if (form.gradeLocked()) {
-            kit.tip(grade, true).getActor()
+            kit.tip(grade, true)
                   .setText(Messages.getString("BattlefieldSupportAssetConfigDialog.gradeLockedTip"));
         }
         body.add(kit.formField(strip(Messages.getString("BattlefieldSupportAssetConfigDialog.grade")), grade))
@@ -189,7 +189,7 @@ final class LobbyPromptViews {
                 UiButton up = kit.button("button-icon-compact", "chevron-left", null, null);
                 up.setName("prompt-up-" + index);
                 up.setDisabled(index == 0);
-                kit.tip(up, true).getActor().setText(Messages.getString("TrainOrderDialog.moveUp"));
+                kit.tip(up, true).setText(Messages.getString("TrainOrderDialog.moveUp"));
                 UiKit.onChange(up, () -> {
                     form.move(at, -1);
                     build[0].run();
@@ -197,7 +197,7 @@ final class LobbyPromptViews {
                 UiButton down = kit.button("button-icon-compact", "chevron-right", null, null);
                 down.setName("prompt-down-" + index);
                 down.setDisabled(index == trailers.size() - 1);
-                kit.tip(down, true).getActor().setText(Messages.getString("TrainOrderDialog.moveDown"));
+                kit.tip(down, true).setText(Messages.getString("TrainOrderDialog.moveDown"));
                 UiKit.onChange(down, () -> {
                     form.move(at, 1);
                     build[0].run();

@@ -18,10 +18,13 @@ import java.util.List;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.gdx.GdxTexture;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Texture;
 
 /**
  * A battle's start screen effects ({@link StartScreenContent.Ambience#BATTLE}), subtle touches over the art once it is
@@ -515,9 +518,10 @@ final class StartBattleEffects implements Disposable {
         if (mask == null || strength <= 0) {
             return;
         }
-        mask.bind(1);
+        GdxTexture.gdx(mask).bind(1);
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
-        batch.setShader(haze);
+        SpriteBatch sprites = ((GdxBatch) batch).sprites();
+        sprites.setShader(haze);
         batch.begin();
         haze.setUniformi("u_mask", 1);
         haze.setUniformf("u_time", time);
@@ -527,10 +531,10 @@ final class StartBattleEffects implements Disposable {
         batch.draw(backdrop, 0, 0, bw, bh);
         batch.end();
 
-        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
-        blasts.bind(2);
+        sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+        GdxTexture.gdx(blasts).bind(2);
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
-        batch.setShader(glow);
+        sprites.setShader(glow);
         batch.begin();
         glow.setUniformi("u_blasts", 2);
         glow.setUniformf("u_time", time);
@@ -542,25 +546,26 @@ final class StartBattleEffects implements Disposable {
         glow.setUniformi("u_count", beams.size());
         batch.draw(mask, 0, 0, bw, bh);
         batch.end();
-        batch.setShader(null);
-        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        sprites.setShader(null);
+        sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     }
 
     /** The desktop composites the art and both overlays together, before drawing any menu widgets. */
     boolean drawBackdrop(Texture backdrop, float time, float strength) {
         if (desktop == null || mask == null || strength <= 0) { return false; }
-        desktop.battle(backdrop.getTextureObjectHandle(), mask.getTextureObjectHandle(), blasts.getTextureObjectHandle(),
-              time, strength, beams.size(), beamEnds, beamColours);
+        desktop.battle(backdrop, mask, blasts, time, strength, beams.size(), beamEnds, beamColours);
         return true;
     }
 
     @Override
     public void dispose() {
-        for (Disposable disposable : new Disposable[] { glow, haze, mask, blasts }) {
+        for (Disposable disposable : new Disposable[] { glow, haze }) {
             if (disposable != null) {
                 disposable.dispose();
             }
         }
+        if (mask != null) { mask.dispose(); }
+        if (blasts != null) { blasts.dispose(); }
         glow = null;
         haze = null;
         mask = null;

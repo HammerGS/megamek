@@ -10,6 +10,8 @@ import java.util.Arrays;
 import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;
@@ -29,17 +31,19 @@ final class VulkanUnitVisibility implements AutoCloseable {
     private final float[] parameters = new float[32];
     private final Matrix4 inverse = new Matrix4();
     private final Rectangle area = new Rectangle(), part = new Rectangle();
-    private final UnitBounds.Frame bounds = new UnitBounds.Frame();
+    private final BoundingBox moving = new BoundingBox();
+    private final Vector3 corner = new Vector3();
+    private BoundingBox[] settled;
     private VulkanTarget mask;
     private VulkanMeshPass capture;
     private VulkanComposite composite;
-    private int firstId, count;
+    private int firstId, unitSlots, count, coins;
     // Color and possible water plane per owner, screen coverage, then open-water bits only while wading.
     private int[] data;
     private List<BoardScene.Tile> wetTiles;
     private int wetStart;
     private int viewportWidth, viewportHeight;
-    private GpuUnitInstance[] poses;
+    private UnitPose[] poses;
     private long version;
     private long view = -1;
     private int revision = -1;
@@ -51,23 +55,33 @@ final class VulkanUnitVisibility implements AutoCloseable {
         this.board = board;
     }
 
-    void begin(BoardScene scene) {
+    void begin(BoardScene scene, int coinSlots) {
         firstId = scene.tiles().size() + 1;
         int size = scene.units().size();
-        bounds.begin();
-        if (poses == null || poses.length != size) {
-            poses = new GpuUnitInstance[size];
+        if (poses == null || unitSlots != size || poses.length != size + coinSlots) {
+            poses = new UnitPose[size + coinSlots];
+            settled = new BoundingBox[size];
+            unitSlots = size;
             data = new int[2 * size];
             wetTiles = null;
         } else {
             Arrays.fill(poses, null);
+            Arrays.fill(settled, null);
             Arrays.fill(data, 0, 2 * size, 0);
         }
-        count = 0;
+        count = coins = 0;
         revision = -1;
     }
 
-    void add(int id, BoardScene.Unit unit, BoardScene.Tile under, GpuUnitInstance pose) {
+    /** Markers face the camera even when no unit needs a new pose. Their RGB already travels in the token stream. */
+    void beginCoins() {
+        coins = 0;
+        revision = -1;
+    }
+
+    void coin(UnitPose pose) { poses[unitSlots + coins++] = pose; }
+
+    void add(int id, BoardScene.Unit unit, BoardScene.Tile under, UnitPose pose) {
         var model = unit.model();
         // Casemates hidden behind their own building have no independent silhouette.
         if (model != null && model.state() != null && model.state().structure().building() != null) { return; }
@@ -77,6 +91,26 @@ final class VulkanUnitVisibility implements AutoCloseable {
         data[2 * index + 1] = under != null && open(under) ? Float.floatToRawIntBits(BoardGeometry.waterZ(under)) : DRY;
         poses[index] = pose;
         count++;
+    }
+
+    /** Borrow the final caster bounds so a turning marker does not remeasure every visible rig. */
+    void settled(int id, BoundingBox bounds) { settled[id - firstId] = bounds; }
+
+    /** A direct mesh miss can still lie on its outline. Reuse the last frame's screen tiles to skip empty space. */
+    BoardScene.Unit pick(VulkanUnits units, int x, int y, int width, int height) {
+        if (count == 0 || revision != units.poseRevision() || view != board.revision()
+              || width != viewportWidth || height != viewportHeight || !area.contains(x, y)) { return null; }
+        int tile = (y / TILE) * (int) parameters[27] + x / TILE;
+        if ((data[2 * unitSlots + tile / Integer.SIZE] & (1 << (tile % Integer.SIZE))) == 0) { return null; }
+        int step = (int) parameters[20];
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                if (dx == 0 && dy == 0) { continue; }
+                var unit = units.pick(VulkanCamera.ray(board, x + dx * step, y + dy * step, width, height));
+                if (unit != null) { return unit; }
+            }
+        }
+        return null;
     }
 
     private static boolean open(BoardScene.Tile tile) {
@@ -116,8 +150,8 @@ final class VulkanUnitVisibility implements AutoCloseable {
         }
     }
 
-    int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera frame, VulkanUnits units) {
-        if (count == 0) { return 0; }
+    int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanTarget rendered, VulkanCamera frame, VulkanUnits units) {
+        if (count == 0 && coins == 0) { return 0; }
         int width = target.width(), height = target.height();
         var camera = board.camera;
         // Outlines are composited in framebuffer pixels after scene reconstruction.
@@ -126,24 +160,27 @@ final class VulkanUnitVisibility implements AutoCloseable {
               || viewportHeight != height || parameters[20] != step) {
             int columns = Math.ceilDiv(width, TILE);
             int words = Math.ceilDiv(columns * Math.ceilDiv(height, TILE), Integer.SIZE);
-            int screen = 2 * poses.length;
+            int screen = 2 * unitSlots;
             int length = screen + words;
             if (data.length < length) { data = Arrays.copyOf(data, length); }
             Arrays.fill(data, screen, length, 0);
             boolean wading = false;
-            bounds.begin();
             area.setBounds(0, 0, 0, 0);
-            for (int i = 0; i < poses.length; i++) {
-                if (poses[i] == null) { continue; }
-                var box = bounds.get(poses[i]);
+            for (int i = 0; i < unitSlots + coins; i++) {
+                var pose = poses[i];
+                if (pose == null) { continue; }
+                var box = i < unitSlots ? settled[i] : null;
+                if (box == null) { box = pose.local(moving, corner).mul(pose.transform); }
                 if (!camera.frustum.boundsInFrustum(box)) { continue; }
                 frame.project(camera, box, width, height, 2 * step, part);
                 if (part.isEmpty()) { continue; }
                 // Test the settled pose, including the final joint transforms, against the actual liquid height.
-                int at = 2 * i + 1;
-                float plane = Float.intBitsToFloat(data[at]);
-                if (box.min.z < plane && box.max.z > plane) { wading = true; }
-                else { data[at] = DRY; }
+                if (i < unitSlots) {
+                    int at = 2 * i + 1;
+                    float plane = Float.intBitsToFloat(data[at]);
+                    if (box.min.z < plane && box.max.z > plane) { wading = true; }
+                    else { data[at] = DRY; }
+                }
                 for (int y = part.y / TILE; y <= (part.y + part.height - 1) / TILE; y++) {
                     for (int x = part.x / TILE; x <= (part.x + part.width - 1) / TILE; x++) {
                         int tile = y * columns + x;
@@ -172,7 +209,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
             parameters[20] = step;
             parameters[21] = .05f * BoardGeometry.hexScale();
             parameters[22] = GpuUnitVisibility.DEFAULT_OUTLINE_INTENSITY;
-            parameters[23] = poses.length;
+            parameters[23] = unitSlots;
             parameters[24] = camera.near;
             parameters[25] = camera.far;
             parameters[26] = camera.perspective ? 1 : 0;
@@ -184,7 +221,8 @@ final class VulkanUnitVisibility implements AutoCloseable {
         capture.bind(cmd, width, height, frame.camera);
         int calls = units.draw(cmd, capture);
         mask.end(cmd);
-        composite.draw(cmd, target, parameters, data, version, area.x, area.y, area.width, area.height);
+        parameters[31] = rendered.hasPlumes() ? 1 : 0;
+        composite.drawMask(cmd, target, rendered, parameters, data, version, area.x, area.y, area.width, area.height);
         return calls + 1;
     }
 

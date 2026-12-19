@@ -7,13 +7,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
@@ -22,6 +15,13 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTabs;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 
 /**
  * The lobby's unit readout as a dossier: the unit's sprite beside its name and key figures, then a page at a time, the
@@ -83,7 +83,7 @@ final class LobbyReadoutView {
     private List<Dossier> dossiers;
     private final List<Texture> textures = new ArrayList<>();
     private final Map<Dossier, Texture> cards = new IdentityHashMap<>();
-    private final Image sprite = new Image((TextureRegionDrawable) null, Scaling.fit);
+    private final Image sprite = new Image((TextureRegionDrawable) null, Scaling.FIT);
     private final Label name;
     private final Label line;
     private final Table page = new Table();
@@ -119,11 +119,11 @@ final class LobbyReadoutView {
             if (dossiers.size() > 1) {
                 previous = kit.button("button-icon", "chevron-left", null, null);
                 previous.setName("readout-prev");
-                kit.tip(previous, true).getActor().setText(Messages.getString("Previous"));
+                kit.tip(previous, true).setText(Messages.getString("Previous"));
                 UiKit.onChange(previous, () -> show(shown - 1));
                 next = kit.button("button-icon", "chevron-right", null, null);
                 next.setName("readout-next");
-                kit.tip(next, true).getActor().setText(Messages.getString("Next"));
+                kit.tip(next, true).setText(Messages.getString("Next"));
                 UiKit.onChange(next, () -> show(shown + 1));
                 head.add(previous).padLeft(space("sm"));
                 head.add(next).padLeft(space("xs"));
@@ -161,7 +161,6 @@ final class LobbyReadoutView {
         TextureRegionDrawable drawable = null;
         if (dossier.sprite() != null) {
             Texture texture = GpuStartScreen.texture(dossier.sprite(), true);
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
             textures.add(texture);
             drawable = new TextureRegionDrawable(texture);
         }
@@ -198,7 +197,7 @@ final class LobbyReadoutView {
         }
         Texture card = (at == Page.ALPHA_STRIKE.ordinal()) ? card(dossier) : null;
         if (card != null) {
-            Image picture = new Image(new TextureRegionDrawable(card), Scaling.fit);
+            Image picture = new Image(new TextureRegionDrawable(card), Scaling.FIT);
             picture.setName("readout-card");
             page.add(picture).size(card.getWidth(), card.getHeight()).left().padBottom(space("lg")).row();
         }
@@ -220,7 +219,6 @@ final class LobbyReadoutView {
         }
         return cards.computeIfAbsent(dossier, each -> {
             Texture texture = GpuStartScreen.texture(each.card(), true);
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
             return texture;
         });
     }

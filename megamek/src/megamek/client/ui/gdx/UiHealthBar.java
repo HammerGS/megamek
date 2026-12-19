@@ -32,25 +32,24 @@
  */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Widget;
 
 /**
  * A health bar for a number from 0 to its most, such as a location's armor (docs/design-system/tokens.md, Steppers):
@@ -80,7 +79,7 @@ public final class UiHealthBar extends Table {
 
     UiHealthBar(UiKit kit, int value, int max, int original) {
         this.max = Math.max(0, max);
-        this.original = MathUtils.clamp(original, 0, this.max);
+        this.original = Math.max(0, Math.min(original, this.max));
         skin = kit.skin;
         bar = new Bar();
         float control = DesignTokens.shipped().size().get("control.sm");
@@ -89,7 +88,7 @@ public final class UiHealthBar extends Table {
         up = kit.button("button-icon" + UiTheme.COMPACT, "add", null, null);
         field = kit.input("", true);
         field.setAlignment(Align.right);
-        field.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+        field.setTextFieldFilter(TextField.DIGITS);
         field.setMaxLength(String.valueOf(this.max).length());
         Label most = kit.typeLabel("/ " + this.max, "small", "text.secondary");
         // the row ends on the most, flush with the controls of the rows round it
@@ -136,7 +135,7 @@ public final class UiHealthBar extends Table {
 
     /** Sets the value, brought within 0 and the most, without a ChangeEvent. */
     public void value(int next) {
-        value = MathUtils.clamp(next, 0, max);
+        value = Math.max(0, Math.min(next, max));
         show();
     }
 
@@ -197,7 +196,7 @@ public final class UiHealthBar extends Table {
             show();
             return;
         }
-        int clamped = MathUtils.clamp(next, 0, max);
+        int clamped = Math.max(0, Math.min(next, max));
         if (clamped == value) {
             show();
             return;
@@ -256,7 +255,7 @@ public final class UiHealthBar extends Table {
             addListener(new InputListener() {
                 @Override
                 public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                    if (button != Input.Buttons.LEFT || max <= 0) {
+                    if (button != Buttons.LEFT || max <= 0) {
                         return false;
                     }
                     if (getStage() != null) {
@@ -270,7 +269,7 @@ public final class UiHealthBar extends Table {
 
                 @Override
                 public void touchDragged(InputEvent event, float x, float y, int pointer) {
-                    hover = MathUtils.clamp(x, 0, getWidth());
+                    hover = Math.max(0, Math.min(x, getWidth()));
                     set(at(x), true);
                 }
 
@@ -299,10 +298,10 @@ public final class UiHealthBar extends Table {
                 @Override
                 public boolean keyDown(InputEvent event, int keycode) {
                     return switch (keycode) {
-                        case Input.Keys.LEFT, Input.Keys.DOWN -> key(-step());
-                        case Input.Keys.RIGHT, Input.Keys.UP -> key(step());
-                        case Input.Keys.HOME -> key(-max);
-                        case Input.Keys.END -> key(max);
+                        case Keys.LEFT, Keys.DOWN -> key(-step());
+                        case Keys.RIGHT, Keys.UP -> key(step());
+                        case Keys.HOME -> key(-max);
+                        case Keys.END -> key(max);
                         default -> false;
                     };
                 }
@@ -315,13 +314,12 @@ public final class UiHealthBar extends Table {
         }
 
         private int step() {
-            return Gdx.input != null && (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
-                  || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) ? 5 : 1;
+            return getStage() != null && getStage().host().shift() ? 5 : 1;
         }
 
         /** The value under {@code x}: the nearest whole point. */
         private int at(float x) {
-            return Math.round(MathUtils.clamp(x / Math.max(1, getWidth()), 0, 1) * max);
+            return Math.round(Math.clamp(x / Math.max(1, getWidth()), 0, 1) * max);
         }
 
         @Override

@@ -7,6 +7,7 @@ layout(location=15) in vec2 edge;
 layout(input_attachment_index=0, binding=0) uniform subpassInput depthImage;
 layout(binding=1) uniform sampler2D u_layerNoise;
 layout(binding=2) uniform sampler2D u_depth;
+layout(set=1, binding=0) uniform sampler2D u_geometryShadow;
 layout(location=0) flat in vec4 layer[15];
 layout(location=0) out vec4 outColor;
 
@@ -27,17 +28,31 @@ layout(location=0) out vec4 outColor;
 #define u_sandMaxOpacity layer[7].w
 vec3 u_boundsMin, u_boundsMax;
 #define cloudVolumeFlag
-#define u_cloudProjection mat4(layer[8], layer[9], layer[10], layer[11])
+#define u_cloudProjection mat4(vec4(layer[8].x, 0, 0, 0), vec4(0, layer[8].y, 0, 0), \
+    vec4(layer[8].zw, layer[9].x, 0), vec4(layer[9].yzw, 1))
 #define u_sunColor layer[12].rgb
 #define u_rays layer[12].w
-#define u_sunDirection layer[13].xyz
+#define u_sunDirection normalize(-lightDepth.xyz)
+#define u_shadowStrength layer[13].x
 #define u_sunGlare layer[14]
 #define u_glareColor (u_sunColor / max(1e-8, max(max(u_sunColor.r, u_sunColor.g), u_sunColor.b)))
 #define v_uv (edge * .5 + .5)
 
 // WEATHER
 
-float sunlight(vec3 position) { return cloudTransmission(position); }
+float sunlight(vec3 position) {
+    float light = cloudTransmission(position);
+    if (u_shadowStrength <= 0.0 || light <= 0.0) return light;
+    vec4 p = vec4(position, 1.0);
+    vec3 clip = vec3(dot(layer[10], p), dot(layer[11], p), dot(lightDepth, p));
+    if (any(greaterThanEqual(abs(clip), vec3(1.0)))) return light;
+    // The wide map has ordinary depth and an inverted Y axis. Use the same one-world-unit
+    // bias toward the sun as the OpenGL air column, independent of the board's extent.
+    vec3 uv = clip * vec3(.5, -.5, .5) + .5;
+    float reference = uv.z - .5 * length(lightDepth.xyz);
+    float visible = step(reference, textureLod(u_geometryShadow, uv.xy, 0.0).r);
+    return light * mix(1.0, visible, u_shadowStrength);
+}
 
 vec3 pointAt(float depth) {
     vec4 p = pixelToWorld * vec4(gl_FragCoord.xy, depth, 1.0);

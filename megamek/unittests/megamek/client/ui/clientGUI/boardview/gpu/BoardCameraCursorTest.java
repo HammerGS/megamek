@@ -14,8 +14,9 @@ import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Window;
-import com.badlogic.gdx.math.Vector2;
+import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiCursorCapture;
+import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -89,7 +90,7 @@ class BoardCameraCursorTest {
         Gdx.graphics = display;
         Gdx.input = mock(Input.class);
         when(Gdx.input.isTouched()).thenReturn(true);
-        cursor.capture(320, 240, 1, 1);
+        cursor.capture(320, 240, 1, 1, GdxHost.INSTANCE);
         cursor.beginOrbitAt(200, 240);
         assertEquals(new Vector2(320, 240), cursor.trusted(320, 240));
         // The last drag precedes the release in the queue, but the live mouse has already moved on.

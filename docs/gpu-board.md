@@ -8,7 +8,7 @@
 `GpuBoardWindow` manages the native libGDX/LWJGL3 window, its startup and shutdown.
 [GpuBattleView](../megamek/src/megamek/client/ui/clientGUI/boardview/gpu/GpuBattleView.java)
 is the frame loop: it accepts source updates, prepares the scene, advances animation,
-and draws the board, units, effects and Scene2D controls. There is one native application
+and draws the board, units, effects and HUD controls. There is one native application
 context, so gameplay, previews and editing share that window ownership mechanism.
 
 The battle HUD drawn over the board is documented in [gpu-hud.md](gpu-hud.md). The board editor
@@ -100,7 +100,7 @@ shared assets can stay installed. Camera movement changes the view and visible d
 without asking the game to construct another scene.
 
 The battle clock (the playback, unit animation, meeple debris and artillery blasts) can
-run in slow motion while the camera and the HUD keep real time. `GpuBattleView.BULLET_TIME`
+run in slow motion while the camera and the HUD keep real time. `UnitSlowMotion.BULLET_TIME`
 (off) slows it to a quarter from just before a shot that hits lands until it has landed,
 easing in and out. `DRAMATIC_DEATH` (on) uses the time until a ranged death's scheduled start:
 the final .18 animation seconds (.36 seconds at normal playback) ease from full speed toward
@@ -127,12 +127,6 @@ even if it survives. The kick uses the stronger of the incoming hit and the larg
 with the same 10-damage threshold. A bin that ignites independently plays a local blast on the unit.
 Artillery and bombs use the actual landing, including scatter. Fuel-air rounds wait for ignition.
 Scheduled strikes use their reported base damage. Duds, mines and illumination rounds give no kick.
-
-To review attack effects with a fixed camera and clock, run
-`./gradlew :megamek:gpuBoardSmoke --tests '*GpuAttackEffectsSmokeTest'` on an OpenGL machine.
-Add `-Dmegamek.gpu.attackSequence=true` for the full sequence instead of two stills per case.
-The captures go in `megamek/build/gpu-board-review/attacks` by default. Set
-`-Dmegamek.gpu.screenshots=<absolute-directory>` to keep separate before and after captures.
 
 A `DEATH` that directly follows the hit that caused it joins that hit's action and plays
 from its landing; one no hit caused plays as its own action. The server reports a death
@@ -520,8 +514,8 @@ feature. Classic, for low-end computers, is a build mode of the same chunk pipel
   background is white paper; a board with SPACE hexes prints the space sky behind them instead, one sky field across
   the whole print (`GpuAtmosphere.setPrintTile`; the stars keep their pixel size, so a large print shows them sparser
   than the screen does). Tiles get no lens vignette (it had darkened every tile's corners by about 6 %). The only size
-  limit is the JPEG's 65,500 pixels a side: 291 columns or 252 rows. `GpuBoardPrintSmokeTest` prints in Enhanced (preview and
-  editor) and in Classic, and a SPACE board in both.
+  limit is the JPEG's 65,500 pixels a side: 291 columns or 252 rows. `VulkanPrintCheck` (`checkPrint`) checks the
+  print's size, north up, white paper and corner hex numbers, and one space sky across a SPACE board's tiles.
 - **Vulkan printing.** The map and its offscreen print session share the Vulkan device, queue, pipeline cache
   and weather noise. The print keeps its own camera, lighting snapshot, command pool, fences, render targets,
   shadows and writable draw data. It prepares terrain at print resolution. Matching material images and the
@@ -537,12 +531,7 @@ feature. Classic, for low-end computers, is a build mode of the same chunk pipel
   Tactical View retains the selected graphics mode's geometry. The atmosphere (grading, fog, weather,
   glare, lightning) applies as in Enhanced; fire and smoke particles are left out, since the tileset art shows them.
 
-Tests: `GpuGraphicsModeSmokeTest` (a game started in Classic builds no water or lava field, wave simulation, tree,
-scatter or grass, of the biome map only its per-hex texels; infrastructure retains its shared materials; the building
-stands on its column; overlays drape on and picks hit the column tops; a switch either way shows the loading stage and retires the other
-build, also when reversed after its atlases were packed; T starts no rebuild), `GpuTilesetTerrainSmokeTest` (an edit
-rebuilds only the chunks of its hex and of the neighbours that read it; water stays inside the shore picking uses;
-review captures), `GpuTilesetTerrainTest` (column geometry), `BoardRimTest.classicColumnsBakeNoCliffStroke`,
+Tests: `GpuTilesetTerrainTest` (column geometry), `BoardRimTest.classicColumnsBakeNoCliffStroke`,
 `BoardInfrastructureModeTest` and `GpuRoadModeTest` (shared infrastructure, support and paint). `GpuTerrainLoadBenchmarkTest` with
 `-Dmegamek.gpu.benchmarkGraphics=CLASSIC` times `prepareColumns` and digests the columns in the region's order.
 
@@ -554,7 +543,7 @@ one draw rule. The terrain does not follow the view: the 3D Graphics setting cho
 
 - **Draw rule.** `GpuBattleView` calls `GpuTerrain.setScatterHidden(boardCamera.tactical())` every frame: scatter, grass
   and biome vegetation hide, and only the shadow map is redrawn. Everything else draws as in every view. Picking is
-  unchanged (`GpuTacticalViewSmokeTest.verifyScatterHidden`).
+  unchanged.
 - **Units.** Every unit is its flat icon (`MeepleVisual.icon`, the artwork the 3D view's token extrudes, with no shading
   baked in: `EntityImage` keeps the facing's camouflage overlay to its rotated images) on a `GpuUnitBases` base,
   unlit and casting no shadow. Icons draw after the water, in the depth range up to `MeepleVisual.ICON_DEPTH`, nearer than

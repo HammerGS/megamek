@@ -1,15 +1,15 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
 
 /**
  * A non-modal confirmation beside its trigger, with no backdrop. Add {@link #actor()} to an overlay layer and call
@@ -117,12 +117,12 @@ public final class UiConfirmation {
             @Override
             public boolean keyDown(InputEvent event, int key) {
                 switch (key) {
-                    case Input.Keys.ESCAPE -> cancel();
-                    case Input.Keys.TAB, Input.Keys.LEFT, Input.Keys.RIGHT -> {
+                    case Keys.ESCAPE -> cancel();
+                    case Keys.TAB, Keys.LEFT, Keys.RIGHT -> {
                         activationKey = -1;
                         popup.getStage().setKeyboardFocus(yes.hasKeyboardFocus() ? no : yes);
                     }
-                    case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER, Input.Keys.SPACE -> activationKey = key;
+                    case Keys.ENTER, Keys.NUMPAD_ENTER, Keys.SPACE -> activationKey = key;
                     default -> { }
                 }
                 return true;

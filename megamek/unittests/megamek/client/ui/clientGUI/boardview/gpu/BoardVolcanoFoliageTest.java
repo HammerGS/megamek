@@ -11,7 +11,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.files.FileHandle;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
@@ -80,7 +79,7 @@ class BoardVolcanoFoliageTest {
         for (String name : names) {
             boolean shrub = name.startsWith("vegetation/foliage-");
             int[] budgets = shrub ? new int[] { 24000, 8000, 2200, 12 } : new int[] { 32000, 10000, 2600, 12 };
-            var levels = RigidGlb.loadLods(new FileHandle(root.resolve(name + ".glb").toFile()), root);
+            var levels = RigidGlb.loadLods(root.resolve(name + ".glb").toFile(), root);
             assertEquals(4, levels.size(), name);
             int previous = Integer.MAX_VALUE;
             for (int lod = 0; lod < levels.size(); lod++) {

@@ -4,15 +4,12 @@ package megamek.client.ui.gdx;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.WidgetGroup;
 import org.junit.jupiter.api.Test;
 
-/**
- * The form column rule: which inputs take the column's whole width, without a GL context (LobbyAdvancedSearchSmokeTest
- * lays out the rows {@link UiKit#formRow} builds).
- */
+/** The form column rule: which inputs of a {@link UiKit#formRow} take the column's whole width. */
 class UiFormRowTest {
 
     @Test

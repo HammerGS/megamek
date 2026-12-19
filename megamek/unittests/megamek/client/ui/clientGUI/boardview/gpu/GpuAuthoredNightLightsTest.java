@@ -18,13 +18,12 @@ import org.junit.jupiter.api.Test;
 /** Fixture positions must follow the same transformed, clipped ownership as the visible stadium. */
 class GpuAuthoredNightLightsTest {
     @Test void generatedKitKeepsSurfaceOverridesThroughAssembly() throws Exception {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var root = new java.io.File(megamek.common.Configuration.dataDir(), "models");
         var file = new java.io.File(root, "buildings/lunar_habitat/lunar_habitat.json");
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         var spec = GeneratedKit.resolved(json.readTree(file), null, false);
-        var pieces = RigidGlb.loadLods(new com.badlogic.gdx.files.FileHandle(
-              new java.io.File(file.getParentFile(), spec.get("pieces").asText())), root.toPath());
+        var pieces = RigidGlb.loadLods(
+              new java.io.File(file.getParentFile(), spec.get("pieces").asText()), root.toPath());
         for (var level : pieces) {
             var data = (RigidGlb.Data) level;
             // Model a kit piece with both a night light and an explicit per-surface override.
@@ -45,7 +44,6 @@ class GpuAuthoredNightLightsTest {
     }
 
     @Test void sharedWindowMaterialsControlGeneratedKitsWithoutLightingTheirWalls() {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var data = new RigidGlb.Data();
         RigidGlb.boardMaterial(data, "windows", "structures/buildings/fortress-glass");
         RigidGlb.boardMaterial(data, "wall", "structures/common/cast-concrete");

@@ -6,6 +6,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.shown;
 import static megamek.client.ui.gdx.UiKit.text;
 import static megamek.client.ui.gdx.UiTheme.rgba;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -14,23 +15,22 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 
@@ -408,9 +408,12 @@ final class GpuBoardLabels implements GpuHud.Component {
         }
     }
 
-    /** The spotting and TAG links between units, with an eye or a crosshair halfway. */
+    /** The spotting and TAG links between units, with an eye or a crosshair halfway. C3 links are drawn in the scene. */
     private void links(List<GpuBattleStatus.Link> links, GpuHud.HudView view) {
         for (GpuBattleStatus.Link link : links) {
+            if (link.network()) {
+                continue;
+            }
             Rectangle from = view.unitRects().get(link.fromId());
             Rectangle to = view.unitRects().get(link.toId());
             if (from == null || to == null) {
@@ -500,7 +503,7 @@ final class GpuBoardLabels implements GpuHud.Component {
             return;
         }
         Map<Integer, Pop> newer = new HashMap<>();
-        for (int i = pops.getChildren().size - 1; i >= 0; i--) {
+        for (int i = pops.getChildren().size() - 1; i >= 0; i--) {
             Pop pop = (Pop) pops.getChildren().get(i);
             Pop next = newer.put(pop.unit, pop);
             pop.lift = next == null ? 0
@@ -637,30 +640,22 @@ final class GpuBoardLabels implements GpuHud.Component {
     }
 
     private static Texture ramp() {
-        Pixmap pixels = new Pixmap(2, 1, Pixmap.Format.RGBA8888);
-        pixels.setBlending(Pixmap.Blending.None);
-        pixels.drawPixel(0, 0, 0xFFFFFF00);
-        pixels.drawPixel(1, 0, 0xFFFFFFFF);
-        Texture texture = new Texture(pixels);
-        pixels.dispose();
-        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        ByteBuffer pixels = ByteBuffer.allocateDirect(8).putInt(0xFFFFFF00).putInt(0xFFFFFFFF);
+        Texture texture = UiPixels.rgba(2, 1, pixels.flip(), Texture.Filter.LINEAR);
         return texture;
     }
 
     /** A white disc {@code size} texels wide with analytic edge coverage, drawn at half size and less. */
     private static Texture disc(int size) {
-        Pixmap pixels = new Pixmap(size, size, Pixmap.Format.RGBA8888);
-        pixels.setBlending(Pixmap.Blending.None);
+        ByteBuffer pixels = ByteBuffer.allocateDirect(size * size * 4);
         float half = size / 2f;
         for (int y = 0; y < size; y++) {
             for (int x = 0; x < size; x++) {
-                float coverage = MathUtils.clamp(half - (float) Math.hypot(x + .5f - half, y + .5f - half), 0, 1);
-                pixels.drawPixel(x, y, 0xFFFFFF00 | Math.round(coverage * 255));
+                float coverage = Math.clamp(half - (float) Math.hypot(x + .5f - half, y + .5f - half), 0, 1);
+                pixels.putInt(0xFFFFFF00 | Math.round(coverage * 255));
             }
         }
-        Texture texture = new Texture(pixels);
-        pixels.dispose();
-        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        Texture texture = UiPixels.rgba(size, size, pixels.flip(), Texture.Filter.LINEAR);
         return texture;
     }
 
@@ -733,8 +728,8 @@ final class GpuBoardLabels implements GpuHud.Component {
                 if (card == null) {
                     continue;
                 }
-                Vector2 start = new Vector2(MathUtils.clamp(head.x, card.x, card.x + card.width),
-                      MathUtils.clamp(head.y, card.y, card.y + card.height));
+                Vector2 start = new Vector2(Math.max(card.x, Math.min(head.x, card.x + card.width)),
+                      Math.max(card.y, Math.min(head.y, card.y + card.height)));
                 if (start.equals(head)) {
                     continue;
                 }
@@ -952,7 +947,7 @@ final class GpuBoardLabels implements GpuHud.Component {
         }
 
         private boolean newest() {
-            return pops.getChildren().peek() == this;
+            return pops.getChildren().getLast() == this;
         }
 
         @Override

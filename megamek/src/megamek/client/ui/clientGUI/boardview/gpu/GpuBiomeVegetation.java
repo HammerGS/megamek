@@ -10,8 +10,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
@@ -32,6 +30,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
+import megamek.client.ui.widgets.Host;
 import megamek.common.board.Coords;
 
 /**
@@ -509,8 +508,9 @@ final class GpuBiomeVegetation implements Disposable {
                 if (BoardBiome.plantKind(scene, tile) == BoardScene.Biome.MARSH) { marshes.add(tile.coords()); }
             }
         }
-        float viewportPixels = Gdx.graphics == null ? camera.viewportHeight : camera.viewportHeight
-              * Gdx.graphics.getBackBufferHeight() * BoardCamera.renderScale / Math.max(1f, Gdx.graphics.getHeight());
+        Host window = GpuHost.host();
+        float viewportPixels = window.height() == 0 ? camera.viewportHeight : camera.viewportHeight
+              * window.pixelHeight() * BoardCamera.renderScale / window.height();
         if (view != null && view.viewportPixels() == viewportPixels
               && Arrays.equals(view.projectionView(), camera.combined.val) && view.candidates().equals(candidates)) {
             boolean current = true;

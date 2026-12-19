@@ -2,6 +2,7 @@
 layout(location = 0) out vec4 fragColor;
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef VK_BOARD
+layout(location=1) out vec4 opacity;
 layout(location=0) flat in vec4 volume[7];
 layout(input_attachment_index=0, set=0, binding=0) uniform subpassInput u_depth;
 layout(set=0, binding=1) uniform sampler2D u_noise;
@@ -224,4 +225,8 @@ void main() {
         radiance += transmission * falloff * (0.4 + flicker) * vec3(0.24, 0.045, 0.003);
     }
     fragColor = vec4(radiance, 1.0 - transmission);
+#ifdef VK_BOARD
+    // Same premultiplied blend on both attachments also works without independentBlend.
+    opacity = vec4(fragColor.a);
+#endif
 }

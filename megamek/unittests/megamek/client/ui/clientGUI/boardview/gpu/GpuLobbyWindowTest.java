@@ -15,11 +15,24 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 
+import megamek.client.ui.util.PlayerColour;
 import megamek.common.Hex;
 import megamek.common.board.Board;
+import megamek.common.icons.Camouflage;
 import org.junit.jupiter.api.Test;
 
 class GpuLobbyWindowTest {
+    @Test
+    void aColourCamoPictureIsTheWholeSquareInTheColourUnitsWear() {
+        BufferedImage picture = GpuLobbyWindow.camoPicture(
+              new Camouflage(Camouflage.COLOUR_CAMOUFLAGE, PlayerColour.BLUE.name()), 8);
+        int colour = 0xFF000000 | PlayerColour.BLUE.getHex();
+        // The camo's own tile image is half as bright and leaves the square's top and bottom rows empty.
+        assertEquals(colour, picture.getRGB(0, 0));
+        assertEquals(colour, picture.getRGB(4, 4));
+        assertEquals(colour, picture.getRGB(7, 7));
+    }
+
     @Test
     void theMapDoesNotHoldTheEdtWhileItBakes() throws Exception {
         CountDownLatch reading = new CountDownLatch(1), release = new CountDownLatch(1);

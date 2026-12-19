@@ -244,8 +244,8 @@ bool pavedWear(RoadMaps m) {
 
 bool trackCoat(RoadMaps m) {
 #if (defined(roadMapsFlag) || defined(roadCoatFlag)) && defined(roadMaskFlag)
-    // -5 on the ground, -6 on a built deck (GpuRoads#finish).
-    return m.mapped && m.transition < -4.5 && m.transition > -6.5;
+    // Loose edges on ground or deck (GpuRoads#finish).
+    return m.mapped && m.transition < -4.5 && m.transition > -5.5;
 #else
     return false;
 #endif
@@ -379,15 +379,15 @@ void main() {
         wearWater = roadHidden ? 0.0 : asphaltWear(wearMetres, wearPixel, heading / max(length(heading), 1e-3), roadColor.b, hub,
               materialUV, roadGradient, albedo, properties, wearSlope);
     } else if (track) {
-        // Opposing headings filter to nothing at a hub's centre, where it wears flat anyway.
-        vec2 heading = (roadColor.rg * 255.0 - 128.0) / 127.0;
-        vec2 unit = heading / max(length(heading), 1e-3);
         if (gravelMaps(m)) {
+            // Opposing headings filter to nothing at a hub's centre, where it wears flat anyway.
+            vec2 heading = (roadColor.rg * 255.0 - 128.0) / 127.0;
+            vec2 unit = heading / max(length(heading), 1e-3);
             float hub = smoothstep(.04, .46, 1.0 - length(heading));
             normalStrength = looseTrack(wearMetres, wearPixel, unit, roadColor.b * TRACK_HALF, hub, roadColor.a,
                   albedo, properties, trackEdge, wearSlope, wearWater);
         } else {
-            normalStrength = dirtTrack(wearMetres, wearPixel, unit, rut, roadColor.a,
+            normalStrength = dirtTrack(wearMetres, wearPixel, roadColor.rg, rut, roadColor.a,
                   acrossRuts, albedo, properties, trackEdge, wearSlope, wearWater);
         }
     } else if (spill) {
@@ -407,7 +407,7 @@ void main() {
         loosePatches = texture(u_surfaceNoise, rainNoiseAt(groundUV / 5.0 + .37)).b;
         albedo *= mix(.95, 1.05, wearPatches);
     }
-    float trackAlpha = trackCoverage(trackEdge, roadColor.a, !gravelMaps(m), m.transition < -5.5);
+    float trackAlpha = trackCoverage(trackEdge, roadColor.a, !gravelMaps(m));
     if (m.mapped && joining) {
         vec4 profile = roadProfile();
         float along = (roadColor.r - .5) * 2.0 * profile.x;

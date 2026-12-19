@@ -6,10 +6,10 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPlaybackHistory.Step;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuReportLog.Entry;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Color;
 import megamek.common.ResolvedAttack;
 
 /**

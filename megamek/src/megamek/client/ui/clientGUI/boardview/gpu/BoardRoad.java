@@ -57,7 +57,21 @@ final class BoardRoad {
 
     /** Both sides of a connected material change meet at half coverage on their shared edge. */
     record Join(int direction, Kind kind, End edge) {
+        /** The asphalt ends at the bankward edge of the landing, along the same course as the footing. */
+        static Join landing(int direction, Kind kind, float reach, BoardRoad curve) {
+            Vector2 gate = border(direction);
+            float along = gate.len() - reach;
+            if (curve != null) {
+                var frame = curve.approach(curve.paths.getFirst(), direction, along);
+                if (frame != null) { return new Join(direction, kind, frame.edge()); }
+            }
+            var axis = gate.nor();
+            return new Join(direction, kind, new End(new Point(axis.x * along, axis.y * along, kind.halfWidth), axis.x, axis.y));
+        }
+
         Area area() { return edge.band(-JOIN_REACH, 128); }
+        Area approach(float half) { return edge.band(-JOIN_REACH, JOIN_REACH, half); }
+        Area beyond(float reach, float half) { return edge.band(0, reach, half); }
         float coverage(float x, float y) {
             return Math.clamp((edge.distance(x, y) + JOIN_REACH) / (2 * JOIN_REACH), 0, 1);
         }
@@ -309,9 +323,10 @@ final class BoardRoad {
         int exits = roadExits(scene, tile);
         var road = layout(tile.coords(), exits, tile.road(), direction -> {
             var neighbor = scene.tile(tile.coords().translated(direction));
-            // A road meeting a deck joins the deck's road where it has that side; a clean side keeps the road's own kind.
+            // At a concrete abutment, keep asphalt at the approach's full width up to the actual landing.
             if (neighbor != null && BoardSurface.connectingBridge(tile, neighbor, direction) != null) {
-                return BoardBridge.deckRoad(neighbor, (direction + 3) % 6);
+                int side = (direction + 3) % 6;
+                return BoardBridge.asphaltEndsAtBank(neighbor, side, tile.road()) ? Kind.NONE : BoardBridge.deckRoad(neighbor, side);
             }
             return neighbor != null && (neighbor.roadExits() & (1 << ((direction + 3) % 6))) != 0
                   ? neighbor.road() : Kind.NONE;
@@ -512,6 +527,9 @@ final class BoardRoad {
      */
     BoardRoad meet(BoardScene scene, BoardScene.Tile tile) {
         boolean loose = !paved(tile.road());
+        // A severed arm still ends where two coats met. Removing the neighbour must not extend its mask.
+        if (loose) { tracked |= tile.roadCuts(); }
+        else { carried |= tile.roadCuts(); }
         List<BoardRoad> roads = new ArrayList<>();
         for (int d = 0; d < 6; d++) {
             var next = scene.neighbor(tile, d);
@@ -560,7 +578,7 @@ final class BoardRoad {
     Area pastMeetings(float reach, float half) {
         Area result = new Area();
         for (Join join : joins) {
-            if (meets(join)) { result.add(join.edge().band(0, reach, half)); }
+            if (meets(join)) { result.add(join.beyond(reach, half)); }
         }
         return result;
     }
@@ -1883,7 +1901,15 @@ final class BoardRoad {
      * grade its corners: the heading, and where across the road the point lies, 0 on that course and 1 at a loose road's
      * full half width with its shoulder, in the same metres on every course.
      */
-    record Track(Vector2 heading, float across) { }
+    record Track(Vector2 heading, float across) {
+        /** Signed offset in metres for a sample from {@link BoardRoad#ruts}. */
+        float rut() { return (across * TRACK_HALF - RUT_OFFSET) / METRE; }
+
+        /** The through course has a station. At a junction use the nearest wheel course's local heading. */
+        float along(float station, float x, float y) {
+            return (Float.isFinite(station) ? station : heading.dot(x, y)) / METRE;
+        }
+    }
 
     Track track(float x, float y) {
         // Past a border the road runs on straight, as the neighbour's measures it up to there, never round an end.
@@ -1918,6 +1944,9 @@ final class BoardRoad {
     /** A dirt track's track, its half width about each of its courses: its ruts with their loose soil. */
     private static final float TRACK_HALF = RUT_OFFSET + RUT_REACH;
 
+    /** Half width of a loose road's bed and its material transitions on a bridge. */
+    static float trackHalf(Kind kind) { return kind == Kind.GRAVEL ? GRAVEL_EDGE : TRACK_HALF; }
+
     /**
      * The ground this carriageway ({@link #way}) is levelled and cleared for (BoardRoadGrade, BoardRelief): where its
      * bed is a loose road's track ({@link #trackBed}), its courses only as wide as that track ({@link #TRACK_HALF}, a
@@ -1926,7 +1955,7 @@ final class BoardRoad {
      */
     BoardRoad terrainBed(BoardScene scene, BoardScene.Tile tile) {
         if (!trackBed(scene, tile)) { return this; }
-        float half = tile.road() == Kind.GRAVEL ? GRAVEL_EDGE : TRACK_HALF;
+        float half = trackHalf(tile.road());
         List<List<Point>> narrow = paths.stream()
               .map(path -> path.stream().map(point -> new Point(point.x, point.y, half)).toList()).toList();
         BoardRoad bed = new BoardRoad(coords, narrow, borders, ends, joins, circle);
@@ -2643,18 +2672,29 @@ final class BoardRoad {
         return station(paths.getFirst(), sections()[0], x, y);
     }
 
+    /** Distance from a through station to the nearer end of its fitted course, including bridge landings. */
+    float fromEnd(float station) {
+        float[] stations = sections()[0].stations();
+        return Math.min(station, stations[stations.length - 1] - station);
+    }
+
     /** Distance along the path from its first point, as {@link #throughStation} measures it. */
     private static float station(List<Point> path, Sections section, float x, float y) {
         float station = 0, nearest = Float.POSITIVE_INFINITY;
         boolean bounded = false;
         float[] normals = section.normals();
-        for (int i = 1; i < path.size(); i++) {
-            Point a = path.get(i - 1), b = path.get(i);
-            float dx = b.x - a.x, dy = b.y - a.y, span = section.spans()[i];
+        float to = 0;
+        for (int i = 0; i < path.size(); i++) {
+            // Adjacent spans meet at exactly the same cross-section. The first point has no incoming span.
+            Point b = path.get(i);
+            float from = to;
+            to = (x - b.x) * normals[2 * i] + (y - b.y) * normals[2 * i + 1];
+            float span = section.spans()[i];
             if (span == 0) { continue; }
-            float from = (x - a.x) * normals[2 * i - 2] + (y - a.y) * normals[2 * i - 1];
-            float to = (x - b.x) * normals[2 * i] + (y - b.y) * normals[2 * i + 1];
             boolean inside = from >= 0 && to <= 0;
+            if (bounded && !inside) { continue; }
+            Point a = path.get(i - 1);
+            float dx = b.x - a.x, dy = b.y - a.y;
             float t = inside ? from / (from - to)
                   : Math.clamp(((x - a.x) * dx + (y - a.y) * dy) / (span * span), 0, 1);
             float ox = x - a.x - t * dx, oy = y - a.y - t * dy, distance = ox * ox + oy * oy;
@@ -2847,7 +2887,7 @@ final class BoardRoad {
         List<RailRoute.Line> lines = new ArrayList<>();
         int shared = 0;
         var bridge = BoardBridge.feature(tile);
-        int bridgeExits = bridge == null ? 0 : bridge.bridgeExits();
+        int bridgeExits = bridge == null ? 0 : bridge.connections();
         float level = tile.elevation() + (deck && bridge != null ? bridge.elevation() : 0);
         for (var feature : tile.features()) {
             var marker = feature.decoration();

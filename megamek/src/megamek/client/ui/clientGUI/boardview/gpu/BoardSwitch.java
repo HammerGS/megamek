@@ -29,6 +29,11 @@ enum BoardSwitch {
           "Keep shadows sharp where they touch the casting object and soften their edges farther away."),
     DETAILED_SKY("Detailed sky lighting", 0, 1, 1, 0, 0, 1, Applies.DEFINE_WHEN_OFF, "analyticSkyFlag",
           "Use the sky image and a more detailed lighting model for reflections and sun highlights."),
+    WATER_EFFECTS("Water effects", 0, 1, 1, 0, 1, 1, Applies.LIVE, null,
+          "Animate waves, currents, foam, spray and wakes. Turn off for calm water with simple sky and sun lighting."),
+    WATER_REFLECTIONS("Water reflections", 0, 1, 1, 0, 0, 1, Applies.LIVE, null,
+          "Reflect terrain, buildings and units in water. Requires Water effects. Turning this off saves the most "
+                + "GPU time when water fills the screen."),
     DETAILED_GROUND("Detailed ground", 0, 1, 1, 0, 0, 1, Applies.DEFINE_WHEN_OFF, "lighterGroundFlag",
           "Combine texture scales on natural ground and add fine detail to wetland pools. Allows "
                 + "terrain parallax on natural ground."),
@@ -92,11 +97,11 @@ enum BoardSwitch {
 
     /** Only offer controls the active renderer uses. */
     boolean available(boolean vulkan) {
-        if (!vulkan) { return applies != Applies.VULKAN_GROUND; }
+        if (!vulkan) { return applies != Applies.VULKAN_GROUND && this != WATER_REFLECTIONS; }
         return switch (this) {
             case HIGH_SHADOWS, SPECULAR_ANTI_ALIASING, AMBIENT_OCCLUSION, CONTACT_SHADOWS, DETAILED_SKY,
-                 DETAIL_SCALE, TERRAIN_ANISOTROPY, MEADOW_SHARE, CROP_SHARE, GROUND_SECOND_LAYER,
-                 GROUND_WEAR_THROUGH -> true;
+                 WATER_EFFECTS, WATER_REFLECTIONS, DETAIL_SCALE, TERRAIN_ANISOTROPY, MEADOW_SHARE, CROP_SHARE,
+                 GROUND_SECOND_LAYER, GROUND_WEAR_THROUGH -> true;
             default -> false;
         };
     }

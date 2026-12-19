@@ -11,8 +11,6 @@ import java.util.Map;
 import java.util.TreeSet;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 
@@ -22,6 +20,8 @@ final class GpuCutout {
     private static final float ALPHA_THRESHOLD = 127.5f;
     private static final float PANEL_TOLERANCE = .55f; // Source pixels, independent of camera and unit scale.
     private static final float SMOOTH_COSINE = .5f; // Keep turns of 60 degrees or more as real creases.
+
+    private static final Vector3 DOWN = new Vector3(0, 0, -1);
 
     private GpuCutout() { }
 
@@ -34,19 +34,21 @@ final class GpuCutout {
     }
 
     /**
-     * Positions are in artwork pixels, centred on the image, from origin.z to origin.z + height. Caps and
-     * walls use the same simplified loops, including holes and disconnected islands. The top cap goes to {@code caps},
-     * the bottom one to {@code bottom}: the caps' own builder to show the artwork underneath too, the walls' to paint
-     * it. A null region keeps normalized image coordinates. Returns vertices written.
+     * Positions are in artwork pixels centred on the image, from z = 0 to height. Caps and walls use the
+     * same simplified loops, including holes and disconnected islands. Each vertex has a position, normal
+     * and normalized image coordinates. Both caps can use the same writer. Returns vertices written.
      */
-    static int extrude(BoardScene.Pixels pixels, TextureRegion region, Vector3 origin, float scale, float height,
-          MeshPartBuilder caps, MeshPartBuilder sides, MeshPartBuilder bottom) {
+    static int extrude(BoardScene.Pixels pixels, float height, BoardMeshWriter caps, BoardMeshWriter sides,
+          BoardMeshWriter bottom) {
         var outlines = contours(pixels);
         var panels = outlines.stream().map(GpuCutout::simplify).toList();
         // A subpixel feature can be narrower than the tolerance. Keep its topology rather than crossing walls.
         if (intersects(panels) || !sameNesting(outlines, panels)) { panels = outlines; }
-        int vertices = caps(panels, pixels, region, origin, scale, height, caps, bottom);
-        Color color = averageColor(pixels);
+        int vertices = 0;
+        for (Vector3[] span : fill(edges(panels))) {
+            vertices += capTriangle(pixels, height, span[0], span[1], span[2], caps, bottom);
+            vertices += capTriangle(pixels, height, span[0], span[2], span[3], caps, bottom);
+        }
         for (var loop : panels) {
             var normals = new ArrayList<Vector3>();
             for (int i = 0; i < loop.size(); i++) {
@@ -59,10 +61,8 @@ final class GpuCutout {
                 Vector3 na = smooth(normal, normals.get((i + loop.size() - 1) % loop.size()));
                 Vector3 nb = smooth(normal, normals.get(next));
                 // Outward winding agrees with the vertex normals, including the inward-facing walls of holes.
-                sides.rect(vertex(pixels, region, origin, scale, height, b.x, b.y, 0).setNor(nb).setCol(color),
-                      vertex(pixels, region, origin, scale, height, a.x, a.y, 0).setNor(na).setCol(color),
-                      vertex(pixels, region, origin, scale, height, a.x, a.y, 1).setNor(na).setCol(color),
-                      vertex(pixels, region, origin, scale, height, b.x, b.y, 1).setNor(nb).setCol(color));
+                sides.quad(vertex(sides, pixels, b, 0, nb), vertex(sides, pixels, a, 0, na),
+                      vertex(sides, pixels, a, height, na), vertex(sides, pixels, b, height, nb));
                 vertices += 4;
             }
         }
@@ -218,17 +218,6 @@ final class GpuCutout {
         return edges;
     }
 
-    /** Every cap boundary lies on the exact same panel as its wall. */
-    private static int caps(List<List<Vector3>> loops, BoardScene.Pixels pixels, TextureRegion region, Vector3 origin,
-          float scale, float height, MeshPartBuilder caps, MeshPartBuilder bottom) {
-        int vertices = 0;
-        for (Vector3[] span : fill(edges(loops))) {
-            vertices += capTriangle(pixels, region, origin, scale, height, span[0], span[1], span[2], caps, bottom);
-            vertices += capTriangle(pixels, region, origin, scale, height, span[0], span[2], span[3], caps, bottom);
-        }
-        return vertices;
-    }
-
     /**
      * Tessellates closed outlines in the XY plane in horizontal bands between their vertices. Even/odd spans preserve
      * holes and disconnected pieces without bridging them.
@@ -373,16 +362,14 @@ final class GpuCutout {
         return loops;
     }
 
-    private static int capTriangle(BoardScene.Pixels pixels, TextureRegion region, Vector3 origin, float scale,
-          float height, Vector3 a, Vector3 b, Vector3 c, MeshPartBuilder caps, MeshPartBuilder bottom) {
+    private static int capTriangle(BoardScene.Pixels pixels, float height, Vector3 a, Vector3 b, Vector3 c,
+          BoardMeshWriter caps, BoardMeshWriter bottom) {
         if (Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) < .000001f) { return 0; }
         // Image Y points down; reverse the top face so its geometric normal points up in world space.
-        caps.triangle(vertex(pixels, region, origin, scale, height, c.x, c.y, 1),
-              vertex(pixels, region, origin, scale, height, b.x, b.y, 1),
-              vertex(pixels, region, origin, scale, height, a.x, a.y, 1));
-        bottom.triangle(vertex(pixels, region, origin, scale, height, a.x, a.y, 0),
-              vertex(pixels, region, origin, scale, height, b.x, b.y, 0),
-              vertex(pixels, region, origin, scale, height, c.x, c.y, 0));
+        caps.triangle(vertex(caps, pixels, c, height, Vector3.Z), vertex(caps, pixels, b, height, Vector3.Z),
+              vertex(caps, pixels, a, height, Vector3.Z));
+        bottom.triangle(vertex(bottom, pixels, a, 0, DOWN), vertex(bottom, pixels, b, 0, DOWN),
+              vertex(bottom, pixels, c, 0, DOWN));
         return 6;
     }
 
@@ -404,16 +391,8 @@ final class GpuCutout {
               : new Color((float) (red / weight), (float) (green / weight), (float) (blue / weight), 1);
     }
 
-    private static MeshPartBuilder.VertexInfo vertex(BoardScene.Pixels pixels, TextureRegion region, Vector3 origin,
-          float scale, float height, float column, float row, float t) {
-        float u = column / pixels.width(), v = row / pixels.height();
-        if (region != null) {
-            u = MathUtils.lerp(region.getU(), region.getU2(), u);
-            v = MathUtils.lerp(region.getV(), region.getV2(), v);
-        }
-        return new MeshPartBuilder.VertexInfo()
-              .setPos(origin.x + (column - pixels.width() / 2f) * scale,
-                    origin.y + (pixels.height() / 2f - row) * scale, origin.z + t * height)
-              .setNor(0, 0, t > 0 ? 1 : -1).setCol(Color.WHITE).setUV(u, v);
+    private static int vertex(BoardMeshWriter writer, BoardScene.Pixels pixels, Vector3 point, float z, Vector3 normal) {
+        return writer.vertex(point.x - pixels.width() / 2f, pixels.height() / 2f - point.y, z,
+              normal.x, normal.y, normal.z, point.x / pixels.width(), point.y / pixels.height());
     }
 }

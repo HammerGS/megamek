@@ -15,11 +15,13 @@ import java.util.UUID;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
+import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.WeaponType;
 import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementType;
 import megamek.common.units.Mek;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
@@ -63,6 +65,11 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             } finally {
                 view.display(UnitDisplayMode.ALL_MEEPLES);
             }
+            // Look under the meeple so its base doesn't occlude the jet nozzles.
+            float tilt = camera.tilt();
+            camera.tilt(72 - tilt);
+            check.jump(fixture, path.resolve(name + "-jump.png"));
+            camera.tilt(tilt - camera.tilt());
             // Same scene, camera and clock with the unit draws empty. No caster may survive a later concealment.
             var empty = before.withUnits(List.of());
             board.units(empty, playback);
@@ -94,6 +101,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             check.relight(units);
             check.placement(fixture, deployment, units, clean);
             check.replace(view, clean, after, playback);
+            check.markers(view, after, playback, fixture);
 
             board.eid(true);
             var thermal = check.frame(timeline, id, to, path.resolve(name + "-units-thermal.png"));
@@ -439,6 +447,50 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         return image;
     }
 
+    /** Use the fixture's path as a jump and compare the same midair pose with and without exhaust. */
+    private void jump(VulkanUnitFixture fixture, Path output) throws IOException {
+        var timeline = fixture.timeline();
+        var move = fixture.movement();
+        var jump = new BoardScene.Movement(move.entityId(), move.boardId(), move.path(), EntityMovementType.MOVE_JUMP, 3);
+        var settled = fixture.walked().withTimeline(List.of());
+        timeline.accept(settled.withTimeline(List.of(jump)), 0, false);
+        if (!timeline.apply(board, true)) { throw new AssertionError("Missing jump artwork"); }
+        render(board, target, commands, readback, 0);
+        var motion = timeline.playback.motions.get(move.entityId());
+        timeline.accept(settled, .5 * motion.remainingSeconds() / timeline.history.speed().rate, false);
+        if (!timeline.apply(board, false) || motion.sample().jets() == null) { throw new AssertionError("No jump"); }
+        var pose = withoutCombat();
+        var flying = render(board, target, commands, readback, 0);
+        int bytes = target.width() * target.height() * 4;
+        int flame = 0;
+        for (int i = 0; i < bytes; i += 4) {
+            int blue = (flying.get(i + 2) & 255) - (pose.get(i + 2) & 255);
+            int red = (flying.get(i) & 255) - (pose.get(i) & 255);
+            if (blue > 60 && blue > red + 40) { flame++; }
+        }
+        if (board.combatDraws() < 2 || flame == 0
+              || !pose.slice(bytes, 2 * bytes).equals(flying.slice(bytes, 2 * bytes))) {
+            throw new AssertionError("Missing jump flame or smoke, or exhaust changed picks or depth");
+        }
+        save(flying, output);
+        timeline.accept(settled, 10, false);
+        timeline.apply(board, false);
+        render(board, target, commands, readback, 0);
+        if (board.combatDraws() != 0) { throw new AssertionError("Exhaust lingered after landing"); }
+        System.out.printf("Verified %d jet flame pixels, unchanged picks and depth, and clearing on landing%n", flame);
+    }
+
+    private ByteBuffer withoutCombat() {
+        var effects = board.combat(null);
+        try {
+            var pose = copyFrame();
+            if (board.combatDraws() != 0) { throw new AssertionError("Combat pass still active"); }
+            return pose;
+        } finally {
+            board.combat(effects);
+        }
+    }
+
     /** Sample the shot on the playback clock, then redraw the identical pose with only combat effects enabled. */
     private void attackFrame(VulkanPlayback timeline, BoardSource.Frame idle, VulkanUnits units, Path output)
           throws IOException {
@@ -460,14 +512,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         if (!timeline.apply(board, false) || attack.flight() <= 0 || attack.flight() >= 1) {
             throw new AssertionError("Expected a shot in flight");
         }
-        ByteBuffer pose;
-        var effects = board.combat(null);
-        try {
-            pose = copyFrame();
-            if (board.combatDraws() != 0) { throw new AssertionError("Combat pass still active"); }
-        } finally {
-            board.combat(effects);
-        }
+        var pose = withoutCombat();
         var image = render(board, target, commands, readback, 0);
         if (output != null) {
             var source = attack.event.attacker();
@@ -481,6 +526,9 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         }
         if (missiles && (board.combatModels() == 0 || board.combatDraws() < 2)) {
             throw new AssertionError("Expected missile bodies and a separate exhaust pass");
+        }
+        if (!missiles && board.combat().lights().stream().noneMatch(source -> source.end() != null)) {
+            throw new AssertionError("Missing light along the beam");
         }
         int bytes = target.width() * target.height() * 4;
         if (!pose.slice(bytes, 2 * bytes).equals(image.slice(bytes, 2 * bytes))) {
@@ -526,6 +574,9 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var image = copyFrame();
         int bytes = target.width() * target.height() * 4;
         int volumes = board.combat().drawnVolumes;
+        if (board.combat().lights().stream().noneMatch(source -> source.end() == null)) {
+            throw new AssertionError("Impact did not illuminate its surroundings");
+        }
         if (volumes == 0 || !under.slice(bytes, 2 * bytes).equals(image.slice(bytes, 2 * bytes))) {
             throw new AssertionError("Missing impact volumes or changed picking IDs or depth");
         }
@@ -584,7 +635,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var from = center(enemy.location());
         var empty = new VulkanScene.Picking(initial.withUnits(List.of()), Map.of(), Map.of(), List.of(), 0,
               TerrainSettings.capture());
-        try (var vacant = new VulkanUnits(empty, UnitDisplayMode.DEFAULT)) {
+        try (var vacant = new VulkanUnits(empty, UnitDisplayMode.DEFAULT, view.assets().models, false)) {
             if (vacant.present(initial, playback)) { throw new AssertionError("Empty board accepted unknown artwork"); }
         }
         timeline.accept(fixture.start(), 0, false);
@@ -593,6 +644,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         state.update(fixture.start(), false);
         state.inspected = enemy.id();
         new VulkanUiCheck(view, readback, copyFrame()).glow(fixture.start(), state, false, focus);
+        tactical(view, fixture.start(), state, focus.resolveSibling("tactical-bases.png"));
         timeline.accept(fixture.tracked(), 0, false);
         var speed = UnitMotion.Speed.NORMAL;
         var motion = playback.motions.get(enemy.id());
@@ -644,6 +696,84 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var restored = frame(timeline, enemy.id(), from, null);
         if (!shown.equals(restored)) { throw new AssertionError("Opponent did not regain its identified appearance"); }
         System.out.println("Verified identified, hidden, anonymous and restored unit visibility");
+    }
+
+    /** On the very first tactical frame bases replace world rings. The HUD then adds only the badges. */
+    private void tactical(VulkanBoardSession view, BoardSource.Frame frame, GpuHudState state, Path output)
+          throws IOException {
+        var units = view.units();
+        var presented = state.presented(frame);
+        boolean perspective = camera.perspective();
+        camera.setTactical(true, frame.scene());
+        try {
+            units.marks(view.ui(), presented, state, Entity.NONE, null, BoardSource.UiPreferences.Overlays.DEFAULTS);
+            var bases = copyFrame();
+            units.marks(view.ui(), presented, state, Entity.NONE, null, BoardSource.UiPreferences.Overlays.DEFAULTS);
+            if (!bases.equals(copyFrame())) { throw new AssertionError("Unstable first tactical frame"); }
+            var check = new VulkanUiCheck(view, readback, bases);
+            var badges = check.draw();
+            if (badges.equals(bases)) { throw new AssertionError("Missing tactical badges"); }
+            save(badges, output);
+            check.tacticalOverlays(presented, state, badges);
+            units.clearMarks();
+            var plain = copyFrame();
+            int bytes = target.width() * target.height() * 4;
+            if (plain.equals(bases) || !plain.slice(bytes, bytes * 2).equals(bases.slice(bytes, bytes * 2))) {
+                throw new AssertionError("Missing tactical bases or changed picks or depth");
+            }
+            for (boolean projected : List.of(false, true)) {
+                camera.setPerspective(projected);
+                tacticalPicks(frame.scene(), copyFrame());
+            }
+            System.out.println("Verified first tactical frame, bases and badges with unchanged picks and depth");
+        } finally {
+            units.clearMarks();
+            camera.setPerspective(perspective);
+            camera.setTactical(false, frame.scene());
+        }
+    }
+
+    /** The Tactical View picks the flat artwork, then the unit's occupied hex under the rest of the base. */
+    private void tacticalPicks(BoardScene scene, ByteBuffer frame) {
+        int w = target.width(), h = target.height(), ink = 0, base = 0;
+        int id = scene.tiles().size();
+        var picking = new UnitPicking();
+        for (var unit : scene.units()) {
+            id++;
+            var icon = GpuUnitModel.icon(unit.image(), null);
+            try {
+                var center = center(unit.location());
+                var tile = scene.tile(unit.location().coords());
+                UnitPlacement.ground(scene, tile, tile, center, false, board.picking().bridges()::get);
+                MeepleAnimator.place(icon, icon.restPose(), unit, UnitMotion.Sample.STILL, camera.camera.up,
+                      center, 60 * unit.location().facing(), null, true);
+                var oval = GpuUnitBases.oval(scene, unit);
+                for (int angle = 0; angle < 360; angle += 15) {
+                    var rim = oval.rim(angle);
+                    for (float radius : new float[]{.25f, .5f, .75f, .95f}) {
+                        var p = center.cpy().add(rim.x * radius, rim.y * radius, 0).prj(camera.camera.combined);
+                        int x = (int) ((1 + p.x) * .5f * w), y = (int) ((1 - p.y) * .5f * h);
+                        if (x < 0 || y < 0 || x >= w || y >= h) { continue; }
+                        var ray = VulkanCamera.ray(camera, x, y, w, h);
+                        boolean cap = Float.isFinite(picking.distance(icon.restPose(), ray));
+                        boolean drawn = frame.getInt(4 * (w * h + x + y * w)) == id;
+                        boolean picked = unit.equals(board.pickUnit(x, y, w, h));
+                        var resolved = board.selection(x, y, w, h);
+                        if (cap != picked || drawn != cap || resolved.entityId() != unit.id()) {
+                            throw new AssertionError("Tactical " + unit.id() + " at " + x + "," + y + " cap " + cap
+                                  + " drawn " + drawn + " picked " + picked + " resolved " + resolved);
+                        }
+                        if (cap) { ink++; }
+                        else { base++; }
+                    }
+                }
+            } finally {
+                icon.dispose();
+            }
+        }
+        if (ink < 8 || base < 8) { throw new AssertionError("Missing tactical icon or free base samples"); }
+        System.out.printf("Verified %d tactical icon picks and %d base picks, perspective %s%n",
+              ink, base, camera.perspective());
     }
 
     /** Force a ridge on any board by lowering the mover until the camera ray crosses the next hex's ground. */
@@ -914,6 +1044,74 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             throw new AssertionError("Restoring identified artwork changed a pixel, ID or depth");
         }
         System.out.println("Verified artwork replacement, expanded capacity and old shadow removal");
+    }
+
+    /** Coins stand over their hex above its unit, pick as their hex, follow a drag and leave nothing when removed. */
+    private void markers(VulkanBoardSession view, BoardScene scene, UnitPlayback playback, VulkanUnitFixture fixture) {
+        var unit = scene.units().stream().filter(u -> u.id() == fixture.id()).findFirst().orElseThrow();
+        var hex = unit.location().coords();
+        var open = fixture.movement().path().getFirst().coords();
+        var objective = BoardMarker.Kind.OBJECTIVE;
+        var flag = new GpuBots.Waypoint(1, List.of(unit.id()), unit.id(), "Lance", 0, "Hold", open, scene.boardId(),
+              null, false);
+        var s = scene;
+        var marked = new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(), s.plannedPath(),
+              s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
+              List.of(new BoardMarker(BoardMarker.Kind.COLLAPSE_WARNING, hex, s.tile(hex).elevation()),
+                    new BoardMarker(objective, open, s.tile(open).elevation(), objective.rgb(), "Lance Hold")),
+              s.tactical(), s.rangeLabels(), s.fieldOfView(), s.electronicWarfare(), s.designations(), s.starShells(),
+              s.ground());
+        var plain = copyFrame();
+        var roof = BoardGeometry.center(hex, 0);
+        roof.z = UnitBounds.world(view.units().posed(unit.id())).max.z;
+        roof.prj(camera.camera.combined);
+        if (!board.units(marked, playback)) {
+            view.replaceUnits(marked);
+            if (!board.units(marked, playback)) { throw new AssertionError("Marker coins did not fit"); }
+        }
+        var coins = copyFrame();
+        int w = target.width(), h = target.height(), size = w * h;
+        int occupied = VulkanScene.id(scene, hex), empty = VulkanScene.id(scene, open), above = 0, clicked = 0;
+        for (int p = 0; p < size; p++) {
+            int now = coins.getInt(4 * (size + p));
+            if (now == plain.getInt(4 * (size + p))) { continue; }
+            int x = p % w, y = p / w;
+            if (now == occupied && y + .5f < (1 - roof.y) * .5f * h) {
+                above++;
+                continue;
+            }
+            var pick = board.selection(x, y, w, h);
+            if (now != empty || !open.equals(pick.coords()) || pick.onTerrain() || pick.entityId() != Entity.NONE) {
+                throw new AssertionError("Coin pixel " + x + "," + y + " with ID " + now + " sank into its unit or"
+                      + " picked " + pick);
+            }
+            clicked++;
+        }
+        if (above < 64 || clicked < 64) { throw new AssertionError("Coin pixels " + above + " and " + clicked); }
+
+        // A dragged flag stands on the pointer's point, here beyond its hex, until it drops back into its hex.
+        var home = BoardGeometry.center(open, s.tile(open).elevation());
+        var point = home.cpy().lerp(BoardGeometry.center(hex, s.tile(open).elevation()), -.6f);
+        board.carry(flag, point);
+        var middle = GpuMarkers.center(point, GpuMarkers.markerSize(camera.camera, 1, false),
+              BoardGeometry.level() * GpuMarkers.CLEARANCE_LEVELS).prj(camera.camera.combined);
+        int cx = (int) ((1 + middle.x) * .5f * w), cy = (int) ((1 - middle.y) * .5f * h), carried = 0;
+        var dragged = copyFrame();
+        for (int y = cy - 2; y <= cy + 2; y++) {
+            for (int x = cx - 2; x <= cx + 2; x++) {
+                int at = 4 * (size + x + y * w);
+                if (dragged.getInt(at) == empty && coins.getInt(at) != empty) { carried++; }
+            }
+        }
+        board.carry(null, null);
+        if (carried == 0 || coins.mismatch(copyFrame()) >= 0) {
+            throw new AssertionError("The flag did not follow the drag or return to " + open + " when dropped");
+        }
+        if (!board.units(scene, playback) || plain.mismatch(copyFrame()) >= 0) {
+            throw new AssertionError("Removed coins left color, ID or depth changes");
+        }
+        System.out.printf("Verified %d coin pixels above their unit, %d picking their empty hex, a dragged flag"
+              + " and removal%n", above, clicked);
     }
 
     private void contactOnly(ByteBuffer clean, BoardScene scene, UnitPlayback playback) {

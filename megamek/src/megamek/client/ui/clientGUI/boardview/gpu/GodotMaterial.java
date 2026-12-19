@@ -147,7 +147,7 @@ final class GodotMaterial {
         return new GodotMaterial(material.resource, kind, properties, resources, readShader(shader));
     }
 
-    private File adjacentShader() { return new File(file.getParentFile(), name() + ".gdshader"); }
+    File adjacentShader() { return new File(file.getParentFile(), name() + ".gdshader"); }
 
     private static Source readShader(File shader) {
         try {

@@ -15,10 +15,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.AlphaStrikeStatsForm;
 import megamek.client.lobby.AssetForm;
@@ -59,13 +55,16 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiChoice;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
-import megamek.common.scenario.ScenarioSummary;
 import megamek.client.ui.settings.ClientSettingsForm;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
 import megamek.common.Player;
 import megamek.common.SpecialHexDisplay;
 import megamek.common.icons.Camouflage;
 import megamek.common.icons.Portrait;
+import megamek.common.scenario.ScenarioSummary;
 import megamek.common.units.Entity;
 
 /**
@@ -298,7 +297,7 @@ final class LobbyNativeDialogs {
                   paletteView = null;
               });
         paletteView = new GpuMaterialPalette(kit, dialog, bodyWidth(dialog, GpuMaterialPalette.WIDTH), reloadAssets,
-              this::close, Gdx.app::postRunnable);
+              this::close, GpuHost.host().tasks()::execute);
         show(dialog);
         return paletteView;
     }
@@ -741,7 +740,7 @@ final class LobbyNativeDialogs {
         box.setName("yes-no-check");
         box.setDisabled(!checkable);
         if (checkTip != null) {
-            kit.tip(box, true).getActor().setText(checkTip);
+            kit.tip(box, true).setText(checkTip);
         }
         dialog.body().add(box).left().padTop(gap);
         dialog.primary(Messages.getString("Yes"), () -> {

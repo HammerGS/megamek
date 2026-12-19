@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 
-/** The step chart's scale and labels, without a GL context (LobbyDossierTabsSmokeTest draws one). */
+/** The step chart's scale and labels. */
 class UiStepChartTest {
 
     @Test

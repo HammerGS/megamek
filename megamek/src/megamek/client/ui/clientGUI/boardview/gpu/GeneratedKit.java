@@ -14,7 +14,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntToDoubleFunction;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.Matrix4;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -36,7 +35,7 @@ final class GeneratedKit {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Map<String, BoardKit<ConnectedKit.Kit>> KITS = new ConcurrentHashMap<>();
     private static final Map<String, Double> WALKWAYS = new ConcurrentHashMap<>();
-    private static final Map<String, List<double[]>> OUTLINES = new ConcurrentHashMap<>();
+    private static final Map<String, Footprint> OUTLINES = new ConcurrentHashMap<>();
 
     private GeneratedKit() { }
 
@@ -50,43 +49,49 @@ final class GeneratedKit {
      * or a name the spec does not list: its first); it and its pieces GLB read once, until assets reload.
      */
     static ConnectedKit.Kit kit(File spec, boolean square, String variant) {
-        return kit(spec, square, variant, 1);
+        return kit(spec, square, variant, 1, false);
     }
 
-    static ConnectedKit.Kit kit(File spec, boolean square, String variant, float footprintScale) {
+    static ConnectedKit.Kit kit(File spec, boolean square, String variant, float footprintScale, boolean preview) {
         String key = spec.getAbsolutePath() + (square ? "#square" : "") + "@" + variant + ":" + footprintScale;
-        return KITS.computeIfAbsent(key, ignored -> new BoardKit<>(() -> {
-            try {
-                JsonNode chosen = chosen(spec, variant);
-                if (!chosen.path("pieces").isTextual()) { throw new IllegalArgumentException("a kit names its pieces GLB"); }
-                var modelled = RigidGlb.loadLods(new FileHandle(new File(spec.getParentFile(), chosen.path("pieces").asText())),
-                      new File(Configuration.dataDir(), "models").toPath());
-                String name = spec.getName().replaceFirst("\\.json$", "");
-                String style = chosen.path("style").asText();
-                KitDoors.Frame doors;
-                List<RigidGlb.Data> lods;
-                switch (style) {
-                    case "habitat" -> {
-                        var habitat = JSON.treeToValue(chosen, HabitatKit.Spec.class);
-                        lods = HabitatKit.lods(habitat, modelled, square, name, footprintScale);
-                        doors = new KitDoors.Frame(square, habitat.lone().bandEnd(), footprintScale, habitat.cornerRadius(),
-                              habitat.cornerSegments(), habitat.largeDoor(), modelled, Map.of());
-                    }
-                    case "bays" -> {
-                        var bays = JSON.treeToValue(chosen, BayKit.Spec.class);
-                        var storeys = new ConcurrentHashMap<String, BayKit.Storey>();
-                        lods = BayKit.lods(bays, modelled, square, name, footprintScale, storeys);
-                        doors = new KitDoors.Frame(square, bays.bandEnd(), footprintScale, bays.cornerRadius(),
-                              bays.cornerSegments(), bays.largeDoor(), modelled, Map.copyOf(storeys));
-                    }
-                    default -> throw new IllegalArgumentException("a kit's style is habitat or bays, not " + style);
+        // A detached card can borrow an installed kit. Never cache its one-level build as a playable kit.
+        if (preview && !KITS.containsKey(key)) { return build(spec, square, variant, footprintScale, 1); }
+        return KITS.computeIfAbsent(key, ignored -> new BoardKit<>(() ->
+              build(spec, square, variant, footprintScale, RigidGlb.LEVELS))).get();
+    }
+
+    private static ConnectedKit.Kit build(File spec, boolean square, String variant, float footprintScale, int levels) {
+        try {
+            JsonNode chosen = chosen(spec, variant);
+            if (!chosen.path("pieces").isTextual()) { throw new IllegalArgumentException("a kit names its pieces GLB"); }
+            var pieces = new File(spec.getParentFile(), chosen.path("pieces").asText());
+            var modelled = RigidGlb.loadLods(new RigidGlb.Source(pieces, false),
+                  new File(Configuration.dataDir(), "models").toPath(), levels);
+            String name = spec.getName().replaceFirst("\\.json$", "");
+            String style = chosen.path("style").asText();
+            KitDoors.Frame doors;
+            List<RigidGlb.Data> lods;
+            switch (style) {
+                case "habitat" -> {
+                    var habitat = JSON.treeToValue(chosen, HabitatKit.Spec.class);
+                    lods = HabitatKit.lods(habitat, modelled, square, name, footprintScale);
+                    doors = new KitDoors.Frame(square, habitat.lone().bandEnd(), footprintScale, habitat.cornerRadius(),
+                          habitat.cornerSegments(), habitat.largeDoor(), modelled, Map.of());
                 }
-                var kit = ConnectedKit.load(List.copyOf(lods)).withDoors(doors);
-                return style.equals("bays") ? seated(kit) : kit;
-            } catch (IOException | RuntimeException failure) {
-                throw new IllegalArgumentException("Cannot read building kit " + spec + ": " + failure.getMessage(), failure);
+                case "bays" -> {
+                    var bays = JSON.treeToValue(chosen, BayKit.Spec.class);
+                    var storeys = new ConcurrentHashMap<String, BayKit.Storey>();
+                    lods = BayKit.lods(bays, modelled, square, name, footprintScale, storeys);
+                    doors = new KitDoors.Frame(square, bays.bandEnd(), footprintScale, bays.cornerRadius(),
+                          bays.cornerSegments(), bays.largeDoor(), modelled, Map.copyOf(storeys));
+                }
+                default -> throw new IllegalArgumentException("a kit's style is habitat or bays, not " + style);
             }
-        })).get();
+            var kit = ConnectedKit.load(List.copyOf(lods)).withDoors(doors);
+            return style.equals("bays") ? seated(kit) : kit;
+        } catch (IOException | RuntimeException failure) {
+            throw new IllegalArgumentException("Cannot read building kit " + spec + ": " + failure.getMessage(), failure);
+        }
     }
 
     /**
@@ -103,20 +108,25 @@ final class GeneratedKit {
         });
     }
 
+    /** The original floor and perimeter stay separate from the sidewalk used to fit the ground. */
+    record Footprint(List<List<double[]>> floors, List<KitOutline.Wall> walls, List<double[]> outline) {
+        private static final Footprint EMPTY = new Footprint(List.of(), List.of(), List.of());
+    }
+
     /**
      * A kit's ground outline on a hex, from its spec alone (no model is read): the floor polygons of its footprint's
      * pieces (KitOutline#footprint) for the sides it links across ({@code links}, a mask of kit directions), and the
      * outer corners of the walkway the kit lays out from each wall (BayKit: {@code sidewalk.width}, mitred where two
      * walls meet in an outward corner). Points in model units, their corners not rounded. Null for an unreadable spec.
      */
-    static List<double[]> outline(File spec, boolean square, String variant, float footprintScale, int links) {
+    static Footprint footprint(File spec, boolean square, String variant, float footprintScale, int links) {
         String key = spec.getAbsolutePath() + (square ? "#square" : "") + "@" + variant + ":" + footprintScale + ":" + links;
-        List<double[]> outline = OUTLINES.computeIfAbsent(key, ignored -> {
+        var footprint = OUTLINES.computeIfAbsent(key, ignored -> {
             JsonNode chosen;
             try {
                 chosen = chosen(spec, variant);
             } catch (IOException | RuntimeException unreadable) {
-                return List.of();
+                return Footprint.EMPTY;
             }
             JsonNode lone = chosen.path("lone");
             double bandEnd = chosen.path("bandEnd").asDouble(lone.path("bandEnd").asDouble(0));
@@ -135,9 +145,11 @@ final class GeneratedKit {
                 }
             }
             List<double[]> points = new ArrayList<>();
+            List<List<double[]>> floors = new ArrayList<>();
             List<KitOutline.Wall> walls = new ArrayList<>();
             for (KitOutline.Piece piece : KitOutline.footprint(square, bandEnd, false, footprintScale)) {
                 if (!wanted.contains(piece.tags())) { continue; }
+                floors.addAll(piece.polygons());
                 piece.polygons().forEach(points::addAll);
                 walls.addAll(KitOutline.sides(piece.walls()));
             }
@@ -155,9 +167,9 @@ final class GeneratedKit {
                     }
                 }
             }
-            return List.copyOf(points);
+            return new Footprint(List.copyOf(floors), List.copyOf(walls), List.copyOf(points));
         });
-        return outline.isEmpty() ? null : outline;
+        return footprint.floors.isEmpty() ? null : footprint;
     }
 
     /** The spec of {@code variant} in its file, its shared part resolved in (#resolved). */
@@ -322,7 +334,7 @@ final class GeneratedKit {
         var light = aviationLight;
         if (light == null) {
             var models = new File(Configuration.dataDir(), "models");
-            var file = new FileHandle(new File(models, "buildings/fittings/aviation-light.glb"));
+            var file = new File(models, "buildings/fittings/aviation-light.glb");
             light = RigidGlb.loadLods(file, models.toPath());
             aviationLight = light;
         }

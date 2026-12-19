@@ -47,7 +47,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 
 import megamek.MMConstants;

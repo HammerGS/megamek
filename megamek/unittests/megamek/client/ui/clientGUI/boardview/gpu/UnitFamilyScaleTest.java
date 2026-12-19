@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.GdxNativesLoader;
@@ -60,6 +59,19 @@ class UnitFamilyScaleTest {
         } finally {
             BoardGeometry.tune(original);
             reference.dispose();
+            model.dispose();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "INFANTRY, 1", "BATTLE_ARMOR, 1", "PROTOMEK, -1", "MEK, -1", "VEHICLE, -1" })
+    void facingSouthTurnsEveryUnitButTroopsWhoseFiguresTurnThemselves(UnitFamilyScale family, float north) {
+        GdxNativesLoader.load();
+        var model = model(family);
+        try {
+            model.place(model.restPose(), Camera.orthographic().up, new Vector3(), 180, unit(false));
+            assertEquals(north, new Vector3(Vector3.Y).rot(model.instance.transform).nor().y, .0001f);
+        } finally {
             model.dispose();
         }
     }
@@ -205,7 +217,8 @@ class UnitFamilyScaleTest {
     }
 
     private static Vector3 place(GpuUnitModel model, BoardScene.Unit unit) {
-        model.place(model.instance, new OrthographicCamera(), BoardGeometry.center(unit.location().coords(), 2), 0, unit);
+        model.place(model.restPose(), Camera.orthographic().up,
+              BoardGeometry.center(unit.location().coords(), 2), 0, unit);
         return model.instance.transform.getScale(new Vector3());
     }
 

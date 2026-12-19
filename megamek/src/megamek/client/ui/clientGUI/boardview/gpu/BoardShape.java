@@ -8,7 +8,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.Matrix3;
@@ -83,7 +82,7 @@ record BoardShape(List<BoardShape.Polygon> polygons, float height, BoardShape.So
 
     static Map<String, BoardShape> loadKit(String asset) {
         File root = new File(Configuration.dataDir(), "models/board");
-        return shapes(RigidGlb.load(new FileHandle(megamek.common.board.BoardModelBounds.file(root, asset)), root.toPath()));
+        return shapes(RigidGlb.load(megamek.common.board.BoardModelBounds.file(root, asset), root.toPath()));
     }
 
     /** CPU support uses the same finest authored level as the visible rigid model. */
@@ -99,7 +98,7 @@ record BoardShape(List<BoardShape.Polygon> polygons, float height, BoardShape.So
      */
     static Map<String, BoardShape> loadNodes(String asset, BoardDecoration.Colours colours) {
         File root = new File(Configuration.dataDir(), "models/board");
-        var data = RigidGlb.loadLods(new FileHandle(megamek.common.board.BoardModelBounds.file(root, asset)), root.toPath()).getFirst();
+        var data = RigidGlb.loadLods(megamek.common.board.BoardModelBounds.file(root, asset), root.toPath()).getFirst();
         RigidGlb.recolour(data, colours);
         return shapes(data);
     }

@@ -1,18 +1,16 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static de.javagl.jgltf.model.GltfConstants.GL_TRIANGLES;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMeshPart;
@@ -41,7 +39,7 @@ final class GeneratedMesh {
     static final String BUILDING_BODY = "structures/common/cast-concrete#body";
     /**
      * A roof part keyed {@code <board material>#deck} (before any {@link #BOARD_UV}) is the roof's own surface, drawn as
-     * that board material: what units stand on ({@link GpuBuilding.Assembly#roof}). Its parapets, fittings and lights
+     * that board material: what units stand on. Its parapets, fittings and lights
      * are other parts.
      */
     static final String ROOF_DECK = "#deck";
@@ -65,9 +63,25 @@ final class GeneratedMesh {
     /** An asset reload rereads the board materials' .tres. */
     static void reload() { BLENDED.clear(); }
 
+    /** The missing-model marker in both views, an eight-unit red box standing on the object's anchor. */
+    static RigidGlb.Data missing() {
+        var material = new RigidGlb.Data();
+        RigidGlb.plainMaterial(material, GpuAssets.MISSING, new com.badlogic.gdx.graphics.Color(1, .25f, .1f, 1), .85f);
+        var box = new GeneratedMesh();
+        box.slab(GpuAssets.MISSING, List.of(new double[] {-4, -4}, new double[] {4, -4},
+              new double[] {4, 4}, new double[] {-4, 4}), 0, 8, true);
+        return box.data(GpuAssets.MISSING, material);
+    }
+
+    FloatArray triangles(String material, int count) {
+        int size = count * 3 * RigidGlb.STRIDE;
+        var part = parts.computeIfAbsent(material, ignored -> new FloatArray(size));
+        part.ensureCapacity(size);
+        return part;
+    }
+
     void triangle(String material, float[] a, float[] b, float[] c) {
-        var part = parts.computeIfAbsent(material, ignored -> new FloatArray(3 * RigidGlb.STRIDE));
-        part.ensureCapacity(a.length + b.length + c.length);
+        var part = triangles(material, 1);
         part.addAll(a);
         part.addAll(b);
         part.addAll(c);
@@ -494,11 +508,11 @@ final class GeneratedMesh {
                 int size = Math.min(limit, vertices.size - start);
                 var mesh = new ModelMesh();
                 mesh.id = "slice-" + data.meshes.size;
-                mesh.attributes = attributes();
+                mesh.attributes = RigidGlb.attributes();
                 mesh.vertices = Arrays.copyOfRange(vertices.items, start, start + size);
                 var part = new ModelMeshPart();
                 part.id = mesh.id;
-                part.primitiveType = GL20.GL_TRIANGLES;
+                part.primitiveType = GL_TRIANGLES;
                 part.indices = new short[size / RigidGlb.STRIDE];
                 for (int i = 0; i < part.indices.length; i++) { part.indices[i] = (short) i; }
                 mesh.parts = new ModelMeshPart[] { part };
@@ -537,7 +551,7 @@ final class GeneratedMesh {
         var vertices = new FloatArray();
         var mesh = new ModelMesh();
         mesh.id = "multihex";
-        mesh.attributes = attributes();
+        mesh.attributes = RigidGlb.attributes();
         var node = new ModelNode();
         node.id = "multihex";
         node.meshId = mesh.id;
@@ -551,7 +565,7 @@ final class GeneratedMesh {
             vertices.addAll(part);
             var meshPart = new ModelMeshPart();
             meshPart.id = material;
-            meshPart.primitiveType = GL20.GL_TRIANGLES;
+            meshPart.primitiveType = GL_TRIANGLES;
             meshPart.indices = new short[count];
             for (int i = 0; i < count; i++) { meshPart.indices[i] = (short) (first + i); }
             meshParts.add(meshPart);
@@ -577,7 +591,20 @@ final class GeneratedMesh {
     static RigidGlb.Data kit(String id, Map<String, GeneratedMesh> pieces, Map<String, Float> boardUVs) {
         var data = new RigidGlb.Data();
         data.id = id;
-        Set<String> materials = new HashSet<>();
+        for (var piece : pieces.values()) { piece.materials(data, boardUVs); }
+        return kit(data, pieces);
+    }
+
+    /** Register each board finish at its first use, in the same order as the mesh parts. */
+    void materials(RigidGlb.Data data, Map<String, Float> boardUVs) {
+        for (var name : parts.keySet()) {
+            if (data.surfaces.containsKey(name)) { continue; }
+            RigidGlb.boardMaterial(data, name, boardName(name));
+            if (boardUVs.containsKey(name)) { data.boardUVs.put(name, boardUVs.get(name)); }
+        }
+    }
+
+    static RigidGlb.Data kit(RigidGlb.Data data, Map<String, GeneratedMesh> pieces) {
         var vertices = new FloatArray();
         List<ModelMeshPart> meshParts = new ArrayList<>();
         var welded = new Welder(vertices, RigidGlb.STRIDE);
@@ -598,16 +625,12 @@ final class GeneratedMesh {
             piece.getValue().parts.forEach((material, part) -> {
                 var meshPart = new ModelMeshPart();
                 meshPart.id = piece.getKey() + "/" + material;
-                meshPart.primitiveType = GL20.GL_TRIANGLES;
+                meshPart.primitiveType = GL_TRIANGLES;
                 meshPart.indices = new short[part.size / RigidGlb.STRIDE];
                 for (int i = 0; i < meshPart.indices.length; i++) {
                     meshPart.indices[i] = (short) welded.add(part.items, i * RigidGlb.STRIDE);
                 }
                 meshParts.add(meshPart);
-                if (materials.add(material)) {
-                    RigidGlb.boardMaterial(data, material, boardName(material));
-                    if (boardUVs.containsKey(material)) { data.boardUVs.put(material, boardUVs.get(material)); }
-                }
                 var nodePart = new ModelNodePart();
                 nodePart.meshPartId = meshPart.id;
                 nodePart.materialId = material;
@@ -624,7 +647,7 @@ final class GeneratedMesh {
         if (vertices.size / RigidGlb.STRIDE > MESH_VERTICES) { throw new IllegalStateException("Generated kit piece too large: " + data.id); }
         var mesh = new ModelMesh();
         mesh.id = data.id + "-mesh" + data.meshes.size;
-        mesh.attributes = attributes();
+        mesh.attributes = RigidGlb.attributes();
         mesh.vertices = vertices.toArray();
         mesh.parts = meshParts.toArray(ModelMeshPart[]::new);
         data.meshes.add(mesh);
@@ -676,10 +699,5 @@ final class GeneratedMesh {
                 if (Arrays.equals(source, at, at + stride, vertices.items, offset, offset + stride)) { return offset; }
             }
         }
-    }
-
-    private static VertexAttribute[] attributes() {
-        return new VertexAttribute[] { VertexAttribute.Position(), VertexAttribute.Normal(), VertexAttribute.ColorUnpacked(),
-              VertexAttribute.TexCoords(0) };
     }
 }

@@ -34,8 +34,8 @@
 package megamek.common.strategicBattleSystems;
 
 import static megamek.common.alphaStrike.BattleForceSUA.AMP;
-import static megamek.common.alphaStrike.BattleForceSUA.SEAL;
 import static megamek.common.alphaStrike.BattleForceSUA.LG;
+import static megamek.common.alphaStrike.BattleForceSUA.SEAL;
 import static megamek.common.alphaStrike.BattleForceSUA.UMU;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

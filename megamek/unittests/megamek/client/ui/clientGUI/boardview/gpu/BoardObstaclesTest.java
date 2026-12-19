@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -265,6 +266,33 @@ class BoardObstaclesTest {
             }
         }
         assertTrue(occupied > 0 && occupied < 144);
+    }
+
+    @Test
+    void sharedKitCornersPreserveDistinctTransformsAndRoofHeights() {
+        var tiles = new ArrayList<BoardScene.Tile>();
+        for (int i = 0; i < 6; i++) {
+            String model = i == 3 ? "buildings/standard/building-light-square" : "buildings/standard/building-light";
+            var building = new BoardScene.Feature(model, i, -i, 17 * i, 1, i % 2 == 0 ? 2 : 5, 0,
+                  BoardScene.FeatureKind.BUILDING);
+            tiles.add(BoardScenes.newTile(new Coords(i, 0), i % 3, -1, false, 0, BoardScene.Surface.SAND,
+                  List.of(building), List.of(), BoardLiquid.NONE, null));
+        }
+        var scene = new BoardScene(0, tiles.size(), 1, tiles, List.of(), List.of(), -1, "", List.of());
+        var cache = new BoardObstacles.Cache(scene);
+        // Finish every placement before reading the first. A later turn or shift must not move earlier vertices.
+        var placed = cache.call(() -> tiles.stream()
+              .map(tile -> BoardObstacles.structures(scene, tile).getFirst()).toList());
+        for (int i = 0; i < tiles.size(); i++) {
+            var direct = BoardObstacles.structures(scene, tiles.get(i)).getFirst();
+            var shared = placed.get(i);
+            assertEquals(direct.low(), shared.low());
+            assertEquals(direct.high(), shared.high());
+            assertEquals(direct.bounds().min, shared.bounds().min);
+            assertEquals(direct.bounds().max, shared.bounds().max);
+            assertEquals(direct.triangles(), shared.triangles());
+            assertThrows(UnsupportedOperationException.class, () -> shared.triangles().clear());
+        }
     }
 
     @Test

@@ -9,6 +9,7 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -21,14 +22,17 @@ import org.lwjgl.vulkan.*;
 
 /** Albedo and material parameters in mipmapped arrays. Compatible draws share one descriptor set. */
 public final class VulkanMaterials implements AutoCloseable {
+    /** Extra batches of unit artwork install independently while previous frames can still draw the roster. */
+    public static final int EXTRA_UNIT_PAGES = 32;
     // Binding 5 packs retention, terrain, scale, light, weather, shadow crop and optional cover in std140.
     private static final int TERRAIN_FLOATS = 16 + 8 + 64 * 4, LIGHT_FLOATS = 12;
     private static final int WIND_OFFSET = TERRAIN_FLOATS + 16, LIGHT_OFFSET = WIND_OFFSET + 12;
     private static final int HISTORY = 2, SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7;
+    private static final int MATERIAL_PLANES = 3; // sRGB colour, linear finish and optional metal
     private static final int ATLAS = 8, SHAPE = 9;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17, CUTOUT_FILTER = 18;
-    private static final int LOCAL_LIGHTS = 19;
+    private static final int LOCAL_LIGHTS = 19, ENVIRONMENT = 20;
     // The water pass adds two more images. Keep this layout at 14 by sharing binding 12
     // between unit artwork and ground metadata. Units reuse the board map bindings 0 to 2 and table at 14.
     private static final int CLOUD = 10;
@@ -51,10 +55,12 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int WAVE_OFFSET = SURFACE_OFFSET + 8;
     private static final int OCCLUSION_OFFSET = WAVE_OFFSET + 4;
     private static final int REFLECTION_OFFSET = OCCLUSION_OFFSET + 8;
+    public static final int LIGHT_GRID_OFFSET = 20;
     public static final int MAX_SEARCHLIGHTS = 64;
     private static final int SEARCHLIGHT_OFFSET = REFLECTION_OFFSET + 20;
     private static final int LIGHTNING_OFFSET = SEARCHLIGHT_OFFSET + MAX_SEARCHLIGHTS * 12;
-    private static final int COVER_OFFSET = LIGHTNING_OFFSET + 4;
+    private static final int ENVIRONMENT_OFFSET = LIGHTNING_OFFSET + 4;
+    private static final int COVER_OFFSET = ENVIRONMENT_OFFSET + 4;
     private static final float[] UNOBSTRUCTED = new float[8];
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
@@ -70,7 +76,9 @@ public final class VulkanMaterials implements AutoCloseable {
     private final VulkanImage[] images;
     private final TextureCache cache;
     private final boolean[] borrowed = new boolean[UNIT_METAL + 1];
+    private final VulkanLayerUpdate[] updates = new VulkanLayerUpdate[UNIT_METAL + 1];
     private VulkanBuffer unitParameters;
+    private final ArrayList<UnitPage> additions = new ArrayList<>();
     private int uploadBytes;
     private final HashMap<Float, Long> groundSamplers = new HashMap<>();
     private float filterLevel;
@@ -85,9 +93,9 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Optional world-aligned RGBA8 field and repeating square RGBA8 wave detail, largest mip first. */
     public record Water(int width, int height, Supplier<ByteBuffer> fieldPixels, int size, ByteBuffer detail,
-          Exposure exposure, byte[] fieldDigest) {
+          Exposure exposure, byte[] fieldDigest, int firstX, int firstY) {
         public Water(int width, int height, ByteBuffer field, int size, ByteBuffer detail, Exposure exposure) {
-            this(width, height, field == null ? null : () -> field, size, detail, exposure, null);
+            this(width, height, field == null ? null : () -> field, size, detail, exposure, null, 0, 0);
         }
 
         public boolean hasField() { return fieldPixels != null; }
@@ -158,6 +166,8 @@ public final class VulkanMaterials implements AutoCloseable {
             return Math.toIntExact(format == VK_FORMAT_BC4_UNORM_BLOCK ? pixels / 2 : pixels * stride());
         }
 
+        Plane withLayers(int count) { return new Plane(width, height, levels, count, format); }
+
         int bytes(boolean staging) {
             int total = 0;
             for (int mip = 0; mip < levels; mip++) {
@@ -166,22 +176,32 @@ public final class VulkanMaterials implements AutoCloseable {
             }
             return total;
         }
+
+        int uploadBytes(VulkanLayerUpdate update) {
+            if (update == null) { return bytes(true); }
+            int total = 0;
+            for (var range : update.uploads) {
+                total = Math.addExact(total, withLayers(range.layers()).bytes(true));
+            }
+            return total;
+        }
     }
 
     /**
-     * One session's immutable arrays. Prepare only after the previous material set and its submissions have
+     * One session's retained arrays. Prepare only after the previous material set and its submissions have
      * retired. Use the same immutable pixels for prepare and upload, then commit after the upload completes.
      * The cache owns committed images until replacement or close. A failed install owns its new images.
      */
     public static final class TextureCache implements AutoCloseable {
         private static final int[] SLOTS = { 0, 1, 2, MASK, FIELD, DETAIL, ATLAS, SHAPE, NOISE, HEXES, EXPOSURE };
-        private record Entry(Plane plane, byte[] digest, VulkanShared<VulkanImage> image) { }
+        private record Entry(Plane plane, byte[][] digest, VulkanShared<VulkanImage> image) { }
 
         private final Entry[] entries = new Entry[EXPOSURE + 1];
         private VulkanDevice device;
         private VulkanMaterials borrower;
-        private byte[][] next;
+        private byte[][][] next;
         private boolean uploaded;
+        private int insertion;
 
         /** Snapshot only published images. Each session still prepares and binds its own material set. */
         public TextureCache fork() {
@@ -201,14 +221,51 @@ public final class VulkanMaterials implements AutoCloseable {
         public long sharedBytes() {
             long total = 0;
             for (var entry : entries) {
-                if (entry != null && entry.image.shared()) { total += entry.plane.bytes(false); }
+                if (entry != null && entry.image.shared()) {
+                    total += entry.plane.withLayers(entry.image.get().layers()).bytes(false);
+                }
             }
             return total;
         }
 
+        /** Keep this owner's verified colour, finish, metal and impostor planes. Terrain fields can still change. */
+        public void reusePalette(VulkanDevice gpu, Masks masks, Water water, Cover cover) {
+            if (device != gpu || entries[0] == null || entries[1] == null) {
+                throw new IllegalStateException("No installed material palette");
+            }
+            prepare(gpu, null, null, null, null, masks, water, null, cover);
+        }
+
+        /** Only unshared arrays can accept a partial update from the scene currently using them. */
+        public int paletteCapacity() {
+            var color = entries[0];
+            var finish = entries[1];
+            if (color == null || finish == null || color.image.shared() || finish.image.shared()) { return 0; }
+            return Math.min(color.image.get().layers(), finish.image.get().layers());
+        }
+
+        /** Extend a verified colour and finish pair with a single range of new, interleaved mip chains. */
+        public void insertPalette(VulkanDevice gpu, Layers layout, int first, ByteBuffer albedo, ByteBuffer finish,
+              Masks masks, Water water, Cover cover) {
+            if (device != gpu || first < 0 || layout.colors != layout.data || layout.colors > paletteCapacity()) {
+                throw new IllegalStateException("No writable material palette");
+            }
+            int previous = entries[0].plane.layers;
+            if (first > previous || layout.colors <= previous || entries[1].plane.layers != previous
+                  || layout.size != entries[0].plane.width || layout.levels != entries[0].plane.levels) {
+                throw new IllegalArgumentException("Invalid material insertion");
+            }
+            prepare(gpu, layout, albedo, finish, null, masks, water, null, cover, first);
+        }
+
         /** Fingerprint all mip levels in layer order without retaining the source buffers. */
-        public void prepare(VulkanDevice gpu, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal, ByteBuffer masks,
-              Water water, Atlas atlas, Cover cover) {
+        public void prepare(VulkanDevice gpu, Layers layout, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
+              Masks masks, Water water, Atlas atlas, Cover cover) {
+            prepare(gpu, layout, albedo, finish, metal, masks, water, atlas, cover, -1);
+        }
+
+        private void prepare(VulkanDevice gpu, Layers layout, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
+              Masks masks, Water water, Atlas atlas, Cover cover, int first) {
             if (borrower != null) { throw new IllegalStateException("Material arrays still in use"); }
             if (device != gpu) { close(); }
             device = gpu;
@@ -217,7 +274,6 @@ public final class VulkanMaterials implements AutoCloseable {
             pixels[0] = albedo;
             pixels[1] = finish;
             pixels[2] = metal;
-            pixels[MASK] = masks;
             if (cover != null) {
                 pixels[NOISE] = cover.noise;
                 pixels[HEXES] = cover.hexes;
@@ -226,10 +282,21 @@ public final class VulkanMaterials implements AutoCloseable {
                 pixels[ATLAS] = atlas.color;
                 pixels[SHAPE] = atlas.shape;
             }
-            var hashes = new byte[entries.length][];
+            var hashes = new byte[entries.length][][];
+            if (masks != null) {
+                if (masks.digest != null) { hashes[MASK] = new byte[][] { masks.digest }; }
+                else { pixels[MASK] = masks.pixels(); }
+            }
+            if (layout == null || first >= 0) {
+                for (int i : SLOTS) {
+                    if (entries[i] != null && (i < MATERIAL_PLANES || i == ATLAS || i == SHAPE)) {
+                        hashes[i] = entries[i].digest;
+                    }
+                }
+            }
             if (water != null) {
                 // A digest of the ordered source tiles lets us skip assembling a large sparse atlas on hits.
-                if (water.fieldDigest != null) { hashes[FIELD] = water.fieldDigest; }
+                if (water.fieldDigest != null) { hashes[FIELD] = new byte[][] { water.fieldDigest }; }
                 else { pixels[FIELD] = water.field(); }
                 pixels[DETAIL] = water.detail;
                 if (water.exposure != null) { pixels[EXPOSURE] = water.exposure.pixels; }
@@ -238,12 +305,28 @@ public final class VulkanMaterials implements AutoCloseable {
                 if (pixels[i] == null) { return; }
                 try {
                     var hash = MessageDigest.getInstance("SHA-256");
-                    hash.update(pixels[i].duplicate());
-                    hashes[i] = hash.digest();
+                    if (i < MATERIAL_PLANES) {
+                        var plane = layout.plane(i);
+                        int count = first < 0 ? plane.layers : plane.layers - hashes[i].length;
+                        var packed = VulkanLayerUpdate.fingerprints(hash, pixels[i], plane.width, plane.levels,
+                              count, plane.stride());
+                        if (first < 0) {
+                            hashes[i] = packed;
+                        } else {
+                            var old = hashes[i];
+                            hashes[i] = Arrays.copyOf(old, plane.layers);
+                            System.arraycopy(packed, 0, hashes[i], first, count);
+                            System.arraycopy(old, first, hashes[i], first + count, old.length - first);
+                        }
+                    } else {
+                        hash.update(pixels[i].duplicate());
+                        hashes[i] = new byte[][] { hash.digest() };
+                    }
                 } catch (NoSuchAlgorithmException missing) {
                     throw new IllegalStateException(missing);
                 }
             });
+            insertion = first;
             next = hashes;
         }
 
@@ -261,9 +344,17 @@ public final class VulkanMaterials implements AutoCloseable {
                 }
                 var entry = entries[i];
                 if (entry == null) { continue; }
-                if (entry.plane.equals(plane) && MessageDigest.isEqual(entry.digest, next[i])) {
+                if (entry.plane.equals(plane) && Arrays.deepEquals(entry.digest, next[i])) {
                     materials.images[i] = entry.image.get();
                     materials.borrowed[i] = true;
+                } else if (i < MATERIAL_PLANES && plane != null && !entry.image.shared()
+                      && entry.plane.withLayers(plane.layers).equals(plane)
+                      && VulkanLayerUpdate.fits(plane.layers, entry.image.get().layers())) {
+                    // Unpublish before recording any writes. A failed install must destroy the partially updated
+                    // array, and a concurrent offscreen print must keep its last committed pixels untouched.
+                    materials.updates[i] = new VulkanLayerUpdate(entry.digest, next[i], i < 2 ? insertion : -1);
+                    materials.images[i] = entry.image.take();
+                    entries[i] = null;
                 } else {
                     entry.image.close();
                     entries[i] = null;
@@ -305,41 +396,66 @@ public final class VulkanMaterials implements AutoCloseable {
         }
     }
 
-    /** Upload once before first draw. The optional third array contains one byte per texel. */
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow,
-          Sky sky) {
-        this(gpu, size, levels, layers, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null, 1, null, null, sky, null);
+    /** The colour, finish and optional metal arrays use the same square extent and mip chain. */
+    public record Layers(int size, int levels, int colors, int data, int metals) {
+        public static Layers paired(int size, int levels, int colors, int metals) {
+            return new Layers(size, levels, colors, colors, metals);
+        }
+
+        /** Ice and molten rock carry three finish layers for each colour. */
+        public static Layers triplets(int size, int levels, int colors) {
+            return new Layers(size, levels, colors, 3 * colors, 0);
+        }
+
+        private Plane plane(int slot) {
+            return switch (slot) {
+                case 0 -> new Plane(size, size, levels, colors, VK_FORMAT_R8G8B8A8_SRGB);
+                case 1 -> new Plane(size, size, levels, data, VK_FORMAT_R8G8B8A8_UNORM);
+                case 2 -> metals > 0 ? new Plane(size, size, levels, metals, VK_FORMAT_R8_UNORM) : null;
+                default -> throw new IllegalArgumentException("Unknown material plane " + slot);
+            };
+        }
+    }
+
+    /** BC4 road masks. Each uses one cell for coverage and adjacent cells for variable colour or wear. */
+    public record Masks(int width, int height, int layers, Supplier<ByteBuffer> blocks, byte[] digest) {
+        public ByteBuffer pixels() { return blocks.get(); }
     }
 
     /**
      * Reserve artwork when a scene can receive its first sprites later. The optional ground pass borrows another
      * material set's color, data and field in place of the impostor and water bindings. Both detail and the optional ocean field must outlive this set.
      */
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int dataLayers, int metalLayers,
-          VulkanShadow shadow, int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
-          boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail, VulkanWaveField ocean, Sky sky,
-          float[] relief) {
-        this(gpu, size, levels, layers, dataLayers, metalLayers, shadow, maskWidth, maskHeight, maskLayers, water,
-              atlas, artwork, reserveArtwork, cover, anisotropy, detail, ocean, sky, relief, null);
+    public record Terrain(Masks masks, Atlas atlas, Artwork artwork, boolean reserveArtwork, VulkanMaterials detail,
+          VulkanWaveField ocean, float[] relief) {
+        public static final Terrain NONE = new Terrain(null, null, null, false, null, null, null);
+    }
+
+    /** A standalone model still needs its packed paint, emission and relief parameters. */
+    public VulkanMaterials(VulkanDevice gpu, Layers textures, VulkanShadow shadow, Sky sky, float[] surfaces) {
+        this(gpu, textures, shadow, sky, 1, null, null, null,
+              new Terrain(null, null, null, false, null, null, surfaces));
     }
 
     /** Optionally borrow immutable images from a prepared cache. Descriptors and samplers stay local to this set. */
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int dataLayers, int metalLayers,
-          VulkanShadow shadow, int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
-          boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail, VulkanWaveField ocean, Sky sky,
-          float[] relief, TextureCache cache) {
+    public VulkanMaterials(VulkanDevice gpu, Layers textures, VulkanShadow shadow, Sky sky, float anisotropy,
+          TextureCache cache, Water water, Cover cover, Terrain terrain) {
+        int layers = textures.colors, metalLayers = textures.metals;
+        var artwork = terrain.artwork;
+        var atlas = terrain.atlas;
+        var masks = terrain.masks;
         if (metalLayers < 0 || metalLayers > layers) { throw new IllegalArgumentException("Invalid metal layers"); }
         this.gpu = gpu;
         this.shadow = shadow;
         this.sky = sky;
-        this.detail = detail;
-        this.relief = relief == null ? new float[0] : relief;
+        detail = terrain.detail;
+        relief = terrain.relief == null ? new float[0] : terrain.relief;
         if (this.relief.length != 0 && (this.relief.length < 4 * layers || this.relief.length % 4 != 0)) {
             throw new IllegalArgumentException("Expected one relief vector per color layer followed by optional material data");
         }
         device = gpu.handle();
-        acceptsArtwork = artwork != null || reserveArtwork;
-        this.ocean = ocean;
+        acceptsArtwork = artwork != null || terrain.reserveArtwork;
+        ocean = terrain.ocean;
         var exposure = water == null ? null : water.exposure;
         if ((ocean == null) != (exposure == null)) { throw new IllegalArgumentException("Incomplete ocean"); }
         planes = new Plane[UNIT_METAL + 1];
@@ -347,14 +463,12 @@ public final class VulkanMaterials implements AutoCloseable {
         if (exposure != null) {
             planes[EXPOSURE] = new Plane(exposure.width, exposure.height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
         }
-        planes[0] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_SRGB);
-        planes[1] = new Plane(size, size, levels, dataLayers, VK_FORMAT_R8G8B8A8_UNORM);
-        if (metalLayers > 0) { planes[2] = new Plane(size, size, levels, metalLayers, VK_FORMAT_R8_UNORM); }
-        if (maskWidth != 0 || maskHeight != 0 || maskLayers != 0) {
-            if (maskWidth < 1 || maskHeight < 1 || maskLayers < 1 || ((maskWidth | maskHeight) & 3) != 0) {
+        for (int i = 0; i < MATERIAL_PLANES; i++) { planes[i] = textures.plane(i); }
+        if (masks != null) {
+            if (masks.width < 1 || masks.height < 1 || masks.layers < 1 || ((masks.width | masks.height) & 3) != 0) {
                 throw new IllegalArgumentException("Expected complete 4x4 mask blocks");
             }
-            planes[MASK] = new Plane(maskWidth, maskHeight, 1, maskLayers,
+            planes[MASK] = new Plane(masks.width, masks.height, 1, masks.layers,
                   gpu.bc4() ? VK_FORMAT_BC4_UNORM_BLOCK : VK_FORMAT_R8_UNORM);
         }
         if (water != null) {
@@ -388,9 +502,16 @@ public final class VulkanMaterials implements AutoCloseable {
             for (int i = 0; i < planes.length; i++) {
                 var p = planes[i];
                 if (p == null || borrowed[i]) { continue; }
-                images[i] = i == EXPOSURE ? VulkanImage.sprite(gpu, p.width, p.height, p.levels, p.format)
-                      : VulkanImage.materialArray(gpu, p.width, p.height, p.levels, p.layers, p.format);
-                bytes = Math.addExact(bytes, p.bytes(true));
+                if (cache != null && i < MATERIAL_PLANES) {
+                    if (images[i] == null) {
+                        int capacity = VulkanLayerUpdate.capacity(p.layers, gpu.maxImageArrayLayers());
+                        images[i] = VulkanImage.layerAtlas(gpu, p.width, p.levels, capacity, p.format);
+                    }
+                } else {
+                    images[i] = i == EXPOSURE ? VulkanImage.sprite(gpu, p.width, p.height, p.levels, p.format)
+                          : VulkanImage.materialArray(gpu, p.width, p.height, p.levels, p.layers, p.format);
+                }
+                bytes = Math.addExact(bytes, p.uploadBytes(updates[i]));
                 // The previous upload can end four bytes short of a BC4 block boundary.
                 if (p.format == VK_FORMAT_BC4_UNORM_BLOCK) { bytes = Math.addExact(bytes, 4); }
             }
@@ -415,7 +536,7 @@ public final class VulkanMaterials implements AutoCloseable {
             overlaySampler = result.get(0);
             int extra = cover == null ? 0 : cover.parameters.length;
             parameterBytes = (COVER_OFFSET + extra) * Float.BYTES;
-            var bindings = VkDescriptorSetLayoutBinding.calloc(LOCAL_LIGHTS + 1, stack);
+            var bindings = VkDescriptorSetLayoutBinding.calloc(ENVIRONMENT + 1, stack);
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
                 // Water spray also reads the board scale on maps without vegetation.
@@ -475,20 +596,32 @@ public final class VulkanMaterials implements AutoCloseable {
     long occlusionLayout() { return occlusionLayout; }
     long occlusionSet() { return current.receiver; }
     long unitSet() { return acceptsArtwork ? current.units : current.set; }
+
+    long unitSet(int page) {
+        if (page == 0) { return unitSet(); }
+        // The descriptor belongs to the current frame slot. Leave the other slot alone until it is reused.
+        while (current.written < page) {
+            int index = current.written++;
+            current.write(current.actorSets[index], null, additions.get(index));
+        }
+        return current.actorSets[page - 1];
+    }
     long waterSet() { return current.water; }
     public VulkanWaveField ocean() { return ocean; }
 
     /** The current atlas remains immutable. Only the liquid draws borrow the unused metal-map slot. */
-    public void prepareTransport(long cache, ByteBuffer code, float samplesPerHex, boolean molten) {
+    public void prepareTransport(long cache, ByteBuffer code, float samplesPerHex, Water atlas, boolean molten,
+          boolean running) {
         var field = planes[FIELD];
         transport = new VulkanLiquidTransport(gpu, cache, code, field.width, field.height,
-              images[FIELD].view(), maskSampler, samplesPerHex, molten);
+              images[FIELD].view(), maskSampler, samplesPerHex, atlas.firstX(), atlas.firstY(), molten, running);
         base.write(null);
     }
 
-    public void transport(VkCommandBuffer cmd, float time) {
+    public void transport(VkCommandBuffer cmd, float time, float windX, float windY, float strength) {
         if (transport != null) {
-            current.board.mapped().putFloat((SURFACE_OFFSET + 7) * Float.BYTES, transport.update(cmd, time));
+            float mix = transport.update(cmd, time, windX, windY, strength);
+            current.board.mapped().putFloat((SURFACE_OFFSET + 7) * Float.BYTES, mix);
         }
     }
 
@@ -507,7 +640,7 @@ public final class VulkanMaterials implements AutoCloseable {
         if (i < SHADOW) { return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; }
         if (i == MESH_FILTER || i == GROUND_FILTER || i == CUTOUT_FILTER) { return VK_DESCRIPTOR_TYPE_SAMPLER; }
         return i == PARAMS ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-              : i == OVERLAY_PARAMS || i == LOCAL_LIGHTS ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+              : i == OVERLAY_PARAMS || i == LOCAL_LIGHTS || i == ENVIRONMENT ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
               : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     }
 
@@ -516,11 +649,12 @@ public final class VulkanMaterials implements AutoCloseable {
         if (parameters.length != OVERLAY_FLOATS) { throw new IllegalArgumentException("Expected six overlay vectors"); }
         var image = atlas.image();
         current = slot(cmd, image);
+        current.overlay = parameters;
         // The header changes with the simulation. The optional directory is immutable until more pages are added.
         if (current.directory != directory) {
             int start = OVERLAY_FLOATS + relief.length;
             var params = VulkanBuffer.fit(gpu, current.params, (start + directory.length) * Integer.BYTES,
-                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, start * Integer.BYTES);
             if (params != current.params) {
                 current.params = params;
                 params.mapped().asFloatBuffer().position(OVERLAY_FLOATS).put(relief);
@@ -528,6 +662,8 @@ public final class VulkanMaterials implements AutoCloseable {
             }
             params.mapped().asIntBuffer().position(start).put(directory);
             current.directory = directory;
+            current.hidden = null;
+            current.board.mapped().putInt((REFLECTION_OFFSET + 3) * Integer.BYTES, 0);
         }
         if (current.image != image) { current.write(image); }
         current.params.mapped().asFloatBuffer().put(parameters);
@@ -552,6 +688,7 @@ public final class VulkanMaterials implements AutoCloseable {
         if (current == base) {
             current = slot(cmd, null);
             if (current.image != null) {
+                current.overlay = EMPTY_OVERLAY;
                 current.params.mapped().asFloatBuffer().put(EMPTY_OVERLAY);
                 current.write(null);
             }
@@ -576,8 +713,69 @@ public final class VulkanMaterials implements AutoCloseable {
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
     }
 
+    /** Imported panoramas change with the tuning panel. A submitted frame keeps its own previous image alive. */
+    public void environment(VulkanShared<VulkanBuffer> image, float gain) {
+        if (image == null && current.environment == null) { return; }
+        if (current.environment != image) {
+            if (current.environment != null) { current.environment.close(); }
+            current.environment = image == null ? null : image.retain();
+            current.write(current.image);
+        }
+        current.board.mapped().putFloat(ENVIRONMENT_OFFSET * Float.BYTES, image == null ? -1 : gain);
+    }
+
     public void gridShade(float shade) {
         current.board.mapped().putFloat((REFLECTION_OFFSET + 2) * Float.BYTES, shade);
+    }
+
+    /** The ice pipeline has its own maps but reads this command slot's board light lists directly. */
+    public void borrowLights(VulkanMaterials terrain) {
+        var lights = terrain == null ? null : terrain.current.params;
+        var target = current.board.mapped();
+        if (lights != current.borrowedLights) {
+            current.borrowedLights = lights;
+            current.write(current.image);
+        }
+        int offset = (REFLECTION_OFFSET + 3) * Integer.BYTES;
+        if (terrain == null) {
+            target.putFloat((LIGHT_GRID_OFFSET + 3) * Float.BYTES, 0).putInt(offset, 0);
+        } else {
+            var source = terrain.current.board.mapped();
+            target.put(LIGHT_GRID_OFFSET * Float.BYTES, source, LIGHT_GRID_OFFSET * Float.BYTES, 4 * Float.BYTES);
+            target.putInt(offset, source.getInt(offset));
+        }
+    }
+
+    /** Append the visibility bits and this frame's moving lights after the static table and damage directory. */
+    public void localLights(int[] hidden, int[] effects, int count) {
+        if (current.hidden == hidden && count == 0 && !current.movingLights) { return; }
+        int start = 0;
+        if (hidden != null || count != 0) {
+            int entries = current.directory == null ? 0 : current.directory.length;
+            start = Math.max(4, (relief.length + entries + 3) & ~3);
+            int mask = hidden == null ? 4 : hidden.length;
+            int words = OVERLAY_FLOATS + start + mask + count;
+            var params = VulkanBuffer.fit(gpu, current.params, words * Integer.BYTES,
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, (OVERLAY_FLOATS + relief.length) * Integer.BYTES);
+            if (params != current.params) {
+                current.params = params;
+                params.mapped().asFloatBuffer().put(current.overlay).put(relief);
+                current.hidden = null;
+                if (current.directory != null) {
+                    params.mapped().asIntBuffer().position(OVERLAY_FLOATS + relief.length).put(current.directory);
+                }
+                current.write(current.image);
+            }
+            var data = params.mapped().asIntBuffer();
+            int base = OVERLAY_FLOATS + start;
+            if (hidden == null) { data.put(base, -1); }
+            else if (current.hidden != hidden) { data.position(base).put(hidden); }
+            data.put(base + 1, count == 0 ? 0 : mask / 4);
+            if (count != 0) { data.position(base + mask).put(effects, 0, count); }
+        }
+        current.board.mapped().putInt((REFLECTION_OFFSET + 3) * Integer.BYTES, start / 4);
+        current.hidden = hidden;
+        current.movingLights = count != 0;
     }
 
     /** Three vectors per active lamp in the same retired frame slot as the other board lighting. */
@@ -610,12 +808,12 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     /** Mist path, gravity-adjusted liquid clock and the world-space reach of water reflections. */
-    public void water(float[] offsets, float fallTime, float reflectionRange, float wavePixels, float shoreTime) {
+    public void water(float[] offsets, float fallTime, float reflectionRange, float wavePixels, boolean effects) {
         current.board.mapped().asFloatBuffer().position(SPRAY_OFFSET).put(offsets, 0, SPRAY_FLOATS);
         current.board.mapped().putFloat((SURFACE_OFFSET + 4) * Float.BYTES, fallTime);
         current.board.mapped().putFloat((SURFACE_OFFSET + 6) * Float.BYTES, reflectionRange);
-        displacement(wavePixels);
-        current.board.mapped().putFloat((WAVE_OFFSET + 1) * Float.BYTES, shoreTime);
+        displacement(effects ? wavePixels : 0);
+        current.board.mapped().putFloat((WAVE_OFFSET + 1) * Float.BYTES, effects ? 1 : 0);
     }
 
     /** Projected size at clip W = 1. Shared vertices fade together as a liquid recedes. */
@@ -677,12 +875,19 @@ public final class VulkanMaterials implements AutoCloseable {
 
     private final class Bindings implements AutoCloseable {
         private int[] directory;
+        private float[] overlay = EMPTY_OVERLAY;
+        private int[] hidden;
+        private boolean movingLights;
         private VulkanBuffer board;
+        private VulkanShared<VulkanBuffer> environment;
+        private VulkanBuffer borrowedLights;
         private VulkanShadow near = shadow;
         private VulkanBuffer params = new VulkanBuffer(gpu, (OVERLAY_FLOATS + relief.length) * Float.BYTES,
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         private VulkanCloudField clouds;
         private long pool, set, ground, units, water, filter, receiver;
+        private final long[] actorSets = new long[acceptsArtwork ? EXTRA_UNIT_PAGES : 0];
+        private int written;
         private VulkanImage visibility;
         private VulkanTarget reflection;
         private VulkanBuffer contacts;
@@ -693,11 +898,12 @@ public final class VulkanMaterials implements AutoCloseable {
         Bindings(VulkanImage image) {
             try (var stack = MemoryStack.stackPush()) {
                 var result = stack.mallocLong(1);
-                int count = 1 + (detail == null ? 0 : 1) + (acceptsArtwork ? 1 : 0) + (ocean == null ? 0 : 1);
+                int count = 1 + (detail == null ? 0 : 1) + (acceptsArtwork ? 1 : 0)
+                      + (ocean == null ? 0 : 1) + actorSets.length;
                 var sizes = VkDescriptorPoolSize.calloc(5, stack);
                 sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount((OVERLAY_PARAMS - SHADOW) * count + 2);
                 sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(count);
-                sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(2 * count);
+                sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(3 * count);
                 sizes.get(3).type(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(SHADOW * count);
                 sizes.get(4).type(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(3 * count);
                 check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(count + 1)
@@ -715,7 +921,8 @@ public final class VulkanMaterials implements AutoCloseable {
                 int next = 1;
                 if (detail != null) { ground = sets.get(next++); }
                 if (acceptsArtwork) { units = sets.get(next++); }
-                if (ocean != null) { water = sets.get(next); }
+                if (ocean != null) { water = sets.get(next++); }
+                sets.get(next, actorSets);
                 params.mapped().asFloatBuffer().put(EMPTY_OVERLAY).put(relief);
                 board = new VulkanBuffer(gpu, parameterBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
                 if (base != null) { board.mapped().put(0, base.board.mapped(), 0, parameterBytes); }
@@ -747,6 +954,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
         void write(VulkanImage layer) {
             image = layer;
+            written = 0;
             writeTerrain();
             if (acceptsArtwork) { write(units, null); }
             if (ocean != null) { write(water, null); }
@@ -760,18 +968,25 @@ public final class VulkanMaterials implements AutoCloseable {
         }
 
         private void write(long destination, VulkanMaterials extra) {
+            write(destination, extra, null);
+        }
+
+        private void write(long destination, VulkanMaterials extra, UnitPage page) {
+            boolean actors = destination == units || page != null;
+            var art = page == null ? images : page.images;
+            var paint = page == null ? unitParameters : page.params;
             try (var stack = MemoryStack.stackPush()) {
-                var writes = VkWriteDescriptorSet.calloc(LOCAL_LIGHTS + 1, stack);
+                var writes = VkWriteDescriptorSet.calloc(ENVIRONMENT + 1, stack);
                 for (int i = 0; i < writes.capacity(); i++) {
                     var write = writes.get(i).sType$Default().dstSet(destination).dstBinding(i).descriptorCount(1)
                           .descriptorType(type(i));
-                    if (i == PARAMS || i == OVERLAY_PARAMS || i == LOCAL_LIGHTS) {
+                    if (i == PARAMS || write.descriptorType() == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
                         // Units replace the overlay binding with paint parameters but still read the board's light bins.
                         var buffer = i == PARAMS ? board : params;
+                        if (i == ENVIRONMENT && environment != null) { buffer = environment.get(); }
+                        if (i == LOCAL_LIGHTS && borrowedLights != null) { buffer = borrowedLights; }
                         if (i == OVERLAY_PARAMS && destination == water && contacts != null) { buffer = contacts; }
-                        if (i == OVERLAY_PARAMS && destination == units && unitParameters != null) {
-                            buffer = unitParameters;
-                        }
+                        if (i == OVERLAY_PARAMS && actors && paint != null) { buffer = paint; }
                         write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.handle()).range(buffer.size()));
                     } else if (i == MESH_FILTER || i == GROUND_FILTER || i == CUTOUT_FILTER) {
                         long filter = i == GROUND_FILTER ? groundSampler : i == CUTOUT_FILTER ? overlaySampler : sampler;
@@ -792,7 +1007,7 @@ public final class VulkanMaterials implements AutoCloseable {
                     } else if (i == HISTORY && transport != null && destination == (ocean == null ? set : water)) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(transport.view())
                               .imageLayout(VK_IMAGE_LAYOUT_GENERAL));
-                    } else if (destination == water && contacts != null && (i == HEXES || i == OVERLAY)) {
+                    } else if (destination == water && (i == HEXES && wake != null || i == OVERLAY && cuts != null)) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
                               .imageView(i == HEXES ? wake.view() : cuts.view())
                               .sampler(i == HEXES ? maskSampler : overlaySampler)
@@ -815,11 +1030,13 @@ public final class VulkanMaterials implements AutoCloseable {
                     } else {
                         // Disabled inputs can use the albedo array without allocating an empty texture.
                         var texture = i == OVERLAY ? image : images[i];
-                        if (i == HEXES && destination == units) { texture = images[ARTWORK]; }
-                    if (i == ATLAS && destination == units) { texture = images[PAINT]; }
-                        if (destination == units && i < SHADOW) { texture = images[UNIT_COLOR + i]; }
+                        if (i == HEXES && actors) { texture = art[ARTWORK]; }
+                        if (i == ATLAS && actors) {
+                            texture = page != null && page.sharedPaint != null ? page.sharedPaint : art[PAINT];
+                        }
+                        if (actors && i < SHADOW) { texture = art[UNIT_COLOR + i]; }
                         if (i == FIELD && destination != water && images[MASK] != null) { texture = images[MASK]; }
-                        boolean atlas = destination != units && (i == ATLAS || i == SHAPE);
+                        boolean atlas = !actors && (i == ATLAS || i == SHAPE);
                         long filter = i == OVERLAY || atlas ? overlaySampler
                               : i == FIELD && texture != null ? maskSampler : sampler;
                         if (extra != null) {
@@ -844,6 +1061,7 @@ public final class VulkanMaterials implements AutoCloseable {
         public void close() {
             vkDestroyDescriptorPool(device, pool, null);
             if (board != null) { board.close(); }
+            if (environment != null) { environment.close(); }
             if (contacts != null) { contacts.close(); }
             params.close();
         }
@@ -877,9 +1095,12 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(EMPTY_CROP).put(CLEAR_SKY).position(SURFACE_OFFSET);
         target.put(1).put(1).put(relief.length / 4).put(1).put(0).put(transmission == null ? 0 : 1);
         target.put(0).put(-1); // Reflection reach and transport blend when the board has no running liquid.
-        target.put(0).put(0); // No displacement or shoreline motion on dry boards.
+        target.put(0).put(0); // Displacement and water effects disabled on dry boards.
+        target.put(0).put(1); // Until a board frame supplies grass size and daylight, render models in full daylight.
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED).put(0).position(REFLECTION_OFFSET + 4).put(CLEAR_SKY);
-        target.put(REFLECTION_OFFSET + 1, 0).position(LIGHTNING_OFFSET).put(0).put(0).put(0).put(0);
+        target.put(REFLECTION_OFFSET + 1, 0).put(REFLECTION_OFFSET + 3, 0);
+        target.position(LIGHTNING_OFFSET).put(0).put(0).put(0).put(0);
+        target.put(-1).position(COVER_OFFSET);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }
@@ -893,8 +1114,8 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Record once before sampling. Each mip holds all layers, tightly packed. Masks always contain BC4 blocks. */
     public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
-          ByteBuffer masks, Water water, Atlas atlas, Artwork artwork, Cover cover) {
-        if ((metal == null) != (planes[2] == null)
+          Masks masks, Water water, Atlas atlas, Artwork artwork, Cover cover) {
+        if ((metal == null && !borrowed[2]) != (planes[2] == null)
               || (cover == null) != (planes[NOISE] == null)
               || (cover == null || cover.hexes == null) != (planes[HEXES] == null)
               || (water == null || water.exposure == null) != (planes[EXPOSURE] == null)
@@ -911,7 +1132,7 @@ public final class VulkanMaterials implements AutoCloseable {
             case 0 -> albedo;
             case 1 -> finish;
             case 2 -> metal;
-            case MASK -> masks;
+            case MASK -> masks.pixels();
             case FIELD -> water.field();
             case DETAIL -> water.detail;
             case ATLAS -> atlas.color;
@@ -925,18 +1146,83 @@ public final class VulkanMaterials implements AutoCloseable {
         if (cache != null) { cache.uploaded = true; }
     }
 
-    private boolean updateUnitParameters(Artwork artwork) {
-        var previous = unitParameters;
+    private VulkanBuffer parameters(VulkanBuffer previous, Artwork artwork) {
         if (artwork == null || artwork.surfaces == null) {
             if (previous != null) { previous.close(); }
-            unitParameters = null;
-        } else {
-            var values = artwork.surfaces.parameters;
-            unitParameters = VulkanBuffer.fit(gpu, previous, values.length * Float.BYTES,
-                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-            unitParameters.mapped().asFloatBuffer().put(values);
+            return null;
         }
+        var values = artwork.surfaces.parameters;
+        var result = VulkanBuffer.fit(gpu, previous, values.length * Float.BYTES,
+              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        result.mapped().asFloatBuffer().put(values);
+        return result;
+    }
+
+    private boolean updateUnitParameters(Artwork artwork) {
+        var previous = unitParameters;
+        unitParameters = parameters(previous, artwork);
         return unitParameters != previous;
+    }
+
+    private static final class UnitPage implements AutoCloseable {
+        final VulkanImage[] images = new VulkanImage[UNIT_METAL + 1];
+        VulkanImage sharedPaint;
+        VulkanBuffer params;
+
+        @Override
+        public void close() {
+            if (params != null) { params.close(); }
+            for (var image : images) { if (image != null) { image.close(); } }
+        }
+    }
+
+    /** Add only the new units. Their images and descriptor sets never overwrite an in-flight draw. */
+    public int appendArtwork(VulkanUploads uploads, Artwork artwork, int sharedPaint) {
+        if (!acceptsArtwork || additions.size() == EXTRA_UNIT_PAGES) {
+            throw new IllegalStateException("No additional artwork slots");
+        }
+        var page = new UnitPage();
+        var next = new Plane[page.images.length];
+        try {
+            page.params = parameters(null, artwork);
+            if (sharedPaint >= 0) {
+                page.sharedPaint = (sharedPaint == 0 ? images : additions.get(sharedPaint - 1).images)[PAINT];
+            }
+            for (int i = ARTWORK; i < next.length; i++) {
+                var plane = next[i] = artwork.plane(i);
+                if (plane == null) { continue; }
+                page.images[i] = VulkanImage.materialArray(gpu, plane.width, plane.height,
+                      plane.levels, plane.layers, plane.format);
+            }
+            uploadPlanes(uploads, ARTWORK, next.length, artwork::pixels, next, page.images);
+            additions.add(page);
+            return additions.size();
+        } catch (RuntimeException | Error failure) {
+            page.close();
+            throw failure;
+        }
+    }
+
+    /** The short-lived part of the unit table. Queue the write between draws without waiting for another frame. */
+    public void unitEffects(VkCommandBuffer cmd, int page, int offset, float[] values) {
+        var unitParameters = page == 0 ? this.unitParameters : additions.get(page - 1).params;
+        int start = offset * Float.BYTES, bytes = values.length * Float.BYTES;
+        VulkanIndexedBatch.updateBarrier(cmd, unitParameters, start, bytes,
+              VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+              VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        try (var stack = MemoryStack.stackPush()) {
+            var buffer = stack.mallocFloat(Math.min(1024, values.length));
+            for (int at = 0; at < values.length; ) {
+                int count = Math.min(buffer.capacity(), values.length - at);
+                buffer.clear().put(values, at, count).flip();
+                vkCmdUpdateBuffer(cmd, unitParameters.handle(), start + (long) at * Float.BYTES, buffer);
+                at += count;
+            }
+        }
+        VulkanIndexedBatch.updateBarrier(cmd, unitParameters, start, bytes,
+              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+              VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
 
     /** Record after all users of this set have retired. No material layout or pipeline changes. */
@@ -944,7 +1230,9 @@ public final class VulkanMaterials implements AutoCloseable {
         if (device != gpu.handle() || !acceptsArtwork) {
             throw new IllegalStateException("No artwork binding on this device");
         }
-        boolean changed = updateUnitParameters(artwork);
+        boolean changed = updateUnitParameters(artwork) || !additions.isEmpty();
+        additions.forEach(UnitPage::close);
+        additions.clear();
         for (int i = ARTWORK; i < planes.length; i++) {
             var plane = artwork.plane(i);
             if (plane != null && artwork.pixels(i).remaining() != plane.bytes(false)) {
@@ -969,32 +1257,61 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     private void uploadPlanes(VulkanUploads uploads, int first, int end, IntFunction<ByteBuffer> pixels) {
+        uploadPlanes(uploads, first, end, pixels, planes, images);
+    }
+
+    private void uploadPlanes(VulkanUploads uploads, int first, int end, IntFunction<ByteBuffer> pixels,
+          Plane[] planes, VulkanImage[] images) {
         try (var stack = MemoryStack.stackPush()) {
             var transitions = VkImageMemoryBarrier.calloc(end - first, stack);
+            int stages = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
             int count = 0;
             for (int i = first; i < end; i++) {
                 var p = planes[i];
                 if (p == null || borrowed[i]) { continue; }
-                transitions.get(count++).sType$Default().image(images[i].handle())
-                      .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                      .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-                      .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).subresourceRange()
-                      .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(p.levels).layerCount(p.layers);
+                int layout = VK_IMAGE_LAYOUT_UNDEFINED, access = 0;
+                var update = updates[i];
+                if (update != null) {
+                    stages = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+                          | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+                    if (update.passes.isEmpty()) {
+                        layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                        access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+                    } else {
+                        update.move(uploads.command(), images[i], p.width, p.levels);
+                        layout = VK_IMAGE_LAYOUT_GENERAL;
+                        access = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+                    }
+                }
+                // Every layer in the view, including any reserved tail, must reach the declared sampling layout.
+                VulkanLayerAtlas.transition(transitions.get(count++), images[i], 0, images[i].layers(), p.levels,
+                      layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, access, VK_ACCESS_TRANSFER_WRITE_BIT);
             }
             if (count == 0) { return; }
             transitions.limit(count);
-            vkCmdPipelineBarrier(uploads.command(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            vkCmdPipelineBarrier(uploads.command(), stages, VK_PIPELINE_STAGE_TRANSFER_BIT,
                   0, null, null, transitions);
             for (int i = first; i < end; i++) {
                 var p = planes[i];
                 if (p == null || borrowed[i]) { continue; }
                 var data = pixels.apply(i);
-                int expected = p.bytes(false);
+                var update = updates[i];
+                var source = update == null ? p : p.withLayers(update.packedLayers);
+                int expected = source.bytes(false);
                 if (i == MASK && p.format == VK_FORMAT_R8_UNORM) { expected /= 2; }
                 if (data.remaining() != expected) {
                     throw new IllegalArgumentException("Invalid bytes at binding " + i);
                 }
-                copyPlane(uploads, images[i].handle(), p, data, i == MASK, stack);
+                if (update == null) {
+                    copyPlane(uploads, images[i].handle(), p, data, i == MASK, 0, 0, p.layers, stack);
+                } else {
+                    for (var range : update.uploads) {
+                        try (var temporary = MemoryStack.stackPush()) {
+                            copyPlane(uploads, images[i].handle(), p.withLayers(range.layers()), data, false,
+                                  range.first(), range.first() - update.firstLayer, source.layers, temporary);
+                        }
+                    }
+                }
             }
             for (int i = 0; i < count; i++) {
                 transitions.get(i).oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
@@ -1043,12 +1360,13 @@ public final class VulkanMaterials implements AutoCloseable {
         }
     }
 
+    /** The source buffer interleaves all layers per mip. Copy only the contiguous slice described by p. */
     private static void copyPlane(VulkanUploads uploads, long image, Plane p, ByteBuffer data, boolean mask,
-          MemoryStack stack) {
+          int first, int sourceFirst, int sourceLayers, MemoryStack stack) {
         int capacity = uploads.capacity() & -4;
         if (capacity < 4) { throw new IllegalArgumentException("Staging buffer too small for an image"); }
         var regions = VkBufferImageCopy.calloc(p.levels, stack);
-        int source = data.position();
+        int mipStart = data.position();
         int remaining = p.bytes(true);
         int mip = 0;
         // Keep whole input blocks together even when a mask expands to R8. Vulkan image coordinates stay in texels.
@@ -1061,6 +1379,7 @@ public final class VulkanMaterials implements AutoCloseable {
             int width = Math.max(1, p.width >> mip) / block;
             int height = Math.max(1, p.height >> mip) / block;
             int area = width * height;
+            int source = mipStart + sourceFirst * area * stride;
             int units = capacity / stride;
             regions.limit(mip + 1).position(mip);
             var region = regions.get(mip);
@@ -1076,13 +1395,14 @@ public final class VulkanMaterials implements AutoCloseable {
                 if (mask && !compressed) { expandBc4(data, source, range.mapped(), columns); }
                 else { range.mapped().put(0, data, source, bytes); }
                 region.bufferOffset(range.offset());
-                sub.baseArrayLayer(layer).layerCount(layers);
+                sub.baseArrayLayer(first + layer).layerCount(layers);
                 region.imageOffset().set(x * block, y * block, 0);
                 region.imageExtent().set(columns * block, rows * block, 1);
                 vkCmdCopyBufferToImage(range.cmd(), range.buffer(), image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions);
                 at += count;
                 source += mask ? count * 8 : bytes;
             }
+            mipStart += area * sourceLayers * (mask ? 8 : stride);
             remaining -= VulkanUploads.alignedBytes(p.bytes(mip++));
         }
         if (remaining == 0) { return; }
@@ -1093,11 +1413,13 @@ public final class VulkanMaterials implements AutoCloseable {
         int offset = 0;
         for (; mip < p.levels; mip++) {
             int bytes = p.bytes(mip);
+            int source = mipStart + sourceFirst * (bytes / p.layers);
             range.mapped().put(offset, data, source, bytes);
             var region = regions.get(mip).bufferOffset(range.offset() + offset);
             region.imageExtent().set(Math.max(1, p.width >> mip), Math.max(1, p.height >> mip), 1);
-            region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(mip).layerCount(p.layers);
-            source += bytes;
+            region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(mip)
+                  .baseArrayLayer(first).layerCount(p.layers);
+            mipStart += sourceLayers * (bytes / p.layers);
             offset += VulkanUploads.alignedBytes(bytes);
         }
         vkCmdCopyBufferToImage(range.cmd(), range.buffer(), image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions);
@@ -1107,6 +1429,8 @@ public final class VulkanMaterials implements AutoCloseable {
     public void close() {
         clearFrames();
         if (base != null) { base.close(); base = null; }
+        additions.forEach(UnitPage::close);
+        additions.clear();
         if (unitParameters != null) { unitParameters.close(); unitParameters = null; }
         if (transmission != null) { transmission.close(); transmission = null; }
         if (transport != null) { transport.close(); transport = null; }

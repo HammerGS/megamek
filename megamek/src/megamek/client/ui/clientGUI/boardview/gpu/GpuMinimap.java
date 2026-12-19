@@ -1,28 +1,29 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.util.List;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.Vector2;
+import megamek.client.ui.widgets.Widget;
 import megamek.common.board.Coords;
 
 /**
@@ -118,7 +119,7 @@ final class GpuMinimap implements GpuHud.Component {
     /** A straight line of the given width between two points. */
     private void line(Batch batch, Vector2 from, Vector2 to, float width) {
         float length = from.dst(to);
-        float angle = MathUtils.atan2(to.y - from.y, to.x - from.x) * MathUtils.radiansToDegrees;
+        float angle = (float) Math.toDegrees(Math.atan2(to.y - from.y, to.x - from.x));
         batch.draw(pixel, from.x, from.y - width / 2, 0, width / 2, length, width, 1, 1, angle);
     }
 
@@ -134,6 +135,28 @@ final class GpuMinimap implements GpuHud.Component {
     @Override
     public void dispose() {
         canvas.dispose();
+    }
+
+    /** Vertices run counter-clockwise from east. Both trapezoids include the row through the centre. */
+    static void hexRows(IntBuffer pixels, int stride, int[] x, int[] y, int rgba) {
+        if (x[0] == x[3]) { return; }
+        rows(pixels, stride, rgba, x[2], x[1], y[1], x[3], x[0], y[0]);
+        rows(pixels, stride, rgba, x[3], x[0], y[0], x[4], x[5], y[4]);
+    }
+
+    /** Round each scanline from the lower endpoints to keep half-texel ties consistent at every board scale. */
+    private static void rows(IntBuffer pixels, int stride, int rgba, int topLeft, int topRight, int top,
+          int left, int right, int bottom) {
+        if (bottom == top) { return; }
+        float leftStep = (topLeft - left) / (float) (bottom - top);
+        float rightStep = (topRight - right) / (float) (bottom - top);
+        int end = Math.min(bottom, pixels.capacity() / stride - 1);
+        for (int row = Math.max(0, top); row <= end; row++) {
+            int first = Math.max(0, Math.round(left + leftStep * (bottom - row)));
+            int last = Math.min(stride - 1, Math.round(right + rightStep * (bottom - row)));
+            int start = row * stride;
+            for (int col = first; col <= last; col++) { pixels.put(start + col, rgba); }
+        }
     }
 
     /** The map: a board image baked from the hexes, with the units, the route and the frustum drawn over it. */
@@ -159,11 +182,11 @@ final class GpuMinimap implements GpuHud.Component {
 
                 @Override
                 public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                    if (gesture != NO_GESTURE || button != Input.Buttons.LEFT && button != Input.Buttons.MIDDLE) {
+                    if (gesture != NO_GESTURE || button != Buttons.LEFT && button != Buttons.MIDDLE) {
                         return false;
                     }
                     gesture = button;
-                    if (button == Input.Buttons.LEFT) {
+                    if (button == Buttons.LEFT) {
                         centre(x, y);
                     } else {
                         lastX = x;
@@ -175,13 +198,14 @@ final class GpuMinimap implements GpuHud.Component {
 
                 @Override
                 public void touchDragged(InputEvent event, float x, float y, int pointer) {
-                    if (gesture == Input.Buttons.LEFT) {
+                    if (gesture == Buttons.LEFT) {
                         centre(x, y);
                         return;
                     }
                     // As the board's middle drag: the stage's y points up, the screen's down.
-                    Vector2 at = cursor.trusted(x, y);
-                    camera.orbit((at.x - lastX) * GpuBattleView.ORBIT_DEGREES, (lastY - at.y) * GpuBattleView.ORBIT_DEGREES);
+                    var at = cursor.trusted(x, y);
+                    camera.orbit((at.x - lastX) * BoardCameraControls.ORBIT_DEGREES,
+                          (lastY - at.y) * BoardCameraControls.ORBIT_DEGREES);
                     lastX = at.x;
                     lastY = at.y;
                 }
@@ -196,7 +220,7 @@ final class GpuMinimap implements GpuHud.Component {
                 @Override
                 public boolean scrolled(InputEvent event, float x, float y, float amountX, float amountY) {
                     // The board's step, about the view's centre: the pointer lies over the map, not over the board.
-                    camera.zoom(GpuBattleView.wheelZoom(amountY));
+                    camera.zoom(BoardCameraControls.wheelZoom(amountY));
                     return true;
                 }
             });
@@ -238,8 +262,8 @@ final class GpuMinimap implements GpuHud.Component {
                 float scale = scale(scene);
                 float worldX = (x - (getWidth() - BoardCamera.boardWidth(scene) * scale) / 2) / scale;
                 float worldY = (y - (getHeight() + BoardCamera.boardHeight(scene) * scale) / 2) / scale;
-                camera.center(new Vector3(MathUtils.clamp(worldX, 0, BoardCamera.boardWidth(scene)),
-                      MathUtils.clamp(worldY, -BoardCamera.boardHeight(scene), 0), camera.focus.z));
+                camera.center(new Vector3(Math.max(0, Math.min(worldX, BoardCamera.boardWidth(scene))),
+                      Math.max(-BoardCamera.boardHeight(scene), Math.min(worldY, 0)), camera.focus.z));
             }
         }
 
@@ -260,10 +284,8 @@ final class GpuMinimap implements GpuHud.Component {
                 batch.setColor(1, 1, 1, alpha);
                 place(from, scene, getX(), getY(), 0, -BoardCamera.boardHeight(scene));
                 batch.draw(board, from.x, from.y, width, boardHeight);
-                batch.flush();
                 if (clipBegin()) {
                     overlays(batch, scene, scale, alpha);
-                    batch.flush();
                     clipEnd();
                 }
             }
@@ -348,8 +370,8 @@ final class GpuMinimap implements GpuHud.Component {
          * the minimap does not show.
          */
         private void bake(BoardScene scene, int width, int height) {
-            width = MathUtils.clamp(width, 1, MAX_TEXELS);
-            height = MathUtils.clamp(height, 1, MAX_TEXELS);
+            width = Math.clamp(width, 1, MAX_TEXELS);
+            height = Math.clamp(height, 1, MAX_TEXELS);
             if (board != null && scene.tiles() == bakedTiles && width == baked.width() && height == baked.height()) {
                 return;
             }
@@ -362,14 +384,13 @@ final class GpuMinimap implements GpuHud.Component {
             baked = next;
             float texelsX = width / BoardCamera.boardWidth(scene);
             float texelsY = height / BoardCamera.boardHeight(scene);
-            Pixmap image = new Pixmap(width, height, Pixmap.Format.RGBA8888);
-            image.setBlending(Pixmap.Blending.None);
+            ByteBuffer image = ByteBuffer.allocateDirect(width * height * 4);
+            IntBuffer pixels = image.asIntBuffer();
             int[] xs = new int[6];
             int[] ys = new int[6];
             Vector3 corner = new Vector3();
             for (int hex = 0; hex < bakedTiles.size(); hex++) {
                 BoardScene.Tile tile = bakedTiles.get(hex);
-                image.setColor(next.colours().get(hex));
                 float centreX = BoardGeometry.centerX(tile.coords());
                 float centreY = BoardGeometry.centerY(tile.coords());
                 for (int index = 0; index < 6; index++) {
@@ -378,17 +399,12 @@ final class GpuMinimap implements GpuHud.Component {
                     xs[index] = Math.round((centreX + (corner.x - centreX) * HEX_FILL) * texelsX);
                     ys[index] = Math.round(-(centreY + (corner.y - centreY) * HEX_FILL) * texelsY);
                 }
-                image.fillTriangle(xs[0], ys[0], xs[1], ys[1], xs[2], ys[2]);
-                image.fillTriangle(xs[0], ys[0], xs[2], ys[2], xs[3], ys[3]);
-                image.fillTriangle(xs[0], ys[0], xs[3], ys[3], xs[5], ys[5]);
-                image.fillTriangle(xs[3], ys[3], xs[4], ys[4], xs[5], ys[5]);
+                hexRows(pixels, width, xs, ys, next.colours().get(hex));
             }
             if (board != null) {
                 board.dispose();
             }
-            board = new Texture(image);
-            board.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-            image.dispose();
+            board = UiPixels.rgba(width, height, image, Texture.Filter.LINEAR);
         }
 
         void dispose() {

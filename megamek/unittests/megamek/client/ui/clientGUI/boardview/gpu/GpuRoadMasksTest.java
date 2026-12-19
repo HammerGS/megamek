@@ -140,6 +140,22 @@ class GpuRoadMasksTest {
     }
 
     @Test
+    void queuedMaskCanBeEncodedOnceByTheMeshBuilder() {
+        var queue = new ArrayList<Runnable>();
+        var pixels = mask(0xff778899).pixels();
+        var builds = new AtomicInteger();
+        var task = GpuAssets.pooled(() -> {
+            builds.incrementAndGet();
+            return GpuRoadMaskAtlas.encode(pixels);
+        }, queue::add);
+        assertFalse(task.isDone());
+        var cell = GpuAssets.joined(task.orTimeout(5, TimeUnit.SECONDS));
+        queue.getFirst().run();
+        assertSame(cell, task.join());
+        assertEquals(1, builds.get());
+    }
+
+    @Test
     void simultaneousTerrainWorkersBuildOneSharedMask() throws Exception {
         var masks = new GpuRoads.Masks();
         var result = mask(0xff778899);

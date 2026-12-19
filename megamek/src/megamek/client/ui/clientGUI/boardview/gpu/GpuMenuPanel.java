@@ -8,16 +8,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuGameMenu.Entry;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Value;
 
 /**
  * The battle's game menu, which Esc opens: the lobby's menu ({@link GpuGameMenu}) in its token dialog card. Its first
@@ -71,7 +71,6 @@ final class GpuMenuPanel implements GpuHud.Component {
         ScrollPane list = kit.ui.scrollList(menu.actor(), true, false);
         list.setName("menu-list");
         list.setFadeScrollBars(false);
-        list.setScrollingDisabled(true, false);
         // The list keeps the height of the menu's tallest page, so the card stays put as the player changes pages
         root.add(list).grow().minHeight(0).prefHeight(new Value() {
             @Override

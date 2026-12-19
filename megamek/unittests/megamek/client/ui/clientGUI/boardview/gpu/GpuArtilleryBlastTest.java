@@ -285,6 +285,29 @@ class GpuArtilleryBlastTest {
         assertEquals(18, marks.size(), "Each mark is handed over once");
     }
 
+    /**
+     * A round's blast is known while it flies only where the server placed its landing and it goes off there: not a
+     * dud, a minefield round, or a fuel-air round with no air to burn in.
+     */
+    @Test
+    void aPlacedRoundThatGoesOffHasItsBlastKnownAhead() {
+        var landing = new UnitLocation(Entity.NONE, new Coords(3, 7), 0, 0, 0);
+        var full = AreaEffectHelper.FuelAirStrength.FULL;
+        assertTrue(GpuArtilleryBlast.blastsWherePlaced(placed(landing, 20, "M_STANDARD"), full));
+        assertFalse(GpuArtilleryBlast.blastsWherePlaced(placed(null, 20, "M_STANDARD"), full), "Only aimed");
+        assertFalse(GpuArtilleryBlast.blastsWherePlaced(placed(landing, 0, "M_HOMING"), full), "A dud");
+        assertFalse(GpuArtilleryBlast.blastsWherePlaced(placed(landing, 20, "M_FASCAM"), full), "It lays mines");
+        assertTrue(GpuArtilleryBlast.blastsWherePlaced(placed(landing, 20, "M_FAE"), full));
+        assertFalse(GpuArtilleryBlast.blastsWherePlaced(placed(landing, 20, "M_FAE"),
+              AreaEffectHelper.FuelAirStrength.NONE), "Fuel-air ordnance does nothing in vacuum");
+        assertFalse(GpuArtilleryBlast.blastsWherePlaced(null, full));
+    }
+
+    private static ResolvedAttack.Shot placed(UnitLocation landing, double damage, String munition) {
+        return new ResolvedAttack.Shot("", Set.of(munition), true, false, 1, 0, true, null, null, landing, true, 20,
+              false, false, false, null, damage);
+    }
+
     /** All cluster munitions are R1, and the rule that deals their damage says so; high explosive is not cluster. */
     @Test
     void clusterRoundsAreRecognisedByTheDamageRule() {

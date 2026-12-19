@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,31 @@ class BoardPlantingTest {
     }
 
     static BoardPlants roots(BoardPlanting planting, Coords at) { return roots(planting, at, TerrainLod.FULL, Map.of()); }
+
+    @Test
+    void persistentMeshesNeedOriginalSupportsOnlyForPlantsAndTheirRoots() {
+        var coral = new BoardScene.Feature("mars/finger-crown", 0, 0, 0, 1, 2, 0, BoardScene.FeatureKind.TREE);
+        var shrub = new BoardScene.Feature("scatter-plant", 0, 0, 0, 1, 1, 0, BoardScene.FeatureKind.SCATTER);
+        var bush = new Coords(6, 5);
+        var board = BoardScenes.scene(at -> BoardScenes.tile(at, BoardScene.Biome.NONE, 0));
+        board = BoardScenes.replace(board, board.tile(AT).withFeatures(List.of(coral)));
+        board = BoardScenes.replace(board, board.tile(bush).withFeatures(List.of(shrub)));
+        var state = new GpuBoardState();
+        var settings = TerrainSettings.capture();
+        state.update(board, settings);
+        var crater = BoardScenes.tile(new Coords(1, 1), BoardScene.Biome.NONE, -1);
+        var changed = state.update(BoardScenes.replace(board, crater), settings);
+        assertTrue(state.planting().retainsField(new Coords(6, 6)));
+        // The retained neighbour needs no mesh, but the coral still needs its original ground.
+        var prepared = PreparedTerrain.preparePersistent(changed, 3, 3, 7, 7, BoardGeometry.floor(changed),
+              TerrainLod.MEDIUM, Map.of(), settings, Map.of(), () -> { }, new TerrainLoadProgress(),
+              new GpuRoads.Masks(), state.planting(), Set.of(AT.translated(0)), ignored -> changed);
+        var expected = AT.allAdjacent();
+        expected.add(AT);
+        expected.add(bush);
+        assertEquals(Set.copyOf(expected), prepared.plantSupports().keySet());
+        prepared.plantSupports().values().forEach(surface -> assertEquals(TerrainLod.FULL, surface.lod()));
+    }
 
     @Test
     void collapseAndDetailChangesKeepTheOriginalRootsIncludingUnvisitedHexes() {

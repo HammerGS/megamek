@@ -12,10 +12,6 @@ import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.UnitEquipmentForm;
 import megamek.client.lobby.UnitEquipmentForm.AmmoBin;
 import megamek.client.lobby.UnitEquipmentForm.BayRow;
@@ -31,6 +27,10 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.equipment.enums.BombType.BombTypeEnum;
 import megamek.common.units.ConvInfantry;
 
@@ -186,7 +186,7 @@ final class LobbyUnitBayEquipment {
             chips.add(chip(prefix + "-hot", "CustomMekDialog.switchToHotLoading", bin::hotLoad, bin::hotLoad,
                   form::editable));
         }
-        if (chips.getChildren().size > 0) {
+        if (chips.getChildren().size() > 0) {
             tile.add(chips).padTop(space("sm")).row();
         }
         return tile;
@@ -227,7 +227,7 @@ final class LobbyUnitBayEquipment {
                 Table cell = new Table();
                 cell.left();
                 Label label = kit.typeLabel(names.get(m), "small", "text.secondary");
-                kit.tip(label, true).getActor().setText(row.tooltip(m));
+                kit.tip(label, true).setText(row.tooltip(m));
                 cell.add(label).growX().minWidth(0).padRight(space("sm"));
                 cell.add(stepper("bay-bay-" + i + "-" + m, () -> row.shots(munition), () -> row.maxShots(munition),
                       value -> row.shots(munition, value), () -> row.enabled(munition)));
@@ -412,7 +412,7 @@ final class LobbyUnitBayEquipment {
             int index = i;
             UiButton chip = toggleChip("bay-spec-" + i, ConvInfantry.getSpecializationName(1 << i),
                   () -> armor.specialization(index), value -> armor.specialization(index, value), form::editable);
-            kit.tip(chip, true).getActor().setText(ConvInfantry.getSpecializationTooltip(1 << i));
+            kit.tip(chip, true).setText(ConvInfantry.getSpecializationTooltip(1 << i));
             content.add(chip).left().padRight(space("xs")).padBottom(space("xs"));
             if (i % perRow == perRow - 1) {
                 content.row();

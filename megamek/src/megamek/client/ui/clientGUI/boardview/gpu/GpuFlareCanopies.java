@@ -1,8 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.Arrays;
+
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttribute;
@@ -34,8 +35,9 @@ final class GpuFlareCanopies implements Disposable {
     private static final float BILLOW = 1.06f;
     private static final float LINE_WIDTH_HEXES = .0025f;
     /** Position (3) and colour (4). */
-    private static final int STRIDE = 7;
+    static final int STRIDE = 7;
     private static final int TRIANGLES_PER_CANOPY = COLUMNS * (RINGS - 1) * 2 + GORES * 2;
+    private static final int CANOPY_FLOATS = TRIANGLES_PER_CANOPY * 3 * STRIDE;
     private static final int CANOPIES_PER_BATCH = 16;
     private static final float[] WHITE = { GpuColor.linear(.92f), GpuColor.linear(.91f), GpuColor.linear(.88f) };
     private static final float[] GREY = { GpuColor.linear(.70f), GpuColor.linear(.70f), GpuColor.linear(.67f) };
@@ -50,7 +52,7 @@ final class GpuFlareCanopies implements Disposable {
     private final Vector3 side = new Vector3(), toCamera = new Vector3();
     private GpuShaderManager.Shared shader;
     private Mesh mesh;
-    private float[] vertices;
+    private float[] vertices = new float[0];
     private int offset;
 
     GpuFlareCanopies() {
@@ -91,11 +93,8 @@ final class GpuFlareCanopies implements Disposable {
      * @param opacity 1, falling to 0 as a burnt-out flare's parachute fades away
      */
     void add(Camera camera, Vector3 flare, int seed, float clock, float glow, float ambient, float opacity) {
-        if (vertices == null) {
-            create();
-        }
-        if (offset + TRIANGLES_PER_CANOPY * 3 * STRIDE > vertices.length) {
-            render(camera);
+        if (offset + CANOPY_FLOATS > vertices.length) {
+            vertices = Arrays.copyOf(vertices, Math.max(CANOPY_FLOATS, 2 * vertices.length));
         }
         // Swings a few degrees about the flare, as a pendulum would, and turns slowly about its shroud lines.
         float swingX = MathUtils.sin(clock * .7f + seed) * 6;
@@ -187,12 +186,26 @@ final class GpuFlareCanopies implements Disposable {
         vertices[offset++] = opacity;
     }
 
+    /**
+     * The parachutes added since {@link #begin()}, as triangles of position and straight linear RGBA, {@link #STRIDE}
+     * floats a vertex; borrowed until the next {@link #begin()}. The Vulkan board draws them itself.
+     */
+    float[] vertices() {
+        return vertices;
+    }
+
+    int floats() {
+        return offset;
+    }
+
     /** Draws the parachutes added since {@link #begin()}, depth tested against the scene, both faces of the cloth. */
     void render(Camera camera) {
         if (offset == 0) {
             return;
         }
-        mesh.setVertices(vertices, 0, offset);
+        if (mesh == null) {
+            create();
+        }
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDepthMask(true);
         Gdx.gl.glDisable(GL20.GL_CULL_FACE);
@@ -203,7 +216,11 @@ final class GpuFlareCanopies implements Disposable {
             ShaderProgram program = shader.program();
             program.bind();
             program.setUniformMatrix("u_projView", camera.combined);
-            mesh.render(program, GL20.GL_TRIANGLES, 0, offset / STRIDE);
+            for (int first = 0; first < offset; first += CANOPIES_PER_BATCH * CANOPY_FLOATS) {
+                int count = Math.min(offset - first, CANOPIES_PER_BATCH * CANOPY_FLOATS);
+                mesh.setVertices(vertices, first, count);
+                mesh.render(program, GL20.GL_TRIANGLES, 0, count / STRIDE);
+            }
         } finally {
             Gdx.gl.glDisable(GL20.GL_BLEND);
         }
@@ -217,14 +234,13 @@ final class GpuFlareCanopies implements Disposable {
 
     /** Links its program now (GpuBattleView's warm-up), not at the first flare in play. */
     void prepare() {
-        if (vertices == null) { create(); }
+        if (mesh == null) { create(); }
     }
 
     private void create() {
         // The missile program draws coloured triangles as they come, which is all a canopy needs.
         shader = GpuShaderManager.shared(GpuMissileEffects.PROGRAM, GpuMissileEffects::colouredTriangles);
-        vertices = new float[CANOPIES_PER_BATCH * TRIANGLES_PER_CANOPY * 3 * STRIDE];
-        mesh = new Mesh(false, vertices.length / STRIDE, 0, VertexAttribute.Position(),
+        mesh = new Mesh(false, CANOPIES_PER_BATCH * CANOPY_FLOATS / STRIDE, 0, VertexAttribute.Position(),
               VertexAttribute.ColorUnpacked());
     }
 
@@ -238,6 +254,6 @@ final class GpuFlareCanopies implements Disposable {
             shader.dispose();
             shader = null;
         }
-        vertices = null;
+        offset = 0;
     }
 }

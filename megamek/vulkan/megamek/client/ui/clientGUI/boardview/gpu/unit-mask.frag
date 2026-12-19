@@ -5,7 +5,6 @@ layout(location=7) flat in vec3 token;
 layout(location=0) out uint owner;
 
 void main() {
-    // Map symbols share the draw batch, but a tile ID must never become an outlined unit.
-    if (token.y == 4.0) discard;
-    owner = objectID;
+    // A marker keeps its tile ID for picking. Only the visibility mask needs its literal colour.
+    owner = token.y == 4.0 ? 0x80000000u | uint(token.z) : objectID;
 }

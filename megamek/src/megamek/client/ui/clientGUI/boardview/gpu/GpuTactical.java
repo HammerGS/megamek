@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.BoardTacticalGeometry.OUTLINE_SCROLL_SPEED;
+
 import java.awt.BasicStroke;
 import java.awt.Shape;
 import java.awt.geom.Rectangle2D;
@@ -18,7 +20,6 @@ import java.util.function.Function;
 import java.util.function.IntPredicate;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
@@ -52,8 +53,6 @@ import megamek.common.units.Entity;
 
 /** GL-owned geometry and cached text. Camera movement never rebuilds the surface meshes or label artwork. */
 final class GpuTactical implements Disposable {
-    /** White dash travel in tactical units per second. 0f is static; negative values reverse direction. */
-    static final float OUTLINE_SCROLL_SPEED = 4f;
     /** A small depth bias keeps range curtains/tints stable where they share a vertical terrain face. */
     static final float COPLANAR_DEPTH_FAR = 1f - .000001f;
 
@@ -497,11 +496,7 @@ final class GpuTactical implements Disposable {
     private static void pack(FloatArray vertices, Vector3 point, float color, BoardTactical.Wall wall) {
         vertices.add(point.x, point.y, point.z, color);
         if (wall != null) {
-            float dx = wall.b().x() - wall.a().x(), dy = wall.b().y() - wall.a().y();
-            float length = (float) Math.hypot(dx, dy);
-            float along = ((point.x / BoardGeometry.hexScale() - wall.a().x()) * dx
-                  + (-point.y / BoardGeometry.hexScale() - wall.a().y()) * dy) / length;
-            vertices.add(wall.outline().stroke().getDashPhase() + wall.outlineDistance() + along, 0.5f);
+            vertices.add(BoardTacticalGeometry.dashCoordinate(wall, point), .5f);
         }
     }
 
@@ -572,7 +567,7 @@ final class GpuTactical implements Disposable {
         if (pages.isEmpty() && !hexMasks.active() && !deploymentTint.active() && !electronicWarfare.active()) {
             return;
         }
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         deploymentTint.submit(batch, camera);
         electronicWarfare.submit(batch, camera, deltaSeconds, tacticalView, overlays.ecmFields() || allFields,
               overlays.ecmHatch(), allFields);
@@ -580,7 +575,7 @@ final class GpuTactical implements Disposable {
         renderPages(camera, presentation -> presentation == 0 || presentation == (tacticalView ? 2 : 1));
         batch.end();
         renderPlanes(camera, () -> {
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             renderPages(camera, presentation -> presentation == 3 || presentation == PLANES.presentation());
             batch.end();
         });

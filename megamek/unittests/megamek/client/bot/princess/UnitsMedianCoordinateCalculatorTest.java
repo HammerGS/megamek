@@ -40,8 +40,8 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.List;
 
-import megamek.common.units.BipedMek;
 import megamek.common.board.Coords;
+import megamek.common.units.BipedMek;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 

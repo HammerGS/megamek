@@ -358,8 +358,12 @@ class BoardSculptTest {
     void flatTopsUseSixTrianglesAtEveryDetailIncludingBoardEdges() {
         for (var family : BoardScene.Surface.values()) {
             var scene = BoardScenes.meshScene(family, 0);
+            // On the lunar map (0, 0) and (6, 3) have impact basins. Use an unbroken corner and edge instead.
+            var sites = family == BoardScene.Surface.LUNAR
+                  ? List.of(BoardScenes.MESH_AT, new Coords(0, 6), new Coords(6, 2))
+                  : List.of(BoardScenes.MESH_AT, new Coords(0, 0), new Coords(6, 3));
             for (var detail : TerrainLod.values()) {
-                for (var at : List.of(BoardScenes.MESH_AT, new Coords(0, 0), new Coords(6, 3))) {
+                for (var at : sites) {
                     var surface = new BoardSurface(scene, scene.tile(at), detail);
                     var top = surface.groundFaces().stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
                     assertEquals(6, top.size(), family + " " + detail + " " + at);

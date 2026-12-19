@@ -1,6 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static de.javagl.jgltf.model.GltfConstants.GL_CLAMP_TO_EDGE;
+import static de.javagl.jgltf.model.GltfConstants.GL_TRIANGLES;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -8,8 +11,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
 import com.badlogic.gdx.math.Matrix3;
@@ -40,6 +43,31 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     }
 
     record Range(int first, int end, Material material, float[] facets) { }
+
+    /** Model-space geometry only. Glass follows the frame's placements in a separate pass. */
+    record Parts(VulkanModel solid, VulkanModel glass, VulkanModel support) {
+        // Fractures and loose debris change the visible edge, never a unit's standing surface.
+        Parts(VulkanModel solid, VulkanModel glass) { this(solid, glass, solid); }
+
+        static Parts of(RigidGlb.Data source, Matrix4 frame) {
+            var panes = source.blends.isEmpty() ? null : new Builder();
+            var solid = VulkanModel.from(source, frame, panes);
+            return new Parts(solid, panes == null || panes.empty() ? null : panes.build());
+        }
+
+        VulkanModel shape() { return solid == null ? glass : solid; }
+
+        long bytes() {
+            return (solid == null ? 0 : solid.bytes()) + (glass == null ? 0 : glass.bytes())
+                  + (support == solid ? 0 : support.bytes());
+        }
+    }
+
+    long bytes() {
+        long size = 192L + 4L * (vertices.length + indices.length);
+        for (var range : ranges) { size += 256L + (range.facets() == null ? 0 : 4L * range.facets().length); }
+        return size;
+    }
 
     /** OpenGL combines the glTF factor with the material tint before adding the untextured glow. */
     record Light(RigidGlb.Image map, float[] tint, float[] glow, RigidGlb.Emission mode) {
@@ -86,13 +114,14 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             // The terrain branch of mesh.frag handles its own projection.
             var relief = surface.relief();
             if (relief != null && (blended || paint || c.a < 1 || source.alphaTests.containsKey(id)
-                  || GpuTerrain.canopyCard(id) || VulkanTextures.impostor(id) || id.startsWith("flag:")
+                  || BoardFeatures.canopyCard(id) || VulkanTextures.impostor(id) || id.startsWith("flag:")
                   || GpuBiomeVegetation.SEDGE.equals(id)
                   || (relief.depthU() == 0 && relief.depthV() == 0))) {
                 relief = null;
             }
             var height = relief == null ? null : Objects.requireNonNull(source.images.get(relief.map()), relief.map());
-            float scatter = scatter(id, surface);
+            float scatter = surface.dielectricScatter() && !BoardFeatures.canopyCard(id) && !"crystal".equals(id)
+                  ? surface.scatter() : 0;
             return new Material(id, new float[] { c.r, c.g, c.b, c.a }, surface.roughness(),
                   scatter > 0 ? 0 : surface.metallic(),
                   source.alphaTests.getOrDefault(id, 0f), image(source, model, ModelTexture.USAGE_DIFFUSE),
@@ -100,16 +129,6 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                   image(source, model, ModelTexture.USAGE_AMBIENT), source.boardUVs.getOrDefault(id, 0f),
                   blended, paint, relief, height, Light.read(source, model, surface),
                   source.buildingPaint.contains(id) && !AuthoredBoardClip.CAP.equals(id), scatter, source.fades.contains(id));
-        }
-
-        // Board finishes bake the scatter factor into red. For a mapped material the factor alone is 1
-        // even when scattering is disabled. Only dielectrics can lend their spare metal channel to it.
-        private static float scatter(String id, RigidGlb.Surface surface) {
-            if (surface.board() == null || surface.scatter() <= 0 || GpuTerrain.canopyCard(id)
-                  || "crystal".equals(id)) { return 0; }
-            var board = GpuMaterialMaps.board(surface.board());
-            return board.subsurfaceEnabled() && board.subsurfaceStrength() > 0 && board.metallic() == 0
-                  ? surface.scatter() : 0;
         }
 
         boolean fungal() { return "fungus".equals(id) || "mycelium".equals(id); }
@@ -121,7 +140,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
 
         boolean ruby() { return "crystal".equals(id); }
 
-        boolean canopy() { return GpuTerrain.canopyCard(id); }
+        boolean canopy() { return BoardFeatures.canopyCard(id); }
 
         // A palm frond can contain sixteen triangles before the exporter repeats it in reverse.
         int reverseWindow() {
@@ -142,6 +161,11 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     static VulkanModel from(RigidGlb.Data data) { return from(data, new Matrix4()); }
 
     static VulkanModel from(RigidGlb.Data data, Matrix4 parent) {
+        return from(data, parent, null);
+    }
+
+    /** As in Builder.add, separate blended materials without losing authored node transforms. */
+    static VulkanModel from(RigidGlb.Data data, Matrix4 parent, Builder glass) {
         // Match generated geometry's material order without expanding every shared vertex into triangle lists.
         var groups = new LinkedHashMap<String, List<Part>>();
         GeneratedMesh.PartConsumer collect = (material, vertices, indices, frame, normals, mirror) -> {
@@ -151,37 +175,49 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             }
         };
         for (var node : data.nodes) { GeneratedMesh.visit(data, node, parent, collect); }
-        var materials = materials(data);
+        // A modular node borrows a full kit. Resolve only the finishes touched by its visible triangles.
+        var materials = materials(data, groups.keySet());
         var builder = new Builder();
-        // Reserve from the indexed source, without assuming it has only one mesh or is placed only once.
+        // A modular wall borrows the meshes of the entire kit. Reserve only its visited parts. Each
+        // placement can use at most one vertex per index, even when several parts share a vertex buffer.
         int floats = 0, elements = 0, largest = 0;
-        for (var mesh : data.meshes) {
-            floats = Math.addExact(floats, mesh.vertices.length);
-            largest = Math.max(largest, mesh.vertices.length / RigidGlb.STRIDE);
-            for (var part : mesh.parts) { elements = Math.addExact(elements, part.indices.length); }
+        for (var parts : groups.values()) {
+            for (var part : parts) {
+                int vertices = part.vertices.length / RigidGlb.STRIDE;
+                floats = Math.addExact(floats, Math.min(vertices, part.indices.length) * RigidGlb.STRIDE);
+                elements = Math.addExact(elements, part.indices.length);
+                largest = Math.max(largest, vertices);
+            }
         }
         builder.packed.ensureCapacity(floats);
         builder.indices.ensureCapacity(elements);
         int[] remap = new int[largest];
         groups.forEach((id, parts) -> {
             var surface = Objects.requireNonNull(materials.get(id), id);
+            var target = glass != null && surface.blended() ? glass : builder;
             // Even coincident corners must retain the optical volume of their own prism.
             if (surface.ruby()) {
-                for (var part : parts) { builder.placed(surface, List.of(part), remap); }
+                for (var part : parts) { target.placed(surface, List.of(part), remap); }
             } else {
-                builder.placed(surface, parts, remap);
+                target.placed(surface, parts, remap);
             }
         });
         // Normalize signed zero as in the baked path only after welding has preserved the seams.
+        if (glass != null && !glass.empty()) {
+            glass.translate(0, Vector3.Zero);
+            if (builder.empty()) { return null; }
+        }
         builder.translate(0, Vector3.Zero);
         return builder.build();
     }
 
     private record Part(float[] vertices, short[] indices, Matrix4 frame, Matrix3 normals, boolean mirror) { }
 
-    private static Map<String, Material> materials(RigidGlb.Data source) {
+    private static Map<String, Material> materials(RigidGlb.Data source, Set<String> used) {
         var materials = new HashMap<String, Material>();
-        for (var model : source.materials) { materials.put(model.id, Material.read(source, model)); }
+        for (var model : source.materials) {
+            if (used == null || used.contains(model.id)) { materials.put(model.id, Material.read(source, model)); }
+        }
         return materials;
     }
 
@@ -189,6 +225,29 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     static VulkanModel baked(RigidGlb.Data data) {
         var builder = new Builder();
         builder.add(data, Vector3.Zero);
+        return builder.build();
+    }
+
+    /** One weld per finish. Generated triangles need no intermediate model nodes or 16-bit index buffer. */
+    static VulkanModel rubble(BuildingRubble layout, int lod) {
+        var data = new RigidGlb.Data();
+        return generated(layout.generate(lod, data), data);
+    }
+
+    static VulkanModel generated(GeneratedMesh mesh, RigidGlb.Data data) {
+        var builder = new Builder();
+        int floats = 0;
+        for (var part : mesh.parts.values()) { floats = Math.addExact(floats, part.size); }
+        builder.packed.ensureCapacity(floats);
+        builder.indices.ensureCapacity(floats / RigidGlb.STRIDE);
+        var materials = materials(data, mesh.parts.keySet());
+        var welded = new GeneratedMesh.Welder(builder.packed, RigidGlb.STRIDE);
+        mesh.parts.forEach((id, part) -> {
+            if (id.endsWith(GeneratedMesh.BUILDING_FLOOR) || part.size == 0) { return; }
+            welded.clear();
+            builder.triangles(materials.get(id), welded, part.items, null, part.size / RigidGlb.STRIDE, Vector3.Zero);
+        });
+        builder.translate(0, Vector3.Zero);
         return builder.build();
     }
 
@@ -203,7 +262,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         }
 
         void add(RigidGlb.Data source, Vector3 offset, Builder glass) {
-            var materials = materials(source);
+            var materials = materials(source, null);
             var parts = new HashMap<String, Material>();
             for (var node : source.nodes) {
                 for (var part : node.parts) {
@@ -218,28 +277,33 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                     var material = Objects.requireNonNull(parts.get(part.id), part.id);
                     // Floor caps are metadata for the interior builder, excluded from the exterior by GpuBuilding.
                     if (material.id().endsWith(GeneratedMesh.BUILDING_FLOOR) || part.indices.length == 0) { continue; }
-                    if (part.primitiveType != GL20.GL_TRIANGLES || part.indices.length % 3 != 0) {
+                    if (part.primitiveType != GL_TRIANGLES || part.indices.length % 3 != 0) {
                         throw new IllegalArgumentException("Expected indexed triangles in " + part.id);
                     }
                     var target = glass != null && material.blended() ? glass : this;
-                    int first = target.packed.size / RigidGlb.STRIDE;
                     var welded = material.ruby() ? new GeneratedMesh.Welder(target.packed, RigidGlb.STRIDE)
                           : byMaterial.computeIfAbsent(material.id(),
                                 key -> new GeneratedMesh.Welder(target.packed, RigidGlb.STRIDE));
-                    int startIndex = target.indices.size;
-                    int window = material.reverseWindow();
-                    for (int i = 0; i < part.indices.length; i += 3) {
-                        for (int k = i; k < i + 3; k++) {
-                            int at = Short.toUnsignedInt(part.indices[k]) * RigidGlb.STRIDE;
-                            target.indices.add(welded.add(mesh.vertices, at));
-                        }
-                        target.finishTriangle(startIndex, window);
-                    }
-                    target.finishRange(material, first, startIndex, offset);
+                    target.triangles(material, welded, mesh.vertices, part.indices, part.indices.length, offset);
                 }
             }
             translate(start, offset);
             if (glass != null) { glass.translate(0, offset); }
+        }
+
+        private void triangles(Material material, GeneratedMesh.Welder welded, float[] source, short[] order,
+              int count, Vector3 offset) {
+            int first = packed.size / RigidGlb.STRIDE;
+            int startIndex = indices.size;
+            int window = material.reverseWindow();
+            for (int i = 0; i < count; i += 3) {
+                for (int k = i; k < i + 3; k++) {
+                    int vertex = order == null ? k : Short.toUnsignedInt(order[k]);
+                    indices.add(welded.add(source, vertex * RigidGlb.STRIDE));
+                }
+                finishTriangle(startIndex, window);
+            }
+            finishRange(material, first, startIndex, offset);
         }
 
         boolean empty() { return indices.size == 0; }
@@ -315,18 +379,20 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             ranges.add(new Range(first, end, material, facets));
         }
 
-        VulkanModel build() {
-            if (indices.size == 0) { throw new IllegalStateException("The kit produced no visible geometry"); }
-            var box = new BoundingBox().inf();
-            for (int at = 0; at < packed.size; at += RigidGlb.STRIDE) {
-                box.ext(packed.items[at], packed.items[at + 1], packed.items[at + 2]);
-            }
-            Vector3 center = box.getCenter(new Vector3());
-            float radius = center.dst(box.max);
-            if (!(radius > 0 && Float.isFinite(radius))) { throw new IllegalStateException("Invalid kit bounds"); }
-            return new VulkanModel(packed.shrink(), indices.shrink(),
-                  new float[] { center.x, center.y, center.z, radius }, box, List.copyOf(ranges));
+        VulkanModel build() { return indexed(packed, indices, ranges); }
+    }
+
+    static VulkanModel indexed(FloatArray packed, IntArray indices, List<Range> ranges) {
+        if (indices.size == 0) { throw new IllegalStateException("The kit produced no visible geometry"); }
+        var box = new BoundingBox().inf();
+        for (int at = 0; at < packed.size; at += RigidGlb.STRIDE) {
+            box.ext(packed.items[at], packed.items[at + 1], packed.items[at + 2]);
         }
+        Vector3 center = box.getCenter(new Vector3());
+        float radius = center.dst(box.max);
+        if (!(radius > 0 && Float.isFinite(radius))) { throw new IllegalStateException("Invalid kit bounds"); }
+        return new VulkanModel(packed.shrink(), indices.shrink(),
+              new float[] { center.x, center.y, center.z, radius }, box, List.copyOf(ranges));
     }
 
     /** Convert each welded vertex once, independent of the number of triangles sharing it. */
@@ -348,11 +414,13 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
 
     int packedSize() { return Math.multiplyExact(vertices.length / RigidGlb.STRIDE, 16); }
 
-    void appendTo(VulkanTextures textures, FloatArray stream) {
-        appendTo(textures, stream, false);
+    boolean appendTo(VulkanTextures textures, FloatArray stream) {
+        return appendTo(textures, stream, false);
     }
 
-    void appendTo(VulkanTextures textures, FloatArray stream, boolean projected) {
+    /** Return whether any packed material references the paint and emission table. */
+    boolean appendTo(VulkanTextures textures, FloatArray stream, boolean projected) {
+        boolean usesTable = false;
         int offset = stream.size;
         int count = packedSize();
         float[] result = stream.ensureCapacity(count);
@@ -365,7 +433,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             // for mesh UVs across the color, depth and shadow passes. Impostors use their own clamped atlas.
             var image = material.albedo();
             if (!projected && !VulkanTextures.impostor(material.id()) && image != null
-                  && image.wrapS() == GL20.GL_CLAMP_TO_EDGE && image.wrapT() == GL20.GL_CLAMP_TO_EDGE) {
+                  && image.wrapS() == GL_CLAMP_TO_EDGE && image.wrapT() == GL_CLAMP_TO_EDGE) {
                 layer += .5f;
             }
             // Dielectric branch cards use the metal selector for transmission.
@@ -381,6 +449,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                 response = 3 + textures.layer(material.emission());
             } else if (!projected && (material.light() != null || material.paintMask() || material.buildingPaint())) {
                 roughness = textures.modelSurface(material);
+                usesTable = true;
             }
             for (int index = range.first(); index < range.end(); index++) {
                 int at = offset + index * 16;
@@ -399,5 +468,6 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                 result[at + 15] = layer;
             }
         }
+        return usesTable;
     }
 }

@@ -8,13 +8,10 @@ import java.util.Comparator;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
@@ -108,18 +105,18 @@ final class GpuMissileEffects implements Disposable {
         }
     }
 
-    static Launch capture(UnitAttack attack, Vector3[] origins, ModelInstance target, int missiles, int hits,
+    static Launch capture(UnitAttack attack, Vector3[] origins, UnitPose target, int missiles, int hits,
           boolean indirect, int seed) {
         return capture(attack, origins, target, missiles, hits, indirect, seed, attack.event.result().shot());
     }
 
-    static Launch capture(UnitAttack attack, Vector3[] origins, ModelInstance target, int missiles, int hits,
+    static Launch capture(UnitAttack attack, Vector3[] origins, UnitPose target, int missiles, int hits,
           boolean indirect, int seed, ResolvedAttack.Shot profile) {
         return capture(attack, origins, target, missiles, hits, indirect, seed, profile,
               attack.interception() == null ? 0 : attack.interception().missiles());
     }
 
-    static Launch capture(UnitAttack attack, Vector3[] origins, ModelInstance target, int missiles, int hits,
+    static Launch capture(UnitAttack attack, Vector3[] origins, UnitPose target, int missiles, int hits,
           boolean indirect, int seed, ResolvedAttack.Shot profile, int intercepted) {
         hits = MathUtils.clamp(hits, 0, missiles);
         var launch = new Launch(attack, origins, new Vector3[missiles], missiles, hits, indirect, seed, profile,
@@ -436,7 +433,7 @@ final class GpuMissileEffects implements Disposable {
 
     /** The vertices of a missile model, its authored transforms baked in. */
     private static float[] template(String path) {
-        var file = new FileHandle(new File(Configuration.dataDir(), path));
+        var file = new File(Configuration.dataDir(), path);
         var data = RigidGlb.loadLods(file).getFirst();
         var points = new com.badlogic.gdx.utils.FloatArray();
         for (var node : data.nodes) { body(data, node, new Matrix4(), points); }

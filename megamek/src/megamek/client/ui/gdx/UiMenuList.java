@@ -4,16 +4,15 @@ package megamek.client.ui.gdx;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
-import com.badlogic.gdx.utils.Pools;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
 
 /**
  * A menu's items and separators (.pop .it, .pop .sep), in a popover or a panel. Up and Down (wrapping), Home and End
@@ -75,10 +74,10 @@ public final class UiMenuList extends Table {
     }
 
     @Override
-    public void clearChildren(boolean unfocus) {
+    public void clearChildren() {
         highlight(null);
         items.clear();
-        super.clearChildren(unfocus);
+        super.clearChildren();
     }
 
     /** The keyboard's highlighted item, or null before a navigation key is pressed. */
@@ -114,17 +113,15 @@ public final class UiMenuList extends Table {
         int size = enabled.size();
         int index = enabled.indexOf(highlighted);
         switch (key) {
-            case Input.Keys.DOWN -> index = (index + 1) % size;
-            case Input.Keys.UP -> index = index < 0 ? size - 1 : (index + size - 1) % size;
-            case Input.Keys.HOME -> index = 0;
-            case Input.Keys.END -> index = size - 1;
-            case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> {
+            case Keys.DOWN -> index = (index + 1) % size;
+            case Keys.UP -> index = index < 0 ? size - 1 : (index + size - 1) % size;
+            case Keys.HOME -> index = 0;
+            case Keys.END -> index = size - 1;
+            case Keys.ENTER, Keys.NUMPAD_ENTER -> {
                 if (index < 0) {
                     return false;
                 }
-                ChangeEvent event = Pools.obtain(ChangeEvent.class);
-                enabled.get(index).fire(event);
-                Pools.free(event);
+                enabled.get(index).fire(new ChangeEvent());
                 return true;
             }
             default -> {

@@ -10,36 +10,18 @@ layout(location=7) flat in vec3 token;
 layout(location=8) flat in ivec2 layers;
 layout(location=9) in vec3 damage;
 layout(location=10) flat in vec3 paint;
+layout(location=11) in vec3 stripe;
+layout(location=12) flat in vec4 transition;
 layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=1) uniform texture2DArray finishMap;
 layout(binding=2) uniform texture2DArray metalMap;
 layout(binding=15) uniform sampler meshFilter;
 #define u_albedo sampler2DArray(albedoMap, meshFilter)
-layout(std430, binding=14) readonly buffer UnitMaterials { vec4 u_unitMaterials[]; };
 layout(binding=12) uniform sampler2DArray u_artwork;
-layout(binding=8) uniform sampler2DArray u_paint;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 #define specularAntialiasingFlag
 // UNIT_LIGHTING
-
-vec4 paintLevel(vec2 uv, float layer, ivec2 size, int level) {
-    vec2 extent = vec2(max(size >> level, ivec2(1)));
-    vec2 texel = clamp(uv * extent, vec2(0.5), extent - 0.5);
-    return textureLod(u_paint, vec3(texel / vec2(textureSize(u_paint, level).xy), layer), float(level));
-}
-
-// Compute the footprint before mirroring. Each image has its own mip extents, including non-square camo.
-vec4 mirroredArtwork(vec2 uv, float layer) {
-    ivec2 size = ivec2(u_unitMaterials[int(u_unitMaterials[0].x + layer)].xy);
-    vec2 du = dFdx(uv) * vec2(size), dv = dFdy(uv) * vec2(size);
-    vec2 mirrored = 1.0 - abs(mod(uv, 2.0) - 1.0);
-    int last = findMSB(max(size.x, size.y));
-    float lod = min(float(last), 0.5 * log2(max(1.0, max(dot(du, du), dot(dv, dv)))));
-    int level = int(lod);
-    return mix(paintLevel(mirrored, layer, size, level),
-               paintLevel(mirrored, layer, size, min(level + 1, last)), fract(lod));
-}
 
 void main() {
     vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
@@ -93,9 +75,13 @@ void main() {
                     N = normalize(mat3(tangent, bitangent, N) * detail);
                 }
             }
+            if (stripe.z >= 0.0) {
+                vec4 mark = mirroredArtwork(clamp(stripe.xy, 0.0, 1.0), stripe.z);
+                linear = mix(linear, mark.rgb, mark.a);
+            }
             if (layers.y > 0) {
                 vec4 overlay = mirroredArtwork(damageUV(damage.xy), float(textureSize(u_paint, 0).z - layers.y));
-                if (layers.y == 1 || damage.z > .5) { linear = mix(linear, overlay.rgb, overlay.a); }
+                linear = mix(linear, overlay.rgb, overlay.a * damage.z);
             }
             linear = materialReflectance(linear);
             finish.x = boardRoughness(clamp(finish.x, MIN_ROUGHNESS, 1.0), specularVariance(N));
@@ -103,6 +89,19 @@ void main() {
             vec3 emission = mode == -2.0 ? paint : vec3(0.0);
             linear = exposed(boardSurface(linear, N, face, V, finish.x, finish.y, occlusion, 0.0) + emission);
         }
+    }
+    if (transition.x > 0.0) {
+        float height = (world.z - transition.y) / transition.z;
+        vec3 cell = floor(world / max(0.001, transition.z / 28.0));
+        float noise = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453) - 0.5;
+        float past = (1.0 - transition.x) * 1.25 - 0.1 - height + noise * 0.12;
+        if (past < 0.0) { discard; }
+        linear = mix(linear, vec3(0.45, 1.6, 1.9), 1.0 - smoothstep(0.0, 0.09, past));
+    }
+    if (transition.w > 0.0) {
+        // Screen-door fade also releases depth and picking at the uncovered samples.
+        float threshold = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+        if (threshold < transition.w) { discard; }
     }
     outColor = vec4(toDisplay(linear), 1.0);
     outID = objectID;

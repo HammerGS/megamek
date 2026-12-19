@@ -1,23 +1,24 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.UnitModelDescriptor.RECIPES;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.io.IOException;
 import java.util.List;
 
-import com.badlogic.gdx.utils.JsonReader;
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.databind.JsonNode;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.UnitModelEquipment;
 import org.junit.jupiter.api.Test;
 
 class UnitEquipmentModelsTest {
-    private final JsonValue placement = new JsonReader().parse("{}");
+    private final JsonNode placement = RECIPES.createObjectNode();
 
     @Test
-    void mandatoryExclusionsWinOverMappingsAndOnlyWeaponsGetFallbacks() {
+    void mandatoryExclusionsWinOverMappingsAndOnlyWeaponsGetFallbacks() throws IOException {
         var catalog = catalog("mapped", "custom.json");
         assertNull(catalog.resolve(mount("mapped", EquipmentModelPolicy.NONE), placement));
         assertNull(catalog.resolve(mount("mapped", EquipmentModelPolicy.MEMBERS), placement));
@@ -27,7 +28,7 @@ class UnitEquipmentModelsTest {
     }
 
     @Test
-    void addingAndReplacingAnEquipmentMappingNeedsNoChassisOrVariantEntry() {
+    void addingAndReplacingAnEquipmentMappingNeedsNoChassisOrVariantEntry() throws IOException {
         var item = mount("future-laser", EquipmentModelPolicy.WEAPON);
         assertEquals("weapon.json", catalog("another-item", "first.json").resolve(item, placement).asset());
         assertEquals("first.json", catalog("future-laser", "first.json").resolve(item, placement).asset());
@@ -37,30 +38,30 @@ class UnitEquipmentModelsTest {
     }
 
     @Test
-    void lightWeaponsTakeTheMountsLightStyleAndOthersKeepItsStyle() {
-        var catalog = new UnitEquipmentModels(new JsonReader().parse("""
+    void lightWeaponsTakeTheMountsLightStyleAndOthersKeepItsStyle() throws IOException {
+        var catalog = new UnitEquipmentModels(RECIPES.readTree("""
               {"schema":2,"equipment":{
               "medium":{"model":"medium.json","light":true,"styles":{"short":"medium-short.json","long":"medium-long.json"}},
               "large":{"model":"large.json","styles":{"short":"large-short.json","long":"large-long.json"}}},
               "fallbacks":{"weapon":"weapon.json"}}
               """));
-        var armMount = new JsonReader().parse("{\"style\":\"long\",\"lightStyle\":\"short\"}");
+        var armMount = RECIPES.readTree("{\"style\":\"long\",\"lightStyle\":\"short\"}");
         assertEquals("medium-short.json", catalog.resolve(mount("medium", EquipmentModelPolicy.WEAPON), armMount).asset());
         assertEquals("large-long.json", catalog.resolve(mount("large", EquipmentModelPolicy.WEAPON), armMount).asset());
         // Without a light style at the mount, a light weapon keeps the mount's own style.
-        var plainMount = new JsonReader().parse("{\"style\":\"long\"}");
+        var plainMount = RECIPES.readTree("{\"style\":\"long\"}");
         assertEquals("medium-long.json", catalog.resolve(mount("medium", EquipmentModelPolicy.WEAPON), plainMount).asset());
     }
 
     @Test
-    void aLauncherLinkedToArtemisTakesTheGuidedVersionOfItsProfile() {
-        var catalog = new UnitEquipmentModels(new JsonReader().parse("""
+    void aLauncherLinkedToArtemisTakesTheGuidedVersionOfItsProfile() throws IOException {
+        var catalog = new UnitEquipmentModels(RECIPES.readTree("""
               {"schema":2,"equipment":{
               "SRM 6":{"model":"box.json","profiles":{"housing":"housing.json","housing-guided":"housing-dome.json"}},
               "LRM 10":{"model":"lrm.json","profiles":{"housing":"lrm-housing.json"}}},
               "fallbacks":{"weapon":"weapon.json"}}
               """));
-        var housing = new JsonReader().parse("{\"profile\":\"housing\"}");
+        var housing = RECIPES.readTree("{\"profile\":\"housing\"}");
         assertEquals("housing-dome.json", catalog.resolve(launcher("SRM 6", true), housing).asset());
         assertEquals("housing.json", catalog.resolve(launcher("SRM 6", false), housing).asset());
         // With no guided version in the art, a linked launcher keeps the plain profile.
@@ -69,8 +70,8 @@ class UnitEquipmentModelsTest {
         assertEquals("box.json", catalog.resolve(launcher("SRM 6", true), placement).asset());
     }
 
-    private static UnitEquipmentModels catalog(String id, String model) {
-        return new UnitEquipmentModels(new JsonReader().parse("""
+    private static UnitEquipmentModels catalog(String id, String model) throws IOException {
+        return new UnitEquipmentModels(RECIPES.readTree("""
               {"schema":2,"equipment":{"%s":{"model":"%s"}},
               "fallbacks":{"weapon":"weapon.json","physical":"physical.json"}}
               """.formatted(id, model)));

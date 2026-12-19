@@ -25,7 +25,7 @@ Use the feature guides for algorithms, asset contracts and coupled changes.
 | `GpuMapSource` | Captures preview/editor boards, listens for local edits and routes editor input with generation checks. |
 | `BoardTiles` | The one tile capture of every 3D view (game, preview, editor; `captureAll` for the editor's samples and tests): one `BoardArtwork`, the tiles, the 3x3 invalidation rule, each hex drawn without the legacy tokens the conversion took, and the unconverted-board tripwire. |
 | `TerrainSettings`, `GpuBoardTuning` | Hold immutable build settings and expose live controls; a build must use the same settings as its displayed result. |
-| `GpuDisplayScale`, `GpuWindowBounds` | Convert logical UI/framebuffer sizes and retain native window placement. |
+| `DisplayScale`, `GpuWindowBounds` | Convert logical UI/framebuffer sizes and retain native window placement. |
 | `GpuGraphicsCard` | Handles the Windows NVIDIA Optimus graphics-card preference at native startup. |
 | `StartGraphicsCardChoice` | Asks for the graphics card on the start screen at the first start on a computer with a choice; saves it as the Tuning panel does. |
 | `GpuRelaunch` | Starts the program again as it was started (Windows' own command line) once it has quit, for a card choice that applies from a start. |
@@ -35,7 +35,9 @@ Use the feature guides for algorithms, asset contracts and coupled changes.
 | Code | What it does |
 | --- | --- |
 | `BoardCamera` | Owns tactical orbit/Free Flight controls, framing, zoom and camera transitions. |
+| `Camera` | The board's own camera for both renderers: pose, orthographic or perspective projection, matrices, frustum, projection to a viewport and pick rays. It reads no window. |
 | `BoardProjectionCamera` | Changes perspective/orthographic projection while retaining a common camera pose. |
+| `GdxCamera` | OpenGL only: a `Camera` copied into libGDX's camera type for its batches, shaders and sorters. |
 | `BoardCameraCollision` | Sweeps the Free Flight eye against finished terrain triangles. |
 | `BoardGeometry` | Defines board/world coordinate conversion, shared geometry queries and picking bounds. |
 | `BoardSurface` | Owns a hex's finished ground, ramps, banks and beds used by rendering and support queries. |

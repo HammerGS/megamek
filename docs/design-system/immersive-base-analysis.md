@@ -85,7 +85,7 @@ The two families already share the corner-tick idea; only hud-v3 animates it ins
 The blue family animates more: the framed-button corner grow (320 ms), map layer, selection and route animations
 (16 ms steps), zoom settle (180 ms), transmission reveal. hud-v3 state changes are instant. If the blue family is the
 base, a motion token set is required (durations and an easing), and libGDX would implement hover transitions it does
-not have today. libGDX does this cheaply (scene2d `Actions`); in Swing each animated control needs its own timer, as
+not have today. The HUD runs `Actions` on each frame. In Swing each animated control needs its own timer, as
 `FramedCommandButton` does.
 
 ### Scaling

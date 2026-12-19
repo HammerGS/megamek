@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
@@ -89,7 +88,7 @@ final class UnitAttack {
     /** Captured cosmetic contact. Progress belongs to the original flight curve, which is never bent after a hit. */
     record Contact(Vector3 point, Vector3 incoming, BoardGeometry.Hit surface, float progress) { }
     private UnitPicking surfaces;
-    private record HitPoint(ModelInstance target, String location, int seed) { }
+    private record HitPoint(UnitPose target, String location, int seed) { }
     private final Map<HitPoint, UnitPicking.SurfacePoint> hitPoints = new HashMap<>();
     float seconds;
     float delay;
@@ -218,8 +217,8 @@ final class UnitAttack {
      * Where a death from above lands ({@link #leap}), over its attacker's own base {@code base}, which its move may
      * already have raised: its victim's top when it hits.
      */
-    float landing(float base, ModelInstance victim) {
-        return victim == null || !event.result().hit() ? 0 : UnitBounds.world(victim).max.z - base;
+    float landing(float base, UnitPose victim) {
+        return victim == null || !event.result().hit() ? 0 : victim.world().max.z - base;
     }
 
     /**
@@ -251,7 +250,7 @@ final class UnitAttack {
      * into, it slides to the edge and on over it, toppling outward about its leading foot as it drops. Returns how much of
      * it shows: it fades out as it falls.
      */
-    float posePushedOff(ModelInstance instance) {
+    float posePushedOff(UnitPose instance) {
         var origin = BoardGeometry.center(event.target().location().coords(), 0);
         var away = BoardGeometry.center(pushedTo, 0).sub(origin);
         float half = away.len() * .5f;
@@ -261,7 +260,7 @@ final class UnitAttack {
         float slide = half * (shove * (2 - shove) * (1 - EDGE_SPEED) + shove * EDGE_SPEED + falling * EDGE_SPEED / SHOVE_SECONDS);
         float drop = .5f * FALL_LEVELS_PER_SECOND_SQUARED * BoardGeometry.level() * falling * falling;
         float topple = TOPPLE_DEGREES * smooth((since - SHOVE_SECONDS * .7f) / TOPPLE_SECONDS);
-        var bounds = UnitBounds.world(instance);
+        var bounds = instance.world();
         var foot = bounds.getCenter(new Vector3()).mulAdd(away, Math.min(bounds.getWidth(), bounds.getHeight()) * .5f);
         foot.z = bounds.min.z;
         instance.transform.mulLeft(new com.badlogic.gdx.math.Matrix4()
@@ -302,28 +301,28 @@ final class UnitAttack {
     }
 
     /** The same visible posed endpoint is used for aiming and effects in either camera. */
-    static Vector3 center(ModelInstance instance, BoardScene.Waypoint location, Vector3 result) {
+    static Vector3 center(UnitPose instance, BoardScene.Waypoint location, Vector3 result) {
         return instance == null ? result.set(BoardGeometry.center(location.coords(), location.elevation()))
-              .add(0, 0, BoardGeometry.level() * .5f) : UnitBounds.world(instance).getCenter(result);
+              .add(0, 0, BoardGeometry.level() * .5f) : instance.world().getCenter(result);
     }
 
     /** A cosmetic miss must clear the posed target, including large hulls; it never changes the resolved outcome. */
-    Vector3 endpoint(ModelInstance targetInstance, Vector3 origin, Vector3 result) {
+    Vector3 endpoint(UnitPose targetInstance, Vector3 origin, Vector3 result) {
         if (!shot() && physicalContact != null) { return result.set(physicalContact); }
         return endpoint(targetInstance, origin, !event.result().hit(), 0, result);
     }
 
     /** Use the same posed mesh picker as the board. This is a contact location, never another hit decision. */
-    Vector3 contact(ModelInstance target, Vector3 origin, Vector3 result) {
+    Vector3 contact(UnitPose target, Vector3 origin, Vector3 result) {
         if (surfaces == null) { surfaces = new UnitPicking(); }
         return contact(target, origin, surfaces, result);
     }
 
-    Vector3 contact(ModelInstance target, Vector3 origin, UnitPicking picking, Vector3 result) {
+    Vector3 contact(UnitPose target, Vector3 origin, UnitPicking picking, Vector3 result) {
         if (physicalContact != null) {
             result.set(physicalContact);
             if (shoves() && event.result().hit() && contactCenter != null && target != null) {
-                result.add(UnitBounds.world(target).getCenter(new Vector3()).sub(contactCenter));
+                result.add(target.world().getCenter(new Vector3()).sub(contactCenter));
             }
             return result;
         }
@@ -332,7 +331,7 @@ final class UnitAttack {
         if (event.result().hit() && target != null && !event.result().impacts().isEmpty()) {
             hitEndpoint(target, origin, event.result().limb(), 0, 1, result);
         } else if (target != null) {
-            var bounds = UnitBounds.world(target);
+            var bounds = target.world();
             var center = bounds.getCenter(new Vector3());
             float height = event.result().kind() == ResolvedAttack.Kind.KICK ? .18f : .65f;
             var side = new Vector3(center.y - origin.y, origin.x - center.x, 0).nor();
@@ -349,7 +348,7 @@ final class UnitAttack {
         }
         if (target != null && !event.result().hit()) { result.sub(dodgeOffset(new Vector3())); }
         physicalContact = result.cpy();
-        if (target != null) { contactCenter = UnitBounds.world(target).getCenter(new Vector3()); }
+        if (target != null) { contactCenter = target.world().getCenter(new Vector3()); }
         return result;
     }
 
@@ -372,7 +371,7 @@ final class UnitAttack {
         return placedLanding;
     }
 
-    Vector3 endpoint(ModelInstance targetInstance, Vector3 origin, boolean missed, int missile, Vector3 result) {
+    Vector3 endpoint(UnitPose targetInstance, Vector3 origin, boolean missed, int missile, Vector3 result) {
         var profile = event.result().shot();
         if (profile != null && profile.impact() != null) {
             return result.set(placedLanding(profile.impact()));
@@ -397,7 +396,7 @@ final class UnitAttack {
     }
 
     /** Cosmetic placement on engine-reported locations. Unknown/unsplit locations use the actual hull surface. */
-    Vector3 hitEndpoint(ModelInstance target, Vector3 origin, int seed, int ordinal, int count, Vector3 result) {
+    Vector3 hitEndpoint(UnitPose target, Vector3 origin, int seed, int ordinal, int count, Vector3 result) {
         center(target, event.destination(), result);
         if (target == null) { return result; }
         String location = "*";
@@ -407,14 +406,15 @@ final class UnitAttack {
             at -= Math.max(0, impact.weight());
             if (at < 0) { location = impact.location(); break; }
         }
-        if (MeepleVisual.isMeeple(target)) { location = "*"; }
+        boolean meeple = target.joint(MeepleVisual.ROOT) != null;
+        if (meeple) { location = "*"; }
         if (surfaces == null) { surfaces = new UnitPicking(); }
         var key = new HitPoint(target, location, seed);
         var point = hitPoints.computeIfAbsent(key, ignored -> surfaces.surface(target, key.location(), origin,
               seed ^ event.result().id().hashCode()));
         if (point != null) { point.world(target, result); }
         // A concave token can occlude its own incoming-facing wall. Stop at the first surface along the shot.
-        if (MeepleVisual.isMeeple(target)) {
+        if (meeple) {
             var ray = new Ray(origin, result.cpy().sub(origin).nor());
             float distance = surfaces.distance(target, ray);
             if (Float.isFinite(distance)) { result.set(origin).mulAdd(ray.direction, (float) Math.sqrt(distance)); }
@@ -423,14 +423,14 @@ final class UnitAttack {
     }
 
     /** Whether the captured contact is on a conventional soldier, rather than its formation's vehicle. */
-    boolean hitsInfantryFigure(ModelInstance target, int seed) {
+    boolean hitsInfantryFigure(UnitPose target, int seed) {
         if (!event.result().hit() || !event.conventionalInfantryTarget()) { return false; }
-        if (target instanceof GpuUnitInstance instance && instance.visual() != null) {
+        if (target != null && !target.rigs.isEmpty()) {
             for (var hit : hitPoints.entrySet()) {
                 if (hit.getKey().target() != target || hit.getKey().seed() != seed) { continue; }
-                for (var rig : instance.visual().rigs()) {
+                for (var rig : target.rigs) {
                     if (!rig.vehicle()) { continue; }
-                    for (var node = hit.getValue().node(); node != null; node = node.getParent()) {
+                    for (var node = hit.getValue().node(); node != null; node = node.parent) {
                         if (node.id.equals(rig.container())) { return false; }
                     }
                 }
@@ -439,9 +439,9 @@ final class UnitAttack {
         return true;
     }
 
-    private void scatter(ModelInstance targetInstance, Vector3 origin, int ordinal, boolean beam, Vector3 result) {
+    private void scatter(UnitPose targetInstance, Vector3 origin, int ordinal, boolean beam, Vector3 result) {
         var center = center(targetInstance, event.destination(), new Vector3());
-        var bounds = targetInstance == null ? null : UnitBounds.world(targetInstance);
+        var bounds = targetInstance == null ? null : targetInstance.world();
         float radius = bounds == null ? BoardGeometry.height() * .35f : Math.max(bounds.getWidth(), bounds.getHeight()) * .55f;
         var hit = new Vector3();
         int seed = event.result().id().hashCode() ^ ordinal * 7919;
@@ -459,7 +459,7 @@ final class UnitAttack {
     }
 
     /** Straight light does not stop at an arbitrary point in the air. False means no visible impact. */
-    boolean beamEndpoint(ModelInstance target, Vector3 origin, int ordinal, Vector3 result) {
+    boolean beamEndpoint(UnitPose target, Vector3 origin, int ordinal, Vector3 result) {
         if (defensive()) { endpoint(target, origin, result); return true; }
         if (event.result().hit()) { hitEndpoint(target, origin, ordinal, 0, 1, result); return true; }
         beamAim(target, origin, ordinal, result);
@@ -497,7 +497,7 @@ final class UnitAttack {
 
     Contact landscapeContact(Vector3 point) { return landscapeContacts.get(point); }
 
-    Vector3 beamAim(ModelInstance target, Vector3 origin, int ordinal, Vector3 result) {
+    Vector3 beamAim(UnitPose target, Vector3 origin, int ordinal, Vector3 result) {
         if (beamMisses.containsKey(ordinal)) { return result.set(beamMisses.get(ordinal)); }
         scatter(target, origin, ordinal, true, result);
         if (landscape != null) { beamMisses.put(ordinal, result.cpy()); }
@@ -611,6 +611,9 @@ final class UnitAttack {
     float terrainDelaySeconds() {
         return GpuArtilleryBlast.isFuelAir(event.result().shot()) ? GpuArtilleryBlast.FUEL_AIR_IGNITION_SECONDS : 0;
     }
+
+    /** When, on its volley's clock, the terrain this attack changes shows its change. */
+    float terrainSeconds() { return delay + contactSeconds + terrainDelaySeconds(); }
 
     float firingEndSeconds() { return firingEndSeconds; }
 

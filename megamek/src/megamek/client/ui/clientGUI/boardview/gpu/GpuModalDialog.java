@@ -9,26 +9,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
-import com.badlogic.gdx.scenes.scene2d.utils.UIUtils;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogField;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogKind;
@@ -41,6 +21,24 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.logging.MMLogger;
 
 /**
@@ -236,18 +234,12 @@ final class GpuModalDialog implements GpuHud.Component {
             Label text = paragraph(request.message());
             try {
                 byte[] bytes = Base64.getDecoder().decode(request.image());
-                Pixmap pixmap = new Pixmap(bytes, 0, bytes.length);
-                try {
-                    texture = new Texture(pixmap, true);
-                } finally {
-                    pixmap.dispose();
-                }
+                texture = GpuTextures.picture(MaterialPixels.decode(bytes, 0), false);
             } catch (RuntimeException unreadable) {
                 LOGGER.warn(unreadable, "The dialog \"{}\" shows its text without its image, which does not decode",
                       request.title());
                 return text;
             }
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
             float scale = Math.min(1, Math.min(IMAGE_WIDTH / texture.getWidth(), IMAGE_HEIGHT / texture.getHeight()));
             Image image = new Image(new TextureRegionDrawable(texture));
             image.setName("modal-image");
@@ -276,7 +268,7 @@ final class GpuModalDialog implements GpuHud.Component {
                 UiButton item = list.item(plain(row.label()), null, multi ? ticks[index] : null, false,
                       row.enabled(), () -> pick(at));
                 if (!row.detail().isEmpty()) {
-                    ui.tip(item).getActor().setText(plain(row.detail()));
+                    ui.tip(item).setText(plain(row.detail()));
                 }
                 if (!multi) {
                     // As a JOptionPane list, a double click confirms the row.
@@ -296,7 +288,7 @@ final class GpuModalDialog implements GpuHud.Component {
                 ownRows = request.clearRows().rows().stream().filter(row -> row >= 0 && row < ticks.length).toList();
                 clearRows = ui.button("hud-mini", null, plain(request.clearRows().label()), null);
                 if (!request.clearRows().tip().isEmpty()) {
-                    ui.tip(clearRows).getActor().setText(plain(request.clearRows().tip()));
+                    ui.tip(clearRows).setText(plain(request.clearRows().tip()));
                 }
                 UiKit.onChange(clearRows, () -> {
                     ownRows.forEach(row -> ticks[row] = false);
@@ -516,16 +508,16 @@ final class GpuModalDialog implements GpuHud.Component {
                 return true;
             }
             boolean typing = event.getTarget() instanceof TextField;
-            if (key == Input.Keys.ENTER || key == Input.Keys.NUMPAD_ENTER) {
+            if (key == Keys.ENTER || key == Keys.NUMPAD_ENTER) {
                 press(request.defaultButton());
-            } else if (key == Input.Keys.TAB) {
-                next(UIUtils.shift() ? -1 : 1, event.getTarget());
+            } else if (key == Keys.TAB) {
+                next(event.getStage().host().shift() ? -1 : 1, event.getTarget());
             } else if (typing) {
                 return false;
-            } else if (list != null && (key == Input.Keys.UP || key == Input.Keys.DOWN || key == Input.Keys.HOME
-                  || key == Input.Keys.END)) {
+            } else if (list != null && (key == Keys.UP || key == Keys.DOWN || key == Keys.HOME
+                  || key == Keys.END)) {
                 list.keyDown(key);
-            } else if (key == Input.Keys.SPACE) {
+            } else if (key == Keys.SPACE) {
                 toggle();
             } else {
                 return false;

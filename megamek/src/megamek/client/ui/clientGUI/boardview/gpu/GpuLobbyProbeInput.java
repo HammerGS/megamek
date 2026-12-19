@@ -1,10 +1,10 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Vector2;
 import megamek.logging.MMLogger;
 
 /**
@@ -23,8 +23,8 @@ final class GpuLobbyProbeInput {
         if (at == null) {
             return false;
         }
-        stage.touchDown(at[0], at[1], 0, Input.Buttons.LEFT);
-        stage.touchUp(at[0], at[1], 0, Input.Buttons.LEFT);
+        stage.touchDown(at[0], at[1], 0, Buttons.LEFT);
+        stage.touchUp(at[0], at[1], 0, Buttons.LEFT);
         LOGGER.info("The lobby probe clicked {} at {},{}", target.getName(), at[0], at[1]);
         return true;
     }

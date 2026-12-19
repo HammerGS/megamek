@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector3;
@@ -10,6 +9,11 @@ import megamek.common.board.Coords;
 
 /** The same hovered hex and building-floor outline in the game and both map previews. */
 final class GpuHexHover {
+    /** Hover and editor-brush outline inset as a fraction of the hex radius: 0 is the border, .1 keeps 90%. */
+    static final float HOVER_HEX_INSET = .1f;
+    /** Hidden hover and editor-brush outlines remain visible through terrain and objects at half opacity. */
+    static final float HOVER_OCCLUDED_ALPHA = .5f;
+
     private GpuHexHover() { }
 
     static float top(BoardScene scene, Coords coords, float pointedZ) {
@@ -30,7 +34,7 @@ final class GpuHexHover {
         try {
             Gdx.gl.glDepthFunc(GL20.GL_GREATER);
             lines.begin(ShapeRenderer.ShapeType.Line);
-            draw(lines, scene, coords, top, GpuBattleView.HOVER_OCCLUDED_ALPHA);
+            draw(lines, scene, coords, top, HOVER_OCCLUDED_ALPHA);
             lines.end();
             Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
             lines.begin(ShapeRenderer.ShapeType.Line);
@@ -57,19 +61,33 @@ final class GpuHexHover {
 
     /** The upper floor owns the bright ring. Its footprint and connecting edges are quarter intensity. */
     static void outline(BoardScene scene, Coords coords, float top, Segment lines) {
+        column(coords, BoardTacticalGeometry.floatingZ(scene, coords), top, .25f, lines);
+    }
+
+    /** During an editor drag the destination footprint is as important as its elevated anchor. */
+    static void projection(BoardScene scene, Coords coords, float top, Segment lines) {
+        if (scene.tile(coords) == null) { return; }
         float base = BoardTacticalGeometry.floatingZ(scene, coords);
+        column(coords, base, top > base + BoardGeometry.hexScale() ? top : Float.NaN, 1, lines);
+    }
+
+    static void ring(Coords at, float height, Segment lines) {
+        column(at, height, Float.NaN, 0, lines);
+    }
+
+    private static void column(Coords coords, float base, float top, float lower, Segment lines) {
         boolean raised = !Float.isNaN(top);
         float z = raised ? top : base;
         Vector3 center = BoardGeometry.center(coords, 0);
-        Vector3 first = BoardGeometry.inset(BoardGeometry.corner(coords, 0, 0), center, GpuBattleView.HOVER_HEX_INSET);
+        Vector3 first = BoardGeometry.inset(BoardGeometry.corner(coords, 0, 0), center, HOVER_HEX_INSET);
         Vector3 a = first;
         for (int edge = 1; edge <= 6; edge++) {
             Vector3 b = edge == 6 ? first
-                  : BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, GpuBattleView.HOVER_HEX_INSET);
+                  : BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, HOVER_HEX_INSET);
             lines.line(a.x, a.y, z, b.x, b.y, z, 1);
             if (raised) {
-                lines.line(a.x, a.y, base, b.x, b.y, base, .25f);
-                lines.line(a.x, a.y, base, a.x, a.y, z, .25f);
+                lines.line(a.x, a.y, base, b.x, b.y, base, lower);
+                lines.line(a.x, a.y, base, a.x, a.y, z, lower);
             }
             a = b;
         }

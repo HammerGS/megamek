@@ -2,7 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.disc;
-import static megamek.client.ui.gdx.UiDefaults.alpha;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuColor.alpha;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

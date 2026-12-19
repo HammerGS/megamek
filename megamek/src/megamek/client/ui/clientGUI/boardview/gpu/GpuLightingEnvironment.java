@@ -16,6 +16,7 @@ import org.lwjgl.system.MemoryStack;
 final class GpuLightingEnvironment {
     static final int ATLAS_SIZE = 512;
     static final int WIDTH = 128, HEIGHT = 64, LEVELS = 6, TOP = 130;
+    static final int FILTER_WIDTH = 3 * (WIDTH + 2), FILTER_HEIGHT = 2 * (HEIGHT + 2);
     private static final int SAMPLES = 256;
     private final float[] pixels;
     private final Color upward;
@@ -99,13 +100,10 @@ final class GpuLightingEnvironment {
         return rgba;
     }
 
-    /** Leave the BRDF table in rows 0–128 intact. Each roughness tile has its own seam/pole gutters. */
-    void write(FloatBuffer destination, int stride) {
-        for (int y = TOP; y < TOP + 2 * (HEIGHT + 2); y++) {
-            for (int x = 0; x < 3 * (WIDTH + 2); x++) {
-                int from = (y * ATLAS_SIZE + x) * 4, to = (y * stride + x) * 4;
-                for (int c = 0; c < 4; c++) { destination.put(to + c, pixels[from + c]); }
-            }
+    /** Each roughness tile includes its seam and pole gutters. A combined atlas reserves the first rows for BRDF. */
+    void write(FloatBuffer destination, int stride, int top) {
+        for (int row = 0; row < FILTER_HEIGHT; row++) {
+            destination.put((top + row) * stride * 4, pixels, (TOP + row) * ATLAS_SIZE * 4, FILTER_WIDTH * 4);
         }
     }
 

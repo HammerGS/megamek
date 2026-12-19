@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.GdxNativesLoader;
@@ -17,6 +15,19 @@ class BoardShadowTest {
     @BeforeAll
     static void loadMathNatives() {
         GdxNativesLoader.load();
+    }
+
+    @Test
+    void nearShadowGridIsStableAcrossSmallZoomChanges() {
+        for (int resolution : new int[] { 1024, 2304, 4608, 8192 }) {
+            for (float side = 1; side <= 8192; side *= 1.05f) {
+                float fitted = ShadowGrid.ladderExtent(side, resolution);
+                assertTrue(ShadowGrid.keepsTexel(fitted, side * 1.05f));
+                assertTrue(ShadowGrid.keepsTexel(fitted, side * .95f));
+                assertFalse(ShadowGrid.keepsTexel(fitted, side * 1.25f));
+                assertFalse(ShadowGrid.keepsTexel(fitted, side * .75f));
+            }
+        }
     }
 
     @Test
@@ -75,7 +86,7 @@ class BoardShadowTest {
 
     @Test
     void perspectiveFrustumFitsReceiversAtBothHeightsAndRetainsOffscreenCasters() {
-        PerspectiveCamera view = new PerspectiveCamera(45, 1000, 700);
+        Camera view = Camera.perspective(45, 1000, 700);
         view.position.set(0, 0, 700);
         view.direction.set(0, 0, -1);
         view.up.set(0, 1, 0);
@@ -104,7 +115,7 @@ class BoardShadowTest {
 
     @Test
     void perspectiveHorizonUsesConservativeBoardBounds() {
-        PerspectiveCamera view = new PerspectiveCamera(80, 1000, 700);
+        Camera view = Camera.perspective(80, 1000, 700);
         view.position.set(0, -400, 400);
         view.direction.set(0, 1, -.1f).nor();
         view.up.set(0, 0, 1);
@@ -200,7 +211,7 @@ class BoardShadowTest {
         for (Vector3 direction : new Vector3[] { new Vector3(2, 1, -1).nor(), new Vector3(1, 0, -.25f).nor() }) {
             GpuShadowLight.SlabCamera slab = new GpuShadowLight.SlabCamera();
             GpuTerrainShadows.fitShadowCamera(null, slab, bounds, direction);
-            OrthographicCamera plain = new OrthographicCamera();
+            Camera plain = Camera.orthographic();
             plain.position.set(slab.position);
             plain.direction.set(slab.direction);
             plain.up.set(slab.up);
@@ -251,7 +262,7 @@ class BoardShadowTest {
         }
     }
 
-    private void assertInside(OrthographicCamera camera, Vector3 point) {
+    private void assertInside(Camera camera, Vector3 point) {
         Vector3 projected = new Vector3(point).prj(camera.combined);
         assertTrue(Math.abs(projected.x) <= 1.001f && Math.abs(projected.y) <= 1.001f
                     && Math.abs(projected.z) <= 1.001f,

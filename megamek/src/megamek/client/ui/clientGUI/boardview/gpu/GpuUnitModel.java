@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -13,11 +12,9 @@ import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
-import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.Quaternion;
@@ -39,7 +36,7 @@ final class GpuUnitModel implements Disposable {
 
     private final Model model;
     final ModelInstance instance;
-    private final BoundingBox bounds;
+    private UnitPose rest;
     /** The arm nodes an authored Mek body carries, named as the game names those locations. */
     private static final String[] ARM_NODES = { "LA", "RA" };
 
@@ -163,11 +160,12 @@ final class GpuUnitModel implements Disposable {
         damageLocations = java.util.Arrays.stream(UnitDamageDisplay.Location.values())
               .anyMatch(location -> location != UnitDamageDisplay.Location.ALL && model.getNode(location.node) != null);
         instance = new ModelInstance(model);
-        bounds = instance.calculateBoundingBox(new BoundingBox());
-        if (!bounds.isValid()) {
-            bounds.set(Vector3.Zero, Vector3.Zero);
+        if (restDimensions != null) {
+            this.restDimensions = new Vector3(restDimensions);
+        } else {
+            var bounds = instance.calculateBoundingBox(new BoundingBox());
+            this.restDimensions = bounds.isValid() ? bounds.getDimensions(new Vector3()) : new Vector3();
         }
-        this.restDimensions = restDimensions == null ? bounds.getDimensions(new Vector3()) : new Vector3(restDimensions);
     }
 
     /** Flat artwork for unavailable models in 3D Models mode. */
@@ -207,6 +205,11 @@ final class GpuUnitModel implements Disposable {
 
     List<UnitEquipmentAssembly.Binding> equipment() {
         return equipment;
+    }
+
+    UnitPose restPose() {
+        if (rest == null) { rest = GpuUnitInstance.pose(instance); }
+        return rest;
     }
 
     List<UnitRig> rigs() {
@@ -259,7 +262,7 @@ final class GpuUnitModel implements Disposable {
     }
 
     /** Apply to a fresh instance, alongside location damage, so repairs restore the original shared artwork. */
-    void showEquipment(ModelInstance placed, UnitModelState.Appearance appearance) {
+    void showEquipment(UnitPose placed, UnitModelState.Appearance appearance) {
         for (var binding : equipment) {
             var effective = binding.memberId() < 0 ? appearance : appearance.fighters().get(binding.memberId());
             if (effective == null) {
@@ -267,25 +270,12 @@ final class GpuUnitModel implements Disposable {
             }
             boolean broken = effective.inoperableEquipment().contains(binding.index());
             boolean lamp = binding.emitters().stream().anyMatch(emitter -> "lamp".equals(emitter.role()));
-            if (broken || lamp) {
-                showEquipment(placed.getNode(binding.node()), broken, lamp && effective.searchlightOn());
+            if (broken) {
+                placed.joint(binding.node()).forParts(UnitPose.Part::wreck);
+            } else if (lamp) {
+                placed.joint(binding.node()).forParts(part -> part.lamp(effective.searchlightOn()));
             }
         }
-    }
-
-    private static void showEquipment(Node node, boolean broken, boolean lit) {
-        for (var part : node.parts) {
-            var material = part.material.copy();
-            boolean wrecked = broken || material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX);
-            if (wrecked) {
-                material = UnitDamageDisplay.wrecked(material);
-            } else if ("detail".equals(material.id)) {
-                material.set(ColorAttribute.createEmissive(GpuLinearColors.authored(material,
-                      new com.badlogic.gdx.graphics.Color(lit ? .8f : 0, lit ? .75f : 0, lit ? .45f : 0, 1))));
-            }
-            part.material = material;
-        }
-        node.getChildren().forEach(child -> showEquipment(child, broken, lit));
     }
 
     /**
@@ -294,8 +284,8 @@ final class GpuUnitModel implements Disposable {
      * @param placed  an instance of this model
      * @param degrees the turn in degrees, clockwise seen from above, measured from the legs
      */
-    void turnUpperBody(ModelInstance placed, float degrees) {
-        Node upperBody = (upperBodyNode == null) ? null : placed.getNode(upperBodyNode);
+    void turnUpperBody(UnitPose placed, float degrees) {
+        var upperBody = (upperBodyNode == null) ? null : placed.joint(upperBodyNode);
         if (upperBody == null) {
             return;
         }
@@ -316,7 +306,7 @@ final class GpuUnitModel implements Disposable {
      * @param placed  an instance of this model
      * @param degrees how far over the arms are swung, {@code 0} for forward and {@code 180} for fully flipped
      */
-    void flipArms(ModelInstance placed, float degrees) {
+    void flipArms(UnitPose placed, float degrees) {
         // Zero means the arms are forward, and the animator owns them: leave its walk sway alone
         // rather than pinning both arms to their rest pose on every unflipped unit, every frame.
         if (degrees == 0) {
@@ -324,8 +314,8 @@ final class GpuUnitModel implements Disposable {
         }
         boolean posed = false;
         for (String arm : ARM_NODES) {
-            Node node = placed.getNode(arm);
-            Node rest = model.getNode(arm);
+            var node = placed.joint(arm);
+            var rest = restPose().joint(arm);
             if (node != null && rest != null) {
                 // Build from the authored rest pose, not from whatever the animator left behind, so
                 // running every frame holds the arm at one angle instead of winding it further round.
@@ -341,35 +331,42 @@ final class GpuUnitModel implements Disposable {
     /** @return {@code true} if this model has arms that can be shown flipped */
     boolean flipsArms() {
         for (String arm : ARM_NODES) {
-            if (instance.getNode(arm) != null) {
+            if (restPose().joint(arm) != null) {
                 return true;
             }
         }
         return false;
     }
 
-    Vector3 place(ModelInstance placed, Camera camera, Vector3 ground, float facing, int height, boolean multiHex) {
-        return place(placed, camera, ground, facing, height, multiHex, familyScale);
+    Vector3 place(UnitPose placed, Vector3 cameraUp, Vector3 ground, float facing, int height, boolean multiHex) {
+        return place(placed, cameraUp, ground, facing, height, multiHex, familyScale);
     }
 
-    private Vector3 place(ModelInstance placed, Camera camera, Vector3 ground, float facing, int height, boolean multiHex,
+    private Vector3 place(UnitPose placed, Vector3 cameraUp, Vector3 ground, float facing, int height, boolean multiHex,
           UnitFamilyScale scaleTuning) {
         if (modularCoordinates) {
             float scale = horizontalScale(null, scaleTuning);
-            return placeScaled(placed, camera, ground, facing, scale, verticalScale(scale, scaleTuning));
+            return placeScaled(placed, cameraUp, ground, facing, scale, verticalScale(scale, scaleTuning));
         }
         // Schema-1 sprite sections retain their original placement while external compatibility is supported.
         float scale = (multiHex ? 1 : BoardGeometry.unitScale()) * scaleTuning.unitScale();
         float thickness = height * BoardGeometry.level() * BoardGeometry.unitHeightScale()
               * scaleTuning.unitScale() * scaleTuning.heightScale();
         if (meeple()) { thickness /= MeepleVisual.HEIGHT; }
-        return placeScaled(placed, camera, ground, facing, scale, thickness);
+        return placeScaled(placed, cameraUp, ground, facing, scale, thickness);
     }
 
-    Vector3 place(ModelInstance placed, Camera camera, Vector3 ground, float facing, BoardScene.Unit unit) {
+    /**
+     * The facing {@link #place} turns the whole model to. Troops and their transports have cosmetic member headings
+     * ({@link InfantryMotion}), no gameplay facing.
+     */
+    float placedFacing(float facing) { return infantry() ? 0 : facing; }
+
+    Vector3 place(UnitPose placed, Vector3 cameraUp, Vector3 ground, float facing, BoardScene.Unit unit) {
+        facing = placedFacing(facing);
         var scaleTuning = familyScale.forUnit(unit);
         if (!modularCoordinates) {
-            return place(placed, camera, ground, facing, unit.height(), unit.part() >= 0, scaleTuning);
+            return place(placed, cameraUp, ground, facing, unit.height(), unit.part() >= 0, scaleTuning);
         }
         var footprint = unit.footprint().size() > 1 ? UnitFootprint.layout(unit.location().coords(), unit.footprint(), facing) : null;
         float scale = horizontalScale(footprint, scaleTuning);
@@ -378,7 +375,7 @@ final class GpuUnitModel implements Disposable {
         }
         // Rest geometry controls shape. Gameplay height changes when prone/flying and must not flatten the rig.
         float thickness = verticalScale(scale, scaleTuning);
-        return placeScaled(placed, camera, ground, facing, scale, thickness);
+        return placeScaled(placed, cameraUp, ground, facing, scale, thickness);
     }
 
     /** Horizontal distance conversion shared by placement and the distance-driven gait/wheel animation. */
@@ -408,14 +405,14 @@ final class GpuUnitModel implements Disposable {
               footprint.depth() / Math.max(1, restDimensions.y));
     }
 
-    private Vector3 placeScaled(ModelInstance placed, Camera camera, Vector3 ground, float facing, float scale,
+    private Vector3 placeScaled(UnitPose placed, Vector3 cameraUp, Vector3 ground, float facing, float scale,
           float thickness) {
         // Keep feet half a world unit above the ground.
         placed.transform.set(ground, new Quaternion(Vector3.Z, -facing))
               .translate(0, 0, 0.5f)
               .scale(scale, scale, thickness);
         if (!walls.isEmpty() || roofX != 0 || roofY != 0) { placeWalls(placed, scale, thickness); }
-        return anchor(placed, camera);
+        return anchor(placed, cameraUp);
     }
 
     /**
@@ -423,11 +420,11 @@ final class GpuUnitModel implements Disposable {
      * model stands on, whatever the unit scale: walls and floors are the board's, not the unit's. On a mobile
      * structure's nose ({@link #noseSpot}) each stands flush on its wall, turned to it.
      */
-    private void placeWalls(ModelInstance placed, float scale, float thickness) {
+    private void placeWalls(UnitPose placed, float scale, float thickness) {
         float apothem = BoardGeometry.height() / 2, side = BoardGeometry.height() / (float) Math.sqrt(3);
         float unit = apothem / (float) KitOutline.H;
         for (var wall : walls) {
-            Node node = placed.getNode(wall.node());
+            var node = placed.joint(wall.node());
             if (node == null) { continue; }
             // In the face's frame: out along its axis, along it toward the next face clockwise; the casemate's turn off
             // the axis.
@@ -453,25 +450,21 @@ final class GpuUnitModel implements Disposable {
             node.translation.set(sin * out + cos * along, cos * out - sin * along,
                   ((wall.floor() + .5f - wall.height()) * BoardGeometry.level() - .5f) / thickness);
         }
-        Node roof = roofX == 0 && roofY == 0 ? null : placed.getNode("roof");
+        var roof = roofX == 0 && roofY == 0 ? null : placed.joint("roof");
         if (roof != null) { roof.translation.set(roofX * unit / scale, roofY * unit / scale, roof.translation.z); }
         placed.calculateTransforms();
     }
 
-    Vector3 anchor(ModelInstance placed, Camera camera) {
-        BoundingBox posed = UnitBounds.local(placed);
-        if (!posed.isValid()) {
-            posed.set(bounds);
-        }
+    Vector3 anchor(UnitPose placed, Vector3 cameraUp) {
+        var point = new Vector3();
+        var posed = placed.local(new BoundingBox(), point);
         float top = -Float.MAX_VALUE;
-        for (float horizontal : new float[] { posed.min.x, posed.max.x }) {
-            for (float vertical : new float[] { posed.min.y, posed.max.y }) {
-                for (float depth : new float[] { posed.min.z, posed.max.z }) {
-                    top = Math.max(top, new Vector3(horizontal, vertical, depth).rot(placed.transform).dot(camera.up));
-                }
-            }
+        for (int corner = 0; corner < 8; corner++) {
+            point.set((corner & 1) == 0 ? posed.min.x : posed.max.x,
+                  (corner & 2) == 0 ? posed.min.y : posed.max.y, (corner & 4) == 0 ? posed.min.z : posed.max.z);
+            top = Math.max(top, point.rot(placed.transform).dot(cameraUp));
         }
-        return placed.transform.getTranslation(new Vector3()).mulAdd(camera.up, top);
+        return placed.transform.getTranslation(point).mulAdd(cameraUp, top);
     }
 
     @Override

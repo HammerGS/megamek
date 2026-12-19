@@ -15,10 +15,11 @@ import java.util.List;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 import org.megamek.render.GlyphAtlas;
+import org.megamek.render.ui.Widget;
 
 /** One ordered batch of rectangles, lines and glyphs on projected and screen layers. */
 public final class VulkanUi implements AutoCloseable {
-    private static final int STRIDE = 10 * Integer.BYTES;
+    private static final int STRIDE = 12 * Integer.BYTES;
     private static final float[] PIXELS = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1 };
     private final VulkanDevice gpu;
     private final VkDevice device;
@@ -28,6 +29,8 @@ public final class VulkanUi implements AutoCloseable {
     private final List<Layer> layers = new ArrayList<>();
     private VulkanImage masks;
     private long sampler, setLayout, pool, set, layout, pipeline;
+    private VulkanSceneSamples scene;
+    private long surfaceLayout, surfacePipeline;
     private long uploaded = -1;
 
     public VulkanUi(VulkanDevice gpu, long cache, VulkanTarget target, GlyphAtlas atlas) throws IOException {
@@ -45,23 +48,49 @@ public final class VulkanUi implements AutoCloseable {
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                   .pSetLayouts(stack.longs(setLayout)).pPushConstantRanges(range), null, result), "Create UI layout");
             layout = result.get(0);
-            var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(STRIDE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
-            var attributes = VkVertexInputAttributeDescription.calloc(4, stack);
-            attributes.get(0).location(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
-            attributes.get(1).location(1).format(VK_FORMAT_R32G32B32A32_SFLOAT).offset(4 * Float.BYTES);
-            attributes.get(2).location(2).format(VK_FORMAT_R32_UINT).offset(8 * Float.BYTES);
-            attributes.get(3).location(3).format(VK_FORMAT_R32_SFLOAT).offset(9 * Float.BYTES);
-            var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
-                  .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
             var blend = VulkanGraphicsPipeline.premultiplied(stack);
             // One pipeline handles both world labels and foreground UI. The latter uses the near plane.
             var test = depth ? VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
                   .depthTestEnable(true).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL) : null;
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, depth ? target.linePass() : target.uiPass(),
-                  layout, vertex, fragment, input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, test, blend);
+                  layout, vertex, fragment, input(stack, false), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, test, blend);
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
+        }
+    }
+
+    private static VkPipelineVertexInputStateCreateInfo input(MemoryStack stack, boolean surface) {
+        var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(STRIDE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
+        var attributes = VkVertexInputAttributeDescription.calloc(surface ? 6 : 4, stack);
+        attributes.get(0).location(0).format(VK_FORMAT_R32G32B32A32_SFLOAT);
+        attributes.get(1).location(1).format(VK_FORMAT_R32G32B32A32_SFLOAT).offset(4 * Float.BYTES);
+        attributes.get(2).location(2).format(VK_FORMAT_R32_UINT).offset(8 * Float.BYTES);
+        attributes.get(3).location(3).format(VK_FORMAT_R32_SFLOAT).offset(9 * Float.BYTES);
+        if (surface) {
+            attributes.get(4).location(4).format(VK_FORMAT_R32_SINT).offset(10 * Float.BYTES);
+            attributes.get(5).location(5).format(VK_FORMAT_R32_SFLOAT).offset(11 * Float.BYTES);
+        }
+        return VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+              .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
+    }
+
+    /** A projected layer can borrow the sampled scene and decide visibility against the read-only depth attachment. */
+    public void surface(long cache, VulkanTarget target, VulkanSceneSamples samples, ByteBuffer vertex, ByteBuffer fragment) {
+        try (var stack = MemoryStack.stackPush()) {
+            var ranges = VkPushConstantRange.calloc(2, stack);
+            ranges.get(0).stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(64);
+            ranges.get(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).offset(64).size(64);
+            var result = stack.mallocLong(1);
+            check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
+                  .pSetLayouts(stack.longs(setLayout, samples.descriptors())).pPushConstantRanges(ranges), null, result),
+                  "Create UI surface layout");
+            surfaceLayout = result.get(0);
+            surfacePipeline = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), surfaceLayout,
+                  vertex, fragment, input(stack, true), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
+                  VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default(),
+                  VulkanGraphicsPipeline.premultiplied(stack));
+            scene = samples;
         }
     }
 
@@ -93,12 +122,15 @@ public final class VulkanUi implements AutoCloseable {
     }
 
     /** A retained group of quads, with either framebuffer pixels or a caller-supplied projection. */
-    public static final class Layer implements GlyphAtlas.Sink {
+    public static final class Layer implements Widget.Canvas {
         private ByteBuffer instances = allocate(STRIDE * 128);
         private long revision;
         private float[] projection;
+        private int owner;
+        private float clearance;
         private boolean world, sceneDepth;
         private float z = 1;
+        private float offsetX, offsetY;
 
         private Layer() { }
 
@@ -106,7 +138,15 @@ public final class VulkanUi implements AutoCloseable {
         public void projection(float[] matrix) {
             if (matrix != null && matrix.length != 16) { throw new IllegalArgumentException("Expected a 4x4 matrix"); }
             projection = matrix;
+            offsetX = offsetY = 0;
             world = sceneDepth = false;
+        }
+
+        /** Move a retained pixel layer without changing its vertices or atlas. */
+        public void offset(float x, float y) {
+            projection(null);
+            offsetX = x;
+            offsetY = y;
         }
 
         /** Borrow a Y-up world transform with reversed depth. The scene can occlude this layer without changing picks. */
@@ -119,6 +159,12 @@ public final class VulkanUi implements AutoCloseable {
 
         /** World elevation with a custom transform, otherwise reversed depth in [0,1] for a pixel layer. */
         public void elevation(float value) { z = value; }
+
+        /** Application-defined surface sample key and vertical clearance of subsequent quads. */
+        public void surface(int key, float height) {
+            owner = key;
+            clearance = height;
+        }
         public boolean empty() { return instances.position() == 0; }
 
         private static ByteBuffer allocate(int bytes) {
@@ -128,20 +174,28 @@ public final class VulkanUi implements AutoCloseable {
         public void clear() {
             instances.clear();
             z = 1;
+            owner = 0;
+            clearance = 0;
             revision++;
         }
 
+        @Override
         public void rectangle(float x, float y, float width, float height, int argb) {
             quad(x, y, width, height, WHITE, WHITE, WHITE, WHITE, argb);
         }
 
         /** A solid segment in layer coordinates. Reuse the UV slot for its perpendicular and white texel. */
         public void line(float x, float y, float endX, float endY, float width, int argb) {
+            line(x, y, endX, endY, width, width, argb);
+        }
+
+        /** A tapered segment. A negative first UV distinguishes the end/start width ratio from a texture lookup. */
+        public void line(float x, float y, float endX, float endY, float width, float endWidth, int argb) {
             float dx = endX - x, dy = endY - y;
             float length = (float) Math.hypot(dx, dy);
-            if (!(length > 0 && width > 0)) { return; }
+            if (!(length > 0 && width > 0 && endWidth > 0)) { return; }
             float scale = width / length;
-            quad(x, y, dx, dy, -1, -dy * scale, dx * scale, WHITE, argb);
+            quad(x, y, dx, dy, -endWidth / width, -dy * scale, dx * scale, WHITE, argb);
         }
 
         @Override
@@ -150,7 +204,8 @@ public final class VulkanUi implements AutoCloseable {
                 instances = allocate(Math.multiplyExact(instances.capacity(), 2)).put(instances.flip());
             }
             instances.putFloat(x).putFloat(y).putFloat(width).putFloat(height)
-                  .putFloat(u0).putFloat(v0).putFloat(u1).putFloat(v1).putInt(argb).putFloat(z);
+                  .putFloat(u0).putFloat(v0).putFloat(u1).putFloat(v1).putInt(argb).putFloat(z)
+                  .putInt(owner).putFloat(clearance);
             revision++;
         }
     }
@@ -164,6 +219,10 @@ public final class VulkanUi implements AutoCloseable {
 
     /** One call after the scene. Each VulkanCommands slot waits on its own fence before reusing mapped data. */
     public void draw(VkCommandBuffer cmd, VulkanTarget target) {
+        draw(cmd, target, null);
+    }
+
+    public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] inverse) {
         int first = 0;
         while (first < layers.size() && layers.get(first).empty()) { first++; }
         if (first == layers.size()) { return; }
@@ -175,9 +234,8 @@ public final class VulkanUi implements AutoCloseable {
             }
             if (depth) { target.beginLines(cmd); }
             else { target.beginUi(cmd); }
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, stack.longs(set), null);
             VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
+            long bound = 0;
             var matrix = stack.mallocFloat(16);
             var handle = stack.mallocLong(1);
             var offset = stack.longs(0);
@@ -196,9 +254,21 @@ public final class VulkanUi implements AutoCloseable {
                         for (int row = 2; row < 16; row += 4) { matrix.put(row, matrix.get(row + 1)); }
                     }
                 } else {
-                    matrix.put(0, PIXELS).put(0, 2f / target.width()).put(5, 2f / target.height());
+                    float width = target.width(), height = target.height();
+                    matrix.put(0, PIXELS).put(0, 2f / width).put(5, 2f / height);
+                    matrix.put(12, (2 * layer.offsetX - width) / width);
+                    matrix.put(13, (2 * layer.offsetY - height) / height);
                 }
-                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, matrix);
+                boolean surface = layer.world && inverse != null;
+                long next = surface ? surfaceLayout : layout;
+                if (bound != next) {
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, surface ? surfacePipeline : pipeline);
+                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, next, 0,
+                          surface ? stack.longs(set, scene.set()) : stack.longs(set), null);
+                    if (surface) { vkCmdPushConstants(cmd, next, VK_SHADER_STAGE_FRAGMENT_BIT, 64, stack.floats(inverse)); }
+                    bound = next;
+                }
+                vkCmdPushConstants(cmd, next, VK_SHADER_STAGE_VERTEX_BIT, 0, matrix);
                 vkCmdBindVertexBuffers(cmd, 0, handle.put(0, slot.vertices(i, layer)), offset);
                 vkCmdDraw(cmd, 4, layer.instances.position() / STRIDE, 0, 0);
             }
@@ -254,6 +324,8 @@ public final class VulkanUi implements AutoCloseable {
     public void close() {
         slots.values().forEach(Slot::close);
         slots.clear();
+        vkDestroyPipeline(device, surfacePipeline, null);
+        vkDestroyPipelineLayout(device, surfaceLayout, null);
         vkDestroyPipeline(device, pipeline, null);
         vkDestroyPipelineLayout(device, layout, null);
         vkDestroyDescriptorPool(device, pool, null);
@@ -261,5 +333,6 @@ public final class VulkanUi implements AutoCloseable {
         vkDestroySampler(device, sampler, null);
         if (masks != null) { masks.close(); }
         pipeline = layout = pool = setLayout = sampler = 0;
+        surfacePipeline = surfaceLayout = 0;
     }
 }

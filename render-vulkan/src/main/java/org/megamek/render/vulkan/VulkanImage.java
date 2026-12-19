@@ -10,7 +10,7 @@ import org.lwjgl.vulkan.*;
 /** One device-local image, its dedicated memory and its full views. */
 final class VulkanImage implements AutoCloseable {
     private final VkDevice device;
-    private final int width, height, levels, format;
+    private final int width, height, levels, layers, format;
     private boolean uploaded;
     private long handle, view, alternateView;
     private VulkanDevice.Allocation memory;
@@ -35,9 +35,9 @@ final class VulkanImage implements AutoCloseable {
               VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1, 2, VK_FORMAT_UNDEFINED);
     }
 
-    static VulkanImage layerAtlas(VulkanDevice gpu, int side, int levels, int layers) {
+    static VulkanImage layerAtlas(VulkanDevice gpu, int side, int levels, int layers, int format) {
         int usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        return new VulkanImage(gpu, side, side, VK_FORMAT_R8G8B8A8_UNORM, usage, VK_IMAGE_ASPECT_COLOR_BIT,
+        return new VulkanImage(gpu, side, side, format, usage, VK_IMAGE_ASPECT_COLOR_BIT,
               VK_IMAGE_VIEW_TYPE_2D_ARRAY, levels, layers, VK_FORMAT_UNDEFINED);
     }
 
@@ -78,7 +78,7 @@ final class VulkanImage implements AutoCloseable {
           int viewType, int levels, int slices, int alternateFormat) {
         int type = viewType == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
         int depth = type == VK_IMAGE_TYPE_3D ? slices : 1;
-        int layers = type == VK_IMAGE_TYPE_3D ? 1 : slices;
+        layers = type == VK_IMAGE_TYPE_3D ? 1 : slices;
         device = gpu.handle();
         this.width = width;
         this.height = height;
@@ -137,6 +137,7 @@ final class VulkanImage implements AutoCloseable {
     }
 
     long handle() { return handle; }
+    int layers() { return layers; }
     long view() { return view; }
     boolean uploaded() { return uploaded; }
     long alternateView() { return alternateView; }
@@ -157,17 +158,26 @@ final class VulkanImage implements AutoCloseable {
 
     /** Replace a sampled 2D texture from staging and generate any lower mip levels. */
     void copy(MemoryStack stack, VkCommandBuffer cmd, long staging, int stagingOffset) {
-        var barrier = beginCopy(stack, cmd);
+        copy(stack, cmd, staging, stagingOffset, 0, height);
+    }
+
+    /**
+     * Replace whole rows of a sampled 2D texture from staging and generate any lower mip levels. The other rows
+     * keep what an earlier copy gave them.
+     */
+    void copy(MemoryStack stack, VkCommandBuffer cmd, long staging, int stagingOffset, int top, int rows) {
+        var barrier = beginCopy(stack, cmd, rows < height);
         var copy = VkBufferImageCopy.calloc(1, stack).bufferOffset(stagingOffset);
         copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-        copy.imageExtent().set(width, height, 1);
+        copy.imageOffset().set(0, top, 0);
+        copy.imageExtent().set(width, rows, 1);
         vkCmdCopyBufferToImage(cmd, staging, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
         mipmaps(stack, cmd, barrier);
     }
 
     /** A rendered view can populate a sprite directly on the graphics queue. */
     void copy(MemoryStack stack, VkCommandBuffer cmd, VulkanTarget source) {
-        var barrier = beginCopy(stack, cmd);
+        var barrier = beginCopy(stack, cmd, false);
         var copy = VkImageCopy.calloc(1, stack);
         copy.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
         copy.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
@@ -177,11 +187,13 @@ final class VulkanImage implements AutoCloseable {
         mipmaps(stack, cmd, barrier);
     }
 
-    private VkImageMemoryBarrier.Buffer beginCopy(MemoryStack stack, VkCommandBuffer cmd) {
+    /** A copy that keeps part of the image starts from the layout every earlier copy left it in. */
+    private VkImageMemoryBarrier.Buffer beginCopy(MemoryStack stack, VkCommandBuffer cmd, boolean keep) {
+        if (keep && !uploaded) { throw new IllegalStateException("No earlier image to keep"); }
         var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(handle)
               .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-              .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-              .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
+              .oldLayout(keep ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED)
+              .newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL).dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
         barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
               .layerCount(1).levelCount(levels);
         int source = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;

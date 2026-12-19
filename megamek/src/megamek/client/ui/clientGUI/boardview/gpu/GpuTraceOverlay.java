@@ -2,19 +2,22 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
+import java.io.UncheckedIOException;
 import java.util.Set;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.widgets.Affine;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Texture;
 import megamek.logging.MMLogger;
 
 /**
@@ -54,7 +57,8 @@ final class GpuTraceOverlay implements Disposable {
 
     /** The view's sprite program, which {@link #batch} does not own. */
     private final ShaderProgram sprites;
-    private SpriteBatch batch;
+    private GdxBatch batch;
+    private final Affine ground = new Affine();
     private Texture texture;
     /** The file {@link #texture} holds, or that failed to load, in which case the texture is null. */
     private String loaded;
@@ -95,7 +99,7 @@ final class GpuTraceOverlay implements Disposable {
             return;
         }
         if (batch == null) {
-            batch = new SpriteBatch(1, sprites);
+            batch = new GdxBatch(1, sprites);
         }
         // Over the terrain, units and effects at every height; the markers, grid and labels drawn later stay above it.
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
@@ -111,7 +115,19 @@ final class GpuTraceOverlay implements Disposable {
 
     private void draw(Batch output, BoardCamera camera, Settings settings) {
         Rectangle area = bounds(settings, texture.getWidth(), texture.getHeight());
-        output.setProjectionMatrix(camera.camera.combined);
+        if (output instanceof GdxBatch own) {
+            own.sprites().setProjectionMatrix(camera.camera.combined);
+        } else {
+            // The ground plane as the editor's orthographic camera shows it.
+            float[] view = camera.camera.combined.val;
+            ground.m00 = view[Matrix4.M00];
+            ground.m01 = view[Matrix4.M01];
+            ground.m02 = view[Matrix4.M03];
+            ground.m10 = view[Matrix4.M10];
+            ground.m11 = view[Matrix4.M11];
+            ground.m12 = view[Matrix4.M13];
+            output.setProjection(ground);
+        }
         output.setColor(1, 1, 1, Math.min(255, settings.opacity()) / 255f * shown);
         output.begin();
         output.draw(texture, area.x, area.y, area.width, area.height);
@@ -128,9 +144,8 @@ final class GpuTraceOverlay implements Disposable {
             loaded = file;
             if (!file.isBlank()) {
                 try {
-                    texture = new Texture(Gdx.files.absolute(new File(file).getAbsolutePath()), com.badlogic.gdx.graphics.Pixmap.Format.RGBA8888, true);
-                    texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
-                } catch (GdxRuntimeException failure) {
+                    texture = GpuTextures.picture(MaterialPixels.read(new File(file), 0), true);
+                } catch (IllegalArgumentException | UncheckedIOException | GdxRuntimeException failure) {
                     LOGGER.warn("The trace overlay image {} could not be loaded: {}", file, failure.getMessage());
                 }
             }

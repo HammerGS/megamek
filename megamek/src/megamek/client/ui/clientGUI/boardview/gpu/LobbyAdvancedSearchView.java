@@ -10,13 +10,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.RequisitionAdvancedSearch;
 import megamek.client.lobby.RequisitionAdvancedSearch.Choice;
 import megamek.client.lobby.RequisitionAdvancedSearch.Equipment;
@@ -44,7 +37,16 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.gdx.UiVirtualList;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The Requisition view's advanced search (gap analysis L11): the unit selector's Total Warfare, Alpha Strike and
@@ -109,7 +111,7 @@ final class LobbyAdvancedSearchView {
     private final UiButton clear;
     private final LobbySavedSearches saved;
     private final UiKit.Icon notice;
-    private final Label noticeTip;
+    private final UiTip noticeTip;
     private final Table page = new Table();
     private final ScrollPane scroll;
     private final List<Table> blocks = new ArrayList<>();
@@ -149,7 +151,7 @@ final class LobbyAdvancedSearchView {
         saved = new LobbySavedSearches(kit, store, host::criteria, this::loaded);
         clear = kit.button("button-quiet" + UiTheme.COMPACT, "undo",
               Messages.getString("Lobby.requisition.advanced.clear"), null);
-        kit.tip(clear, true).getActor().setText(Messages.getString("Lobby.requisition.advanced.clearTip"));
+        kit.tip(clear, true).setText(Messages.getString("Lobby.requisition.advanced.clearTip"));
         UiKit.onChange(clear, () -> {
             if (section == Section.TOTAL_WARFARE) {
                 notice(null);
@@ -161,7 +163,7 @@ final class LobbyAdvancedSearchView {
         notice = kit.icon("warn", size("icon.sm"), UiTheme.tokenColor("status.warning"));
         notice.setName("lobby-requisition-advanced-notice");
         notice.setVisible(false);
-        noticeTip = kit.tip(notice, true).getActor();
+        noticeTip = kit.tip(notice, true);
         UiButton done = kit.button("button-primary" + UiTheme.COMPACT, "check",
               Messages.getString("Lobby.requisition.advanced.done"), null);
         done.setName("lobby-requisition-advanced-done");
@@ -183,7 +185,6 @@ final class LobbyAdvancedSearchView {
         page.top().left();
         scroll = kit.scrollList(page, true, false);
         scroll.setFadeScrollBars(false);
-        scroll.setScrollingDisabled(true, false);
         // No height of its own: the page scrolls in what the view leaves, rather than squeezing the strips above
         root.add(scroll).grow().minHeight(0).prefHeight(0).padTop(space("sm"));
         build();
@@ -201,8 +202,8 @@ final class LobbyAdvancedSearchView {
 
     /** Scrolls the page so {@code actor}, on it, shows; a probe does so before it clicks. */
     void reveal(Actor actor) {
-        com.badlogic.gdx.math.Vector2 at = actor.localToAscendantCoordinates(page,
-              new com.badlogic.gdx.math.Vector2(0, 0));
+        Vector2 at = actor.localToAscendantCoordinates(page,
+              new Vector2(0, 0));
         scroll.layout();
         scroll.scrollTo(at.x, at.y, actor.getWidth(), actor.getHeight());
         scroll.updateVisualScroll();
@@ -268,7 +269,7 @@ final class LobbyAdvancedSearchView {
 
     /** The warning text a hover on the warning icon shows; a test reads it. */
     String noticeText() {
-        return notice.isVisible() ? noticeTip.getText().toString() : null;
+        return notice.isVisible() ? noticeTip.text() : null;
     }
 
     /** One Esc step: closes the saved searches' popover, or leaves its rename; {@code true} when either happened. */
@@ -642,7 +643,7 @@ final class LobbyAdvancedSearchView {
         Button tag = kit.actingChip(text, UiKit.Tone.NORMAL);
         float icon = size("icon.sm");
         tag.add(kit.icon("close", icon, UiTheme.tokenColor("text.secondary"))).size(icon).padLeft(space("xs"));
-        kit.tip(tag, true).getActor().setText(Messages.getString("Lobby.requisition.removeFilter"));
+        kit.tip(tag, true).setText(Messages.getString("Lobby.requisition.removeFilter"));
         return tag;
     }
 

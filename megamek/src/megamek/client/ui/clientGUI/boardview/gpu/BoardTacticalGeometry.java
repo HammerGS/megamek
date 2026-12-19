@@ -31,6 +31,17 @@ import megamek.common.board.HexTile;
 
 /** Tessellation and terrain clipping only; all tactical decisions are supplied by the client state. */
 final class BoardTacticalGeometry {
+    static final float OUTLINE_SCROLL_SPEED = 4;
+
+    /** Unrolled distance along a wall in author units. Adjacent ribbons share the phase at their ends. */
+    static float dashCoordinate(BoardTactical.Wall wall, Vector3 point) {
+        float dx = wall.b().x() - wall.a().x(), dy = wall.b().y() - wall.a().y();
+        float length = (float) Math.hypot(dx, dy);
+        float along = ((point.x / BoardGeometry.hexScale() - wall.a().x()) * dx
+              + (-point.y / BoardGeometry.hexScale() - wall.a().y()) * dy) / length;
+        return wall.outline().stroke().getDashPhase() + wall.outlineDistance() + along;
+    }
+
     private static final float WALL_CLEARANCE = 0.6f;
     /** Shared clearance in world units for flat hex annotations, independent of animated unit bands. */
     static final float HEX_PLANE_CLEARANCE = .65f;
@@ -84,7 +95,9 @@ final class BoardTacticalGeometry {
             List<BoardSurface.Face> top = new ArrayList<>();
             for (BoardSurface.Face face : surface.faces) {
                 if (surface.tile.frozen() && surface.tile.water() ? face.finish() == BoardSurface.Finish.ICE
-                      : face.finish() == BoardSurface.Finish.TOP || face.finish() == BoardSurface.Finish.SHORE) {
+                      : face.finish() == BoardSurface.Finish.TOP || face.finish() == BoardSurface.Finish.SHORE
+                            || surface.tile.bare() && (face.finish() == BoardSurface.Finish.BED
+                                  || face.finish() == BoardSurface.Finish.BANK)) {
                     top.add(face);
                 }
             }

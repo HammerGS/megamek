@@ -3,20 +3,20 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The board chip that deployment ({@link GpuDeployConfirm}) and movement ({@link GpuMoveConfirm}) stand on the unit
@@ -53,16 +53,16 @@ final class GpuBoardChip {
         private static final float LINE_INSET = 4;
 
         private final UiButton confirm;
-        private final Label confirmTip;
+        private final UiTip confirmTip;
         private final Label stats;
         private final Cell<Label> statsCell;
         private final Image line;
         private final UiButton lower;
         private final UiButton higher;
         private final UiButton clear;
-        private final Label lowerTip;
-        private final Label higherTip;
-        private final Label clearTip;
+        private final UiTip lowerTip;
+        private final UiTip higherTip;
+        private final UiTip clearTip;
         private final Cell<UiButton> lowerCell;
         private final Cell<UiButton> higherCell;
         private final Cell<UiButton> clearCell;
@@ -78,7 +78,7 @@ final class GpuBoardChip {
             setName(name + "-chip");
             this.confirm = ui.button("hud-confirm", "check", "", null);
             this.confirm.setName(name + "-done");
-            confirmTip = ui.tip(this.confirm).getActor();
+            confirmTip = ui.tip(this.confirm);
             stats = ui.label("", "hud-sub", 10, Color.WHITE);
             stats.setName(name + "-stats");
             this.confirm.details.add(stats);
@@ -91,15 +91,15 @@ final class GpuBoardChip {
             line.setVisible(false);
             lower = ui.button("hud-confirm-step", "chevron-down", null, null);
             lower.setName(name + "-height-down");
-            lowerTip = ui.tip(lower).getActor();
+            lowerTip = ui.tip(lower);
             UiKit.onChange(lower, () -> step.accept(-1));
             higher = ui.button("hud-confirm-step", "chevron-up", null, null);
             higher.setName(name + "-height-up");
-            higherTip = ui.tip(higher).getActor();
+            higherTip = ui.tip(higher);
             UiKit.onChange(higher, () -> step.accept(1));
             this.clear = ui.button("hud-confirm-clear", "close", null, null);
             this.clear.setName(name + "-clear");
-            clearTip = ui.tip(this.clear).getActor();
+            clearTip = ui.tip(this.clear);
             UiKit.onChange(this.clear, clear);
             lowerCell = add(lower).width(BUTTON).minHeight(BUTTON).fillY().padRight(GAP);
             add(this.confirm).minWidth(CONFIRM).minHeight(BUTTON).fillY();
@@ -190,7 +190,7 @@ final class GpuBoardChip {
         boolean tagged = tag != null && tag.isVisible();
         float total = chip.getHeight() + (tagged ? GAP + tag.collapsedHeight() : 0);
         float ceiling = parent == null ? Float.MAX_VALUE : parent.getHeight() - MARGIN;
-        float y = MathUtils.clamp(base, MARGIN, Math.max(MARGIN, ceiling - total));
+        float y = Math.max(MARGIN, Math.min(base, Math.max(MARGIN, ceiling - total)));
         centre(parent, chip, x, y);
         y += chip.getHeight() + GAP;
         if (tagged) {
@@ -215,15 +215,15 @@ final class GpuBoardChip {
 
         private final UiButton left;
         private final UiButton right;
-        private final Label leftTip;
-        private final Label rightTip;
+        private final UiTip leftTip;
+        private final UiTip rightTip;
 
         /** Arrows named {@code name}-left and {@code name}-right in {@code parent}; {@code turn} takes -1 or 1. */
         TurnArrows(UiKit ui, Group parent, String name, IntConsumer turn) {
             left = arrow(ui, parent, "twist-left", name + "-left", () -> turn.accept(-1));
             right = arrow(ui, parent, "twist-right", name + "-right", () -> turn.accept(1));
-            leftTip = ui.tip(left).getActor();
-            rightTip = ui.tip(right).getActor();
+            leftTip = ui.tip(left);
+            rightTip = ui.tip(right);
         }
 
         private static UiButton arrow(UiKit ui, Group parent, String icon, String name, Runnable action) {
@@ -262,14 +262,14 @@ final class GpuBoardChip {
         private static void place(Actor parent, Actor actor, float x, float y) {
             float right = parent == null ? Float.MAX_VALUE : parent.getWidth() - MARGIN - actor.getWidth();
             float top = parent == null ? Float.MAX_VALUE : parent.getHeight() - MARGIN - actor.getHeight();
-            actor.setPosition(Math.round(MathUtils.clamp(x, MARGIN, Math.max(MARGIN, right))),
-                  Math.round(MathUtils.clamp(y, MARGIN, Math.max(MARGIN, top))));
+            actor.setPosition(Math.round(Math.max(MARGIN, Math.min(x, Math.max(MARGIN, right)))),
+                  Math.round(Math.max(MARGIN, Math.min(y, Math.max(MARGIN, top)))));
         }
     }
 
     private static void centre(Actor parent, Actor actor, float x, float y) {
         float right = parent == null ? Float.MAX_VALUE : parent.getWidth() - MARGIN - actor.getWidth();
-        actor.setPosition(Math.round(MathUtils.clamp(x - actor.getWidth() / 2, MARGIN, Math.max(MARGIN, right))),
+        actor.setPosition(Math.round(Math.max(MARGIN, Math.min(x - actor.getWidth() / 2, Math.max(MARGIN, right)))),
               Math.round(y));
     }
 }

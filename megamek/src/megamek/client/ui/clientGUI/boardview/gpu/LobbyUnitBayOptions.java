@@ -9,9 +9,6 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.OptionEntry;
 import megamek.client.lobby.PartialRepairsForm;
 import megamek.client.lobby.UnitAbilitiesForm;
@@ -23,6 +20,9 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The unit bay's option pages, the native take on the Swing pilot options, quirks and partial repairs panels: each
@@ -66,7 +66,7 @@ final class LobbyUnitBayOptions {
         LobbyUnitBayOptions options = new LobbyUnitBayOptions(kit, bay, form::editable);
         UiKit.TokenSearch search = kit.tokenSearch(Messages.getString("CustomMekDialog.spaFilterPlaceholder"), true);
         options.name(search.field, "bay-ability-search");
-        kit.tip(search.field, true).getActor().setText(Messages.getString("CustomMekDialog.spaFilterTooltip"));
+        kit.tip(search.field, true).setText(Messages.getString("CustomMekDialog.spaFilterTooltip"));
         Label count = kit.typeLabel("", "small", "text.secondary");
         Table top = new Table();
         top.left();
@@ -222,7 +222,7 @@ final class LobbyUnitBayOptions {
             }
             extras.add(line).padTop(space("xs")).row();
         }
-        kit.tip(extras, true).getActor().setText(Messages.getString("CustomMekDialog.ProstheticTypeTooltip"));
+        kit.tip(extras, true).setText(Messages.getString("CustomMekDialog.ProstheticTypeTooltip"));
         refreshers.add(() -> extras.setVisible(entry.on()));
         cell.add(extras).row();
         return cell;
@@ -240,7 +240,7 @@ final class LobbyUnitBayOptions {
                 for (String location : OptionEntry.LOCATIONS) {
                     UiButton chip = toggle(name + "-" + location.toLowerCase(Locale.ROOT), location,
                           () -> entry.location(location), value -> form.location(entry, location, value));
-                    kit.tip(chip, true).getActor()
+                    kit.tip(chip, true)
                           .setText(Messages.getString("DialogOptionComponentYPanel.torsoMount." + location));
                     chips.add(chip).padRight(space("xs"));
                 }
@@ -276,7 +276,7 @@ final class LobbyUnitBayOptions {
         card.add(label).growX().minWidth(0).row();
         card.add(control).growX().padTop(space("xs")).row();
         if (!entry.description().isBlank()) {
-            kit.tip(card, true).getActor().setText(entry.description());
+            kit.tip(card, true).setText(entry.description());
         }
         return card;
     }
@@ -285,7 +285,7 @@ final class LobbyUnitBayOptions {
     private UiButton chip(String name, OptionEntry entry, Consumer<Boolean> set) {
         UiButton chip = toggle(name, entry.label(), entry::on, set);
         if (!entry.description().isBlank()) {
-            kit.tip(chip, true).getActor().setText(entry.description());
+            kit.tip(chip, true).setText(entry.description());
         }
         if (entry.dimmed()) {
             chip.getColor().a = 0.7f;

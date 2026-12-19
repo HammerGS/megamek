@@ -6,20 +6,18 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 
 /**
@@ -53,6 +51,8 @@ final class GpuArrivalCues implements GpuHud.Component {
     record Cue(Arrival arrival, Vector2 at) { }
 
     static final Color ALLY = Color.valueOf("8CB8FF");
+    /** How long another player's arrival or move stays marked on the board and at the window's edge. */
+    static final long ARRIVAL_NOTICE_MILLIS = 4500;
     /** The pointers' inset from the window's edges, and a hex this far inside counts as on screen. */
     private static final float EDGE = 18;
     private static final float ARROW = 22;
@@ -92,7 +92,7 @@ final class GpuArrivalCues implements GpuHud.Component {
         float width = inputs.metrics().width();
         float height = inputs.metrics().height();
         boolean hidden = inputs.dialog() != null || state.overview || width <= 4 * EDGE || height <= 4 * EDGE;
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         int shown = 0;
         for (Cue cue : hidden ? List.<Cue>of() : cues) {
             Vector2 at = cue.at();
@@ -137,7 +137,7 @@ final class GpuArrivalCues implements GpuHud.Component {
             arrow.addListener(locate);
             root.addActor(arrow);
             root.addActor(plate);
-            ui.tip(plate).getActor().setText(text("GpuBoard.hud.deploy.arrivalTip"));
+            ui.tip(plate).setText(text("GpuBoard.hud.deploy.arrivalTip"));
         }
 
         void show(Cue cue, float width, float height, long now) {
@@ -154,14 +154,14 @@ final class GpuArrivalCues implements GpuHud.Component {
             Vector2 direction = toward.nor();
             long age = now - arrival.start();
             // The arrow nudges toward the hex, to say "over there", without moving the plate.
-            float nudge = 3 * MathUtils.sin(age / 1000f * 7);
+            float nudge = 3 * (float) Math.sin(age / 1000f * 7);
             arrow.setPosition(edge.x - ARROW / 2 + direction.x * (nudge - ARROW / 2),
                   edge.y - ARROW / 2 + direction.y * (nudge - ARROW / 2));
             arrow.setRotation(direction.angleDeg() - 90);
             float extent = Math.abs(direction.x) * plate.getWidth() / 2 + Math.abs(direction.y) * plate.getHeight() / 2;
             Vector2 center = new Vector2(edge).mulAdd(direction, -(ARROW + GAP + extent));
-            plate.setPosition(MathUtils.clamp(center.x - plate.getWidth() / 2, GAP, width - GAP - plate.getWidth()),
-                  MathUtils.clamp(center.y - plate.getHeight() / 2, GAP, height - GAP - plate.getHeight()));
+            plate.setPosition(GpuHud.within(center.x - plate.getWidth() / 2, GAP, width - GAP - plate.getWidth()),
+                  GpuHud.within(center.y - plate.getHeight() / 2, GAP, height - GAP - plate.getHeight()));
             reveal(age);
         }
 
@@ -170,11 +170,11 @@ final class GpuArrivalCues implements GpuHud.Component {
             Arrival arrival = cue.arrival();
             name(arrival);
             long age = now - arrival.start();
-            float bob = 5 * MathUtils.sin(age / 1000f * 6);
+            float bob = 5 * (float) Math.sin(age / 1000f * 6);
             float tipY = Math.min(cue.at().y + ABOVE + bob, height - GAP - plate.getHeight() - GAP - ARROW);
             arrow.setRotation(180);
             arrow.setPosition(cue.at().x - ARROW / 2, tipY);
-            plate.setPosition(MathUtils.clamp(cue.at().x - plate.getWidth() / 2, GAP, width - GAP - plate.getWidth()),
+            plate.setPosition(GpuHud.within(cue.at().x - plate.getWidth() / 2, GAP, width - GAP - plate.getWidth()),
                   tipY + ARROW + GAP);
             reveal(age);
         }
@@ -189,8 +189,8 @@ final class GpuArrivalCues implements GpuHud.Component {
         }
 
         private void reveal(long age) {
-            float life = 1 - age / (float) GpuBattleView.ARRIVAL_NOTICE_MILLIS;
-            float alpha = MathUtils.clamp(Math.min(age / FADE_IN_MILLIS, life * 4), 0, 1);
+            float life = 1 - age / (float) ARRIVAL_NOTICE_MILLIS;
+            float alpha = Math.clamp(Math.min(age / FADE_IN_MILLIS, life * 4), 0, 1);
             arrow.getColor().a = alpha;
             plate.getColor().a = alpha;
             arrow.setVisible(true);

@@ -11,19 +11,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.RandomMapForm;
 import megamek.client.ui.Messages;
@@ -38,6 +25,18 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiMessageDialog;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiPopover;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 
 /**
@@ -52,6 +51,8 @@ final class GpuMapHud implements GpuBoardHud {
     private final GpuBoardEditor editor;
 
     void previews(GpuEditorPreviews previews) { editor.renderer = previews; }
+
+    void reloadCards() { if (editor != null) { editor.reloadCards(); } }
 
     void editing(boolean pending) { if (editor != null) { editor.pendingEdit = pending; } }
 
@@ -81,13 +82,14 @@ final class GpuMapHud implements GpuBoardHud {
     private final Table bottom = new Table();
     /** The running print's card at the bottom centre, hidden while nothing prints. */
     private final Table printSlot = new Table();
-    private final UiKit.Progress printProgress;
+    private UiKit.Progress printProgress;
     private GpuBoardPrint shownPrint;
     private final GpuLosPanel losPanel;
     private final UiPopover contextMenu;
     private long boardGeneration;
     /** The hovered or inspected hex's card in the bottom-right corner. */
-    private final GpuMapHexCard hexCard;
+    private GpuMapHexCard hexCard;
+    private Rectangle nativeCard;
     private GpuHud.Metrics metrics;
     private float scale = 1;
     private BoardScene scene;
@@ -105,7 +107,7 @@ final class GpuMapHud implements GpuBoardHud {
         UiKit ui = kit.ui;
         files = new UiFileDialog(ui);
         state = new GpuHudState(history);
-        stage = new Stage(new ScreenViewport(), batch);
+        stage = new Stage(batch, GpuHost.host());
         ui.cutTips(stage);
         north = source.isEditor() ? new GpuEditorNorth(ui) : null;
         designer = source.isEditor() ? new GpuBuildingDesigner(ui) : null;
@@ -135,26 +137,13 @@ final class GpuMapHud implements GpuBoardHud {
         tuningSlot.setTouchable(Touchable.childrenOnly);
         stage.addActor(tuningSlot);
 
-        hexCard = new GpuMapHexCard(ui);
         bottom.setFillParent(true);
         bottom.setTouchable(Touchable.disabled);
         bottom.bottom().right();
         stage.addActor(bottom);
-        printProgress = ui.progress(Messages.getString("GpuBoard.print.preparing"));
-        UiButton cancelPrint = ui.button("hud-mini", null, UiKit.text("Cancel"), null);
-        cancelPrint.setName("map-print-cancel");
-        onChange(cancelPrint, () -> { if (shownPrint != null) { shownPrint.cancel(); } });
-        Table printCard = ui.panel();
-        printCard.setTouchable(Touchable.enabled);
         printSlot.setName("map-print-progress");
-        printCard.add(ui.header(Messages.getString("CommonMenuBar.PrintMenu"), null, cancelPrint)).growX().row();
-        printCard.add(printProgress).growX().pad(0, 14, 6, 14).row();
-        Label printHint = ui.roleTypeLabel("overline", Messages.getString("GpuBoard.print.hint"), "text.muted");
-        printHint.setWrap(true);
-        printCard.add(printHint).growX().pad(0, 14, 14, 14);
         printSlot.setFillParent(true);
         printSlot.setTouchable(Touchable.childrenOnly);
-        printSlot.bottom().add(printCard).width(CARD_WIDTH);
         printSlot.setVisible(false);
         stage.addActor(printSlot);
         losPanel = new GpuLosPanel(ui, stage, source, camera);
@@ -212,8 +201,7 @@ final class GpuMapHud implements GpuBoardHud {
         // panel's UI scale, already a share of displayScale, is a share of that limit too, so each of its steps shows.
         scale = editor == null ? displayScale
               : Math.min(displayScale, Math.min(width / 1280f, height / 800f) * source.uiPreferences().scale());
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / scale);
-        stage.getViewport().update(width, height, true);
+        stage.resize(width, height, 1 / scale);
         metrics = GpuHud.Metrics.of(stage.getWidth(), stage.getHeight());
         top.pad(metrics.gap(), 0, 0, metrics.gap());
         bottom.padBottom(metrics.gap()).padRight(metrics.gap());
@@ -241,15 +229,12 @@ final class GpuMapHud implements GpuBoardHud {
         tuning.update(new GpuHud.Inputs(frame, view, dialog, preferences, metrics, List.of()));
         if (state.dialog == Dialog.TUNING && UiModal.active(stage) == null) { tuningSlot.toFront(); }
         showMenu(frame.globalCommands());
-        List<com.badlogic.gdx.math.Rectangle> occupied = new ArrayList<>();
+        List<Rectangle> occupied = new ArrayList<>();
         if (editor == null) {
-            showCard(frame.tooltip());
-            bottom.validate();
-            top.validate();
-            var bounds = hexCard.actor().localToStageCoordinates(new Vector2());
-            if (hexCard.actor().hasChildren()) {
-                occupied.add(new com.badlogic.gdx.math.Rectangle(bounds.x, bounds.y,
-                      hexCard.actor().getWidth(), hexCard.actor().getHeight()));
+            if (nativeCard != null) {
+                if (nativeCard.width > 0) { occupied.add(nativeCard); }
+            } else {
+                showCard(frame.tooltip(), occupied);
             }
         } else {
             editor.update(frame.boardGeneration());
@@ -259,16 +244,34 @@ final class GpuMapHud implements GpuBoardHud {
             // Keep the shared ruler in the editor's board area, clear of its columns, toolbar and corner panels.
             float left = GpuBoardEditor.LIBRARY_WIDTH + 2 * GAP;
             float right = metrics.width() - GpuBoardEditor.INSPECTOR_WIDTH - 2 * GAP;
-            occupied.add(new com.badlogic.gdx.math.Rectangle(0, 0, left, metrics.height()));
-            occupied.add(new com.badlogic.gdx.math.Rectangle(right, 0, metrics.width() - right, metrics.height()));
-            occupied.add(new com.badlogic.gdx.math.Rectangle(left, 0, right - left, editor.bottomInset()));
-            occupied.add(new com.badlogic.gdx.math.Rectangle(left, metrics.height() - editor.topInset(),
+            occupied.add(new Rectangle(0, 0, left, metrics.height()));
+            occupied.add(new Rectangle(right, 0, metrics.width() - right, metrics.height()));
+            occupied.add(new Rectangle(left, 0, right - left, editor.bottomInset()));
+            occupied.add(new Rectangle(left, metrics.height() - editor.topInset(),
                   right - left, editor.topInset()));
         }
         top.validate();
         var bounds = utilityRow.localToStageCoordinates(new Vector2());
-        occupied.add(new com.badlogic.gdx.math.Rectangle(bounds.x, bounds.y, utilityRow.getWidth(), utilityRow.getHeight()));
+        occupied.add(new Rectangle(bounds.x, bounds.y, utilityRow.getWidth(), utilityRow.getHeight()));
         losPanel.update(new GpuHud.Inputs(frame, view, dialog, preferences, metrics, occupied));
+    }
+
+    float displayScale() { return scale; }
+
+    private void createPrintCard() {
+        var ui = kit.ui;
+        printProgress = ui.progress(Messages.getString("GpuBoard.print.preparing"));
+        UiButton cancelPrint = ui.button("hud-mini", null, UiKit.text("Cancel"), null);
+        cancelPrint.setName("map-print-cancel");
+        onChange(cancelPrint, () -> { if (shownPrint != null) { shownPrint.cancel(); } });
+        Table printCard = ui.panel();
+        printCard.setTouchable(Touchable.enabled);
+        printCard.add(ui.header(Messages.getString("CommonMenuBar.PrintMenu"), null, cancelPrint)).growX().row();
+        printCard.add(printProgress).growX().pad(0, 14, 6, 14).row();
+        Label printHint = ui.roleTypeLabel("overline", Messages.getString("GpuBoard.print.hint"), "text.muted");
+        printHint.setWrap(true);
+        printCard.add(printHint).growX().pad(0, 14, 14, 14);
+        printSlot.bottom().add(printCard).width(CARD_WIDTH);
     }
 
     /** Shows the running print's step and share done, and Cancel for it; {@code null} hides the card. */
@@ -276,7 +279,9 @@ final class GpuMapHud implements GpuBoardHud {
         shownPrint = print;
         printSlot.setVisible(print != null);
         if (print == null) { return; }
-        printProgress.caption(print.progress().step()).set(print.progress().done());
+        if (printProgress == null) { createPrintCard(); }
+        var progress = print.progress();
+        printProgress.caption(progress.step()).set(progress.done());
         // Centred in the board area the editor's panels leave free, above its corner panels, as Fit board frames it.
         float left = framingLeft() / scale;
         printSlot.pad(0, left, framingBottom() / scale + metrics.gap(), metrics.width() - left - framingWidth() / scale);
@@ -350,18 +355,29 @@ final class GpuMapHud implements GpuBoardHud {
         return about != null && about.isOpen() ? about : null;
     }
 
-    /**
-     * The hex card: the hex with its level and theme as a panel's header, a rule,
-     * then each row's name with its detail on the right; laid out again only when its text changes.
-     */
-    private void showCard(String card) {
+    /** The preview renderer already painted this area. Reserve it for LOS in the stage's y-up units. */
+    void previewCard(float left, float bottom, float width, float height) {
+        if (nativeCard == null) { nativeCard = new Rectangle(); }
+        nativeCard.set(left / scale, bottom / scale, width / scale, height / scale);
+    }
+
+    private void showCard(String card, List<Rectangle> occupied) {
+        if (hexCard == null) {
+            if (card.isEmpty()) { return; }
+            hexCard = new GpuMapHexCard(kit.ui);
+        }
         if (hexCard.update(card)) { layoutBottom(); }
+        if (hexCard.actor().hasChildren()) {
+            bottom.validate();
+            var bounds = hexCard.actor().localToStageCoordinates(new Vector2());
+            occupied.add(new Rectangle(bounds.x, bounds.y, hexCard.actor().getWidth(), hexCard.actor().getHeight()));
+        }
     }
 
     /** Keep the inspected hex in the bottom-right corner, clear of the board centre. */
     private void layoutBottom() {
         bottom.clearChildren();
-        if (hexCard.actor().hasChildren()) {
+        if (hexCard != null && hexCard.actor().hasChildren()) {
             bottom.add(hexCard.actor()).width(Math.min(CARD_WIDTH, metrics.width() - 2 * metrics.gap())).row();
         }
     }
@@ -370,8 +386,8 @@ final class GpuMapHud implements GpuBoardHud {
     public void draw() {
         showFilePrompt();
         kit.update(Set.of());
-        stage.getViewport().apply();
-        stage.act(Math.min(Gdx.graphics.getDeltaTime(), .1f));
+        GpuHost.windowViewport(stage);
+        stage.act(Math.min(stage.host().delta(), .1f));
         stage.draw();
     }
 
@@ -468,13 +484,13 @@ final class GpuMapHud implements GpuBoardHud {
 
         @Override
         public void edt(Runnable work, Runnable then) {
-            var app = Gdx.app;
+            var window = GpuHost.host().tasks();
             EventQueue.invokeLater(() -> {
                 if (source.editorFilePrompt() != prompt) { return; }
                 try {
                     work.run();
                 } catch (RuntimeException failure) {
-                    app.postRunnable(() -> {
+                    window.execute(() -> {
                         if (dialog.isOpen()) {
                             UiMessageDialog.show(kit.ui, stage, UiKit.text("FileDialog.errorTitle"),
                                   String.valueOf(failure.getMessage()), List.of(UiKit.text("Okay")), answer -> then.run());
@@ -482,7 +498,7 @@ final class GpuMapHud implements GpuBoardHud {
                     });
                     return;
                 }
-                app.postRunnable(() -> { if (dialog.isOpen()) { then.run(); } });
+                window.execute(() -> { if (dialog.isOpen()) { then.run(); } });
             });
         }
     }
@@ -497,20 +513,20 @@ final class GpuMapHud implements GpuBoardHud {
         if (active != null) { active.focus(); stage.keyDown(key); return true; }
         if (source.editorFilePrompt() != null) { return true; }
         if (state.dialog == Dialog.MENU) {
-            if (key == Input.Keys.ESCAPE) { state.dialog = Dialog.NONE; }
+            if (key == Keys.ESCAPE) { state.dialog = Dialog.NONE; }
             else { stage.keyDown(key); }
             return true;
         }
         if (isTextEditing()) { return stage.keyDown(key); }
         if (contextMenu.isVisible()) {
-            if (key == Input.Keys.ESCAPE) { contextMenu.cancel(); return true; }
+            if (key == Keys.ESCAPE) { contextMenu.cancel(); return true; }
             return stage.keyDown(key);
         }
         // A tree that holds the keyboard focus (Layers, after a click on a row) takes its navigation keys.
         if (stage.getKeyboardFocus() instanceof megamek.client.ui.gdx.UiTree && stage.keyDown(key)) { return true; }
-        if (key == Input.Keys.ESCAPE) { escape(); return true; }
+        if (key == Keys.ESCAPE) { escape(); return true; }
         // Bare tool keys win inside the editor only; B waits for a picker click without ending a stroke.
-        if (editor != null && modifiers == 0 && (key == Input.Keys.B || editor.toolKey(key))) { return true; }
+        if (editor != null && modifiers == 0 && (key == Keys.B || editor.toolKey(key))) { return true; }
         return state.dialog != Dialog.NONE && stage.keyDown(key);
     }
 
@@ -586,6 +602,7 @@ final class GpuMapHud implements GpuBoardHud {
 
     /** The editor objects hovered in the side view or Layers, which the board outlines. */
     java.util.List<String> editorHoverObjects() { return editor == null ? java.util.List.of() : editor.hoveredObjects(); }
+    java.util.Set<String> editorPinnedObjects() { return editor == null ? java.util.Set.of() : editor.pinnedObjects(); }
     /** The object under the board pointer in the editor's inspected hex, or "". */
     void editorBoardHover(String object) { if (editor != null) { editor.boardHover(object); } }
 

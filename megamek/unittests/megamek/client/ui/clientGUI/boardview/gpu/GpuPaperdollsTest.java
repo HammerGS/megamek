@@ -27,6 +27,7 @@ import java.util.stream.Stream;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.Cell;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.DamageTier;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.View;
+import megamek.client.ui.widgets.Label;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.MiscType;
 import megamek.common.loaders.MekFileParser;
@@ -36,6 +37,7 @@ import megamek.common.units.Mek;
 import megamek.common.units.TripodMek;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The converted paperdoll geometry (unit panel design 6.2, 14 U2): it parses without desktop classes, every anchor
@@ -62,7 +64,23 @@ class GpuPaperdollsTest {
     }
 
     @Test
-    void everyFileParsesWithoutDesktopClasses() throws Exception {
+    void optionalRegionsAndMissingViews(@TempDir Path root) throws Exception {
+        Files.writeString(root.resolve("test-armor.json"), """
+              {"bounds":[0,0,1,1],"locations":[{"abbr":"CT","layer":"armor","vertices":[0,0,1,0,0,1],
+                "triangles":[0,1,2],"rings":[[0,0,1,0,0,1]]}]}
+              """);
+        var drawings = new GpuPaperdolls(root);
+        var doll = drawings.doll("test", GpuPaperdolls.ARMOR, Set.of("LA"));
+        assertTrue(doll.shields().isEmpty());
+        assertNull(doll.hull());
+        assertEquals(-1, doll.regions().getFirst().z());
+        assertArrayEquals(new float[3], doll.regions().getFirst().anchor());
+        assertEquals("CT", doll.pick(0.25f, 0.25f));
+        assertNull(drawings.doll("test", GpuPaperdolls.REAR, Set.of()));
+    }
+
+    @Test
+    void everyFileParsesWithoutDesktopOrLibGdxClasses() throws Exception {
         Class<?> type = Class.forName(GpuPaperdolls.class.getName(), true, new NoDesktop(getClass().getClassLoader()));
         Constructor<?> constructor = type.getDeclaredConstructor(Path.class);
         constructor.setAccessible(true);
@@ -265,8 +283,8 @@ class GpuPaperdollsTest {
     }
 
     /**
-     * Defines GpuPaperdolls and its nested types itself and refuses them java.awt, javax.imageio and Batik, which
-     * Android and iOS lack; every other class comes from the test's own loader.
+     * Loads GpuPaperdolls and its nested types without desktop or libGDX classes. The test's own loader
+     * supplies the remaining dependencies.
      */
     private static final class NoDesktop extends ClassLoader {
         NoDesktop(ClassLoader parent) {
@@ -276,8 +294,8 @@ class GpuPaperdollsTest {
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             if (name.startsWith("java.awt.") || name.startsWith("javax.imageio.")
-                  || name.startsWith("org.apache.batik.")) {
-                throw new ClassNotFoundException("A desktop class: " + name);
+                  || name.startsWith("org.apache.batik.") || name.startsWith("com.badlogic.gdx.")) {
+                throw new ClassNotFoundException("Unexpected rendering dependency: " + name);
             }
             String own = GpuPaperdolls.class.getName();
             if (!name.equals(own) && !name.startsWith(own + "$")) {
@@ -352,5 +370,29 @@ class GpuPaperdollsTest {
         // No absorption left alone: the strip is destroyed, the panel keeps its number; never exposed.
         assertEquals(Map.of("DCLA", new Cell(DamageTier.CRITICAL, "4", false, false, 0), "DALA",
               new Cell(DamageTier.DESTROYED, "", false, false, 0)), GpuPaperdoll.shieldCells("LA", true, 4, 18, 0, 5));
+    }
+
+    /**
+     * On the card's small doll a shield's strip is too thin for its number, so both numbers share the capacity panel:
+     * each shows, and lies on the shield.
+     */
+    @Test
+    void theCardsDollPrintsBothShieldNumbersOnTheShield() {
+        GpuHudTestStage.run(hud -> {
+            GpuPaperdoll doll = new GpuPaperdoll(hud.theme.skin);
+            doll.maxFont(14);
+            doll.show(paperdolls.doll("biped", GpuPaperdolls.ARMOR, Set.of("LA")),
+                  GpuPaperdoll.shieldCells("LA", true, 11, 18, 5, 5), Map.of());
+            doll.setBounds(20, 20, 84, 118);
+            hud.window.addActor(doll);
+            hud.draw();
+            for (String number : List.of("11", "5")) {
+                Label label = doll.getChildren().stream().filter(child -> child.isVisible()
+                      && child instanceof Label shown && shown.textEquals(number)).map(Label.class::cast).findFirst()
+                      .orElseThrow(() -> new AssertionError("The doll does not show " + number));
+                assertEquals("DCLA", doll.pick(label.getX() + label.getWidth() / 2,
+                      label.getY() + label.getHeight() / 2), number + " lies on the shield");
+            }
+        });
     }
 }

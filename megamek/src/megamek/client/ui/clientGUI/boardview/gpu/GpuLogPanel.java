@@ -13,26 +13,25 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPlaybackHistory.Step;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuReportLog.Entry;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
@@ -146,7 +145,7 @@ final class GpuLogPanel implements GpuHud.Component {
         onChange(roundSelect, this::pickRound);
         searchToggle = ui.button("hud-icon", "search", null, null);
         searchToggle.setName("log-search");
-        ui.tip(searchToggle).getActor().setText(text("GpuBoard.hud.log.searchTip"));
+        ui.tip(searchToggle).setText(text("GpuBoard.hud.log.searchTip"));
         onChange(searchToggle, () -> search(!searching));
         close = ui.closeButton(() -> {
             if (state.logOpen()) {
@@ -192,19 +191,19 @@ final class GpuLogPanel implements GpuHud.Component {
         keywordCell = searchArea.add((Actor) null).growX().pad(8, 14, 0, 14);
         keywordSelect = ui.select("", true);
         keywordSelect.setName("log-keyword");
-        ui.tip(keywordSelect).getActor().setText(text("MiniReportDisplay.tooltip.ComboQuickInfo"));
+        ui.tip(keywordSelect).setText(text("MiniReportDisplay.tooltip.ComboQuickInfo"));
         onChange(keywordSelect, () -> menu.list(keywordSelect, keywords, keyword, index -> keyword = index));
         UiButton previous = ui.button("hud-mini", "chevron-up", null, null);
         previous.setName("log-keyword-previous");
-        ui.tip(previous).getActor().setText(text("MiniReportDisplay.tooltip.ArrowUp"));
+        ui.tip(previous).setText(text("MiniReportDisplay.tooltip.ArrowUp"));
         onChange(previous, () -> find(-1));
         UiButton next = ui.button("hud-mini", "chevron-down", null, null);
         next.setName("log-keyword-next");
-        ui.tip(next).getActor().setText(text("MiniReportDisplay.tooltip.ArrowDown"));
+        ui.tip(next).setText(text("MiniReportDisplay.tooltip.ArrowDown"));
         onChange(next, () -> find(1));
         filterSelect = ui.select("", true);
         filterSelect.setName("log-keyword-filter");
-        ui.tip(filterSelect).getActor().setText(text("MiniReportDisplay.tooltip.KeywordFilter"));
+        ui.tip(filterSelect).setText(text("MiniReportDisplay.tooltip.KeywordFilter"));
         onChange(filterSelect, this::pickFilter);
         keywordRow.add(ui.caption(text("GpuBoard.hud.log.keywords"))).padRight(8);
         keywordRow.add(keywordSelect).growX().minWidth(0);
@@ -242,7 +241,7 @@ final class GpuLogPanel implements GpuHud.Component {
         foot.setName("log-footer");
         UiButton copy = ui.button("hud-mini", null, text("GpuBoard.hud.log.copy"), null);
         copy.setName("log-copy");
-        onChange(copy, () -> Gdx.app.getClipboard().setContents(copyText()));
+        onChange(copy, () -> copy.getStage().host().clipboard(copyText()));
         foot.add(copy).expandX().right();
     }
 
@@ -315,6 +314,8 @@ final class GpuLogPanel implements GpuHud.Component {
         if (open != searching) {
             searching = open;
             search.field.setText("");
+            // Only a control on the stage can take the keyboard.
+            searchCell.setActor(searching ? searchArea : null);
             if (searching && root.getStage() != null) {
                 root.getStage().setKeyboardFocus(search.field);
             }
