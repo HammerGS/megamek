@@ -73,7 +73,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
 
         BoardGeometry.Hit hit(Ray ray) {
-            return structures(ray, ground(ray), VulkanBuildingPick.Query.IMPACT, null);
+            return hit(ray, null);
+        }
+
+        /**
+         * {@code struck}, when given, receives the model part the hit lies on. A fresh one stays empty on the terrain or
+         * a bridge.
+         */
+        BoardGeometry.Hit hit(Ray ray, VulkanBuildingPick.Struck struck) {
+            return structures(ray, ground(ray), VulkanBuildingPick.Query.IMPACT, null, struck);
         }
 
         /** UnitAttack performs the exact endpoint check. Limit expensive surface and model tests to this flight. */
@@ -98,14 +106,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             return structures(ray, ground(ray), VulkanBuildingPick.Query.PLACEMENT, null);
         }
 
-        /** Honor ground occlusion but allow the editor to grab a submerged object through clear water. */
+        /** Honor ground and tree crown occlusion but allow the editor to grab a submerged object through clear water. */
         VulkanEditorObjects.Item decoration(Ray ray) {
             if (objects == null) { return null; }
             var bed = BoardGeometry.hit(scene, ray, BoardGeometry.rayCandidates(scene, ray), floor, null,
                   surfaces::get, true);
             var struck = new VulkanBuildingPick.Struck();
             var surface = structures(ray, bed, VulkanBuildingPick.Query.IMPACT, null, struck);
-            return objects.nearest(ray, struck.part, surface);
+            var item = objects.nearest(ray, struck.part, surface);
+            // A crown can only hide what was found. A decal in front of the crown still takes the pick.
+            var front = item == null ? surface : objects.plant(this, ray, surface);
+            return front == surface ? item : objects.nearest(ray, null, front);
         }
 
         private BoardGeometry.Hit structures(Ray ray, BoardGeometry.Hit nearest, VulkanBuildingPick.Query query,

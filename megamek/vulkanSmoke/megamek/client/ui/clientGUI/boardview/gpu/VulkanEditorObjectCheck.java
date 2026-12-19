@@ -69,7 +69,10 @@ final class VulkanEditorObjectCheck {
             building.setDecorations(List.of(new BoardDecoration("vent", "prop", CAR, null, -.2, 0, 0, false, 1, onRoof, 0),
                   new BoardDecoration("tank", "prop", CAR, null, .2, 0, 23, false, 1, onRoof, 0, false, 45, -31)));
             board.setHex(BUILDING, building);
-            board.setHex(WOODS, new Hex(0, "woods:1", ""));
+            var woods = new Hex(0, "woods:1", "");
+            woods.setDecorations(List.of(new BoardDecoration("shaded", "prop", CAR, null, 0, 0, 0, false, 1,
+                  BoardDecoration.Placement.ground(), 0)));
+            board.setHex(WOODS, woods);
             board.getHex(PAD).setDecorations(List.of(new BoardDecoration("pad", "decal", "decal/emblems/red-cross", null,
                   0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0), new BoardDecoration("post", "prop",
                   "scenery/parks/pillar", null, 0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0)));
@@ -180,7 +183,10 @@ final class VulkanEditorObjectCheck {
         }
     }
 
-    /** A tree of the woods takes Vegetation, on the board and in the side view; the ground between its trees stays Ground. */
+    /**
+     * A tree of the woods takes Vegetation, on the board and in the side view; the ground between its trees stays Ground.
+     * A crown hides the car parked under it.
+     */
     private void woods(VulkanBoardSession view) throws IOException {
         var picking = view.board().picking();
         Ray tree = null, soil = null;
@@ -188,11 +194,14 @@ final class VulkanEditorObjectCheck {
         for (float dx = -.4f; dx <= .4f; dx += .05f) {
             for (float dy = -.4f; dy <= .4f; dy += .05f) {
                 var ray = above(WOODS, dx, dy);
-                var ground = picking.hit(ray);
+                var struck = new VulkanBuildingPick.Struck();
+                var ground = picking.hit(ray, struck);
                 var hit = picking.objects().plant(picking, ray, ground);
                 if (hit == null || !WOODS.equals(hit.coords())) { continue; }
                 float z = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance())).z;
-                if (hit == ground) { soil = ray; } else if (tree == null || z > crown) { tree = ray; crown = z; }
+                if (hit != ground) {
+                    if (tree == null || z > crown) { tree = ray; crown = z; }
+                } else if (struck.part == null) { soil = ray; }
             }
         }
         if (tree == null || soil == null || Float.isNaN(GpuHexHover.top(picking.scene(), WOODS, crown))) {
@@ -213,6 +222,28 @@ final class VulkanEditorObjectCheck {
         if (side == null || !"vegetation".equals(side.component())) {
             throw new AssertionError("The side view must take Vegetation from a tree: " + side);
         }
+        var outline = picking.objects().get("shaded").geometry().outline();
+        var centre = outline.getBounds().getCenter(new Vector3()).mul(outline.getTransform());
+        Ray hidden = null, open = null;
+        for (int azimuth = 0; azimuth < 360; azimuth += 15) {
+            for (int elevation = 20; elevation <= 80; elevation += 10) {
+                double a = Math.toRadians(azimuth), e = Math.toRadians(elevation);
+                var direction = new Vector3((float) (Math.cos(e) * Math.cos(a)), (float) (Math.cos(e) * Math.sin(a)),
+                      (float) -Math.sin(e));
+                var ray = new Ray(new Vector3(direction).scl(-3 * BoardGeometry.width()).add(centre), direction);
+                var struck = new VulkanBuildingPick.Struck();
+                var hit = picking.hit(ray, struck);
+                if (hit == null || struck.part == null || !WOODS.equals(struck.part.owner())) { continue; }
+                var seen = picking.decoration(ray);
+                if (picking.objects().plant(picking, ray, hit) != hit) { hidden = ray; }
+                else if (seen != null && "shaded".equals(seen.object().id())) { open = ray; }
+            }
+        }
+        if (hidden == null || open == null) {
+            throw new AssertionError("The car in the woods must be picked in the open and stand behind a crown");
+        }
+        if (picking.decoration(hidden) != null) { throw new AssertionError("A crown in front must hide the car"); }
+        expect(click(view, hidden, 0), WOODS, "", "vegetation");
     }
 
     private double tank() {
