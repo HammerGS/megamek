@@ -3320,6 +3320,86 @@ public class MovementDisplay extends ActionPhaseDisplay {
         endMyTurn();
     }
 
+    /** Submit the HUD's reviewed attack through the normal movement checks. A cancelled nag leaves the draft intact. */
+    public void confirmMovementAttack(MovePath attack, Entity target) {
+        Entity actor = currentEntity();
+        MovePath draft = cmd;
+        if (actor == null || attack.getEntity() != actor || attack.getLastStep() == null) {
+            return;
+        }
+        MoveStepType type = attack.getLastStep().getType();
+        if ((type != MoveStepType.CHARGE && type != MoveStepType.DFA)
+              || (type == MoveStepType.CHARGE && attack.getSecondLastStep() == null)
+              || !attack.isMoveLegal() || declineDishonor(actor, target)) {
+            return;
+        }
+        if (type == MoveStepType.CHARGE) {
+            offerChargeShield(actor);
+        }
+        // A modal warning runs a nested event loop. Don't overwrite a new turn's movement on return.
+        if (cmd != draft || currentEntity() != actor || !clientgui.getClient().isMyTurn()
+              || !game.getPhase().isMovement() || game.getEntity(target.getId()) != target
+              || !attack.getFinalCoords().equals(target.getPosition())
+              || attack.getFinalBoardId() != target.getBoardId()) {
+            return;
+        }
+        cmd = attack;
+        try {
+            cmd.getLastStep().setTarget(target);
+            ready();
+        } finally {
+            if (cmd == attack) {
+                cmd = draft;
+            }
+        }
+    }
+
+    private boolean declineDishonor(Entity actor, Targetable target) {
+        String warning = needNagForDishonor() ? HonorNagHelper.warningFor(game, actor, target) : null;
+        if (warning == null) {
+            return false;
+        }
+        if (checkNagForDishonor(Messages.getString("HonorNag.title"), warning)) {
+            return true;
+        }
+        HonorNagHelper.recordDishonor(game, actor, target);
+        return false;
+    }
+
+    private void offerChargeShield(Entity actor) {
+        if (!actor.hasShield() || actor.getClubs().stream().anyMatch(club ->
+              club.getType().hasFlag(MiscTypeFlag.S_LANCE) && !club.isDestroyed()
+                    && !club.isBreached() && !club.isMissing())) {
+            return;
+        }
+        if (!clientgui.doYesNoDialog(Messages.getString("MovementDisplay.ChargeDialog.RaiseShield"),
+              Messages.getString("MovementDisplay.ChargeDialog.ShieldMessage"))) {
+            return;
+        }
+        for (MiscMounted mount : actor.getMisc()) {
+            if ((mount.getLocation() == Mek.LOC_LEFT_ARM || mount.getLocation() == Mek.LOC_RIGHT_ARM)
+                  && mount.getType().hasFlag(MiscType.F_SHIELD) && !mount.isInoperable()
+                  && actor.getInternal(mount.getLocation()) > 0) {
+                mount.setMode(MiscType.S_ACTIVE_SHIELD);
+                Enumeration<EquipmentMode> modes = mount.getType().getModes();
+                int index = 0;
+                while (modes.hasMoreElements() && !modes.nextElement().equals(MiscType.S_ACTIVE_SHIELD)) {
+                    index++;
+                }
+                clientgui.getClient().sendModeChange(actor.getId(), mount.equipmentIndex(), index);
+                break;
+            }
+        }
+    }
+
+    /** Piloting roll to remain standing after a successful Death From Above. */
+    public static PilotingRollData dfaLandingRoll(Entity actor) {
+        PilotingRollData roll = actor.getBasePilotingRoll(EntityMovementType.MOVE_JUMP);
+        roll.addModifier(Game.rulesManager.getRulesPSR().getSuccessfulDFAModifier(),
+              Messages.getString("MovementDisplay.DFADialog.dfaModifier"));
+        return roll;
+    }
+
     /**
      * Plots the current path to {@code dest} in the current gear as a left-button click on that hex does: the press
      * extends the path (in the turn gear it turns the path to face the hex), the release refreshes the buttons that
@@ -3908,16 +3988,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
                         title = "MovementDisplay.AirMekRamDialog.title";
                         msg = "MovementDisplay.AirMekRamDialog.message";
                     }
-                    // Warn if this charge would dishonor the player in the eyes of a Forced Withdrawal bot.
-                    String chargeDishonorWarning = needNagForDishonor()
-                          ? HonorNagHelper.warningFor(game, currentlySelectedEntity, target) : null;
-                    if (chargeDishonorWarning != null) {
-                        if (checkNagForDishonor(Messages.getString("HonorNag.title"), chargeDishonorWarning)) {
-                            clear();
-                            return;
-                        }
-                        // Player accepted; remember it so the rest of this turn isn't re-warned.
-                        HonorNagHelper.recordDishonor(game, currentlySelectedEntity, target);
+                    if (declineDishonor(currentlySelectedEntity, target)) {
+                        clear();
+                        return;
                     }
 
                     // Ask the player if they want to charge.
@@ -3931,49 +4004,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
                                                                    toAttacker))) {
                         // if they answer yes, charge the target.
                         cmd.getLastStep().setTarget(target);
-                        if (currentlySelectedEntity.hasShield()) {
-                            boolean hasLance = false;
-                            for (MiscMounted getClub : currentlySelectedEntity.getClubs()) {
-                                if (getClub.getType().hasFlag(MiscTypeFlag.S_LANCE)
-                                    && !getClub.isDestroyed()
-                                    && !getClub.isBreached()
-                                    && !getClub.isMissing()) {
-                                    hasLance = true;
-                                }
-                            }
-                            // No shield up when a lance is present
-                            if (!hasLance) {
-                                // Do we want to raise the shield?
-                                if (clientgui.doYesNoDialog(Messages.getString(
-                                                                    "MovementDisplay.ChargeDialog.RaiseShield"),
-                                                            Messages.getString(
-                                                                    "MovementDisplay.ChargeDialog.ShieldMessage"))) {
-                                    for (MiscMounted m : currentlySelectedEntity.getMisc()) {
-                                        MiscType type = m.getType();
-                                        if (((m.getLocation() == Mek.LOC_LEFT_ARM) || (m.getLocation()
-                                                                                       == Mek.LOC_RIGHT_ARM))
-                                            && type.hasFlag(MiscType.F_SHIELD)
-                                            && !m.isInoperable()
-                                            && (currentlySelectedEntity.getInternal(m.getLocation()) > 0)) {
-                                            // Only one shield needs to be raised
-                                            m.setMode(MiscType.S_ACTIVE_SHIELD);
-                                            Enumeration<EquipmentMode> shieldModes = m.getType().getModes();
-                                            int nMode = 0;
-                                            while (shieldModes.hasMoreElements()) {
-                                                EquipmentMode shieldMode = shieldModes.nextElement();
-                                                if (shieldMode.equals(MiscType.S_ACTIVE_SHIELD)) {
-                                                    break;
-                                                }
-                                                nMode++;
-                                            }
-                                            clientgui.getClient().sendModeChange(currentlySelectedEntity.getId(),
-                                                                                 m.equipmentIndex(), nMode);
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        offerChargeShield(currentlySelectedEntity);
                         ready();
                     } else {
                         // else clear movement
@@ -4015,25 +4046,10 @@ public class MovementDisplay extends ActionPhaseDisplay {
                 if (toHit != null && toHit.getValue() != TargetRoll.IMPOSSIBLE) {
                     // if yes, ask them if they want to DFA
                     if (currentlySelectedEntity != null) {
-                        // Calculate piloting roll to stay standing after DFA
-                        PilotingRollData pilotRoll = currentlySelectedEntity.getBasePilotingRoll(
-                                EntityMovementType.MOVE_JUMP);
-                        pilotRoll.addModifier(Game.rulesManager.getRulesPSR().getSuccessfulDFAModifier(),
-                                              Messages.getString(
-                                                      "MovementDisplay"
-                                                      + ".DFADialog"
-                                                      + ".dfaModifier"));
-
-                        // Warn if this DFA would dishonor the player in the eyes of a Forced Withdrawal bot.
-                        String dfaDishonorWarning = needNagForDishonor()
-                              ? HonorNagHelper.warningFor(game, currentlySelectedEntity, target) : null;
-                        if (dfaDishonorWarning != null) {
-                            if (checkNagForDishonor(Messages.getString("HonorNag.title"), dfaDishonorWarning)) {
-                                clear();
-                                return;
-                            }
-                            // Player accepted; remember it so the rest of this turn isn't re-warned.
-                            HonorNagHelper.recordDishonor(game, currentlySelectedEntity, target);
+                        PilotingRollData pilotRoll = dfaLandingRoll(currentlySelectedEntity);
+                        if (declineDishonor(currentlySelectedEntity, target)) {
+                            clear();
+                            return;
                         }
 
                         if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.DFADialog.title",

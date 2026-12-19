@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 import megamek.common.board.Coords;
+import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.Test;
@@ -69,6 +70,22 @@ class GpuMoveRouteTest {
         assertTrue(descent.strokes().getFirst().from().z > descent.strokes().getFirst().to().z);
         assertEquals(4 * BoardGeometry.level(), path.pins().getFirst().center().z - path.center().z, .001f);
         assertTrue(path.arrow().tip().y < path.center().y);
+    }
+
+    @Test
+    void attackApproachStaysVisibleOverItsTargetWithoutCoveringItWithAGhost() {
+        var land = new GpuMovePlan.Step(new Coords(0, 2), 0, 0, 3, GpuMovePlan.Band.JUMP, false);
+        var dfa = new GpuMoveAttack(mover.id(), 9, land.coords(), 0, "Atlas", MoveStepType.DFA,
+              "8+", 42, 17, 11, "9+", 28);
+        for (boolean armed : List.of(false, true)) {
+            var move = plan(armed ? List.of(land) : List.of(), armed ? List.of() : List.of(land), List.of(), 0);
+            var attack = GpuHudFixtures.with(move,
+                  Map.of("attacks", new GpuMoveAttack.Options(List.of(dfa), dfa, armed)));
+            var drawn = GpuMoveRoute.build(scene, surfaces, attack, mover, 9);
+            assertTrue(drawn.legs().getFirst().jump());
+            assertEquals(land.coords(), drawn.destination().coords());
+            assertNull(drawn.ghost());
+        }
     }
 
     @Test
