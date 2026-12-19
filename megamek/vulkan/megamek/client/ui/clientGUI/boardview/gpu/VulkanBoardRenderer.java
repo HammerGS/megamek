@@ -52,6 +52,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private boolean sunMoved;
     private boolean geometryMoved;
     private final VulkanBackdrop background;
+    /** A print tile's left and top edge and its size as shares of the print, and the print's aspect; null on screen. */
+    private float[] printTile;
     private final VulkanBoardSession.Filters filters;
     private VulkanOcclusion occlusion;
     private VulkanMeshPass cameraDepth, impostorDepth;
@@ -848,7 +850,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         boolean panorama = sky != null && weather.options.lightingSky() && !board.tactical() && !eid;
         if (!panorama) {
             background.draw(cmd, target, board, board.tactical() && sky != null ? TACTICAL_SKY : sky,
-                  board.tactical() ? TACTICAL_SUN : worldSun, light, eid ? 0 : seconds, relativeSun);
+                  board.tactical() ? TACTICAL_SUN : worldSun, light, eid ? 0 : seconds, relativeSun, printTile);
         }
         calls++;
         target.end(cmd);
@@ -1124,6 +1126,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     BoardAtmosphere.Settings atmosphere() { return atmosphere; }
+
+    /**
+     * The next frames draw the {@code size} pixels square tile at {@code left, top} (rows downward) of a
+     * {@code width} by {@code height} print, so the space sky spans the whole print; null ends printing.
+     */
+    void printTile(int[] tile) {
+        printTile = tile == null ? null : new float[] { tile[0] / (float) tile[3], tile[1] / (float) tile[4],
+              tile[2] / (float) tile[3], tile[2] / (float) tile[4], tile[3] / (float) tile[4] };
+    }
 
     /** Reuse this frame's lighting. Only the orthographic camera and the draw ranges change. */
     void renderSection(VkCommandBuffer cmd, VulkanTarget target, VulkanSection cut, float[] view) {

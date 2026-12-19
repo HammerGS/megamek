@@ -67,7 +67,7 @@ final class VulkanEditorMarks {
                     for (int edge = 0; edge < 6; edge++) {
                         if ((cliff.exits() & 1 << BoardGeometry.edgeDirection(edge)) != 0) {
                             var center = BoardGeometry.center(at, 0);
-                            float inset = GpuBattleView.HOVER_HEX_INSET + .05f;
+                            float inset = GpuHexHover.HOVER_HEX_INSET + .05f;
                             var from = BoardGeometry.inset(BoardGeometry.corner(at, 0, edge), center, inset);
                             var to = BoardGeometry.inset(BoardGeometry.corner(at, 0, (edge + 1) % 6), center, inset);
                             marks.line(from.x, from.y, z, to.x, to.y, z, 1);
@@ -119,7 +119,7 @@ final class VulkanEditorMarks {
             tethers.line(a.x, a.y, a.z, a.x, a.y, stem.ground(), 1);
         }
         if (marks.lineCount() == 0) { return; }
-        float faded = GpuBattleView.HOVER_OCCLUDED_ALPHA;
+        float faded = GpuHexHover.HOVER_OCCLUDED_ALPHA;
         try (var pass = marks.begin(cmd, target)) {
             pass.lines(marks, projection, 0, gold, .45f, 1, .8f, faded);
             pass.lines(marks, projection, gold, red - gold, 1, .75f, .25f, faded);

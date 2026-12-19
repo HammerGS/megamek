@@ -1,9 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.awt.Toolkit;
 import java.awt.event.InputEvent;
-import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -39,6 +37,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.OrientedBoundingBox;
+import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Pool;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -62,7 +61,6 @@ import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.InputMultiplexer;
 import megamek.client.ui.widgets.InputProcessor;
 import megamek.client.ui.widgets.Keys;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Stage;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
@@ -73,27 +71,11 @@ import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.Platform;
 
 /** GPU board and HUD controls. The source remains the sole bridge to the existing client. */
-class GpuBattleView extends ApplicationAdapter {
+class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
     /** Airborne units hover: one full wave cycle lasts this long. */
     static final float HOVER_PERIOD_SECONDS = UnitAnimator.HOVER_PERIOD_SECONDS;
     /** Height of that wave in terrain levels, so a floating token drifts off its flight height. */
     static final float HOVER_LEVELS = UnitAnimator.HOVER_LEVELS;
-    /** Hover and editor-brush outline inset as a fraction of the hex radius: 0 is the border, .1 keeps 90%. */
-    static final float HOVER_HEX_INSET = .1f;
-    /** Hidden hover and editor-brush outlines remain visible through terrain and objects at half opacity. */
-    static final float HOVER_OCCLUDED_ALPHA = .5f;
-    /** Hide all declared firing arrows while combat is playing, regardless of selection. */
-    static final boolean HIDE_TARGET_ARROWS_DURING_ATTACKS = true;
-    /** Slow motion as a shot that hits comes in, just before its impact. */
-    static final boolean BULLET_TIME = false;
-    /** Slow the lead-in to a ranged death; infantry dies with its last trooper. */
-    static final boolean DRAMATIC_DEATH = true;
-    /** Floating units are tied to their hex with this faint solid stem; solid, so it needs no blending state. */
-    static final com.badlogic.gdx.graphics.Color TETHER_COLOR = com.badlogic.gdx.graphics.Color.valueOf("A9B8B8");
-    /** The zoom factor of one ZOOM_IN or ZOOM_OUT bind; the Menu's View zoom items use it as well. */
-    static final float ZOOM_STEP = 1.2f;
-    /** Degrees a middle drag orbits the camera per layout unit, on the board and on the minimap (C.4). */
-    static final float ORBIT_DEGREES = BoardCameraControls.ORBIT_DEGREES;
     private static final MMLogger LOGGER = MMLogger.create(GpuBattleView.class);
     void zoomEditor(int direction) { boardCamera.zoom(direction < 0 ? 1 / 1.2f : 1.2f); }
 
@@ -950,7 +932,8 @@ class GpuBattleView extends ApplicationAdapter {
             boardCamera.terrainChanged(scene);
             cameraTerrainRevision = BoardGeometry.revision();
         }
-        fireControl.update(scene, HIDE_TARGET_ARROWS_DURING_ATTACKS && !playback.attacks().isEmpty(), unitFrame.status(),
+        fireControl.update(scene, BoardFiringGeometry.HIDE_TARGET_ARROWS_DURING_ATTACKS && !playback.attacks().isEmpty(),
+              unitFrame.status(),
               unitFrame.panels().fire());
         tactical.update(scene, detailChanged, hovered, !unitFrame.panels().move().route().isEmpty(), hoveredUnit);
         if (detailChanged) { overlay.terrainChanged(); }
@@ -978,7 +961,7 @@ class GpuBattleView extends ApplicationAdapter {
         // The first visible frame's delta may still include the hidden window's loading time.
         boardCamera.advance(entranceStarting ? 0 : Gdx.graphics.getDeltaTime());
         entranceStarting = false;
-        float cameraSpeed = BoardCameraControls.speed(modifiers());
+        float cameraSpeed = BoardCameraControls.speed(GpuBoardKeys.modifiers());
         if (ui.isTextEditing() || ui.isModal()) {
             // Text editing and modal dialogs suspend held camera movement.
             keys.held.clear();
@@ -1428,12 +1411,17 @@ class GpuBattleView extends ApplicationAdapter {
               : GpuUnitModel.sprite(sprite.pixels(), region);
     }
 
+    /** The board camera's ray through a point of the window: x right and y down from its top left corner. */
+    private Ray pointerRay(float x, float y) {
+        var camera = boardCamera.camera;
+        return camera.pickRay(x, Gdx.graphics.getHeight() - y, camera.viewportWidth, camera.viewportHeight);
+    }
+
     /** The scene with the game's units not on the board (BoardSource.reserveUnits) on the hex in the middle of the view. */
     private BoardScene withReserve(BoardScene shown) {
         List<BoardScene.Unit> reserve = source.reserveUnits();
         if (reserve.isEmpty()) { return shown; }
-        Coords middle = terrain.pick(shown, boardCamera.camera.getPickRay(boardCamera.camera.viewportWidth / 2,
-              boardCamera.camera.viewportHeight / 2, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
+        Coords middle = terrain.pick(shown, pointerRay(boardCamera.camera.viewportWidth / 2, boardCamera.camera.viewportHeight / 2));
         BoardScene.Tile tile = shown.tile(middle == null ? new Coords(shown.width() / 2, shown.height() / 2) : middle);
         if (tile == null) { return shown; }
         var place = new BoardScene.Waypoint(tile.coords(), tile.elevation(), 0);
@@ -1483,7 +1471,7 @@ class GpuBattleView extends ApplicationAdapter {
     }
 
     /**
-     * The hover rings the view draws itself every frame, inset by {@link #HOVER_HEX_INSET}:
+     * The hover rings the view draws itself every frame, inset by {@link GpuHexHover#HOVER_HEX_INSET}:
      * the hovered hex's outline, or with Ctrl in the editor the brush's hexes, at the height a unit would stand there;
      * and a building floor under the pointer column: its outline half a hex above the floor's level,
      * joined by its corners to a faint outline on the hex. Hidden sections draw at half opacity.
@@ -1509,7 +1497,7 @@ class GpuBattleView extends ApplicationAdapter {
         lines.setProjectionMatrix(boardCamera.camera.combined);
         try {
             Gdx.gl.glDepthFunc(GL20.GL_GREATER);
-            drawHoverRings(top, HOVER_OCCLUDED_ALPHA);
+            drawHoverRings(top, GpuHexHover.HOVER_OCCLUDED_ALPHA);
             Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
             drawHoverRings(top, 1);
         } finally {
@@ -1557,7 +1545,7 @@ class GpuBattleView extends ApplicationAdapter {
                     if (item.coords().equals(state.selected()) && cliff != null) {
                         for (int edge = 0; edge < 6; edge++) {
                             if ((cliff.exits() & (1 << BoardGeometry.edgeDirection(edge))) != 0) {
-                                ringEdge(item.coords(), z, edge, HOVER_HEX_INSET + .05f);
+                                ringEdge(item.coords(), z, edge, GpuHexHover.HOVER_HEX_INSET + .05f);
                             }
                         }
                     }
@@ -1588,7 +1576,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (hovered == null || scene.tile(hovered) == null || hudUnderPointer()) { return; }
         lines.begin(ShapeRenderer.ShapeType.Line);
         lines.setColor(1, 1, 1, alpha);
-        if (source.isEditor() && (modifiers() == InputEvent.CTRL_DOWN_MASK
+        if (source.isEditor() && (GpuBoardKeys.modifiers() == InputEvent.CTRL_DOWN_MASK
               || source.editorState() != null && source.editorState().tool() != megamek.client.ui.boardeditor.BoardEditorSession.Tool.SELECT)) {
             // The brush's reach, dimmed where the preview shows the hexes a click changes: white, or red for Erase.
             var preview = editorPreviewShown() ? source.editorPreview() : GpuEditorPreview.Data.NONE;
@@ -1612,7 +1600,7 @@ class GpuBattleView extends ApplicationAdapter {
                 if (scene.tile(coords) == null) { continue; }
                 float z = BoardTacticalGeometry.floatingZ(scene, coords);
                 ring(coords, z);
-                for (int edge = 0; edge < 6; edge++) { ringEdge(coords, z, edge, HOVER_HEX_INSET + .05f); }
+                for (int edge = 0; edge < 6; edge++) { ringEdge(coords, z, edge, GpuHexHover.HOVER_HEX_INSET + .05f); }
             }
             for (var box : preview == GpuEditorPreview.Data.NONE ? List.<com.badlogic.gdx.math.collision.BoundingBox>of()
                   : editorPreview.outlines()) {
@@ -1661,10 +1649,10 @@ class GpuBattleView extends ApplicationAdapter {
         }
     }
 
-    /** A hex's outline, inset by {@link #HOVER_HEX_INSET}, at height {@code z}. */
+    /** A hex's outline, inset by {@link GpuHexHover#HOVER_HEX_INSET}, at height {@code z}. */
     private void ring(Coords coords, float z) {
         for (int edge = 0; edge < 6; edge++) {
-            ringEdge(coords, z, edge, HOVER_HEX_INSET);
+            ringEdge(coords, z, edge, GpuHexHover.HOVER_HEX_INSET);
         }
     }
 
@@ -1684,8 +1672,8 @@ class GpuBattleView extends ApplicationAdapter {
         int edge = Math.floorMod(1 - direction, 6);
         float z = BoardTacticalGeometry.floatingZ(scene, coords);
         Vector3 center = BoardGeometry.center(coords, 0);
-        Vector3 a = BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, HOVER_HEX_INSET);
-        Vector3 b = BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge + 1), center, HOVER_HEX_INSET);
+        Vector3 a = BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, GpuHexHover.HOVER_HEX_INSET);
+        Vector3 b = BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge + 1), center, GpuHexHover.HOVER_HEX_INSET);
         lines.translate(0, 0, z);
         lines.begin(ShapeRenderer.ShapeType.Filled);
         lines.setColor(1, .85f, .35f, alpha);
@@ -2113,10 +2101,6 @@ class GpuBattleView extends ApplicationAdapter {
         crowds.pack(scene, currentPose);
     }
 
-
-    /** How long another player's arrival or move stays marked on the board and at the window's edge. */
-    static final long ARRIVAL_NOTICE_MILLIS = 4500;
-
     private void trackArrivals() {
         if (shownStatus == null) { return; }
         cues.track(boardGeneration, shownStatus, playbackBusy());
@@ -2239,12 +2223,6 @@ class GpuBattleView extends ApplicationAdapter {
               motions.get(unit.id()).sample(), hoverClock, 0, true, unit.model().twist());
     }
 
-    /** Level a floating visual's stem ends at, or NaN when no stem is drawn for this token at this time. */
-    static float tetherGround(BoardScene.Unit unit, int tileElevation, Vector3 center, boolean moving) {
-        float ground = tileElevation * BoardGeometry.level();
-        return unit.airborne() && !moving && center.z > ground ? ground : Float.NaN;
-    }
-
     /**
      * Faint stems from each floating visual's center down to the center of the hex it occupies, so an airborne token
      * beside a hill or another raised tile still reads as belonging to the hex under it. A grounded token already
@@ -2257,7 +2235,7 @@ class GpuBattleView extends ApplicationAdapter {
         Gdx.gl.glDepthMask(false);
         tethers.setProjectionMatrix(boardCamera.camera.combined);
         tethers.begin(ShapeRenderer.ShapeType.Line);
-        tethers.setColor(TETHER_COLOR);
+        tethers.setColor(UnitAnimator.TETHER_COLOR);
         for (BoardScene.Unit unit : scene.units()) {
             BoardScene.Tile tile = scene.tile(unit.location().coords());
             ModelInstance instance = unitInstances.get(unit.id() + ":" + unit.part());
@@ -2266,7 +2244,8 @@ class GpuBattleView extends ApplicationAdapter {
                 continue;
             }
             instance.transform.getTranslation(center);
-            renderTether(center, tetherGround(unit, tile.elevation(), center, motion != null && motion.isMoving()));
+            renderTether(center,
+                  UnitAnimator.tetherGround(unit, tile.elevation(), center, motion != null && motion.isMoving()));
         }
         BoardRulerGeometry.stems(scene, scene.tactical().ruler(), this::renderTether);
         if (source.isEditor() && source.editorState() != null && terrain != null) { renderObjectTethers(source.editorState()); }
@@ -2482,7 +2461,7 @@ class GpuBattleView extends ApplicationAdapter {
         boolean tactical = boardCamera.tactical();
         // The Tactical View's icons show their own colours, whatever falls on them.
         Environment light = tactical ? null : terrain.environment();
-        unitBatch.begin(boardCamera.camera);
+        unitBatch.begin(GdxCamera.of(boardCamera.camera));
         List<ModelInstance> depthless = new ArrayList<>();
         for (BoardScene.Unit unit : unitAnchors.keySet()) {
             ModelInstance instance = unitInstances.get(unit.id() + ":" + unit.part());
@@ -2513,7 +2492,7 @@ class GpuBattleView extends ApplicationAdapter {
         // What writes no depth, a unit fading out or an icon, covers what lies behind it: after the units, the farthest first.
         var eye = boardCamera.camera.position;
         depthless.sort(Comparator.comparingDouble(instance -> -unitBounds.get(instance).getCenter(new Vector3()).dst2(eye)));
-        unitBatch.begin(boardCamera.camera);
+        unitBatch.begin(GdxCamera.of(boardCamera.camera));
         for (var instance : depthless) {
             unitBatch.render(instance, light);
             unitBatch.flush();
@@ -2584,57 +2563,6 @@ class GpuBattleView extends ApplicationAdapter {
         font.draw(annotationBatch, caption, left, point.y, color);
     }
 
-    static Rectangle spreadAnnotation(Rectangle preferred, List<Rectangle> occupied,
-          float viewportWidth, float viewportHeight, float gap) {
-        float maxX = Math.max(0, viewportWidth - preferred.width);
-        float maxY = Math.max(0, viewportHeight - preferred.height);
-        Rectangle origin = new Rectangle(MathUtils.clamp(preferred.x, 0, maxX),
-              MathUtils.clamp(preferred.y, 0, maxY), preferred.width, preferred.height);
-        // Most labels already fit. Only search the other columns if the preferred position is occupied.
-        boolean free = true;
-        for (Rectangle bounds : occupied) {
-            if (origin.x + origin.width + gap > bounds.x && origin.x < bounds.x + bounds.width + gap
-                  && origin.y + origin.height + gap > bounds.y && origin.y < bounds.y + bounds.height + gap) {
-                free = false;
-                break;
-            }
-        }
-        if (free) { return origin; }
-        Rectangle result = new Rectangle(origin);
-        float nearest = Float.POSITIVE_INFINITY;
-        List<Float> columns = new ArrayList<>(List.of(origin.x, 0f, maxX));
-        for (Rectangle bounds : occupied) {
-            columns.add(MathUtils.clamp(bounds.x - gap - origin.width, 0, maxX));
-            columns.add(MathUtils.clamp(bounds.x + bounds.width + gap, 0, maxX));
-        }
-        var sorted = occupied.stream().sorted(Comparator.comparingDouble(bounds -> bounds.y)).toList();
-        for (float left : columns) {
-            float dx = left - origin.x;
-            if (dx * dx >= nearest) { continue; }
-            float bottom = 0;
-            for (int index = 0; index <= sorted.size(); index++) {
-                Rectangle obstacle = index < sorted.size() ? sorted.get(index) : null;
-                if (obstacle != null && (left + origin.width + gap <= obstacle.x
-                      || left >= obstacle.x + obstacle.width + gap)) {
-                    continue;
-                }
-                float top = obstacle == null ? maxY : Math.min(maxY, obstacle.y - gap - origin.height);
-                if (bottom <= top) {
-                    float candidateY = MathUtils.clamp(origin.y, bottom, top);
-                    float distance = dx * dx + (candidateY - origin.y) * (candidateY - origin.y);
-                    if (distance < nearest) {
-                        nearest = distance;
-                        result.set(left, candidateY, result.width, result.height);
-                    }
-                }
-                if (obstacle != null) {
-                    bottom = Math.max(bottom, obstacle.y + obstacle.height + gap);
-                }
-            }
-        }
-        return result;
-    }
-
     private void renderHexText(boolean wireframeView) {
         var overlays = source.uiPreferences().overlays();
         hexText.update(scene, theme.skin.getFont("default-font"), theme.skin.getFont(GpuBoardSkin.OUTLINE_FONT),
@@ -2642,11 +2570,6 @@ class GpuBattleView extends ApplicationAdapter {
               overlays.hexLabelOutline() || wireframeView, terrain::fallShown, terrain.fallsRevision(), comingTiles);
         hexText.render(annotationBatch.sprites(), boardCamera, atmosphere.depthTexture(), unitVisibility.depthTexture(), 0,
               atmosphere, wireframeView);
-    }
-
-    /** The camera zoom of {@code notches} of the mouse wheel, on the board and on the minimap. */
-    static float wheelZoom(float notches) {
-        return (float) Math.pow(1.12, notches);
     }
 
     /**
@@ -2711,8 +2634,7 @@ class GpuBattleView extends ApplicationAdapter {
         private final GpuEditorGestures gestures = new GpuEditorGestures();
         private void editorPointer(int x, int y, boolean drag) {
             if (scene == null || terrain == null) { return; }
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             var state = source.editorState();
             boolean additive = (gestureModifiers & InputEvent.SHIFT_DOWN_MASK) != 0;
             if (!drag || additive) {
@@ -2791,7 +2713,7 @@ class GpuBattleView extends ApplicationAdapter {
          */
         private void editorHover(int x, int y, boolean overHud) {
             var state = source.editorState();
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             var hit = overHud || scene == null || terrain == null || state == null
                   || state.tool() != megamek.client.ui.boardeditor.BoardEditorSession.Tool.PAINT
                   && state.tool() != megamek.client.ui.boardeditor.BoardEditorSession.Tool.ERASE ? null : editorHit(ray, state);
@@ -2844,7 +2766,7 @@ class GpuBattleView extends ApplicationAdapter {
 
         /** The pointer's angle (radians) about the handle's pivot, on the horizontal plane of the handle; NaN off it. */
         private double handleAngle(GpuEditorRotation handle, int x, int y) {
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             return handle.angle(ray);
         }
 
@@ -2865,7 +2787,7 @@ class GpuBattleView extends ApplicationAdapter {
         private megamek.client.ui.boardeditor.BoardEditorSession.Selection pressedItem(int x, int y,
               megamek.client.ui.boardeditor.BoardEditorSession.Snapshot state) {
             if (scene == null || terrain == null) { return null; }
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             var object = objectPress(ray, state);
             if (object != null) { return new megamek.client.ui.boardeditor.BoardEditorSession.Selection(object.coords(), object.id()); }
             var ground = terrain.editorPick(scene, ray);
@@ -2878,16 +2800,14 @@ class GpuBattleView extends ApplicationAdapter {
 
         /** The point of the surface a unit can stand on under the pointer, or null off the board. */
         private Vector3 boardPoint(int x, int y) {
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             var floor = terrain == null ? null : terrain.walkableHit(scene, ray);
             return floor == null ? null : ray.getEndPoint(new Vector3(), (float) Math.sqrt(floor.distance()));
         }
 
         /** The nearest rendered unit under the pointer, including units outlined through scenery. */
         private BoardScene.Unit pickUnit(float x, float y) {
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             float nearest = Float.POSITIVE_INFINITY;
             BoardScene.Unit picked = null;
             for (BoardScene.Unit unit : scene.units()) {
@@ -2909,15 +2829,13 @@ class GpuBattleView extends ApplicationAdapter {
             if (ghost == null) {
                 return null;
             }
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             return unitPicking.distance(GpuUnitInstance.pose(ghost), ray) < Float.POSITIVE_INFINITY ? overlay.ghostHex() : null;
         }
 
         private void aim(GpuBoardFacing facing, int x, int y) {
             if (ui.hit(x, y)) { return; }
-            facing.drag(boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight), this::turnPivot, () -> pick(x, y));
+            facing.drag(pointerRay(x, y), this::turnPivot, () -> pick(x, y));
         }
 
         /** Where the model a drag on {@code from} turns stands: the route's ghost there, else the selected unit. */
@@ -2950,8 +2868,7 @@ class GpuBattleView extends ApplicationAdapter {
                     }
                 }
             }
-            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
-                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            var ray = pointerRay(x, y);
             var ground = terrain.selectionHit(scene, ray);
             float nearest = ground == null ? Float.POSITIVE_INFINITY : ground.distance();
             Coords coords = ground == null ? null : ground.coords();
@@ -2999,7 +2916,7 @@ class GpuBattleView extends ApplicationAdapter {
             startY = y;
             boardGesture = true;
             gestureButton = button;
-            gestureModifiers = modifiers();
+            gestureModifiers = GpuBoardKeys.modifiers();
             measurementGesture = button == Buttons.LEFT && (GpuBoardSource.isMeasurement(gestureModifiers)
                   || ui instanceof GpuMapHud map && map.measuring());
             brushPickerGesture = source.isEditor() && button == Buttons.LEFT && !measurementGesture
@@ -3119,15 +3036,13 @@ class GpuBattleView extends ApplicationAdapter {
                 } else if (marquee) { editorPointer(startX, startY, false); }
                 else if (!dragged && editorHexGrab != null) {
                     // A click on a placed object standing on a selected hex selects the object; only a drag moves hexes.
-                    var object = terrain == null ? null : terrain.decorationHit(scene, boardCamera.camera.getPickRay(startX, startY,
-                          0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
+                    var object = terrain == null ? null : terrain.decorationHit(scene, pointerRay(startX, startY));
                     if (object != null) { source.editorPointer(object.coords(), 0, 0, false, object.id(), false, gestureBoardGeneration); }
                 } else if (!dragged && editorGrab != null && terrain != null) {
                     // A click on the selected authored building selects its hex under the pointer (the hover ring's), on
                     // that hex's Building layer, where it can be destroyed alone; a click on that hex selects the whole
                     // building again, which a drag moves.
-                    var under = terrain.selectionHit(scene, boardCamera.camera.getPickRay(startX, startY, 0, 0,
-                          boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
+                    var under = terrain.selectionHit(scene, pointerRay(startX, startY));
                     var tile = under == null ? null : scene.tile(under.coords());
                     var member = tile == null ? null : tile.cover().reference();
                     if (member != null && member.id().equals(editorGrab.id())) {
@@ -3299,7 +3214,7 @@ class GpuBattleView extends ApplicationAdapter {
             // An object under the pointer in the editor's inspected hex is highlighted in its side view and Layers.
             if (ui instanceof GpuMapHud map && source.editorState() != null) {
                 var hit = hovered != null && hovered.equals(source.editorState().selected()) ? terrain.decorationHit(scene,
-                      boardCamera.camera.getPickRay(x, y, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight)) : null;
+                      pointerRay(x, y)) : null;
                 map.editorBoardHover(hit != null && hit.coords().equals(hovered) ? hit.id() : "");
             }
             // Desktop pointers: a hand over units a click selects or inspects and over the editor's rotation handle, a
@@ -3313,21 +3228,23 @@ class GpuBattleView extends ApplicationAdapter {
         public boolean scrolled(float amountX, float amountY) {
             if (reloadingAssets || assetReloadFailed) { return true; }
             if (dragged && orbiting) {
-                boardCamera.zoom(wheelZoom(amountY));
+                boardCamera.zoom(BoardCameraControls.wheelZoom(amountY));
                 return true;
             }
             if (!hudUnderPointer()) {
-                if (source.isEditor() && modifiers() == InputEvent.CTRL_DOWN_MASK) {
+                if (source.isEditor() && GpuBoardKeys.modifiers() == InputEvent.CTRL_DOWN_MASK) {
                     if (!boardGesture && !ui.isTextEditing()) {
                         gestures.elevate(source, pick(Gdx.input.getX(), Gdx.input.getY()), -amountY, boardGeneration);
                     }
                     return true;
                 }
-                if (modifiers() == InputEvent.CTRL_DOWN_MASK && ui instanceof GpuHud hud && hud.wheelHeight(amountY)) {
+                if (GpuBoardKeys.modifiers() == InputEvent.CTRL_DOWN_MASK && ui instanceof GpuHud hud
+                      && hud.wheelHeight(amountY)) {
                     return true;
                 }
                 gestures.finishElevation(source);
-                boardCamera.zoomAt(wheelZoom(amountY), Gdx.input.getX(), Gdx.graphics.getHeight() - Gdx.input.getY());
+                boardCamera.zoomAt(BoardCameraControls.wheelZoom(amountY), Gdx.input.getX(),
+                      Gdx.graphics.getHeight() - Gdx.input.getY());
                 return true;
             }
             return false;
@@ -3349,7 +3266,8 @@ class GpuBattleView extends ApplicationAdapter {
                 return true;
             }
             // While drawing a route by hand, a tool command could commit the stroke before its release.
-            return keys.down(key, modifiers(), source, scene, ui, drawingRoute(), reloadingAssets || assetReloadFailed);
+            return keys.down(key, GpuBoardKeys.modifiers(), source, scene, ui, drawingRoute(),
+                  reloadingAssets || assetReloadFailed);
         }
 
         @Override
@@ -3387,124 +3305,16 @@ class GpuBattleView extends ApplicationAdapter {
         }
     }
 
-    static int awtKey(int key) {
-        boolean numLock = true;
-        if (key >= Keys.NUMPAD_0 && key <= Keys.NUMPAD_DOT) {
-            try {
-                numLock = Toolkit.getDefaultToolkit().getLockingKeyState(KeyEvent.VK_NUM_LOCK);
-            } catch (UnsupportedOperationException ignored) {
-                // Some window systems do not expose lock state; keep the numeric keypad usable there.
-            }
-        }
-        return awtKey(key, numLock);
-    }
-
-    static int awtKey(int key, boolean numLock) {
-        if (!numLock) {
-            int navigation = switch (key) {
-                case Keys.NUMPAD_0 -> KeyEvent.VK_INSERT;
-                case Keys.NUMPAD_1 -> KeyEvent.VK_END;
-                case Keys.NUMPAD_2 -> KeyEvent.VK_KP_DOWN;
-                case Keys.NUMPAD_3 -> KeyEvent.VK_PAGE_DOWN;
-                case Keys.NUMPAD_4 -> KeyEvent.VK_KP_LEFT;
-                case Keys.NUMPAD_5 -> KeyEvent.VK_CLEAR;
-                case Keys.NUMPAD_6 -> KeyEvent.VK_KP_RIGHT;
-                case Keys.NUMPAD_7 -> KeyEvent.VK_HOME;
-                case Keys.NUMPAD_8 -> KeyEvent.VK_KP_UP;
-                case Keys.NUMPAD_9 -> KeyEvent.VK_PAGE_UP;
-                case Keys.NUMPAD_DOT -> KeyEvent.VK_DELETE;
-                default -> KeyEvent.VK_UNDEFINED;
-            };
-            if (navigation != KeyEvent.VK_UNDEFINED) {
-                return navigation;
-            }
-        }
-        if (key >= Keys.A && key <= Keys.Z) {
-            return KeyEvent.VK_A + key - Keys.A;
-        }
-        if (key >= Keys.NUM_0 && key <= Keys.NUM_9) {
-            return KeyEvent.VK_0 + key - Keys.NUM_0;
-        }
-        if (key >= Keys.F1 && key <= Keys.F12) {
-            return KeyEvent.VK_F1 + key - Keys.F1;
-        }
-        if (key >= Keys.F13 && key <= Keys.F24) {
-            return KeyEvent.VK_F13 + key - Keys.F13;
-        }
-        if (key >= Keys.NUMPAD_0 && key <= Keys.NUMPAD_9) {
-            return KeyEvent.VK_NUMPAD0 + key - Keys.NUMPAD_0;
-        }
-        return switch (key) {
-            case Keys.UP -> KeyEvent.VK_UP;
-            case Keys.DOWN -> KeyEvent.VK_DOWN;
-            case Keys.LEFT -> KeyEvent.VK_LEFT;
-            case Keys.RIGHT -> KeyEvent.VK_RIGHT;
-            case Keys.ENTER, Keys.NUMPAD_ENTER -> KeyEvent.VK_ENTER;
-            case Keys.TAB -> KeyEvent.VK_TAB;
-            case Keys.ESCAPE -> KeyEvent.VK_ESCAPE;
-            case Keys.SPACE -> KeyEvent.VK_SPACE;
-            case Keys.BACKSPACE -> KeyEvent.VK_BACK_SPACE;
-            case Keys.FORWARD_DEL -> KeyEvent.VK_DELETE;
-            case Keys.INSERT -> KeyEvent.VK_INSERT;
-            case Keys.HOME -> KeyEvent.VK_HOME;
-            case Keys.END -> KeyEvent.VK_END;
-            case Keys.PAGE_UP -> KeyEvent.VK_PAGE_UP;
-            case Keys.PAGE_DOWN -> KeyEvent.VK_PAGE_DOWN;
-            case Keys.MINUS -> KeyEvent.VK_MINUS;
-            case Keys.EQUALS, Keys.NUMPAD_EQUALS -> KeyEvent.VK_EQUALS;
-            case Keys.COMMA -> KeyEvent.VK_COMMA;
-            case Keys.PERIOD -> KeyEvent.VK_PERIOD;
-            case Keys.SLASH -> KeyEvent.VK_SLASH;
-            case Keys.BACKSLASH -> KeyEvent.VK_BACK_SLASH;
-            case Keys.SEMICOLON -> KeyEvent.VK_SEMICOLON;
-            case Keys.APOSTROPHE -> KeyEvent.VK_QUOTE;
-            case Keys.GRAVE -> KeyEvent.VK_BACK_QUOTE;
-            case Keys.LEFT_BRACKET -> KeyEvent.VK_OPEN_BRACKET;
-            case Keys.RIGHT_BRACKET -> KeyEvent.VK_CLOSE_BRACKET;
-            case Keys.PLUS -> KeyEvent.VK_PLUS;
-            case Keys.NUMPAD_ADD -> KeyEvent.VK_ADD;
-            case Keys.NUMPAD_SUBTRACT -> KeyEvent.VK_SUBTRACT;
-            case Keys.NUMPAD_MULTIPLY -> KeyEvent.VK_MULTIPLY;
-            case Keys.NUMPAD_DIVIDE -> KeyEvent.VK_DIVIDE;
-            case Keys.NUMPAD_DOT -> KeyEvent.VK_DECIMAL;
-            case Keys.NUMPAD_COMMA -> KeyEvent.VK_SEPARATOR;
-            case Keys.SHIFT_LEFT, Keys.SHIFT_RIGHT -> KeyEvent.VK_SHIFT;
-            case Keys.CONTROL_LEFT, Keys.CONTROL_RIGHT -> KeyEvent.VK_CONTROL;
-            case Keys.ALT_LEFT, Keys.ALT_RIGHT -> KeyEvent.VK_ALT;
-            case Keys.SYM -> KeyEvent.VK_META;
-            case Keys.CAPS_LOCK -> KeyEvent.VK_CAPS_LOCK;
-            case Keys.NUM_LOCK -> KeyEvent.VK_NUM_LOCK;
-            case Keys.SCROLL_LOCK -> KeyEvent.VK_SCROLL_LOCK;
-            case Keys.PAUSE -> KeyEvent.VK_PAUSE;
-            case Keys.PRINT_SCREEN -> KeyEvent.VK_PRINTSCREEN;
-            case Keys.MENU -> KeyEvent.VK_CONTEXT_MENU;
-            default -> KeyEvent.VK_UNDEFINED;
-        };
-    }
-
     /**
-     * The fullscreen switch: Alt+Enter (either Alt, Enter or numpad Enter) everywhere, and the platform's own key, which
-     * no default bind uses: Control+Command+F on macOS, whose F11 shows the desktop, and F11 elsewhere.
-     */
-    static boolean isFullscreenSwitch(int key, int modifiers, boolean mac) {
-        return switch (key) {
-            case Keys.ENTER, Keys.NUMPAD_ENTER -> (modifiers & InputEvent.ALT_DOWN_MASK) != 0;
-            case Keys.F -> mac && modifiers == (InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK);
-            case Keys.F11 -> !mac && modifiers == 0;
-            default -> false;
-        };
-    }
-
-    /**
-     * The fullscreen switch ({@link #isFullscreenSwitch}), ahead of the HUD and the game's key bindings: its press, the
-     * character the window types for an Enter and for each repeat, and its release reach neither.
+     * The fullscreen switch ({@link GpuBoardKeys#isFullscreenSwitch}), ahead of the HUD and the game's key bindings: its
+     * press, the character the window types for an Enter and for each repeat, and its release reach neither.
      */
     final class FullscreenKey implements InputProcessor {
         private int held = -1;
 
         @Override
         public boolean keyDown(int key) {
-            if (!isFullscreenSwitch(key, modifiers(), Platform.get() == Platform.MACOSX)) {
+            if (!GpuBoardKeys.isFullscreenSwitch(key, GpuBoardKeys.modifiers(), Platform.get() == Platform.MACOSX)) {
                 // A release the window never delivered (focus lost): the key's next plain press is the game's again.
                 if (key == held) { held = -1; }
                 return false;
@@ -3568,23 +3378,6 @@ class GpuBattleView extends ApplicationAdapter {
         if (source != null) {
             source.stopKeys();
         }
-    }
-
-    static int modifiers() {
-        int result = 0;
-        if (Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT)) {
-            result |= InputEvent.SHIFT_DOWN_MASK;
-        }
-        if (Gdx.input.isKeyPressed(Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT)) {
-            result |= InputEvent.CTRL_DOWN_MASK;
-        }
-        if (Gdx.input.isKeyPressed(Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Keys.ALT_RIGHT)) {
-            result |= InputEvent.ALT_DOWN_MASK;
-        }
-        if (Gdx.input.isKeyPressed(Keys.SYM)) {
-            result |= InputEvent.META_DOWN_MASK;
-        }
-        return result;
     }
 
     long frames() {

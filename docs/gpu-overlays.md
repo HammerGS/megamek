@@ -37,10 +37,10 @@ hex edge at different elevations. The strips retain the captured color and opaci
 separate bands, board edges and equal-height planes do not acquire extra walls.
 Flat annotations still test scene depth, so rising terrain can hide parts of them.
 Hover and editor-brush outlines draw hidden sections in an additional depth pass at
-`GpuBattleView.HOVER_OCCLUDED_ALPHA` (50% opacity), keeping unobstructed sections fully
+`GpuHexHover.HOVER_OCCLUDED_ALPHA` (50% opacity), keeping unobstructed sections fully
 bright. Both passes use the same geometry and preserve the scene depth. Unit
 selection and target bands retain their own hidden-section pass in `GpuBoardOverlay`.
-`GpuBattleView.HOVER_HEX_INSET` controls the native hover and editor-brush outline's
+`GpuHexHover.HOVER_HEX_INSET` controls the native hover and editor-brush outline's
 inset as a fraction of the hex radius; `.1` preserves the original 10% inset.
 When the pointer hits a raised surface, its hover outline snaps the ray-hit height to the supporting floor level (the bottom of the storey hit by the ray). A second
 outline at the hex base and six connecting edges use 25% opacity to show the selected column.
@@ -144,10 +144,8 @@ avoid averaging unrelated glyphs together. These are still bitmap labels: suffic
 can lose detail. Incremental glyph uploads, including fallback characters and new atlas pages, retain the same
 filtering and refresh mipmaps. HUD fonts keep their separate atlas and existing mip-level-1 limit.
 Apart from the roof's structure line the type block is a ground label: angled views hide it under buildings. Tests:
-`BoardHexTextTest`, `BoardLunarTest`, `GpuBoardSourceTest`, `GpuBoardActionsTest`, `BoardEditorSessionTest` (the
-printed outline), `GpuHexTextSmokeTest`, `GpuHexTextFilteringSmokeTest` (angled filtering and incremental atlas uploads),
-and `GpuTacticalViewSmokeTest.hexTypesLabelTheHexesInEveryView`
-(`hex-types-*.png`).
+`BoardHexTextTest`, `BoardLunarTest`, `GpuBoardSourceTest`, `GpuBoardActionsTest` and `BoardEditorSessionTest` (the
+printed outline).
 
 `GpuHexGrid` repeats the existing terrain border pattern in top view after scene geometry and before
 labels. It shares the terrain's grid shading control, clips to the board footprint and does not write

@@ -29,7 +29,6 @@ import javax.swing.SwingWorker;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-import com.badlogic.gdx.ApplicationListener;
 import jakarta.annotation.Nullable;
 import megamek.MMConstants;
 import megamek.MegaMek;
@@ -266,7 +265,7 @@ public final class GpuLobbyWindow {
         switch (event.getName()) {
             case ClientPreferences.SHOW_AUTO_RESOLVE_PANEL -> queueRefresh();
             case GUIPreferences.USE_CAMO_OVERLAY -> {
-                spritesStale = true;
+                picturesStale = true;
                 queueRefresh();
             }
             case GUIPreferences.GUI_SCALE -> GpuHost.post(() -> {
@@ -280,10 +279,10 @@ public final class GpuLobbyWindow {
     };
     private final GpuHost.Scene scene = new GpuHost.Scene() {
         @Override
-        public ApplicationListener listener() {
+        public GpuHost.Screen screen() {
             GpuLobbyScreen created = new GpuLobbyScreen(GpuLobbyWindow.this, GUIPreferences.getInstance());
             screen = created;
-            spritesStale = true;
+            picturesStale = true;
             queueRefresh();
             return created;
         }
@@ -355,8 +354,8 @@ public final class GpuLobbyWindow {
     /** The EDT captures a private camo copy for a queued drawing; it is never changed by the worker. */
     private record RequisitionSprite(MekSummary unit, Camouflage camouflage) { }
     private Map<Integer, String> sentSprites = Map.of();
-    /** Set when a new screen needs every sprite again. */
-    private volatile boolean spritesStale;
+    /** Set when the screen needs every sprite and camo picture again: it is new, or sprites wear camo differently. */
+    private volatile boolean picturesStale;
     /** EDT: what the map picture last drawn, or being drawn, shows; the newest drawing's number, and its delay. */
     private MapKey mapKey;
     private int mapGeneration;
@@ -1849,10 +1848,11 @@ public final class GpuLobbyWindow {
      * hides has none.
      */
     private void sendSprites(LobbySnapshot read) {
-        if (spritesStale) {
-            spritesStale = false;
+        if (picturesStale) {
+            picturesStale = false;
             spriteKeys.clear();
             sentSprites = Map.of();
+            camoKeys.clear();
         }
         Game game = gui.getClient().getGame();
         Map<Integer, String> keys = new HashMap<>();
@@ -2101,9 +2101,20 @@ public final class GpuLobbyWindow {
         return List.copyOf(units.subList(0, Math.min(2, units.size())));
     }
 
-    /** The camo's picture, {@code size} pixels square, or null; any thread. */
+    /**
+     * The camo's picture, {@code size} pixels square, or null; any thread. A colour camo is its whole square in the
+     * colour units wear; its own tile image is that colour dimmed by the attack arrows' transparency, on a wider tile.
+     */
     static @Nullable BufferedImage camoPicture(Camouflage camo, int size) {
         try {
+            if (camo.isColourCamouflage()) {
+                BufferedImage plain = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+                Graphics2D fill = plain.createGraphics();
+                fill.setColor(PlayerColour.parseFromString(camo.getFilename()).getColour(false));
+                fill.fillRect(0, 0, size, size);
+                fill.dispose();
+                return plain;
+            }
             Image image = camo.getImage(size);
             if (image == null || image.getWidth(null) <= 0 || image.getHeight(null) <= 0) {
                 return null;
@@ -2119,7 +2130,10 @@ public final class GpuLobbyWindow {
         }
     }
 
-    /** EDT: sends the pictures of the players' camos the screen has not had, for their swatches. */
+    /**
+     * EDT, after {@link #sendSprites}: sends the pictures of the players' camos the screen has not had, for their
+     * swatches.
+     */
     private void sendCamos() {
         Map<String, BufferedImage> fresh = new HashMap<>();
         for (Player player : gui.getClient().getGame().getPlayersList()) {

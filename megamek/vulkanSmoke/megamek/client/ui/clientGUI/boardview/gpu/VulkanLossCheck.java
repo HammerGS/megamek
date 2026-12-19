@@ -9,10 +9,12 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 import java.util.UUID;
 
+import com.badlogic.gdx.math.Matrix4;
 import megamek.common.ResolvedAttack;
 import megamek.common.units.Entity;
 import megamek.common.units.Targetable;
@@ -152,6 +154,54 @@ final class VulkanLossCheck {
             if (!units.casualties().isEmpty() || timeline.busy()) { throw new AssertionError("Lingering death"); }
             System.out.printf("Slowed lethal shot to %.2f, held four burnt suits with %d/%d textured pixels%n",
                   slow, textured, pixels.cardinality());
+        } finally {
+            present(view, readback, new VulkanPlayback(), idle, 0);
+        }
+    }
+
+    /** A crew loss leaves the body exactly as it stood, without a blast, and fades it like any other casualty. */
+    static void crewLoss(VulkanBoardSession view, VulkanBuffer readback, BoardSource.Frame parked,
+          BoardScene.Unit victim) {
+        var idle = parked.withTimeline(List.of());
+        var scene = idle.scene();
+        var at = new UnitLocation(victim.id(), victim.location().coords(), 0, 0, scene.boardId());
+        var fatal = new ResolvedAttack(new UUID(7, 848), ResolvedAttack.Kind.DEATH, at, at, Targetable.TYPE_ENTITY,
+              0, "", 0, true).withCrewLoss(true);
+        var next = new ArrayList<>(scene.units());
+        next.set(next.indexOf(victim), destroyed(victim));
+        var gone = idle.withScene(scene.withUnits(next));
+        var timeline = new VulkanPlayback();
+        var units = view.units();
+        try {
+            present(view, readback, timeline, idle, 0);
+            var standing = units.posed(victim.id());
+            var pose = standing.transform.cpy();
+            var joints = new ArrayList<Matrix4>();
+            standing.nodes.forEach(node -> joints.add(node.localTransform.cpy()));
+            var death = new BoardScene.Combat(fatal, victim, victim, victim.location());
+            present(view, readback, timeline, gone.withTimeline(List.of(death)), 0);
+            double rate = timeline.history.speed().rate;
+            // Midway through the time a destroyed unit bursts into its fireball.
+            present(view, readback, timeline, gone, UnitAttack.DEATH_SECONDS / 2 / rate);
+            if (units.posed(victim.id()) != null || units.casualties().size() != 1) {
+                throw new AssertionError("A crew loss kept its unit or left no casualty");
+            }
+            var casualty = units.casualties().getFirst();
+            boolean still = Arrays.equals(pose.val, casualty.instance.transform.val)
+                  && casualty.instance.nodes.size == joints.size();
+            for (int i = 0; still && i < joints.size(); i++) {
+                still = Arrays.equals(joints.get(i).val, casualty.instance.nodes.get(i).localTransform.val);
+            }
+            if (!still || casualty.revision() != 0 || view.board().combat().drawnVolumes != 0) {
+                throw new AssertionError("A crew loss moved, broke up or exploded the body");
+            }
+            float fading = casualty.opacity();
+            present(view, readback, timeline, gone, UnitAttack.FADE_SECONDS / rate);
+            if (!(fading > 0 && fading < 1) || !units.casualties().isEmpty() || timeline.busy()) {
+                throw new AssertionError("A crew loss did not fade away, opacity " + fading);
+            }
+            System.out.printf("Verified a crew loss held its %s pose without a blast and faded from %.2f%n",
+                  standing.visual().meeple() ? "token" : "model", fading);
         } finally {
             present(view, readback, new VulkanPlayback(), idle, 0);
         }

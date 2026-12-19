@@ -4,8 +4,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import megamek.common.board.Coords;
+import megamek.common.weapons.handlers.AreaEffectHelper;
 
 /** Render-thread consumer of the same ordered publications and presentation history as GpuBattleView. */
 final class VulkanPlayback {
@@ -18,7 +20,11 @@ final class VulkanPlayback {
     private BoardWaterWake wake;
     private BoardSource.Frame frame, shown;
     private BoardScene.Landscape landscape;
+    /** The terrain presented, before its dressing is cleared ({@link #landscape}). */
+    private BoardScene terrain;
     private GpuGroundDamage damage;
+    /** Whether the installed board takes ground marks, and with them the clearing of blast areas. */
+    private boolean marking;
     private GpuGroundDamage.Dressing dressing = new GpuGroundDamage.Dressing(), forecast;
     private final VulkanElevators.Terrain elevators = new VulkanElevators.Terrain();
     private final VulkanFallClock falls = new VulkanFallClock();
@@ -63,14 +69,21 @@ final class VulkanPlayback {
     BoardScene scene() { return shown == null ? null : shown.scene(); }
     BoardScene.Landscape landscape() { return landscape; }
 
+    /**
+     * The terrain to prepare ahead: the one the volley under way changes, without the dressing that the area rounds
+     * landing with that change clear. Rounds that land sooner, and those of a volley that changes nothing else, clear
+     * the terrain shown now.
+     */
     BoardScene preparingTerrain() {
         var next = playback.preparingTerrain();
-        if (next == null || dressing.captured(next)) {
+        Set<Coords> incoming = damage == null ? Set.of() : damage.incoming();
+        if (!incoming.isEmpty() && (next == null || !damage.incomingLast())) { next = terrain; }
+        if (next == null || incoming.isEmpty() && dressing.captured(next)) {
             forecast = null;
             return null;
         }
         if (forecast == null) { forecast = dressing.forecast(); }
-        return forecast.apply(next, damage);
+        return forecast.apply(next, damage, incoming);
     }
 
     BoardSource.Frame frame() { return frame; }
@@ -110,6 +123,7 @@ final class VulkanPlayback {
               || previous.height() != scene.height();
         if (replaced) {
             landscape = null;
+            terrain = null;
             damage = null;
             dressing.clear();
             forecast = null;
@@ -143,7 +157,7 @@ final class VulkanPlayback {
         boolean active = playing || busy();
         BoardScene.Animation instant = null;
         var speed = history.speed();
-        boolean dramatic = tuning == null ? GpuBattleView.DRAMATIC_DEATH : tuning.dramaticDeath();
+        boolean dramatic = tuning == null ? UnitSlowMotion.DRAMATIC_DEATH : tuning.dramaticDeath();
         if (replaced || active || !next.timeline().isEmpty() || next.reports() != last.reports()
               || scene.units() != previous.units() || scene.tiles() != previous.tiles()) {
             history.accept(next.timeline(), scene, next.reports(), unit -> units != null && units.hasTransports(unit));
@@ -195,8 +209,14 @@ final class VulkanPlayback {
             presented = hud.state.presented(presented);
         }
         // Conditions can change without a new capture, including while playback is paused.
-        var terrain = falls.present(elevators.present(presented.scene(), playback.transition(), landscape));
-        if (forecast != null && forecast.captured(terrain)) {
+        terrain = falls.present(elevators.present(presented.scene(), playback.transition(), landscape));
+        if (damage != null) {
+            // The volley's area rounds clear their blast areas as they land, whenever their marks arrive.
+            var changing = playback.preparingTerrain();
+            damage.await(changing == null ? terrain : changing, marking ? playback.incomingShots() : List.of(),
+                  AreaEffectHelper.fuelAirStrength(atmosphere().pressure(), false));
+        }
+        if (forecast != null && forecast.captured(terrain) && forecast.released(damage)) {
             dressing = forecast;
             forecast = null;
         }
@@ -233,6 +253,7 @@ final class VulkanPlayback {
         }
         resetGround = false;
         damage = ground.ground;
+        marking = ground.acceptsImpacts();
         if (effectSeconds > 0) { ground.advance((float) effectSeconds); }
         if (combat == null && pendingContacts) { playback.takeCompletedAttacks(); }
         board.falls().track(falls, atmosphere().gravity());

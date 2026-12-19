@@ -3,9 +3,13 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.GLFW_ICONIFIED;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_E;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_F;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_T;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_W;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PLATFORM_WAYLAND;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
@@ -32,28 +36,32 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.VulkanTestClientGUI;
 import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
 import megamek.client.ui.util.MegaMekController;
+import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputProcessor;
+import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.event.player.GamePlayerChatEvent;
 import megamek.common.game.GameTurn;
 import megamek.common.net.packets.Packet;
 import megamek.common.units.Entity;
@@ -64,6 +72,8 @@ import org.megamek.render.vulkan.VulkanWindow;
 
 /** A local client with its real board listeners and phase actions, with no server or visible Swing UI. */
 final class VulkanClientCheck {
+    private static final List<GamePhase> REPORTS = List.of(GamePhase.INITIATIVE_REPORT, GamePhase.MOVEMENT_REPORT,
+          GamePhase.FIRING_REPORT, GamePhase.PHYSICAL_REPORT, GamePhase.END_REPORT);
     private VulkanTestClientGUI gui;
     private MegaMekController keys;
     private PhysicalDisplay display;
@@ -71,12 +81,20 @@ final class VulkanClientCheck {
     private final VulkanDeploymentCheck deployment = new VulkanDeploymentCheck();
     private final VulkanFiringCheck firing = new VulkanFiringCheck();
     private VulkanUnitFixture.Setup actors;
-    private int first, second, frames, step;
+    private int first, second, frames, step, control, controlFrames, report;
     private long modelDeadline;
     private FutureTask<Object> choice;
-    private Vector2 next;
+    private Vector2 next, wheel;
+    private Vector3 anchor;
+    private Pose pose;
+    private float turnRate, scrolled;
     private boolean wireframe;
     private final boolean show = Boolean.getBoolean("showWindow");
+
+    /** The board camera's view, compared between presented frames. */
+    private record Pose(Vector3 focus, float azimuth, float zoom) {
+        static Pose of(BoardCamera camera) { return new Pose(camera.focus.cpy(), camera.azimuth(), camera.camera.zoom); }
+    }
 
     static void verify(File input, String device, boolean offsets) throws IOException {
         var check = new VulkanClientCheck();
@@ -112,7 +130,7 @@ final class VulkanClientCheck {
             if (fallback) {
                 while (!complete.isDone()) {
                     GpuHost.post(() -> {
-                        if (GpuHost.sceneListener() instanceof GpuBattleView battle && battle.frames() > 2) {
+                        if (GpuHost.screen() instanceof GpuBattleView battle && battle.frames() > 2) {
                             if (GpuHost.desktopRenderer != null || !battle.cards().isOpen()) {
                                 complete.completeExceptionally(new AssertionError("Missing fallback notice or retry still armed"));
                             } else {
@@ -128,9 +146,9 @@ final class VulkanClientCheck {
                 return;
             }
             int installed = complete.join();
-            if (installed != 1 || check.step != 12) { throw new AssertionError("Client stopped at " + check.step); }
+            if (installed != 1 || check.step != 14) { throw new AssertionError("Client stopped at " + check.step); }
             System.out.println("Verified Vulkan host, viewport, EID to tactical, unit display, selection, stale and modal guards, "
-                  + "Next, phase keys, shared HUD prompt, movement, deployment and firing");
+                  + "Next, phase keys, shared HUD prompt, window gestures, movement, deployment, firing and report phases");
         } finally {
             GpuHost.desktopRenderer = previous;
             VulkanUiCheck.onSwing(check::close);
@@ -200,7 +218,7 @@ final class VulkanClientCheck {
                     move.invoke(handle, 11, 20);
                     move.invoke(handle, 42, 20);
                 }).join();
-                if (!moves.isEmpty() || Gdx.input.getX() != 0) { throw new AssertionError("Input changed mid-frame"); }
+                if (!moves.isEmpty() || services.pointerX() != 0) { throw new AssertionError("Input changed mid-frame"); }
                 services.begin(0);
                 var size = services.metrics();
                 if (!moves.equals(List.of(size.pixelX(11), size.pixelX(42)))) {
@@ -214,9 +232,9 @@ final class VulkanClientCheck {
                     focus.invoke(handle, false);
                     move.invoke(handle, 19, 10);
                 }).join();
-                if (!events.isEmpty() || !Gdx.input.isTouched()) { throw new AssertionError("Input changed mid-drag"); }
+                if (!events.isEmpty() || !services.touched()) { throw new AssertionError("Input changed mid-drag"); }
                 services.begin(0);
-                if (!"DS\uD83C\uDF0D".contentEquals(events) || Gdx.input.isTouched()
+                if (!"DS\uD83C\uDF0D".contentEquals(events) || services.touched()
                       || !moves.equals(List.of(size.pixelX(11), size.pixelX(42), size.pixelX(19)))) {
                     throw new AssertionError("Lost drag, scroll, Unicode or focus reset " + events + " " + moves);
                 }
@@ -347,6 +365,10 @@ final class VulkanClientCheck {
                         throw new AssertionError("Game window did not minimize");
                     }
                 }
+                // A camera key held while the prompt opens turns the camera until the prompt takes the window.
+                wheel = boardPixel(session);
+                pose = Pose.of(battle.camera);
+                hold(session, GLFW_KEY_E, true);
                 choice = new FutureTask<>(() -> gui.input("Select a level", "Deployment", JOptionPane.QUESTION_MESSAGE,
                       new String[] { "Ground", "Roof" }, "Ground"));
                 SwingUtilities.invokeLater(choice);
@@ -358,10 +380,17 @@ final class VulkanClientCheck {
                     }
                     System.out.println("Verified dialog placement and restoration from minimization");
                 }
+                if (battle.camera.azimuth() == pose.azimuth()) { throw new AssertionError("A held camera key did not turn"); }
+                pose = Pose.of(battle.camera);
+                scroll(session, wheel, 1);
                 // The dialog's backdrop must intercept a click where Next was drawn.
                 click(session, (int) next.x, (int) next.y);
                 step++;
             } else if (step == 6) {
+                if (!pose.equals(Pose.of(battle.camera))) {
+                    throw new AssertionError("The held key or the wheel moved the camera behind a pending dialog");
+                }
+                hold(session, GLFW_KEY_E, false);
                 verifyActor(first);
                 capture(session, "client-prompt");
                 if (!battle.hud.isModal() || choice.isDone()) { throw new AssertionError("Lost the client prompt"); }
@@ -381,21 +410,220 @@ final class VulkanClientCheck {
                 if (Boolean.getBoolean("checkScale")) {
                     battle.tuning.displayRows().<Slider>findActor("tuning-render-resolution").setValue(50);
                 }
+                step++;
+            } else if (step == 9 && controls(session)) {
                 VulkanUiCheck.onSwing(() -> movement.begin(gui, first));
                 step++;
-            } else if (step == 9 && movement.presented(session, frame)) {
+            } else if (step == 10 && movement.presented(session, frame)) {
                 VulkanUiCheck.onSwing(() -> deployment.begin(gui, first, GpuBoardWindow.sourceFor(gui)));
                 step++;
-            } else if (step == 10 && deployment.presented(session, frame)) {
+            } else if (step == 11 && deployment.presented(session, frame)) {
                 VulkanUiCheck.onSwing(() -> firing.begin(gui, actors));
                 step++;
-            } else if (step == 11 && firing.presented(session, frame)) {
-                VulkanUiCheck.onSwing(() -> GpuBoardWindow.closeFor(gui));
+            } else if (step == 12 && firing.presented(session, frame)) {
                 step++;
+            } else if (step == 13) {
+                // The report phases draw on the board as well. One per frame, no Swing window of the client shows.
+                int phase = report++;
+                VulkanUiCheck.onSwing(() -> {
+                    verifyHidden();
+                    if (phase < REPORTS.size()) { gui.getClient().changePhase(REPORTS.get(phase)); }
+                });
+                if (phase == REPORTS.size()) {
+                    VulkanUiCheck.onSwing(() -> GpuBoardWindow.closeFor(gui));
+                    step++;
+                }
             }
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
+    }
+
+    /**
+     * The window's own gestures on the live board, one presented frame apart: held camera keys, the wheel over a list
+     * and over the board, drags and the context menu. The pointer gestures run in the Tactical View, whose exit
+     * restores the 3D camera for the turns that follow. True once all are verified.
+     */
+    private boolean controls(VulkanBoardSession session) throws IOException {
+        var battle = session.input().battle();
+        var camera = battle.camera;
+        var now = Pose.of(camera);
+        if (++controlFrames > 90) { throw new AssertionError("Controls stalled at " + control); }
+        switch (control) {
+            case 0 -> {
+                // Start with the camera at rest.
+                if (!now.equals(pose)) {
+                    pose = now;
+                    return false;
+                }
+                hold(session, GLFW_KEY_W, true);
+            }
+            case 1 -> {
+                if (now.focus().epsilonEquals(pose.focus(), 1e-4f) || now.azimuth() != pose.azimuth()) {
+                    throw new AssertionError("Held W did not pan");
+                }
+                hold(session, GLFW_KEY_W, false);
+                hold(session, GLFW_KEY_E, true);
+            }
+            case 2 -> {
+                turnRate = turned(pose, now) / battle.services.delta();
+                if (!(turnRate > 0)) { throw new AssertionError("Held E did not turn"); }
+                hold(session, GLFW_KEY_E, false);
+                key(session, GLFW_KEY_T);
+            }
+            case 3 -> {
+                if (!camera.tactical()) { throw new AssertionError("T did not enter the Tactical View"); }
+                hold(session, GLFW_KEY_E, true);
+            }
+            case 4 -> {
+                float rate = turned(pose, now) / battle.services.delta();
+                if (Math.abs(rate - turnRate) > turnRate * .01f) {
+                    throw new AssertionError("Tactical turn rate " + rate + " differs from " + turnRate);
+                }
+                // E stays held while the chat opens with enough lines to scroll.
+                VulkanUiCheck.onSwing(this::chatLines);
+                button(session, "chat-button");
+            }
+            case 5 -> {
+                var list = chatList(battle);
+                if (!battle.ui.isTextEditing() || list == null || !list.isScrollY() || list.getScrollY() == 0) {
+                    return false;
+                }
+            }
+            case 6 -> {
+                if (!now.equals(pose)) { throw new AssertionError("A held key moved the camera while the chat had the keys"); }
+                hold(session, GLFW_KEY_E, false);
+                var list = chatList(battle);
+                scrolled = list.getScrollY();
+                scroll(session, Objects.requireNonNull(actorPoint(session, list), "Covered chat list"), 1);
+            }
+            case 7 -> {
+                var list = chatList(battle);
+                if (!(list.getScrollY() < scrolled) || !now.equals(pose)) {
+                    throw new AssertionError("The wheel over a list must scroll only the list");
+                }
+                // A press on a row gives the list the wheel. Over the board the wheel still zooms, at the pointer.
+                var row = Objects.requireNonNull(actorPoint(session, list), "Covered chat list");
+                click(session, (int) row.x, (int) row.y);
+                scrolled = list.getScrollY();
+                wheel = boardPixel(session);
+                var size = session.window().metrics();
+                anchor = session.board().boardPoint((int) wheel.x, (int) wheel.y, size.pixelWidth(), size.pixelHeight());
+                scroll(session, wheel, 1);
+            }
+            case 8 -> {
+                var size = session.window().metrics();
+                var at = anchor.cpy().prj(new Matrix4(session.board().projection()));
+                float x = (1 + at.x) * size.pixelWidth() / 2, y = (1 - at.y) * size.pixelHeight() / 2;
+                if (now.zoom() == pose.zoom() || chatList(battle).getScrollY() != scrolled
+                      || Math.abs(x - wheel.x - .5f) > 3 || Math.abs(y - wheel.y - .5f) > 3) {
+                    throw new AssertionError("The wheel over the board after a list press must zoom at the pointer, "
+                          + "anchor at " + x + "," + y + " for " + wheel);
+                }
+                button(session, "chat-button");
+            }
+            case 9 -> {
+                if (battle.ui.isTextEditing()) { return false; }
+                // A left drag from a friendly unit past the threshold selects nothing and leaves the camera.
+                var unit = unitPoint(session, second);
+                drag(session, unit, Buttons.LEFT, 0);
+            }
+            case 10 -> {
+                verifyActor(first);
+                if (!now.equals(pose)) { throw new AssertionError("A left drag moved the camera"); }
+                wheel = boardPixel(session);
+                drag(session, wheel, Buttons.RIGHT, 0);
+            }
+            case 11 -> {
+                if (now.focus().epsilonEquals(pose.focus(), 1e-4f) || now.azimuth() != pose.azimuth() || menuShown(battle)) {
+                    throw new AssertionError("A right drag must pan and open no menu");
+                }
+                drag(session, wheel, Buttons.RIGHT, GLFW_MOD_SHIFT);
+            }
+            case 12 -> {
+                if (now.azimuth() == pose.azimuth() || menuShown(battle)) {
+                    throw new AssertionError("A Shift+right drag must orbit and open no menu");
+                }
+                var unit = unitPoint(session, second);
+                mouse(session, (int) unit.x, (int) unit.y, Buttons.RIGHT, GLFW_PRESS, 0);
+                mouse(session, (int) unit.x, (int) unit.y, Buttons.RIGHT, GLFW_RELEASE, 0);
+            }
+            case 13 -> {
+                if (!menuShown(battle)) { throw new AssertionError("A right click on a unit opened no context menu"); }
+                verifyActor(first);
+                key(session, GLFW_KEY_ESCAPE);
+            }
+            case 14 -> {
+                if (menuShown(battle)) { throw new AssertionError("Esc left the context menu open"); }
+                key(session, GLFW_KEY_T);
+            }
+            default -> {
+                if (camera.tactical()) { throw new AssertionError("T did not leave the Tactical View"); }
+                System.out.println("Verified held camera keys at one turn rate in 3D and the Tactical View, stopped by "
+                      + "a text field and a dialog; the wheel scrolls a list, zooms at the pointer after a press on it and "
+                      + "not behind a dialog; left drags click nothing, right drags pan, Shift+right drags orbit, a right "
+                      + "click opens the menu");
+                return true;
+            }
+        }
+        pose = now;
+        control++;
+        return false;
+    }
+
+    /** Signed degrees the camera turned between two poses. */
+    private static float turned(Pose from, Pose to) {
+        return ((to.azimuth() - from.azimuth()) % 360 + 540) % 360 - 180;
+    }
+
+    /** Enough chat lines for the chat panel's list to scroll. */
+    private void chatLines() {
+        var client = gui.getClient();
+        for (int line = 1; line <= 24; line++) {
+            client.getGame().fireGameEvent(new GamePlayerChatEvent(client, null, "Line " + line));
+        }
+        GpuBoardWindow.sourceFor(gui).refresh();
+    }
+
+    private static ScrollPane chatList(VulkanBattleHud battle) {
+        Group panel = battle.stage().getRoot().findActor("chat-panel");
+        return panel == null ? null : (ScrollPane) panel.getChildren().stream().filter(ScrollPane.class::isInstance)
+              .findFirst().orElse(null);
+    }
+
+    private static boolean menuShown(VulkanBattleHud battle) {
+        Actor menu = battle.stage().getRoot().findActor("context-menu-popover");
+        return menu != null && menu.isVisible();
+    }
+
+    /** A pixel of open board well away from the window's centre, where a centred zoom would move the pointed ground. */
+    private static Vector2 boardPixel(VulkanBoardSession session) {
+        var size = session.window().metrics();
+        int w = size.pixelWidth(), h = size.pixelHeight();
+        for (float fy : new float[] { .35f, .65f }) {
+            for (float fx : new float[] { .3f, .7f }) {
+                int x = (int) (w * fx), y = (int) (h * fy);
+                if (!session.input().battle().hit(x, y) && session.board().boardPoint(x, y, w, h) != null) {
+                    return new Vector2(x, y);
+                }
+            }
+        }
+        throw new AssertionError("No open board away from the window's centre");
+    }
+
+    /** Press, move past the drag threshold and release, as the window's callbacks deliver one gesture. */
+    private static void drag(VulkanBoardSession session, Vector2 from, int button, int mods) {
+        var size = session.window().metrics();
+        double x = (from.x + .5) / size.ratioX(), y = (from.y + .5) / size.ratioY();
+        var input = session.input();
+        input.button(x, y, button, GLFW_PRESS, mods);
+        input.move(x + 40, y);
+        input.button(x + 40, y, button, GLFW_RELEASE, mods);
+    }
+
+    private static void scroll(VulkanBoardSession session, Vector2 at, double vertical) {
+        var size = session.window().metrics();
+        session.input().scroll((at.x + .5) / size.ratioX(), (at.y + .5) / size.ratioY(), 0, vertical);
     }
 
     /** Read back the displayed target only in this test, after the presentation blit has finished. */
@@ -459,13 +687,18 @@ final class VulkanClientCheck {
 
     /** A hidden rail and a covered chip can both have live buttons. Check the actual Stage hit before clicking. */
     static Vector2 visibleButton(VulkanBoardSession session, String name) {
-        var stage = session.input().battle().stage();
-        var button = stage.getRoot().findActor(name);
+        var button = session.input().battle().stage().getRoot().findActor(name);
         if (button == null || button instanceof Button control && control.isDisabled()) { return null; }
-        var point = button.localToStageCoordinates(new Vector2(button.getWidth() / 2, button.getHeight() / 2));
+        return actorPoint(session, button);
+    }
+
+    /** The screen point at the middle of an actor, or null where the stage's own hit lands elsewhere. */
+    private static Vector2 actorPoint(VulkanBoardSession session, Actor actor) {
+        var stage = session.input().battle().stage();
+        var point = actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2));
         if (point.x < 0 || point.y < 0 || point.x >= stage.getWidth() || point.y >= stage.getHeight()) { return null; }
         var hit = stage.hit(point.x, point.y, true);
-        return hit != null && hit.isDescendantOf(button) ? stage.stageToScreenCoordinates(point) : null;
+        return hit != null && hit.isDescendantOf(actor) ? stage.stageToScreenCoordinates(point) : null;
     }
 
     static void pickHex(VulkanBoardSession session, Coords destination) {
@@ -520,17 +753,30 @@ final class VulkanClientCheck {
     }
 
     static void key(VulkanBoardSession session, int key) {
-        session.input().key(session.window(), key, GLFW_PRESS, 0);
-        session.input().key(session.window(), key, GLFW_RELEASE, 0);
+        hold(session, key, true);
+        hold(session, key, false);
+    }
+
+    private static void hold(VulkanBoardSession session, int key, boolean down) {
+        session.input().key(session.window(), key, down ? GLFW_PRESS : GLFW_RELEASE, 0);
     }
 
     private static void pointer(VulkanBoardSession session, int x, int y, int action) {
+        mouse(session, x, y, Buttons.LEFT, action, 0);
+    }
+
+    private static void mouse(VulkanBoardSession session, int x, int y, int button, int action, int mods) {
         var metrics = session.window().metrics();
-        session.input().button((x + .5) / metrics.ratioX(), (y + .5) / metrics.ratioY(), Buttons.LEFT, action, 0);
+        session.input().button((x + .5) / metrics.ratioX(), (y + .5) / metrics.ratioY(), button, action, mods);
     }
 
     /** Use the just-presented camera to find an interior hit and queue it in logical coordinates. */
     static void pick(VulkanBoardSession session, int id) {
+        var point = unitPoint(session, id);
+        click(session, (int) point.x, (int) point.y);
+    }
+
+    private static Vector2 unitPoint(VulkanBoardSession session, int id) {
         var board = session.board();
         var unit = board.scene().units().stream().filter(u -> u.id() == id).findFirst().orElseThrow();
         var at = unit.location();
@@ -541,8 +787,7 @@ final class VulkanClientCheck {
             var p = BoardGeometry.center(at.coords(), at.elevation() + height).prj(projection);
             int x = (int) ((1 + p.x) * w / 2), y = (int) ((1 - p.y) * h / 2);
             if (!session.input().battle().hud.hit(x, y) && unit.equals(board.pickUnit(x, y, w, h))) {
-                click(session, x, y);
-                return;
+                return new Vector2(x, y);
             }
         }
         throw new AssertionError("No exposed unit pick for " + id);

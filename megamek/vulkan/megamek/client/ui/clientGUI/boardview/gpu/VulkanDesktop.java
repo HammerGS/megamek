@@ -38,6 +38,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     private boolean visible;
     private float red, green, blue;
     private File shot;
+    private Runnable afterShot;
 
     private VulkanDesktop(VulkanSprites sprites, VulkanSwapchain chain, VulkanPipelineCache cache,
           VulkanTarget target) {
@@ -106,6 +107,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
         if (chart != null) { chart.close(); }
         if (command != null) { command.close(); }
         if (battle != null) { battle.close(); }
+        shotOver();
     }
 
     @Override
@@ -130,7 +132,19 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
 
     @Override public Batch batch() { return batch; }
     @Override public void clear(float r, float g, float b) { red = r; green = g; blue = b; }
-    @Override public void capture(File destination) { shot = destination; }
+    @Override public void capture(File destination, Runnable then) {
+        shotOver();
+        shot = destination;
+        afterShot = then;
+    }
+
+    /** What waited for a shot goes on, saved or not: once it is written, replaced, or the desktop closes first. */
+    private void shotOver() {
+        Runnable then = afterShot;
+        shot = null;
+        afterShot = null;
+        if (then != null) { then.run(); }
+    }
 
     @Override
     public LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences) {
@@ -227,7 +241,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 }
                 if (shot != null) {
                     capture(gpu, target);
-                    shot = null;
+                    shotOver();
                 }
             }
             int fps = services.foregroundFps;
@@ -244,7 +258,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
             commands.submit();
             commands.await();
-            GpuStartScreen.savePixels(shot, target.width(), target.height(), buffer.mapped(), false);
+            GpuHost.savePixels(shot, target.width(), target.height(), buffer.mapped(), false);
         }
     }
 }

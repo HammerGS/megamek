@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
@@ -146,7 +145,7 @@ final class GpuUnitVisibility implements Disposable {
     }
 
     private void drawUnits(Camera camera, List<ModelInstance> units) {
-        colorBatch.begin(camera);
+        colorBatch.begin(GdxCamera.of(camera));
         units.forEach(unit -> GpuUnitInstance.renderDepth(colorBatch, unit));
         colorBatch.end();
     }

@@ -8,7 +8,6 @@ import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.IntArray;
 import megamek.client.ui.widgets.Batch;
@@ -89,7 +88,7 @@ final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
     }
 
     @Override
-    public void draw(Batch batch, OrthographicCamera camera, Coords at, String isolate, boolean changed,
+    public void draw(Batch batch, Camera camera, Coords at, String isolate, boolean changed,
           float left, float bottom, float width, float height) {
         var hud = (VulkanHudBatch) batch;
         if (changed || lighting != board.atmosphere()) {

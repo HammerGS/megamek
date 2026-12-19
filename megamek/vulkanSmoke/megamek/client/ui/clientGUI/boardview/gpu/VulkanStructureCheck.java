@@ -5,14 +5,19 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
 import java.awt.geom.Area;
 import java.awt.geom.Rectangle2D;
+import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
+import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -30,6 +35,7 @@ final class VulkanStructureCheck {
     private static final Coords ORE = new Coords(1, 2), SALVAGE = new Coords(1, 1);
     private static final Coords TEETH = new Coords(1, 3), TIMBER = new Coords(3, 3);
     private static final Coords CAR = new Coords(2, 1);
+    private static final Coords LIFTED = new Coords(4, 3), DECK = new Coords(4, 1), HALL = new Coords(0, 2);
 
     private static BoardScene scene() {
         var board = Board.createEmptyBoard(5, 5);
@@ -50,6 +56,12 @@ final class VulkanStructureCheck {
         parking.setDecorations(List.of(new BoardDecoration("car", "prop", "scenery/vehicles/car",
               null, 0, 0, 30, false, 1, BoardDecoration.Placement.ground(), 0, false)));
         board.setHex(CAR, parking);
+        var floating = new Hex(0, "", "");
+        floating.setDecorations(List.of(new BoardDecoration("lifted", "prop", "scenery/vehicles/car",
+              null, 0, 0, 30, false, 1, BoardDecoration.Placement.surface("ground", "top", 3), 0)));
+        board.setHex(LIFTED, floating);
+        board.setHex(DECK, new Hex(0, "pavement:1;bridge:1:9;bridge_cf:40;bridge_elev:2", ""));
+        board.setHex(HALL, new Hex(0, "building:2;bldg_elev:3;bldg_cf:40", ""));
         return GpuEditorTerrainPreviews.scene(board);
     }
 
@@ -87,6 +99,119 @@ final class VulkanStructureCheck {
         fracture();
         blackout(device, offsets);
         System.out.println("Verified Vulkan structure levels, glass, open kit floors and connected blackouts");
+        occupied(device, offsets);
+    }
+
+    /** A unit stands on the first floor of the three-storey hall, enclosed by its walls and roof. */
+    private static void occupied(String device, boolean offsets) throws IOException {
+        var camera = new BoardCamera();
+        camera.resize(SIZE, SIZE);
+        camera.setPerspective(false);
+        camera.setIsometric(true);
+        var image = ImageIO.read(new File(Configuration.unitImagesDir(), "meks/Atlas_7K.png"));
+        var unit = new BoardScene.Unit(1, -1, "Atlas", new BoardScene.Waypoint(HALL, 1, 0), new BoardScene.Pixels(image),
+              false, null, 1, false);
+        var scene = scene().withUnits(List.of(unit));
+        VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera,
+              ignored -> new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build(), false, offsets, null,
+              view -> {
+                  var board = view.board();
+                  try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+                        VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                      camera.camera.zoom = BoardGeometry.width() / 110;
+                      camera.center(BoardGeometry.center(DECK, 1).lerp(BoardGeometry.center(LIFTED, 1), .5f));
+                      VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+                      // The pointer rests on the car, three levels above its hex.
+                      var car = board.picking().pointed(ray(LIFTED)).surface();
+                      if (car == null || !LIFTED.equals(car.coords())
+                            || GpuLosResult.pointedLevel(ray(LIFTED).origin.z - (float) Math.sqrt(car.distance())) < 3) {
+                          throw new AssertionError("Missing floating car " + car);
+                      }
+                      walkable(board, DECK, 2);
+                      walkable(board, LIFTED, 0);
+                      camera.camera.zoom = BoardGeometry.width() / 150;
+                      camera.center(BoardGeometry.center(HALL, 1.5f));
+                      float solid = top(board, VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0));
+                      walkable(board, HALL, 3);
+                      int through = floors(view, camera, unit);
+                      // The Tactical View removes the occupied shell, and only while it is occupied.
+                      camera.setTactical(true, scene);
+                      var tactical = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+                      float open = top(board, tactical);
+                      int tiles = scene.tiles().size(), bytes = SIZE * SIZE * Integer.BYTES, shown = 0, sample = -1;
+                      for (int i = 0; i < SIZE * SIZE; i++) {
+                          int id = tactical.getInt(bytes + i * Integer.BYTES);
+                          if (id <= tiles) { continue; }
+                          shown++;
+                          if (sample < 0 && VulkanModelUnitCheck.interior(tactical, bytes + i * Integer.BYTES, SIZE, id)) {
+                              sample = i;
+                          }
+                      }
+                      var pick = sample < 0 ? GpuBoardClicks.Pick.NONE : board.selection(sample % SIZE, sample / SIZE, SIZE, SIZE);
+                      board.units(scene.withUnits(List.of()), new UnitPlayback());
+                      float closed = top(board, VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0));
+                      if (solid < 2.8f || closed < 2.8f || open > 1 || pick.entityId() != unit.id()) {
+                          throw new AssertionError("Occupied hall " + solid + " levels in 3D, " + open + " and " + closed
+                                + " in the Tactical View with and without the unit; " + shown + " unit pixels, picked " + pick);
+                      }
+                      System.out.printf("Verified walkable roof, deck and floating-object levels, other-floor picks around "
+                            + "an enclosed unit, %d picks through its shell and the Tactical View cutaway%n", through);
+                  }
+                  return false;
+              });
+    }
+
+    /** The hover ring and the ruler stand on a roof or a deck, never on a floating object. */
+    private static void walkable(VulkanBoardRenderer board, Coords at, int level) {
+        var pick = board.selection(ray(at), null);
+        if (!at.equals(pick.coords()) || Float.isNaN(pick.pointedZ()) || GpuLosResult.pointedLevel(pick.pointedZ()) != level) {
+            throw new AssertionError("Expected walkable level " + level + " at " + at + ": " + pick);
+        }
+    }
+
+    /** Another floor's surface never takes the unit inside, yet a ray through the shell to the unit does. */
+    private static int floors(VulkanBoardSession view, BoardCamera camera, BoardScene.Unit unit) {
+        var board = view.board();
+        var pose = view.units().posed(unit.id()).pose();
+        var geometry = new UnitPicking();
+        int floor = Math.round(unit.location().elevation()), through = 0;
+        var levels = new BitSet();
+        for (int y = 0; y < SIZE; y += 2) {
+            for (int x = 0; x < SIZE; x += 2) {
+                var pick = board.selection(x, y, SIZE, SIZE);
+                if (!HALL.equals(pick.coords())) { continue; }
+                if (!Float.isNaN(pick.pointedZ())) {
+                    int level = GpuLosResult.pointedLevel(pick.pointedZ());
+                    if ((pick.entityId() == unit.id()) != (level == floor)) {
+                        throw new AssertionError("Floor " + level + " at " + x + "," + y + " picked " + pick.entityId());
+                    }
+                    if (level != floor) { levels.set(level); }
+                } else if (pick.entityId() == unit.id()) {
+                    float distance = geometry.distance(pose, VulkanCamera.ray(camera, x, y, SIZE, SIZE));
+                    var shell = board.pick(x, y, SIZE, SIZE);
+                    if (shell != null && shell.distance() < distance) { through++; }
+                }
+            }
+        }
+        if (through == 0 || levels.cardinality() < 2) {
+            throw new AssertionError("Expected picks through the shell and on two other floors: " + through + ", " + levels);
+        }
+        return through;
+    }
+
+    /** The highest surface drawn with the hall's hex ID, in levels. */
+    private static float top(VulkanBoardRenderer board, ByteBuffer pixels) {
+        var inverse = new Matrix4();
+        VulkanCamera.pixelToWorld(inverse, board.projection(), SIZE, SIZE);
+        int id = VulkanScene.id(board.scene(), HALL), bytes = SIZE * SIZE * Integer.BYTES;
+        var point = new Vector3();
+        float top = Float.NEGATIVE_INFINITY;
+        for (int i = 0; i < SIZE * SIZE; i++) {
+            if (pixels.getInt(bytes + i * Integer.BYTES) != id) { continue; }
+            float depth = pixels.getFloat(2 * bytes + i * Float.BYTES);
+            top = Math.max(top, point.set(i % SIZE + .5f, i / SIZE + .5f, depth).prj(inverse).z);
+        }
+        return top / BoardGeometry.level();
     }
 
     /** Lose two rooms above a standing floor. The shared slab at the foot still meets the rubble. */

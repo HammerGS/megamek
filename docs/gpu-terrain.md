@@ -138,8 +138,7 @@ uniformly while vertical scale stays authored. Level ground, ice and bridge deck
 same fitted feature drives the visible mesh, shadows and vegetation clearance; game terrain and movement rules do
 not change. Narrow tops can make the pile's horizontal proportions more compact.
 `BoardRubbleFitTest` checks all ten assets and their model detail levels against the actual top triangles, flat-ground
-placement, all six single-edge cliffs and ice/deck support. `GpuRubbleFitSmokeTest` captures level ground, one exposed
-edge and an isolated plateau from overhead, isometric and low angles.
+placement, all six single-edge cliffs and ice/deck support.
 
 ## Ground appearance and vegetation
 

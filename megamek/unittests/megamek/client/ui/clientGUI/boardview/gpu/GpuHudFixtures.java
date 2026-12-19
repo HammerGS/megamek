@@ -48,7 +48,7 @@ final class GpuHudFixtures {
     /** The enemy Archer, shown only as a sensor contact (shot 12: "Unidentified", hex 1004). */
     static final int CONTACT = 9;
 
-    /** One unit of the mock's roster; GpuParityBattle builds the real units of the parity battle from it. */
+    /** One unit of the mock's roster. */
     record Roster(int id, GpuBattleStatus.Side side, String chassis, String model, String sprite, int tons,
           String weightClass, int weightClassIndex, String formation, String pilot, int gunnery, int piloting,
           double armor, int heat, int sinks, int walk, int run, int jump, Coords position, int facing) { }
@@ -235,36 +235,23 @@ final class GpuHudFixtures {
     }
 
     /**
-     * {@code preferences} with the record components named in {@code changes} replaced and the others kept, so a test
-     * names only the preferences it changes; an unknown name fails.
+     * {@code record} with the components named in {@code changes} replaced and the others kept, so a test names only
+     * what it changes; an unknown name fails.
      */
-    static GpuBoardSource.UiPreferences with(GpuBoardSource.UiPreferences preferences, Map<String, ?> changes) {
-        return copy(preferences, changes);
-    }
-
-    /** {@code unit} with the record components named in {@code changes} replaced, as {@link #with} does. */
-    static GpuBattleStatus.UnitStatus with(GpuBattleStatus.UnitStatus unit, Map<String, ?> changes) {
-        return copy(unit, changes);
-    }
-
-    private static <R extends Record> R copy(R record, Map<String, ?> changes) {
+    @SuppressWarnings("unchecked")
+    static <R extends Record> R with(R record, Map<String, ?> changes) {
         RecordComponent[] components = record.getClass().getRecordComponents();
         List<String> names = Arrays.stream(components).map(RecordComponent::getName).toList();
-        assertTrue(names.containsAll(changes.keySet()),
-              record.getClass().getSimpleName() + " has no " + changes.keySet());
+        assertTrue(names.containsAll(changes.keySet()), record.getClass().getSimpleName() + " has no "
+              + changes.keySet());
         Object[] values = new Object[components.length];
         try {
             for (int i = 0; i < components.length; i++) {
-                components[i].getAccessor().setAccessible(true);
                 values[i] = changes.containsKey(names.get(i)) ? changes.get(names.get(i))
                       : components[i].getAccessor().invoke(record);
             }
-            var constructor = record.getClass().getDeclaredConstructor(Arrays.stream(components)
-                  .map(RecordComponent::getType).toArray(Class<?>[]::new));
-            constructor.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            R copy = (R) constructor.newInstance(values);
-            return copy;
+            return (R) record.getClass().getDeclaredConstructor(Arrays.stream(components)
+                  .map(RecordComponent::getType).toArray(Class<?>[]::new)).newInstance(values);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }

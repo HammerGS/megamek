@@ -3,8 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Rectangle;
 
-import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -17,7 +15,7 @@ final class VulkanCamera {
     final float[] camera = new float[32];
     float annotationLift;
     final float[] planes = new float[InstancePass.PLANE_FLOATS], lightPlanes = new float[InstancePass.PLANE_FLOATS];
-    private final OrthographicCamera sun = new OrthographicCamera();
+    private final Camera sun = Camera.orthographic();
     private final Vector3 corner = new Vector3();
 
     /** Refresh just the view. The LOD clock at 19 and the light projection are independent of the camera. */
@@ -127,7 +125,7 @@ final class VulkanCamera {
 
     private void lightRows() {
         sun.invProjectionView.set(sun.combined).inv();
-        BoardProjectionCamera.updateFrustum(sun);
+        sun.updateFrustum();
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 4; col++) {
                 camera[20 + row * 4 + col] = sun.combined.val[col * 4 + row];

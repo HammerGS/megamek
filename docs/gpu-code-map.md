@@ -35,7 +35,9 @@ Use the feature guides for algorithms, asset contracts and coupled changes.
 | Code | What it does |
 | --- | --- |
 | `BoardCamera` | Owns tactical orbit/Free Flight controls, framing, zoom and camera transitions. |
+| `Camera` | The board's own camera for both renderers: pose, orthographic or perspective projection, matrices, frustum, projection to a viewport and pick rays. It reads no window. |
 | `BoardProjectionCamera` | Changes perspective/orthographic projection while retaining a common camera pose. |
+| `GdxCamera` | OpenGL only: a `Camera` copied into libGDX's camera type for its batches, shaders and sorters. |
 | `BoardCameraCollision` | Sweeps the Free Flight eye against finished terrain triangles. |
 | `BoardGeometry` | Defines board/world coordinate conversion, shared geometry queries and picking bounds. |
 | `BoardSurface` | Owns a hex's finished ground, ramps, banks and beds used by rendering and support queries. |

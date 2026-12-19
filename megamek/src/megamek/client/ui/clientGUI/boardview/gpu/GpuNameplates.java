@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;

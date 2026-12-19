@@ -123,7 +123,4 @@ trapped bubbles and reflections. It has no scrolling, spray or animated water
 impacts. The existing straight cut at the board edge is unchanged.
 
 `BoardFrozenWaterfallTest` covers mixed endpoints, slab joins, cache invalidation
-and picking. `GpuFrozenWaterfallSmokeTest` checks both camera projections,
-stationary ice, normal detail and thawing, and saves a 3200-by-1800 comparison of
-a large flowing waterfall beside a frozen waterfall. Run the native check with
-`gradlew :megamek:gpuBoardSmoke --tests '*GpuFrozenWaterfallSmokeTest'`.
+and picking.

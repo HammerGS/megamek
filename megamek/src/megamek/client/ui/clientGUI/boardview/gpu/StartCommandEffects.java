@@ -16,7 +16,6 @@ import java.util.Set;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
@@ -288,7 +287,7 @@ final class StartCommandEffects implements Disposable {
           boolean planar) { }
 
     private final float[] edge;
-    private final PerspectiveCamera mapCamera = new PerspectiveCamera();
+    private final Camera mapCamera = Camera.perspective();
     private ShaderProgram rays;
     private ShaderProgram monitors;
     private ShaderProgram hologram;

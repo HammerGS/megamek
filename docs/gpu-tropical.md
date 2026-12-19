@@ -44,19 +44,13 @@ scan.
 
 `BoardTropicalTest` captures the real Racice map and checks its tropical material,
 authored desert mixture, vegetation, original terrain rules, density, foliage
-height, road clearance and material precedence. `GpuTropicalSmokeTest` renders the
-map, a 100% tropical board and a material-contact study through the native OpenGL
-pipeline, checks picking in both projections, and captures top and oblique views.
-An exposed-ground strip shows grass, tropical, desert, snow, fungus and volcano
-contacts without trees hiding their transitions. Shore regression tests in
+height, road clearance and material precedence. Shore regression tests in
 `GpuSurfaceBlendTest` exercise authored water mixtures at depths zero and one;
 they also check banks zero, one, two and four levels above the water.
 `BoardSurfaceBlendTest` checks water-bed continuity across all six hex directions.
 Aligned pure desert, pure tropical and 50/50 material samples also check that the
-mixed image retains visible patches of both sources. Captures are written beneath
-`megamek/build/gpu-board-review/tropical/` by the smoke task.
+mixed image retains visible patches of both sources.
 
 ```shell
 .\gradlew.bat :megamek:test --tests '*BoardTropicalTest' --tests '*BoardFeaturesTest' --tests '*BoardGroundCaptureTest' --tests '*BoardSurfaceBlendTest' --tests '*BoardOrchardTest' --tests '*BoardScatterTest'
-.\gradlew.bat :megamek:gpuBoardSmoke --tests '*GpuTropicalSmokeTest'
 ```

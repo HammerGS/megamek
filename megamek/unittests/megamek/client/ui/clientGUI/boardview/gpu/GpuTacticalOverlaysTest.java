@@ -7,39 +7,28 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
 
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Files;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Graphics;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardSource.UiPreferences.Overlays;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
-import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.EventListener;
-import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -50,7 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * The Tactical View's Overlays panel in the real HUD, without a GL context: the panel shows only in the Tactical View,
+ * The Tactical View's Overlays panel in the real HUD: the panel shows only in the Tactical View,
  * H and the header switch its remembered open state, and the layout places it at the top right, left of the right
  * column's top panel or at the right edge, as the header alone while a card beside the right column needs the room.
  */
@@ -60,12 +49,7 @@ class GpuTacticalOverlaysTest {
           ClientGUI.VIEW_TOGGLE_FOV_DARKEN, ClientGUI.VIEW_TOGGLE_SENSOR_RANGE, ClientGUI.VIEW_TOGGLE_HEX_COORDS,
           ClientGUI.VIEW_TOGGLE_HEX_TYPES, ClientGUI.VIEW_TOGGLE_FOV_HIGHLIGHT);
 
-    private Application application;
-    private Files files;
-    private Graphics graphics;
-    private GL20 gl;
-    private GL20 gl20;
-    private Input input;
+    private GpuHudTestStage.Window window;
     private final GpuBoardSource source = mock(GpuBoardSource.class);
     private GpuBoardSkin theme;
     private GpuHud hud;
@@ -77,40 +61,20 @@ class GpuTacticalOverlaysTest {
 
     @BeforeEach
     void createHud() {
-        application = Gdx.app;
-        files = Gdx.files;
-        graphics = Gdx.graphics;
-        gl = Gdx.gl;
-        gl20 = Gdx.gl20;
-        input = Gdx.input;
-        // As GpuHudInputTest: The stage and skin read these statics; nothing is drawn.
-        Gdx.app = mock(Application.class);
-        Gdx.files = mock(Files.class);
-        when(Gdx.files.classpath(anyString())).thenAnswer(call -> new Lwjgl3Files().classpath(call.getArgument(0)));
-        Gdx.graphics = mock(Graphics.class, withSettings().stubOnly());
-        Gdx.gl = mock(GL20.class);
-        AtomicInteger textures = new AtomicInteger();
-        when(Gdx.gl.glGenTexture()).thenAnswer(call -> textures.incrementAndGet());
-        Gdx.gl20 = Gdx.gl;
-        Gdx.input = mock(Input.class);
+        window = new GpuHudTestStage.Window();
         when(source.record()).thenReturn(mock(GpuUnitRecord.class));
         theme = new GpuBoardSkin();
-        hud = new GpuHud(source, theme.skin, mock(Batch.class), new BoardCamera(), mock(GpuBoardTuning.class),
+        hud = new GpuHud(source, theme.skin, new TestBatch(window.host), new BoardCamera(), mock(GpuBoardTuning.class),
               new GpuPlaybackHistory(new UnitPlayback()));
     }
 
     @AfterEach
-    void restoreGdx() {
+    void closeHud() {
         try {
             hud.dispose();
             theme.dispose();
         } finally {
-            Gdx.app = application;
-            Gdx.files = files;
-            Gdx.graphics = graphics;
-            Gdx.gl = gl;
-            Gdx.gl20 = gl20;
-            Gdx.input = input;
+            window.close();
         }
     }
 
@@ -230,11 +194,10 @@ class GpuTacticalOverlaysTest {
         return hud.stage.getRoot().getChildren().indexOf(top);
     }
 
-    /** Runs the button's click as a pointer's click would, through its ClickListener. */
-    private static void click(Actor actor) {
-        for (EventListener listener : actor.getListeners()) {
-            if (listener instanceof ClickListener click) { click.clicked(new InputEvent(), 0, 0); }
-        }
+    /** A frame lays the HUD out, then a left click with the pointer on the middle of {@code actor}. */
+    private void click(Actor actor) {
+        hud.draw();
+        UiTestStage.click(hud.stage, actor, Buttons.LEFT);
     }
 
     private void show(int width, int height, boolean tactical, GamePhase phase, Overlays overlays, boolean minimap) {

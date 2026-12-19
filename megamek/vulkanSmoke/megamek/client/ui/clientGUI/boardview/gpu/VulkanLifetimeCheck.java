@@ -1,22 +1,41 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview.HEIGHT;
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview.WIDTH;
+import static org.lwjgl.vulkan.VK11.VK_ACCESS_TRANSFER_WRITE_BIT;
 import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+import static org.lwjgl.vulkan.VK11.VK_PIPELINE_STAGE_TRANSFER_BIT;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
+import java.nio.file.Path;
+import java.util.concurrent.FutureTask;
 import java.util.function.Supplier;
 import java.util.zip.CRC32C;
+import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.math.Matrix4;
+import megamek.client.ui.widgets.Image;
+import megamek.common.board.Board;
+import megamek.common.board.Coords;
+import megamek.common.planetaryConditions.Light;
+import megamek.common.planetaryConditions.PlanetaryConditions;
+import megamek.common.planetaryConditions.Weather;
 import org.megamek.render.vulkan.VulkanBuffer;
+import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanOcclusion;
+import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanShadow;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/** Repeatedly install, draw and drop a real board on the same device and target, including the final teardown. */
+/**
+ * Repeatedly install, draw and drop a real board on the same device and target, including the final teardown, then
+ * inspect boards in lobby insets.
+ */
 final class VulkanLifetimeCheck {
     private VulkanDevice.MemoryUsage empty;
     private VulkanShadow near;
@@ -26,7 +45,7 @@ final class VulkanLifetimeCheck {
     private boolean load, expectOcclusion;
 
     static void verify(String filter, BoardCamera camera, Supplier<VulkanScene.Revision> prepare, int cycles)
-          throws IOException {
+          throws Exception {
         var reference = measure(filter, camera, prepare, VulkanTarget.Mode.READBACK, cycles);
         var display = measure(filter, camera, prepare, VulkanTarget.Mode.DISPLAY, 1);
         if (reference.colorDepth != display.colorDepth) {
@@ -34,6 +53,92 @@ final class VulkanLifetimeCheck {
         }
         System.out.printf("Matching display colour and depth, %d fewer target bytes%n",
               reference.empty.imageBytes() - display.empty.imageBytes());
+        lobby(filter);
+    }
+
+    /**
+     * The lobby inspects one board after another, each in an inset with its own session on the desktop's device. The
+     * second board has the first one's size and raises one hex: its inset must draw and pick that hex at its own
+     * height, and no inspection may leave an allocation behind.
+     */
+    private static void lobby(String filter) throws Exception {
+        var raised = new Coords(2, 2);
+        try (var gpu = VulkanDevice.open(filter); var cache = new VulkanPipelineCache(gpu, Path.of("cache"))) {
+            for (int level : new int[] { 0, 3 }) {
+                var board = Board.createEmptyBoard(6, 5);
+                board.getHex(raised).setLevel(level);
+                record Inspection(BoardSource.Frame frame, BoardSource.UiPreferences preferences,
+                      BoardSource.Frame dusk) { }
+                var capture = new FutureTask<>(() -> {
+                    var conditions = new PlanetaryConditions();
+                    conditions.setLight(Light.DUSK_DAWN);
+                    conditions.setWeather(Weather.HEAVY_RAIN);
+                    try (var source = new GpuMapSource(GpuBoardWindow.previewGame(board, new PlanetaryConditions()),
+                          null, null);
+                          var later = new GpuMapSource(GpuBoardWindow.previewGame(board, conditions), null, null)) {
+                        return new Inspection(source.takeFrame(), source.uiPreferences(), later.takeFrame());
+                    }
+                });
+                SwingUtilities.invokeAndWait(capture);
+                var frame = capture.get().frame();
+                var dusk = capture.get().dusk();
+                var saved = capture.get().preferences();
+                if (frame.scene().tile(raised).elevation() != level) { throw new AssertionError("Unexpected board"); }
+                var display = saved.display();
+                // Only the desktop's swapchain can wait out a rescaled inset. Keep it at full resolution.
+                var preferences = new BoardSource.UiPreferences(saved.scale(), saved.reportKeywords(),
+                      saved.reportFilterKeywords(), saved.minimapEnabled(), saved.contactsEnabled(),
+                      saved.conditionsVisible(), saved.turnDetails(), saved.binds(), saved.graphics(), saved.overlays(),
+                      saved.movementColors(), saved.nameplates(), new BoardDisplaySettings(display.switches(), 1,
+                      display.antiAliasing(), display.normalMaps(), display.depthCues(), display.vignette()));
+                var camera = new BoardCamera();
+                camera.resize(WIDTH, HEIGHT);
+                camera.reset(frame.scene());
+                var inset = new VulkanLobbyPreview(camera, frame, preferences, null);
+                VulkanBoardSession.run(gpu, cache, null, VulkanTarget.Mode.READBACK, camera, ignored -> inset.install(),
+                      false, false, null, view -> {
+                          inset.attach(view);
+                          if (!inset.update(frame, preferences, 1, 0, null, Float.NaN, null, new Image())) {
+                              throw new AssertionError("Attached inset did not update");
+                          }
+                          var target = view.target();
+                          try (var readback = new VulkanBuffer(gpu, target.readbackBytes(),
+                                VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                              var cmd = view.commands().begin();
+                              view.accept(cmd, target);
+                              target.copyTo(cmd, readback.handle(), 0);
+                              VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                    VK_ACCESS_TRANSFER_WRITE_BIT);
+                              view.commands().submit();
+                              view.commands().await();
+                              var at = BoardGeometry.center(raised, level);
+                              var point = at.cpy().prj(new Matrix4(view.board().projection()));
+                              int x = (int) ((1 + point.x) * WIDTH / 2), y = (int) ((1 - point.y) * HEIGHT / 2);
+                              int id = readback.mapped().getInt(4 * (WIDTH * HEIGHT + y * WIDTH + x));
+                              var pick = inset.pick(x, y);
+                              if (id != VulkanScene.id(view.board().scene(), raised) || pick == null
+                                    || !raised.equals(pick.coords())
+                                    || Math.abs(pick.height() - at.z) > BoardGeometry.level() / 2) {
+                                  throw new AssertionError("Level " + level + " inset drew " + id + ", picked " + pick);
+                              }
+                          }
+                          // New conditions reach the open inset's renderer without reloading its board.
+                          var renderer = view.board();
+                          inset.update(dusk, preferences, 1, 0, null, Float.NaN, null, new Image());
+                          if (view.board() != renderer || !view.board().atmosphere().equals(dusk.scenarioAtmosphere())
+                                || dusk.scenarioAtmosphere().equals(frame.scenarioAtmosphere())) {
+                              throw new AssertionError("The inset kept its first conditions");
+                          }
+                          return false;
+                      });
+                inset.dispose();
+                if (gpu.memoryUsage().count() != 0) {
+                    throw new AssertionError("Inspection left allocations: " + gpu.memoryUsage());
+                }
+            }
+        }
+        System.out.println("Verified two same-size lobby insets drawing and picking their own terrain, following new"
+              + " conditions and leaving no allocation");
     }
 
     private static VulkanLifetimeCheck measure(String filter, BoardCamera camera, Supplier<VulkanScene.Revision> prepare,

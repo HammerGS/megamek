@@ -1,13 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Gdx;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -29,7 +28,7 @@ import megamek.logging.MMLogger;
 public final class GpuBoardInspection {
     private static final MMLogger LOGGER = MMLogger.create(GpuBoardInspection.class);
     private final LobbyBoardPreview preview;
-    private final Application app;
+    private final Executor window;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "Board inspection");
         thread.setDaemon(true);
@@ -47,7 +46,7 @@ public final class GpuBoardInspection {
             GpuBoardSkin.worldFonts(theme);
         }
         preview = new LobbyBoardPreview(kit, back, close);
-        app = Gdx.app;
+        window = GpuHost.host().tasks();
     }
 
     /** The inspection's panel, for the screen to lay out; it must be on a stage before a board shows. */
@@ -86,7 +85,7 @@ public final class GpuBoardInspection {
                     }
                 }
                 BoardSource ready = source;
-                app.postRunnable(() -> {
+                window.execute(() -> {
                     if (asked == ticket && !disposed) {
                         preview.show(ready);
                     } else if (ready != null) {

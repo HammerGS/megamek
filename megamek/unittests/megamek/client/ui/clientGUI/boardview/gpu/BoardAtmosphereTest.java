@@ -731,7 +731,7 @@ class BoardAtmosphereTest {
 
     @Test
     void levelGroundStaysWithinThreeStopsOfNoonAroundTheClock() {
-        // Cloud cover leaves this light alone (cloudOpenings...); GpuAtmosphereSmokeTest renders overcast twilight.
+        // Cloud cover leaves this light alone (cloudOpenings...).
         for (int quarter = 0; quarter < 96; quarter++) {
             var light = BoardAtmosphere.lighting(new BoardAtmosphere.Settings(quarter / 4f, 0, 0, 2, 0, 0));
             float stops = log2(adaptedGround(light));

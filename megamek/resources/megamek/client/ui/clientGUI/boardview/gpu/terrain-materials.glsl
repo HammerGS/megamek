@@ -88,7 +88,7 @@ vec4 materialTexel(sampler2DArray maps, float layer, vec2 uv, mat2 gradient) {
 
 // How far the close view's normals under a filtered normal/AO read disagree: about half their slopes' variance, from
 // 1 less the length of their mean, which the mips keep (GpuAssets.mipmaps). Zero within a texel. The factor .5 is an
-// empirical calibration, fitted on NVIDIA to GpuMaterialLodSmokeTest's seven materials (far ground at 0.8 m a pixel
+// empirical calibration, fitted on NVIDIA to seven materials (far ground at 0.8 m a pixel
 // against the 0.1 m close view averaged): with the read's full shortening rock and dirt came out 9.5% and 6.0% darker,
 // with half of it 3.3% and 3.8%; HEAD's fixed distant relief was 5.5% and 3.4% brighter. Mixing independent reads
 // with weights w before normalising mixes their slopes, so the result's spread is the sum of w^2 times theirs: the

@@ -37,7 +37,7 @@ record VulkanEidCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanComm
             }
             check.same(reference, 1.75f);
 
-            // Reproduce GpuWireframeSmokeTest's modular roof and wall regression on its original board.
+            // Reproduce the modular roof and wall regression on its original board.
             boolean river = name.endsWith("Grasslands River CommCenter.board");
             var tile = river ? scene.tile(4, 8) : scene.tile(scene.width() / 2, scene.height() / 2);
             camera.camera.zoom = .42f;

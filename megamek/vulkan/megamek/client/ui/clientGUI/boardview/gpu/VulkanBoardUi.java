@@ -24,7 +24,7 @@ import org.megamek.render.vulkan.*;
 /** The window keeps its text cache and pipeline across scene changes and swaps of the framebuffer. */
 final class VulkanBoardUi implements AutoCloseable {
     private static final MMLogger LOGGER = MMLogger.create(VulkanBoardUi.class);
-    private static final Color STEM = GpuColor.linear(GpuBattleView.TETHER_COLOR);
+    private static final Color STEM = GpuColor.linear(UnitAnimator.TETHER_COLOR);
     private final VulkanDevice gpu;
     private final VulkanPipelineCache cache;
     private final VulkanTarget target;
@@ -421,7 +421,7 @@ final class VulkanBoardUi implements AutoCloseable {
         for (Coords cell : data.stubs()) {
             if (scene.tile(cell) == null) { continue; }
             ring(scene, cell, 1);
-            ring(cell, BoardTacticalGeometry.floatingZ(scene, cell), GpuBattleView.HOVER_HEX_INSET + .05f, 1);
+            ring(cell, BoardTacticalGeometry.floatingZ(scene, cell), GpuHexHover.HOVER_HEX_INSET + .05f, 1);
         }
         decks(data, true);
         gold = outline.lineCount();
@@ -431,14 +431,14 @@ final class VulkanBoardUi implements AutoCloseable {
     private void decks(GpuEditorPreview.Data data, boolean removed) {
         for (var deck : data.decks()) {
             if (removed == deck.removed()) {
-                ring(deck.at(), (deck.level() + .06f) * BoardGeometry.level(), GpuBattleView.HOVER_HEX_INSET, 1);
+                ring(deck.at(), (deck.level() + .06f) * BoardGeometry.level(), GpuHexHover.HOVER_HEX_INSET, 1);
             }
         }
     }
 
     private void ring(BoardScene scene, Coords cell, float alpha) {
         if (scene.tile(cell) != null) {
-            ring(cell, BoardTacticalGeometry.floatingZ(scene, cell), GpuBattleView.HOVER_HEX_INSET, alpha);
+            ring(cell, BoardTacticalGeometry.floatingZ(scene, cell), GpuHexHover.HOVER_HEX_INSET, alpha);
         }
     }
 
@@ -490,14 +490,14 @@ final class VulkanBoardUi implements AutoCloseable {
         }
         if (projection != null && footprint != null) {
             if (ghosts != null) { ghosts.draw(cmd, target, projection); }
-            float faded = GpuBattleView.HOVER_OCCLUDED_ALPHA;
+            float faded = GpuHexHover.HOVER_OCCLUDED_ALPHA;
             try (var pass = outline.begin(cmd, target)) {
                 pass.lines(outline, projection, 0, red, 1, 1, 1, faded);
                 pass.lines(outline, projection, red, gold - red, 1, .33f, .3f, faded);
                 pass.lines(outline, projection, gold, outline.lineCount() - gold, 1, .65f, .12f, faded);
             }
         } else if (projection != null) {
-            outline.draw(cmd, target, projection, 1, 1, 1, GpuBattleView.HOVER_OCCLUDED_ALPHA);
+            outline.draw(cmd, target, projection, 1, 1, 1, GpuHexHover.HOVER_OCCLUDED_ALPHA);
         }
         if (batch != null) { batch.draw(cmd, target, view.board() == null ? null : view.board().ink().inverse()); }
         if (battle != null && battle.ui instanceof GpuMapHud hud && battle.editor == null) {

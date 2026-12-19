@@ -11,7 +11,6 @@ import java.util.concurrent.Future;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -178,10 +177,10 @@ final class GpuEditorModelPreviews implements Disposable {
         return (RigidGlb.Data) RigidGlb.loadLods(RigidGlb.source(root, asset), textures.toPath(), 1).getFirst();
     }
 
-    static PerspectiveCamera camera(BoundingBox bounds, boolean top) {
+    static Camera camera(BoundingBox bounds, boolean top) {
         Vector3 center = bounds.getCenter(new Vector3());
         float radius = Math.max(1, bounds.getDimensions(new Vector3()).len() / 2);
-        var camera = new PerspectiveCamera();
+        var camera = Camera.perspective();
         camera.fieldOfView = 35;
         camera.viewportWidth = CARD_WIDTH;
         camera.viewportHeight = CARD_HEIGHT;
@@ -204,7 +203,7 @@ final class GpuEditorModelPreviews implements Disposable {
         try {
             ModelInstance instance = new ModelInstance(model);
             BoundingBox bounds = instance.calculateBoundingBox(new BoundingBox());
-            PerspectiveCamera camera = camera(bounds, top);
+            Camera camera = camera(bounds, top);
             var lighting = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
             float exposure = lighting.adaptation();
             float backdropScale = GpuSceneRadiance.SCALE / exposure;
@@ -222,7 +221,7 @@ final class GpuEditorModelPreviews implements Disposable {
                 ScreenUtils.clear(GpuColor.linear(.045f) * backdropScale,
                       GpuColor.linear(.06f) * backdropScale,
                       GpuColor.linear(.065f) * backdropScale, 1, true);
-                batch.begin(camera);
+                batch.begin(GdxCamera.of(camera));
                 try { batch.render(instance, light); } finally { batch.end(); }
                 cutoutFade.render(batch, camera, light, List.of(instance), bounds);
             } finally { scene.end(); }

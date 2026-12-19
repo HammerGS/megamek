@@ -3,19 +3,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.*;
 
-import java.lang.reflect.Proxy;
 import java.util.BitSet;
 import java.util.EnumMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Graphics;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.LifecycleListener;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
-import com.badlogic.gdx.graphics.GL20;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.widgets.Cursor;
@@ -32,8 +24,6 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     private final VulkanTarget target;
     private final Thread owner = Thread.currentThread();
     private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
-    // The libGDX timer unregisters itself on its own thread while the window disposes the same listeners.
-    private final CopyOnWriteArrayList<LifecycleListener> lifecycle = new CopyOnWriteArrayList<>();
     private final EnumMap<Cursor, Long> cursors = new EnumMap<>(Cursor.class);
     private Cursor current = Cursor.ARROW;
     private Cursor widget = Cursor.ARROW;
@@ -52,20 +42,11 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
         this.window = window;
         this.target = target;
         metrics = size();
-        // These desktop services are process-wide. Never replace another window's live backend.
-        if (Gdx.app != null || Gdx.gl != null) { throw new IllegalStateException("Another UI host is active"); }
-        var application = service(Application.class);
-        var graphics = service(Graphics.class);
-        var input = service(Input.class);
-        // The shader loader uses the shared file service for local and packaged resources.
-        Gdx.files = new Lwjgl3Files();
-        Gdx.gl = Gdx.gl20 = service(GL20.class);
+        // A stage's host is process-wide. Never replace another window's live one.
+        if (GpuHost.hosted()) { throw new IllegalStateException("Another UI host is active"); }
         UiPixels.maker(pages);
-        Gdx.graphics = graphics;
-        Gdx.input = input;
-        Gdx.app = application;
         GpuHost.window = this;
-        GpuHost.standaloneApplication(application);
+        GpuHost.standaloneTasks(tasks());
     }
 
     /** Offscreen checks use the same stage and sprite pass with no GLFW window. */
@@ -231,61 +212,6 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
         cursor(Cursor.ARROW);
     }
 
-    /** Only expose services backed by the current window. Unexpected calls must not silently do nothing. */
-    private <T> T service(Class<T> type) {
-        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, (self, method, args) -> {
-            switch (method.getName()) {
-                case "hashCode": return System.identityHashCode(self);
-                case "equals": return self == args[0];
-                case "toString": return "Vulkan " + type.getSimpleName();
-                case "getType": return type == Application.class ? Application.ApplicationType.Desktop
-                      : Graphics.GraphicsType.LWJGL3;
-                case "getGraphics": return Gdx.graphics;
-                case "getFiles": return Gdx.files;
-                case "getInput": return Gdx.input;
-                case "getApplicationListener": return null;
-                case "postRunnable": tasks.add((Runnable) args[0]); return null;
-                case "addLifecycleListener": lifecycle.add((LifecycleListener) args[0]); return null;
-                case "removeLifecycleListener": lifecycle.remove(args[0]); return null;
-                case "getLogLevel": return Application.LOG_ERROR;
-                case "error", "log", "debug":
-                    System.getLogger((String) args[0]).log(System.Logger.Level.INFO, (String) args[1],
-                          args.length > 2 ? (Throwable) args[2] : null);
-                    return null;
-                case "exit":
-                    if (GpuHost.desktop != null) { exiting = true; }
-                    else { glfwSetWindowShouldClose(window.handle(), true); }
-                    return null;
-                case "setForegroundFPS": foregroundFps = (int) args[0]; return null;
-                case "setWindowedMode":
-                    if (window == null) { return false; }
-                    window.resize((int) args[0], (int) args[1]);
-                    return true;
-                case "getWidth", "getBackBufferWidth": return metrics.pixelWidth();
-                case "getHeight", "getBackBufferHeight": return metrics.pixelHeight();
-                case "getBackBufferScale": return 1f;
-                case "getDensity": return metrics.contentScale();
-                case "getFrameId": return frame;
-                case "getDeltaTime", "getRawDeltaTime": return delta;
-                case "getFramesPerSecond": return frameRate.fps();
-                case "requestRendering": return null; // The board already presents continuously.
-                case "isContinuousRendering": return true;
-                case "getGL20": return Gdx.gl20;
-                case "getGL30", "getGL31", "getGL32": return null;
-                case "isGL30Available", "isGL31Available", "isGL32Available": return false;
-                case "supportsExtension": return false; // No OpenGL is on offer.
-                case "setOnscreenKeyboardVisible": return null; // Desktop GLFW uses the hardware keyboard.
-                case "getX": return x;
-                case "getY": return y;
-                case "isTouched": return !buttons.isEmpty();
-                case "isButtonPressed": return buttons.get((int) args[0]);
-                case "isKeyPressed": return keyPressed((int) args[0]);
-                case "getCurrentEventTime": return System.nanoTime();
-                default: throw new UnsupportedOperationException("The HUD needs " + method);
-            }
-        }));
-    }
-
     @Override
     public boolean keyPressed(int key) { return key == Keys.ANY_KEY ? !keys.isEmpty() : keys.get(key); }
 
@@ -352,7 +278,28 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     public InputProcessor input() { return processor; }
 
     @Override
+    public Executor tasks() { return tasks::add; }
+
+    @Override
     public float delta() { return delta; }
+
+    @Override
+    public int framesPerSecond() { return frameRate.fps(); }
+
+    /** The desktop's loop paces itself by it; a board presents with its own vertical sync choice. */
+    @Override
+    public void frameCap(int framesPerSecond) { foregroundFps = framesPerSecond; }
+
+    @Override
+    public void resize(int width, int height) {
+        if (window != null) { window.resize(width, height); }
+    }
+
+    @Override
+    public void exit() {
+        if (GpuHost.desktop != null) { exiting = true; }
+        else { glfwSetWindowShouldClose(window.handle(), true); }
+    }
 
     @Override
     public int pointerX() { return x; }
@@ -376,23 +323,10 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     public void close() {
         GpuHost.window = null;
         UiPixels.maker(null);
-        GpuHost.standaloneApplication(null);
-        try {
-            for (var listener : lifecycle) { listener.dispose(); }
-        } finally {
-            try {
-                if (window != null) { glfwSetCursor(window.handle(), 0); }
-                for (long cursor : cursors.values()) {
-                    if (cursor != 0) { glfwDestroyCursor(cursor); }
-                }
-                GpuHost.forget(Gdx.app);
-            } finally {
-                Gdx.app = null;
-                Gdx.graphics = null;
-                Gdx.input = null;
-                Gdx.files = null;
-                Gdx.gl = Gdx.gl20 = null;
-            }
+        GpuHost.standaloneTasks(null);
+        if (window != null) { glfwSetCursor(window.handle(), 0); }
+        for (long cursor : cursors.values()) {
+            if (cursor != 0) { glfwDestroyCursor(cursor); }
         }
     }
 }

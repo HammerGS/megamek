@@ -212,7 +212,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             lastX = startX = x;
             lastY = startY = y;
             button = pressed;
-            modifiers = GpuBattleView.modifiers();
+            modifiers = GpuBoardKeys.modifiers();
             dragged = false;
             orbiting = BoardCameraControls.cameraButton(pressed) && BoardCameraControls.orbits(pressed, modifiers);
             hover(x, y);
@@ -294,10 +294,10 @@ final class LobbyBoardPreview extends Table implements Disposable {
             if (!interactive()) { return false; }
             focus();
             if (dragged && orbiting) {
-                camera.zoom(GpuBattleView.wheelZoom(amountY));
+                camera.zoom(BoardCameraControls.wheelZoom(amountY));
                 return true;
             }
-            camera.zoomAt(GpuBattleView.wheelZoom(amountY), x * camera.camera.viewportWidth / image.getWidth(),
+            camera.zoomAt(BoardCameraControls.wheelZoom(amountY), x * camera.camera.viewportWidth / image.getWidth(),
                   y * camera.camera.viewportHeight / image.getHeight());
             return true;
         }
@@ -305,8 +305,8 @@ final class LobbyBoardPreview extends Table implements Disposable {
         @Override
         public boolean keyDown(InputEvent event, int keycode) {
             if (!interactive() || getStage().getKeyboardFocus() != image) { return false; }
-            int awt = GpuBattleView.awtKey(keycode);
-            int modifiers = GpuBattleView.modifiers();
+            int awt = GpuBoardKeys.awtKey(keycode);
+            int modifiers = GpuBoardKeys.modifiers();
             if (keycode == Keys.ESCAPE && (menu.cancel() || los.cancel())) { return true; }
             var binds = KeyCommandBind.getAllBindsByKey(awt, modifiers);
             if (binds.contains(KeyCommandBind.LOS_SETTING) || binds.contains(KeyCommandBind.HEX_COORDS)) {
@@ -370,6 +370,9 @@ final class LobbyBoardPreview extends Table implements Disposable {
         Pick pick(int x, int y);
         boolean update(BoardSource.Frame frame, BoardSource.UiPreferences preferences, float scale, float delta,
               Coords hovered, float height, GpuLoadingPanel loading, Image image);
+
+        /** Whether the inset was built for other ground than {@code frame}'s, such as a board now in vacuum. */
+        boolean outdated(BoardSource.Frame frame);
     }
 
     private Pick pick(float x, float y) {
@@ -377,9 +380,8 @@ final class LobbyBoardPreview extends Table implements Disposable {
         if (inset != null) {
             return inset.pick((int) px, (int) ((image.getHeight() - y) * camera.camera.viewportHeight / image.getHeight()));
         }
-        // Camera.unproject flips against the window height, even for a smaller, offscreen viewport.
-        float py = Gdx.graphics.getHeight() - y * camera.camera.viewportHeight / image.getHeight();
-        var ray = camera.camera.getPickRay(px, py, 0, 0, camera.camera.viewportWidth, camera.camera.viewportHeight);
+        var ray = camera.camera.pickRay(px, y * camera.camera.viewportHeight / image.getHeight(),
+              camera.camera.viewportWidth, camera.camera.viewportHeight);
         var hit = terrain.selectionHit(scene, ray);
         if (hit == null) { return null; }
         var floor = terrain.walkableHit(scene, ray);
@@ -478,6 +480,14 @@ final class LobbyBoardPreview extends Table implements Disposable {
             }
             updateCamera(delta);
             var preferences = source.uiPreferences();
+            if (inset != null && inset.outdated(frame)) {
+                // New ground needs a new build; the camera stays where the player left it.
+                inset.dispose();
+                inset = null;
+                image.setDrawable(null);
+                loading.reset(Messages.getString("GpuBoard.previewLoading"));
+                loading.setVisible(true);
+            }
             if (inset == null) { inset = GpuHost.desktop.preview(camera, frame, preferences); }
             if (!inset.update(frame, preferences, scale, delta, hovered, hoverZ, loading, image)) { return; }
         } else if (!renderGl(width, height, scale, delta)) {
@@ -493,7 +503,8 @@ final class LobbyBoardPreview extends Table implements Disposable {
         }
         camera.advance(delta);
         if (interactive() && getStage().getKeyboardFocus() == image) {
-            BoardCameraControls.move(camera, cameraKeys.values(), delta * BoardCameraControls.speed(GpuBattleView.modifiers()));
+            BoardCameraControls.move(camera, cameraKeys.values(),
+                  delta * BoardCameraControls.speed(GpuBoardKeys.modifiers()));
         }
         if (interactive() && input.hovering) { input.hover(input.hoverX, input.hoverY); }
     }

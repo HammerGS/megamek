@@ -15,7 +15,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -92,7 +91,7 @@ final class GpuShaderPreview implements Disposable {
     /** The image is never modified after publication. */
     record Frame(BufferedImage image, String message, Preset preset, float seconds) { }
 
-    private final OrthographicCamera camera = new OrthographicCamera();
+    private final Camera camera = Camera.orthographic();
     private final Environment light = new Environment();
     private final BoardAtmosphere.Lighting lighting = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
     private final GpuEnvironmentLighting environmentLighting = new GpuEnvironmentLighting();
@@ -168,7 +167,7 @@ final class GpuShaderPreview implements Disposable {
                   GpuColor.linear(.085f) * backdropScale, 1, true);
             positionCamera(settings);
             GpuEnvironmentLighting.applySwitches(light, switches);
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             batch.render(floor, light);
             if (preset == Preset.MATERIAL) {
                 sphere.transform.setToTranslation(0, 0, 18).rotate(Vector3.Z, seconds * 22);

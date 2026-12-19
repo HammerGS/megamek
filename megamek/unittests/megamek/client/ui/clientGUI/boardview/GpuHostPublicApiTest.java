@@ -13,8 +13,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import javax.swing.JFrame;
 
-import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.ApplicationListener;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHost;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuSceneDialogs;
 import org.junit.jupiter.api.Test;
@@ -31,7 +29,7 @@ class GpuHostPublicApiTest {
         GpuHost.Scene scene = new GpuHost.Scene() {
             @Override public String title() { return "Board loader"; }
             @Override public Runnable standalone() { return () -> { throw error; }; }
-            @Override public ApplicationListener listener() { throw new AssertionError("Unexpected desktop retry"); }
+            @Override public GpuHost.Screen screen() { throw new AssertionError("Unexpected desktop retry"); }
             @Override public void closeRequested() { GpuHost.end(this); }
             @Override public void ended(Throwable failure) { result.complete(failure); }
         };
@@ -45,8 +43,13 @@ class GpuHostPublicApiTest {
         List<Throwable> ended = new ArrayList<>();
         GpuHost.Scene scene = new GpuHost.Scene() {
             @Override
-            public ApplicationListener listener() {
-                return new ApplicationAdapter() { };
+            public GpuHost.Screen screen() {
+                return new GpuHost.Screen() {
+                    @Override public void create() { }
+                    @Override public void resize(int width, int height) { }
+                    @Override public void render() { }
+                    @Override public void dispose() { }
+                };
             }
 
             @Override

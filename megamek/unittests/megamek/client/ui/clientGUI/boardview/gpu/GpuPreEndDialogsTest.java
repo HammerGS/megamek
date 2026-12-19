@@ -49,6 +49,7 @@ import javax.swing.text.JTextComponent;
 
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.ClientGUI;
+import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogField;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogKind;
@@ -58,14 +59,17 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.FieldKind;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuDialogFixture.Asked;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.dialogs.phaseDisplay.AbandonUnitDialog;
+import megamek.client.ui.dialogs.phaseDisplay.AutomaticEjectionDialog;
 import megamek.client.ui.dialogs.phaseDisplay.DetonateChargesDialog;
 import megamek.client.ui.dialogs.phaseDisplay.InfantryActionDeclarationDialog;
 import megamek.client.ui.dialogs.phaseDisplay.MinesweeperActivationDialog;
 import megamek.client.ui.dialogs.phaseDisplay.NovaNetworkDialog;
+import megamek.client.ui.dialogs.phaseDisplay.TriggerAPPodDialog;
 import megamek.client.ui.dialogs.phaseDisplay.VariableRangeTargetingDialog;
 import megamek.client.ui.enums.DialogResult;
 import megamek.client.ui.panels.phaseDisplay.ActionPhaseDisplay;
 import megamek.client.ui.panels.phaseDisplay.PreEndDeclarationsDisplay;
+import megamek.client.ui.widgets.Group;
 import megamek.common.InfantryActionDeclaration;
 import megamek.common.Player;
 import megamek.common.board.Coords;
@@ -84,6 +88,7 @@ import megamek.common.units.ConvInfantry;
 import megamek.common.units.DemolitionCharge;
 import megamek.common.units.Entity;
 import megamek.common.units.IBuilding;
+import megamek.common.units.Mek;
 import megamek.utils.BoardLoader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -612,6 +617,67 @@ class GpuPreEndDialogsTest {
                   () -> new InfantryActionDeclarationDialog(declaring.frame, declaring.fixture.game,
                         declaring.fixture.player, building).showDialog() == DialogResult.CANCELLED)));
             assertNull(declaring.fixture.source.dialog(), "No native dialog was asked");
+        }
+    }
+
+    /**
+     * The native forms of the network, building defence, automatic ejection and pod dialogs as the HUD's modal lays
+     * them out at 1280 x 720: each lies inside the window with no row, its buttons included, wider than itself.
+     */
+    @Test
+    void theNativeFormsFitA1280By720Window() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "Builds Swing dialogs");
+        GUIPreferences preferences = GUIPreferences.getInstance();
+        boolean nag = preferences.getNagForAutoEject();
+        try (Declaring declaring = Declaring.create()) {
+            declaring.novaUnits();
+            Entity archer = declaring.fixture.game.getEntity(42);
+            AbstractBuildingEntity building = declaring.building(declaring.fixture.player);
+            declaring.platoon(60, declaring.fixture.player, building.getPosition());
+            declaring.platoon(70, declaring.enemy, building.getPosition());
+            onSwing(() -> {
+                archer.addEquipment(EquipmentType.get("ISAntiPersonnelPod"), Mek.LOC_LEFT_LEG);
+                archer.addEquipment(EquipmentType.get("ISAntiPersonnelPod"), Mek.LOC_RIGHT_LEG).setFired(true);
+                ((Mek) declaring.fixture.entity).setAutoEject(true);
+                preferences.setNagForAutoEject(true);
+                return null;
+            });
+            declaring.present();
+            GpuBoardSource source = declaring.fixture.source;
+            // The network overview and its Link picker, cancelled, before the overview is closed.
+            List<DialogRequest> asked = new ArrayList<>(script(source, () -> {
+                new NovaNetworkDialog(declaring.frame, declaring.gui).setVisible(true);
+                return null;
+            }, ticked(0), ticked(1), ticked(-1)).requests().subList(0, 2));
+            asked.addAll(script(source, () -> new InfantryActionDeclarationDialog(declaring.frame,
+                  declaring.fixture.game, declaring.fixture.player, building).showDialog(), ticked(1)).requests());
+            asked.addAll(script(source, () -> {
+                new AutomaticEjectionDialog(declaring.frame, declaring.gui, List.of(declaring.fixture.entity, archer),
+                      "vacuum").setVisible(true);
+                return null;
+            }, ticked(-1)).requests());
+            asked.addAll(script(source, () -> {
+                new TriggerAPPodDialog(declaring.frame, archer).setVisible(true);
+                return null;
+            }, ticked(0)).requests());
+            GpuHudTestStage.run(hud -> {
+                hud.size(1280, 720);
+                GpuModalDialog modal = new GpuModalDialog(hud.kit, source,
+                      new GpuHudState(new GpuPlaybackHistory(new UnitPlayback())));
+                hud.window.addActor(modal.actor());
+                modal.actor().setBounds(0, 0, hud.width(), hud.height());
+                for (DialogRequest request : asked) {
+                    // The second frame has the layout.
+                    for (int frame = 0; frame < 2; frame++) {
+                        modal.update(new GpuHud.Inputs(null, GpuHud.HudView.EMPTY, request,
+                              GpuHudFixtures.preferences(), GpuHud.Metrics.of(hud.width(), hud.height()), List.of()));
+                        hud.draw();
+                    }
+                    hud.assertLayout(((Group) modal.actor()).getChildren().getFirst());
+                }
+            });
+        } finally {
+            preferences.setNagForAutoEject(nag);
         }
     }
 

@@ -34,7 +34,7 @@ final class KitFrame {
         prepare();
         var builder = new VulkanModel.Builder();
         if (industrial) {
-            // The connected pair in GpuIndustrialSmokeTest. Keep its coordinates for the same placement seeds.
+            // A connected pair. Keep its coordinates for the same placement seeds.
             var a = new Coords(2, 2);
             var b = new Coords(3, 2);
             var tiles = new ArrayList<BoardScene.Tile>();

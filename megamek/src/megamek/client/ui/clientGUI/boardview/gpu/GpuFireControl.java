@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -329,7 +328,7 @@ final class GpuFireControl implements Disposable {
             if (attacks != null) {
                 attacks.get(DepthTestAttribute.class, DepthTestAttribute.Type).depthFunc = overUnits ? GL20.GL_ALWAYS : GL20.GL_LEQUAL;
             }
-            batch.begin(camera);
+            batch.begin(GdxCamera.of(camera));
             batch.render(instance);
             batch.end();
         }

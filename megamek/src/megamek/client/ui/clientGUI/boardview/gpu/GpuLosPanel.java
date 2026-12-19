@@ -184,7 +184,7 @@ final class GpuLosPanel implements GpuHud.Component {
                     });
                 }
                 choices.header("Endpoint", "Select a visible unit or use manual heights").content(menu).openedFrom(unit);
-                choices.showAbove(unit, 0);
+                choices.showAbove(unit);
             });
             lock = ui.button("hud-icon", "unlock", null, null); lock.setName(id + "-lock");
             lockTip = ui.tip(lock);

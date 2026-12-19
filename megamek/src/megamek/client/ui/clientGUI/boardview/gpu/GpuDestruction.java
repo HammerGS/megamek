@@ -310,7 +310,7 @@ final class GpuDestruction implements Disposable {
     long stepBudget = STEP_NANOS;
     private float bodyStepNanos = 300;
     /** The frame's camera: a fall's pieces get rows by how large they show in it ({@link #grant}); null shows all. */
-    private com.badlogic.gdx.graphics.Camera view;
+    private Camera view;
     /** The pieces handed to bodies so far, and the bodies not at rest after the last frame. */
     private int admitted, awake;
 
@@ -613,7 +613,7 @@ final class GpuDestruction implements Disposable {
     }
 
     /** The frame's camera, which sizes the pieces of the falls taken in it ({@link #grant}). */
-    void view(com.badlogic.gdx.graphics.Camera camera) { view = camera; }
+    void view(Camera camera) { view = camera; }
 
     /**
      * Gives the falls taken since the last call their pose rows, all of them together: their parts ranked by how large

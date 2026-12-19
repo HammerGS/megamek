@@ -7,7 +7,6 @@ import java.util.Set;
 import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
@@ -301,7 +300,7 @@ final class GpuElectronicWarfare implements Disposable {
         public void init() { }
 
         @Override
-        public void begin(Camera camera, RenderContext context) {
+        public void begin(com.badlogic.gdx.graphics.Camera camera, RenderContext context) {
             program.bind();
             program.setUniformMatrix("u_projTrans", camera.combined);
             program.setUniformf("u_board", scene.width(), scene.height(), BoardGeometry.TILE_WIDTH, BoardGeometry.TILE_HEIGHT);

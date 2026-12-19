@@ -1114,11 +1114,11 @@ final class GpuSettingsView {
                 refresh();
                 return true;
             }
-            int awt = GpuBattleView.awtKey(keycode);
+            int awt = GpuBoardKeys.awtKey(keycode);
             if (modifier(awt)) {
                 lonelyModifier = lonelyModifier == 0 ? awt : -1;
             } else if (awt != KeyEvent.VK_UNDEFINED) {
-                captured(awt, GpuBattleView.modifiers());
+                captured(awt, GpuBoardKeys.modifiers());
             }
             return true;
         }
@@ -1129,7 +1129,7 @@ final class GpuSettingsView {
                 return false;
             }
             event.cancel();
-            int awt = GpuBattleView.awtKey(keycode);
+            int awt = GpuBoardKeys.awtKey(keycode);
             if (modifier(awt) && awt == lonelyModifier) {
                 captured(awt, 0);
             }

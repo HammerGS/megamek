@@ -8,7 +8,6 @@ import static org.megamek.render.vulkan.VulkanEffects.Style.SPRAY;
 import java.io.IOException;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import org.megamek.render.vulkan.VulkanEffects;

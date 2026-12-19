@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Gdx;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.RandomMapForm;
 import megamek.client.ui.Messages;
@@ -485,13 +484,13 @@ final class GpuMapHud implements GpuBoardHud {
 
         @Override
         public void edt(Runnable work, Runnable then) {
-            var app = Gdx.app;
+            var window = GpuHost.host().tasks();
             EventQueue.invokeLater(() -> {
                 if (source.editorFilePrompt() != prompt) { return; }
                 try {
                     work.run();
                 } catch (RuntimeException failure) {
-                    app.postRunnable(() -> {
+                    window.execute(() -> {
                         if (dialog.isOpen()) {
                             UiMessageDialog.show(kit.ui, stage, UiKit.text("FileDialog.errorTitle"),
                                   String.valueOf(failure.getMessage()), List.of(UiKit.text("Okay")), answer -> then.run());
@@ -499,7 +498,7 @@ final class GpuMapHud implements GpuBoardHud {
                     });
                     return;
                 }
-                app.postRunnable(() -> { if (dialog.isOpen()) { then.run(); } });
+                window.execute(() -> { if (dialog.isOpen()) { then.run(); } });
             });
         }
     }

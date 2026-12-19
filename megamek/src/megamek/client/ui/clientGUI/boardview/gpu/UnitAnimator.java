@@ -19,6 +19,8 @@ import megamek.common.units.ProneCause;
 
 /** Per-unit rigid pose state, evaluated from authored rest transforms and the shared movement/playback clock. */
 final class UnitAnimator {
+    /** Floating units are tied to their hex with this faint solid stem; solid, so it needs no blending state. */
+    static final com.badlogic.gdx.graphics.Color TETHER_COLOR = com.badlogic.gdx.graphics.Color.valueOf("A9B8B8");
     static final float HOVER_PERIOD_SECONDS = 2.6f;
     /** A wall casemate's gun shield: yaws like a building turret, within its three-hexside arc. */
     static final String CASEMATE_RIG = "building-casemate-v1";
@@ -1356,5 +1358,11 @@ final class UnitAnimator {
     static float hoverOffset(float seconds, int id, int part) {
         return HOVER_LEVELS * BoardGeometry.level() * MathUtils.sin(MathUtils.PI2 * seconds / HOVER_PERIOD_SECONDS
               + MathUtils.PI2 * HOVER_PHASE_STEP * (id + part));
+    }
+
+    /** Level a floating visual's stem ends at, or NaN when no stem is drawn for this token at this time. */
+    static float tetherGround(BoardScene.Unit unit, int tileElevation, Vector3 center, boolean moving) {
+        float ground = tileElevation * BoardGeometry.level();
+        return unit.airborne() && !moving && center.z > ground ? ground : Float.NaN;
     }
 }

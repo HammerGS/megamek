@@ -9,10 +9,7 @@ import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.WidgetGroup;
 import org.junit.jupiter.api.Test;
 
-/**
- * The form column rule: which inputs take the column's whole width, without a GL context (LobbyAdvancedSearchSmokeTest
- * lays out the rows {@link UiKit#formRow} builds).
- */
+/** The form column rule: which inputs of a {@link UiKit#formRow} take the column's whole width. */
 class UiFormRowTest {
 
     @Test

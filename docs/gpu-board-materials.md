@@ -298,7 +298,7 @@ materials: `<name>.png` its unlit colour from 32 directions, `<name>_normal.png`
 as they face different ways) and depth along each view (alpha), `<name>_crown.png` its coverage from above
 (BoardTreeCoverage). Each impostor's coverage and colour are fitted per row of frames so that at the switch it covers
 what the far mesh covers and is as bright, in the board's own frame at 8, 13 and 17 h, seen from each row's height
-(`mm-data/tools/calibrate_impostors.py`, GpuImpostorCalibrationSmokeTest): the material's alpha cutoff, and per row a
+(`mm-data/tools/calibrate_impostors.py`): the material's alpha cutoff, and per row a
 colour factor and a coverage exponent baked into the atlas and recorded in the impostor material's extras
 (`mmImpostorTint`), which `prepare_tree_lods.py` applies when it rebakes.
 

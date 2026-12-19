@@ -14,7 +14,6 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.Gdx;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.AlphaStrikeStatsForm;
 import megamek.client.lobby.AssetForm;
@@ -296,7 +295,7 @@ final class LobbyNativeDialogs {
                   paletteView = null;
               });
         paletteView = new GpuMaterialPalette(kit, dialog, bodyWidth(dialog, GpuMaterialPalette.WIDTH), reloadAssets,
-              this::close, Gdx.app::postRunnable);
+              this::close, GpuHost.host().tasks()::execute);
         show(dialog);
         return paletteView;
     }

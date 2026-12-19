@@ -25,8 +25,6 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -139,19 +137,14 @@ class GpuHudServicesTest {
         // Swing: the press of Alt carries ALT_DOWN_MASK, its release no modifier.
         assertTrue(KeyCommandBind.getBindByKey(KeyEvent.VK_ALT, InputEvent.ALT_DOWN_MASK).contains(nameplates));
         assertTrue(KeyCommandBind.getBindByKey(KeyEvent.VK_ALT, 0).contains(nameplates));
-        // GL: libGDX marks ALT_LEFT as pressed before it delivers ALT_LEFT's own keyDown.
-        Input original = Gdx.input;
-        Input keyboard = mock(Input.class);
-        when(keyboard.isKeyPressed(Keys.ALT_LEFT)).thenReturn(true);
-        Gdx.input = keyboard;
-        try {
-            int alt = GpuBattleView.awtKey(Keys.ALT_LEFT);
-            assertTrue(KeyCommandBind.getAllBindsByKey(alt, GpuBattleView.modifiers()).contains(nameplates));
-            when(keyboard.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn(true);
-            assertFalse(KeyCommandBind.getAllBindsByKey(alt, GpuBattleView.modifiers()).contains(nameplates),
+        // The window: Alt already counts as held when its own press is delivered.
+        try (GpuHudTestStage.Window window = new GpuHudTestStage.Window()) {
+            window.host.held.add(Keys.ALT_LEFT);
+            int alt = GpuBoardKeys.awtKey(Keys.ALT_LEFT);
+            assertTrue(KeyCommandBind.getAllBindsByKey(alt, GpuBoardKeys.modifiers()).contains(nameplates));
+            window.host.held.add(Keys.CONTROL_LEFT);
+            assertFalse(KeyCommandBind.getAllBindsByKey(alt, GpuBoardKeys.modifiers()).contains(nameplates),
                   "Ctrl+Alt is another chord");
-        } finally {
-            Gdx.input = original;
         }
         // Only the pressed key's own mask is ignored: Alt+Up stays a called shot and is not Up (previous weapon).
         assertEquals(List.of(KeyCommandBind.CALLED_SHOT_HIGH),
@@ -244,6 +237,7 @@ class GpuHudServicesTest {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
             BoardClientState view = spy(fixture.view);
             doReturn(gui).when(view).getClientgui();
+            SwingUtilities.invokeAndWait(() -> preferences.setMinimapEnabled(true));
             CommonMenuBar menus = GpuTestSupport.onSwing(() -> {
                 CommonMenuBar bar = CommonMenuBar.getMenuBarForGame();
                 bar.setPhase(GamePhase.MOVEMENT);
@@ -255,9 +249,9 @@ class GpuHudServicesTest {
                 BoardScene.Command map = GpuBoardActions.menuItem(GpuTestSupport.onSwing(actions::globalCommands),
                       ClientGUI.VIEW_MINI_MAP);
                 assertEquals(KeyCommandBind.getDesc(KeyCommandBind.MINIMAP), map.shortcut());
-                assertEquals(Boolean.FALSE, map.selected());
-                SwingUtilities.invokeAndWait(() -> preferences.setMinimapEnabled(true));
-                assertEquals(Boolean.TRUE, GpuBoardActions.menuItem(GpuTestSupport.onSwing(actions::globalCommands),
+                assertEquals(Boolean.TRUE, map.selected(), "A new game's menu bar keeps the minimap shown");
+                SwingUtilities.invokeAndWait(() -> preferences.setMinimapEnabled(false));
+                assertEquals(Boolean.FALSE, GpuBoardActions.menuItem(GpuTestSupport.onSwing(actions::globalCommands),
                       ClientGUI.VIEW_MINI_MAP).selected());
                 BoardScene.Command viewMenu = GpuTestSupport.onSwing(actions::globalCommands).stream()
                       .filter(command -> command.children().stream().anyMatch(child -> child.id().equals(map.id())))
@@ -291,7 +285,7 @@ class GpuHudServicesTest {
         }
     }
 
-    /** Polls the published dialog as the GL thread does every frame. */
+    /** Polls the published dialog as the GPU thread does every frame. */
     private static DialogRequest awaitDialog(GpuBoardSource source) throws InterruptedException {
         long deadline = System.nanoTime() + SECONDS.toNanos(WAIT_SECONDS);
         while (System.nanoTime() < deadline) {

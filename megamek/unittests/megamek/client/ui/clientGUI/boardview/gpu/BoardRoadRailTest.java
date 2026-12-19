@@ -5,17 +5,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
+import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Board;
+import megamek.common.board.BoardFile;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import megamek.common.board.RailRoute;
+import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 
 /** The road's width, paint and rail inset all follow its shared corridor footprint. */
@@ -217,10 +221,29 @@ class BoardRoadRailTest {
         }
     }
 
+    /** A 12 by 12 crop of a shipped board around a rail hex, its corridor's beside bits set as the editor sets them. */
+    private static BoardScene corridor(String path, Coords selected) throws Exception {
+        Board board = BoardFile.loadSheet(new File(Configuration.boardsDir(), path), false, true);
+        // Preserve odd/even column parity; crop only after the normal legacy conversion has built its ways.
+        int left = Math.max(0, selected.getX() - 5) & ~1, top = Math.max(0, selected.getY() - 5);
+        Board crop = Board.createEmptyBoard(Math.min(12, board.getWidth() - left), Math.min(12, board.getHeight() - top));
+        crop.setNativeFormat(true);
+        for (int x = 0; x < crop.getWidth(); x++) {
+            for (int y = 0; y < crop.getHeight(); y++) { crop.setHex(x, y, board.getHex(x + left, y + top).duplicate()); }
+        }
+        Coords at = new Coords(selected.getX() - left, selected.getY() - top);
+        var hex = crop.getHex(at);
+        var marker = RailRoute.markers(hex, RailRoute.Kind.RAIL).stream()
+              .filter(m -> RailRoute.onDeck(m) == hex.containsTerrain(Terrains.BRIDGE)).findFirst().orElseThrow();
+        var run = RailRoute.corridorRun(crop::getHex, at, marker);
+        var bits = RailRoute.besideBits(crop::getHex, run, new RailRoute.Member(at, marker));
+        bits.forEach((member, value) -> RailRoute.beside(crop.getHex(member.at()), RailRoute.onDeck(member.marker()), value));
+        return BoardScenes.scene(crop);
+    }
+
     @Test
     void shippedSlopedBesideRailsMeetAtTheSameCarrierHeight() throws Exception {
-        var view = GpuRoadRailSmokeTest.load("unofficial/VictorMorson/48x48 The Trainjob.board", new Coords(37, 29), true);
-        var scene = view.scene();
+        var scene = corridor("unofficial/VictorMorson/48x48 The Trainjob.board", new Coords(37, 29));
         // The 3529 -> 3629 grade immediately before the bridge, within the even-column 12x12 crop.
         var a = scene.tile(2, 4);
         var b = scene.tile(3, 4);

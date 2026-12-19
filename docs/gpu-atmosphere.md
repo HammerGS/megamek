@@ -228,8 +228,7 @@ vignette stays off for printing.
 Run `:megamek:vulkanBoard -PcheckWeather=true` to check both directions of white
 balance and tint, grayscale, contrast, exact reset, picking IDs and depth.
 
-Verified on 2026-10-13 with `GpuColorGradingSmokeTest` and the native tuning and
-atmosphere smoke tests: neutral output, both white-balance/tint directions,
+Verified on 2026-10-13: neutral output, both white-balance/tint directions,
 saturation including grayscale sky and HDR colors, contrast, transparent
 coverage, framebuffer/light reuse, preset/default reset, and the displayed
 slider readings. The optional `compositeColorAdjustmentTimings` benchmark takes
@@ -267,11 +266,6 @@ use a linear target and the shared final display conversion before presentation.
 Ordinary scene transparency accumulates alpha as coverage, including particles
 and faded models; additive light preserves that coverage so the uncovered sky
 gradient remains visible behind the effect.
-
-`GpuLightingConsistencySmokeTest` checks raw HDR radiance, material alpha blending,
-and the sky gradient's endpoints and midpoint against independent linear-light
-references. `GpuParticleShaderSmokeTest` checks overlapping smoke coverage and
-additive emission above one in the floating-point target.
 
 RGBA16F is appropriate for bounded HDR, but its maximum finite value is 65,504.
 The original point-source model produced a supported larger value: at clear 06:30, an open ice lead with
@@ -368,7 +362,7 @@ steep and it lies outside the hex footprint, or deeper below the lowest level
 than any sculpted hollow (`BoardRelief.headroom`). Grass blades and silhouette
 edges also give steep derivative normals. With a smaller allowance, blades in
 hollows below the lowest level lost their fog and flickered as dark specks in
-wind (`GpuGrassFogSmokeTest`).
+wind.
 
 Sun shafts sample the cloud field and the sun's shadow map along the light
 direction: air reads lit unless the map holds a surface more than one world unit
@@ -470,7 +464,7 @@ occlusion, local lights, biomes and specular anti-aliasing do. Its lit programs 
 Sculpted ground with both ice and volcanic crust draws without it (the sampler budget); other volcanic crust keeps it
 and draws without the screen-space ambient occlusion instead.
 
-The strength was chosen from `GpuDepthCuesSmokeTest` captures of Crystalline Canyon on NVIDIA; the passes are not
+The strength was chosen from captures of Crystalline Canyon on NVIDIA; the passes are not
 timed on Iris Xe. Board prints (`GpuBoardPrint`) never draw the haze: only the battle view sets the cues. They do
 draw the sky occlusion, their first tile waiting for its volume; the editor's terrain samples do not (their cut-out
 hexes would take the shade of neighbours they do not draw). The haze's

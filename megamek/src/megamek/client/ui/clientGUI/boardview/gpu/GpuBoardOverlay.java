@@ -6,15 +6,12 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.*;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuColor.alpha;
 import static megamek.client.ui.clientGUI.boardview.gpu.UnitPlacement.*;
 
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -81,14 +78,6 @@ final class GpuBoardOverlay implements Disposable {
     private ModelInstance reachOverlay;
     private final GpuBoardReach reach;
     private boolean reachTactical;
-    /** The self-destruct blasts, a mesh of their own over the minefields. */
-    private ModelInstance blastOverlay;
-    private final GpuBoardBlasts blasts;
-    private boolean blastTactical;
-    /** The board's numbers: the Damage overlay's and the blasts', rebuilt when either changes. */
-    private Map<Coords, Integer> numbers = Map.of();
-    private Map<Coords, Integer> numbersReach = Map.of();
-    private Map<Coords, Integer> numbersBlasts = Map.of();
     /** The allied bots' routes, a mesh of their own: a new selection rebuilds only them. */
     private ModelInstance botRoutes;
     private final BoardOrderGeometry orders;
@@ -132,7 +121,6 @@ final class GpuBoardOverlay implements Disposable {
     GpuBoardOverlay(ShaderProgram program, BoardSurface.Cache surfaces) {
         this.surfaces = surfaces;
         reach = new GpuBoardReach(surfaces);
-        blasts = new GpuBoardBlasts(surfaces);
         orders = new BoardOrderGeometry(surfaces, reach);
         shapes = new ShapeRenderer(5000, program);
         ghostLight.set(new ColorAttribute(ColorAttribute.AmbientLight, .6f, .6f, .6f, 1));
@@ -145,7 +133,7 @@ final class GpuBoardOverlay implements Disposable {
     }
 
     /** Draped marks follow the installed geometry when a crater or a detail level finishes preparing. */
-    void terrainChanged() { revision = -1; reach.invalidate(); blasts.invalidate(); orders.invalidate(); }
+    void terrainChanged() { revision = -1; reach.invalidate(); orders.invalidate(); }
 
     /**
      * Shows the frame's overlay. The marks are worked out again only when what they show changed: the scene's units,
@@ -180,7 +168,6 @@ final class GpuBoardOverlay implements Disposable {
         revision = BoardGeometry.revision();
         marks.update(frame, state, tactical, hoveredUnit);
         updateReach(frame, state);
-        updateBlasts(frame, state);
         updateBotRoutes(panels.botRoutes(), GpuBotOrderMarks.withPlanned(panels.botGround(), state.plannedFire),
               BoardOrderGeometry.selected(state));
         if (sameMeshes) {
@@ -386,12 +373,9 @@ final class GpuBoardOverlay implements Disposable {
         if (scene == null) {
             return;
         }
-        batch.begin(camera);
+        batch.begin(GdxCamera.of(camera));
         if (mineOverlay != null) {
             batch.render(mineOverlay);
-        }
-        if (blastOverlay != null) {
-            batch.render(blastOverlay);
         }
         if (reachOverlay != null) {
             batch.render(reachOverlay);
@@ -455,7 +439,7 @@ final class GpuBoardOverlay implements Disposable {
         plotted.place(ghost.transform, source.transform);
         ghostBlend.begin();
         try {
-            ghostBatch.begin(camera);
+            ghostBatch.begin(GdxCamera.of(camera));
             ghostBatch.render(ghost, ghostLight);
             ghostBatch.end();
         } finally { ghostBlend.end(); }
@@ -470,7 +454,7 @@ final class GpuBoardOverlay implements Disposable {
         if (placing == null && arriving.isEmpty()) { return; }
         ghostBlend.begin();
         try {
-            ghostBatch.begin(camera);
+            ghostBatch.begin(GdxCamera.of(camera));
             arriving.forEach((source, progress) -> {
                 var ghost = new ModelInstance(source);
                 for (Material material : ghost.materials) {
@@ -569,28 +553,6 @@ final class GpuBoardOverlay implements Disposable {
         }
     }
 
-    /**
-     * The self-destruct blasts the player knows of: announced ones always, its own armed one while the unit is hovered,
-     * the focus or inspected.
-     */
-    private void updateBlasts(BoardSource.Frame frame, GpuHudState state) {
-        boolean changed = blasts.update(frame.scene(), state.presentedUnits(),
-              new HashSet<>(List.of(hoveredUnit, state.focus(), state.inspected)));
-        if (!changed && tactical == blastTactical) { return; }
-        blastTactical = tactical;
-        if (blastOverlay != null) {
-            blastOverlay.model.dispose();
-            blastOverlay = null;
-        }
-        if (blasts.visible()) {
-            Sink sink = new Sink(material(tactical));
-            blasts.draw(sink, reach);
-            blastOverlay = sink.end();
-        } else {
-            blasts.clear();
-        }
-    }
-
     /** After {@link #update}: the known minefields of the scene it showed. */
     void updateMinefields(BoardMinefields minefields, boolean playing) {
         if (!minefields.update(scene, playing) && tactical == minesTactical) { return; }
@@ -604,26 +566,7 @@ final class GpuBoardOverlay implements Disposable {
         mineOverlay = sink.end();
     }
 
-    /**
-     * The board's numbers: the Damage overlay's expected damage and each self-destruct ring's damage, the greater where
-     * both fall on a hex. The same map while neither changes, as the HUD compares it by identity.
-     */
-    Map<Coords, Integer> damageNumbers() {
-        Map<Coords, Integer> fromReach = reach.damageNumbers();
-        Map<Coords, Integer> fromBlasts = blasts.numbers();
-        if (fromReach != numbersReach || fromBlasts != numbersBlasts) {
-            numbersReach = fromReach;
-            numbersBlasts = fromBlasts;
-            if (fromBlasts.isEmpty() || fromReach.isEmpty()) {
-                numbers = fromBlasts.isEmpty() ? fromReach : fromBlasts;
-            } else {
-                Map<Coords, Integer> merged = new HashMap<>(fromReach);
-                fromBlasts.forEach((coords, damage) -> merged.merge(coords, damage, Math::max));
-                numbers = Map.copyOf(merged);
-            }
-        }
-        return numbers;
-    }
+    Map<Coords, Integer> damageNumbers() { return reach.damageNumbers(); }
 
     /**
      * The names the bot order marks carry: where a convoy leaves, each escort place, each fire mission hex and each
@@ -724,10 +667,6 @@ final class GpuBoardOverlay implements Disposable {
         if (reachOverlay != null) {
             reachOverlay.model.dispose();
             reachOverlay = null;
-        }
-        if (blastOverlay != null) {
-            blastOverlay.model.dispose();
-            blastOverlay = null;
         }
         if (botRoutes != null) {
             botRoutes.model.dispose();

@@ -21,6 +21,8 @@ final class VulkanLobbyPreview extends Drawable implements LobbyBoardPreview.Ins
     private final VulkanScene.Load load;
     private final GpuGroundDamage.Dressing dressing = new GpuGroundDamage.Dressing();
     private BoardScene.Landscape landscape;
+    /** The ground the inset was built for. */
+    private final BoardScene.Environment ground;
     private CompletableFuture<VulkanScene.Revision> pending;
     private VulkanBoardSession session;
     private final VulkanSwapchain chain;
@@ -35,6 +37,7 @@ final class VulkanLobbyPreview extends Drawable implements LobbyBoardPreview.Ins
         this.camera = camera;
         this.chain = chain;
         landscape = BoardScene.Landscape.of(dressing.apply(frame.scene(), null), frame.scenarioAtmosphere(), null);
+        ground = BoardScene.Environment.of(frame.scenarioAtmosphere());
         load = new VulkanScene.Load(landscape, camera, frame.scenarioAtmosphere(), frame.boardState(), false,
               preferences.display().switches(), preferences.graphics() == BoardGraphics.CLASSIC);
         pending = CompletableFuture.supplyAsync(load::build);
@@ -55,6 +58,11 @@ final class VulkanLobbyPreview extends Drawable implements LobbyBoardPreview.Ins
         if (pending == null) { return false; }
         pending = CompletableFuture.failedFuture(failure);
         return true;
+    }
+
+    @Override
+    public boolean outdated(BoardSource.Frame frame) {
+        return BoardScene.Environment.of(frame.scenarioAtmosphere()) != ground;
     }
 
     @Override
@@ -97,6 +105,8 @@ final class VulkanLobbyPreview extends Drawable implements LobbyBoardPreview.Ins
         var overlays = preferences.overlays();
         try {
             board.switches(display.switches());
+            // The lobby's planetary conditions can change while the inset stays open.
+            board.atmosphere(frame.scenarioAtmosphere());
             session.display(display);
             // A label toggle can recapture the same terrain while this inset stays open.
             landscape = BoardScene.Landscape.of(dressing.apply(frame.scene(), null), board.atmosphere(), landscape);

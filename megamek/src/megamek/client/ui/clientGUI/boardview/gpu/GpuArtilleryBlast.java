@@ -316,6 +316,25 @@ final class GpuArtilleryBlast {
     }
 
     /**
+     * The hexes a round damages: the hex it came down on ({@link #landingHex}) and every ring of its area effect around
+     * it ({@link #areaEffect}), on the board or off it; none for a blast drawn without an attack.
+     */
+    static List<Coords> blastArea(@Nullable UnitAttack attack, @Nullable ResolvedAttack.Shot profile) {
+        Coords landing = landingHex(profile, attack);
+        return landing == null ? List.of()
+              : landing.allAtDistanceOrLess(areaEffect(weaponName(attack), profile).hexRadius());
+    }
+
+    /**
+     * Whether the round's blast is known while it flies: the server placed its landing and it goes off there, as a dud
+     * and a fuel-air round with no air to burn in do not.
+     */
+    static boolean blastsWherePlaced(@Nullable ResolvedAttack.Shot profile, AreaEffectHelper.FuelAirStrength fuelAir) {
+        return explodes(profile) && !isDud(profile) && (profile.impact() != null)
+              && !(isFuelAir(profile) && (fuelAir == AreaEffectHelper.FuelAirStrength.NONE));
+    }
+
+    /**
      * Whether the shot's landing should draw a blast: an artillery round, but not one that lays mines, screens with
      * smoke or lights the field, which keep their own presentation.
      */

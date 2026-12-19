@@ -16,9 +16,6 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BotSetupForm;
 import megamek.client.lobby.C3NetworkBoard;
@@ -88,7 +85,7 @@ import megamek.logging.MMLogger;
  * Back ({@link LobbyCentre}). It draws only the {@link LobbySnapshot}s its window sends and hands every action back to
  * the window; it never reads the game.
  */
-final class GpuLobbyScreen extends ApplicationAdapter {
+final class GpuLobbyScreen implements GpuHost.Screen {
     private static final MMLogger LOGGER = MMLogger.create(GpuLobbyScreen.class);
     private static final int FRAMES_PER_SECOND = 30;
     /** The centre view that shows the folded battlefield. */
@@ -255,7 +252,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         build();
         map(window.lastMap(), true);
         setInputBlocked(window.modalOpen());
-        Gdx.graphics.setForegroundFPS(FRAMES_PER_SECOND);
+        stage.host().frameCap(FRAMES_PER_SECOND);
         show(window.snapshot());
         start = System.nanoTime();
         // Sizing the window draws a frame at once on some platforms
@@ -319,10 +316,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             return;
         }
         GpuHost.keepSavedBounds();
-        if (Gdx.graphics instanceof Lwjgl3Graphics graphics && graphics.getWindow() != null) {
-            graphics.getWindow().restoreWindow();
-        }
-        Gdx.graphics.setWindowedMode(probe.width(), probe.height());
+        stage.host().resize(probe.width(), probe.height());
     }
 
     // ---- Layout ----
@@ -449,8 +443,8 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         if (stage.getKeyboardFocus() instanceof TextField) {
             return false;
         }
-        int key = GpuBattleView.awtKey(keycode);
-        int modifiers = GpuBattleView.modifiers();
+        int key = GpuBoardKeys.awtKey(keycode);
+        int modifiers = GpuBoardKeys.modifiers();
         KeyCommandBind settings = KeyCommandBind.CLIENT_SETTINGS;
         if (key == settings.key && modifiers == settings.modifiers) {
             window.openSettings();
@@ -1317,20 +1311,20 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         hud.update(Set.of());
         stage.draw();
         if (nativeShot != null) {
-            if (GpuStartScreen.saveFrame(nativeShot, bw, bh)) {
-                LOGGER.info("Lobby shot saved to {}", nativeShot.getAbsoluteFile());
-            }
+            boolean done = nativeDone;
+            nativeDone = false;
+            GpuHost.capture(nativeShot, bw, bh, () -> {
+                if (done) {
+                    GpuLobbyProbe probe = window.probe();
+                    SwingUtilities.invokeLater(() -> {
+                        window.logProbePlayer();
+                        if (probe != null && probe.quit()) {
+                            SwingUtilities.invokeLater(() -> System.exit(0));
+                        }
+                    });
+                }
+            });
             nativeShot = null;
-            if (nativeDone) {
-                nativeDone = false;
-                GpuLobbyProbe probe = window.probe();
-                SwingUtilities.invokeLater(() -> {
-                    window.logProbePlayer();
-                    if (probe != null && probe.quit()) {
-                        SwingUtilities.invokeLater(() -> System.exit(0));
-                    }
-                });
-            }
         }
         takeShot();
     }
@@ -1891,20 +1885,19 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             return;
         }
         GpuLobbyProbe.reportWindows();
-        if (GpuStartScreen.saveFrame(probe.shot(), bw, bh)) {
-            LOGGER.info("Lobby shot saved to {}", probe.shot().getAbsoluteFile());
-        }
-        if (probe.quit()) {
-            boolean save = probe.options().contains("saveprefs");
-            // After the window report, which waits its turn on the same thread
-            SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
-                if (save) {
-                    PreferenceManager.getInstance().save();
-                    LOGGER.info("The lobby probe saved the client settings");
-                }
-                System.exit(0);
-            }));
-        }
+        GpuHost.capture(probe.shot(), bw, bh, () -> {
+            if (probe.quit()) {
+                boolean save = probe.options().contains("saveprefs");
+                // After the window report, which waits its turn on the same thread
+                SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
+                    if (save) {
+                        PreferenceManager.getInstance().save();
+                        LOGGER.info("The lobby probe saved the client settings");
+                    }
+                    System.exit(0);
+                }));
+            }
+        });
     }
 
     @Override

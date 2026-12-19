@@ -7,8 +7,11 @@ import static org.lwjgl.vulkan.VK11.VK_PIPELINE_STAGE_TRANSFER_BIT;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardFieldOfView;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -19,6 +22,8 @@ import org.megamek.render.vulkan.VulkanTarget;
 
 /** Compare the same stationary lava and cliff with and without the camera halo, leaving depth and picks intact. */
 record VulkanHeatCheck(VulkanBoardSession view, VulkanBuffer readback) {
+    private static final int SIGHT = 0, SENSORS = 1, BEYOND = 2;
+
     void verify() throws IOException {
         var board = view.board();
         var grade = board.weather().molten(view.gpu(), view.filters().cache(), view.target(), true);
@@ -53,9 +58,101 @@ record VulkanHeatCheck(VulkanBoardSession view, VulkanBuffer readback) {
             if (clear < 100 || mist == 0 || dust == 0 || mist >= clear || dust >= clear || blocked != 0) {
                 throw new AssertionError("Expected visible heat with weather and line-of-sight attenuation");
             }
+            shading(visibility);
         } finally {
             board.fieldOfView(null);
         }
+    }
+
+    /**
+     * The pool stays in sight. LOS misses the high ground and the upper half of the bank, which sensors still cover; the
+     * rest of the low ground lies beyond sensors too. Each darkness shades exactly the surfaces inside its own hexes.
+     */
+    private void shading(VulkanFieldOfView visibility) throws IOException {
+        var board = view.board();
+        var scene = board.scene();
+        board.weather().molten(view.gpu(), view.filters().cache(), view.target(), false);
+        board.fieldOfView(null);
+        var bare = frame();
+        var cells = new ArrayList<BoardFieldOfView.Hex>();
+        for (var tile : scene.tiles()) {
+            int kind = kind(tile.coords());
+            cells.add(kind == SIGHT ? BoardFieldOfView.Hex.VISIBLE : kind == SENSORS
+                  ? new BoardFieldOfView.Hex(BoardFieldOfView.Visibility.SENSOR, 0)
+                  : new BoardFieldOfView.Hex(BoardFieldOfView.Visibility.BLOCKED, 0, true));
+        }
+        visibility.mask(new BoardFieldOfView(scene.width(), scene.height(), cells, 255, 0, true, false, false));
+        board.fieldOfView(visibility);
+        visibility.configure(GpuFieldOfView.Style.DIMMED, 0, GpuFieldOfView.Style.FOG_OF_WAR, 0, 0);
+        var clear = frame();
+        var owners = owners(clear);
+        visibility.configure(GpuFieldOfView.Style.DIMMED, 1, GpuFieldOfView.Style.FOG_OF_WAR, 0, 0);
+        int outOfSight = shaded(clear, frame(), owners, SENSORS);
+        visibility.configure(GpuFieldOfView.Style.DIMMED, 0, GpuFieldOfView.Style.FOG_OF_WAR, 1, 0);
+        int outOfRange = shaded(clear, frame(), owners, BEYOND);
+        board.fieldOfView(null);
+        if (!bare.equals(frame())) { throw new AssertionError("LOS shading outlived its mask"); }
+        System.out.printf("Verified LOS darkness on %d and sensor darkness on %d pixels of their own "
+              + "hexes, an untouched pool and a clean frame without the mask%n", outOfSight, outOfRange);
+    }
+
+    private static int kind(Coords at) {
+        return at.equals(new Coords(3, 3)) ? SIGHT : at.getY() < 3 ? SENSORS : BEYOND;
+    }
+
+    /** The class of the hex whose footprint holds each pixel's surface, or -1 near a hex edge, which carries the contour. */
+    private int[] owners(ByteBuffer frame) {
+        var board = view.board();
+        var scene = board.scene();
+        int w = view.target().width(), h = view.target().height(), plane = w * h * Integer.BYTES;
+        var inverse = new Matrix4();
+        VulkanCamera.pixelToWorld(inverse, board.projection(), w, h);
+        float margin = .03f * BoardGeometry.width();
+        var point = new Vector3();
+        var owners = new int[w * h];
+        for (int i = 0; i < owners.length; i++) {
+            owners[i] = -1;
+            if (frame.getInt(plane + i * Integer.BYTES) == 0) { continue; }
+            point.set(i % w + .5f, i / w + .5f, frame.getFloat(2 * plane + i * Float.BYTES)).prj(inverse);
+            var tile = BoardGeometry.tile(scene, point.x, point.y);
+            if (tile != null && tile == BoardGeometry.tile(scene, point.x - margin, point.y)
+                  && tile == BoardGeometry.tile(scene, point.x + margin, point.y)
+                  && tile == BoardGeometry.tile(scene, point.x, point.y - margin)
+                  && tile == BoardGeometry.tile(scene, point.x, point.y + margin)) {
+                owners[i] = kind(tile.coords());
+            }
+        }
+        return owners;
+    }
+
+    /**
+     * The pixels of the shaded class change and no others, but for one in a hundred a GPU may round alike. Depth and
+     * ownership never change.
+     */
+    private static int shaded(ByteBuffer clear, ByteBuffer frame, int[] owners, int target) {
+        int plane = owners.length * Integer.BYTES;
+        if (!clear.slice(plane, 2 * plane).equals(frame.slice(plane, 2 * plane))) {
+            throw new AssertionError("LOS shading changed depth or ownership");
+        }
+        int[] seen = new int[3], wrong = new int[3];
+        for (int i = 0; i < owners.length; i++) {
+            int kind = owners[i];
+            if (kind < 0) { continue; }
+            seen[kind]++;
+            if ((clear.getInt(i * Integer.BYTES) != frame.getInt(i * Integer.BYTES)) != (kind == target)) { wrong[kind]++; }
+        }
+        boolean stray = false;
+        for (int kind = 0; kind < 3; kind++) { stray |= wrong[kind] * 100 > seen[kind]; }
+        if (Arrays.stream(seen).min().orElseThrow() < 1000 || stray) {
+            throw new AssertionError("Shading class " + target + " got wrong pixels " + Arrays.toString(wrong)
+                  + " of " + Arrays.toString(seen));
+        }
+        return seen[target];
+    }
+
+    private ByteBuffer frame() {
+        VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 1, 0);
+        return reference().order(readback.mapped().order());
     }
 
     /** Drive the production grade with known display-encoded pixels and no LOS mask. */

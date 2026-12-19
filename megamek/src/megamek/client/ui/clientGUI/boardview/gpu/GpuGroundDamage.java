@@ -6,9 +6,11 @@ import java.nio.IntBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,7 @@ import jakarta.annotation.Nullable;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import megamek.common.weapons.handlers.AreaEffectHelper;
 import megamek.logging.MMLogger;
 
 /** Cosmetic ground history on the render thread. Neither marks nor their texture change the board or game rules. */
@@ -186,9 +189,7 @@ final class GpuGroundDamage implements Disposable {
     /** Texture storage may be square; the trimmed artwork keeps its physical canvas proportions. */
     private record BrushArt(List<Mask> levels, float aspect) { }
     private final Map<Style, BrushArt> brushes = new EnumMap<>(Style.class);
-    /** {@code area}: an area effect's mark, which clears the dressing of the hexes it paints ({@link #scorched}). */
-    private record Stamp(int level, Vector3 point, float radius, float angle, Style style, int seed, float strength,
-          boolean area) { }
+    private record Stamp(int level, Vector3 point, float radius, float angle, Style style, int seed, float strength) { }
     private final ArrayDeque<Stamp> pending = new ArrayDeque<>();
     /** The tile of the oldest waiting mark that painting resumes from: 0 until a mark spans frames. */
     private int resumeTile;
@@ -206,8 +207,13 @@ final class GpuGroundDamage implements Disposable {
     private boolean cpuOnly;
     private int marks;
     private boolean scorched;
-    /** Hexes an area effect's painted mark touched (artillery, fuel-air); cleared with the marks themselves. */
+    /** Hexes an area round's blast reached ({@link #blast}); cleared with the marks themselves. */
     private final Set<Coords> blastedHexes = new HashSet<>();
+    /** The area rounds in flight whose blast areas clear as they land ({@link #await}), and those areas. */
+    private Map<UnitAttack, Set<Coords>> awaited = Map.of();
+    /** The dressing those to land next will clear, and whether their volley's terrain change shows as they land. */
+    private Set<Coords> incoming = Set.of();
+    private boolean incomingLast;
     /** Blast seconds since the last scorch ({@link #advance}). */
     private float scorchAge;
     private long scorchRevision;
@@ -279,8 +285,13 @@ final class GpuGroundDamage implements Disposable {
         private List<BoardScene.Tile> source, shown;
         private int boardId;
         private long revision;
+        /** The hexes cleared ahead of the blasts that will reach them ({@link #released}). */
+        private Set<Coords> incoming = Set.of();
 
-        void clear() { source = shown = null; }
+        void clear() {
+            source = shown = null;
+            incoming = Set.of();
+        }
 
         boolean captured(BoardScene scene) { return boardId == scene.boardId() && source == scene.tiles(); }
 
@@ -291,12 +302,27 @@ final class GpuGroundDamage implements Disposable {
             next.shown = shown;
             next.boardId = boardId;
             next.revision = revision;
+            next.incoming = incoming;
             return next;
         }
 
-        BoardScene apply(BoardScene scene, GpuGroundDamage damage) {
+        /** Whether the blasts this was prepared ahead of have gone off: it shows nothing they have not cleared. */
+        boolean released(GpuGroundDamage damage) {
+            return incoming.isEmpty() || damage != null && damage.blastedHexes.containsAll(incoming);
+        }
+
+        BoardScene apply(BoardScene scene, GpuGroundDamage damage) { return apply(scene, damage, Set.of()); }
+
+        /**
+         * The presentation with {@code incoming} cleared as well: the hexes that blasts still to go off will reach
+         * ({@link GpuGroundDamage#incoming}). Prepared while their rounds fly, it shows as soon as it is
+         * {@link #released}, with the tiles it was prepared with.
+         */
+        BoardScene apply(BoardScene scene, GpuGroundDamage damage, Set<Coords> incoming) {
             long current = damage == null ? -1 : damage.scorchRevision;
-            if (captured(scene) && revision == current) { return scene.withTiles(shown); }
+            if (captured(scene) && revision == current && incoming.equals(this.incoming)) {
+                return scene.withTiles(shown);
+            }
             var tiles = scene.tiles();
             boolean reuse = source != null && boardId == scene.boardId() && source.size() == tiles.size();
             BoardScene.Tile[] cleared = null;
@@ -305,7 +331,7 @@ final class GpuGroundDamage implements Disposable {
                 var tile = tiles.get(i);
                 var visible = tile;
                 boolean authored = authoredScorch(scene, tile);
-                if (authored || damage != null && damage.blasted(scene, tile)) {
+                if (authored || incoming.contains(tile.coords()) || damage != null && damage.blasted(scene, tile)) {
                     boolean previous = reuse && source.get(i) == tile && shown.get(i) != tile;
                     visible = previous && source == tiles ? shown.get(i) : tile.withoutGroundCover(authored);
                     // A neighbouring edit can change an existing blast mark into authored scorch or vice versa.
@@ -320,6 +346,7 @@ final class GpuGroundDamage implements Disposable {
             source = tiles;
             boardId = scene.boardId();
             revision = current;
+            this.incoming = incoming;
             if (changed) { shown = cleared == null ? tiles : List.of(cleared); }
             return scene.withTiles(shown);
         }
@@ -337,7 +364,7 @@ final class GpuGroundDamage implements Disposable {
 
     /**
      * Decorative objects, paint and vegetation belong to their hex. Only an area effect clears them: authored scorch
-     * on the hex or beside it, an area round's mark on it (artillery, fuel-air), or a nuclear or orbital blast whose
+     * on the hex or beside it, an area round's blast over it (artillery, fuel-air), or a nuclear or orbital blast whose
      * directory texel's bilinear footprint touches it. A direct-fire scar (a laser gouge, a missed autocannon round)
      * marks the ground and leaves the hex's dressing alone. This reads the existing mask only when the scene or scorch
      * changes; it neither advances the displayed authored mask nor changes gameplay vegetation.
@@ -570,8 +597,107 @@ final class GpuGroundDamage implements Disposable {
             resumeTile = 0;
         }
         pending.addLast(new Stamp(tile.elevation(), stampAt.cpy(), impact.radius(style), angle, style, seed,
-              impact.strength(), isArtillery(impact)));
+              impact.strength()));
+        if (isArtillery(impact) && !awaited.containsKey(impact.attack())) {
+            // An area round's mark clears the dressing of the hex it lands on and, with it, of the rest of the round's
+            // blast area. All of it goes with the round's first mark: every hex cleared later is another terrain to
+            // rebuild and install with the playback held, and a Long Tom's marks land in 18 hexes over a third of a
+            // second. A round the playback awaits clears as it lands instead (#await).
+            Set<Coords> hexes = blastArea(scene, impact.attack(), impact.shot());
+            hexes.add(tile.coords());
+            blast(hexes);
+        }
     }
+
+    /**
+     * The hexes whose dressing an area round's blast clears: those of its blast area
+     * ({@link GpuArtilleryBlast#blastArea}) that can take a mark, on the board and neither water nor ice.
+     */
+    private static Set<Coords> blastArea(BoardScene scene, UnitAttack attack, ResolvedAttack.Shot profile) {
+        Set<Coords> hexes = new HashSet<>();
+        for (Coords at : GpuArtilleryBlast.blastArea(attack, profile)) {
+            var tile = scene.tile(at);
+            if (tile != null && !tile.liquid().present() && !tile.frozen()) { hexes.add(at); }
+        }
+        return hexes;
+    }
+
+    /** Clears the dressing of {@code hexes}, a round's blast area, in one change of the terrain. */
+    private void blast(Set<Coords> hexes) {
+        if (blastedHexes.addAll(hexes)) { scorchRevision++; }
+    }
+
+    /**
+     * Takes over the blast areas of the area rounds among {@code flying}, the shots of the volley whose terrain change
+     * is still to show: those whose landing is known while they fly ({@link GpuArtilleryBlast#blastsWherePlaced}) and
+     * whose marks this board takes. Each clears its area as it lands, whenever its marks arrive, and rounds that land
+     * together, as a launcher's pair on one target does, clear theirs in one change of the terrain. The terrain
+     * without the areas of those to land next can so be prepared during their flight ({@link #incoming}).
+     *
+     * <p>A round no longer among them has shown its volley's change, or the queue dropped it: it clears its area if it
+     * landed.</p>
+     */
+    void await(BoardScene scene, List<UnitAttack> flying, AreaEffectHelper.FuelAirStrength fuelAir) {
+        Map<UnitAttack, Set<Coords>> areas = Map.of();
+        float volleyChange = 0;
+        boolean marks = COMBAT_SCARS && boardId == scene.boardId() && columns == scene.width()
+              && rows == scene.height();
+        for (UnitAttack attack : marks ? flying : List.<UnitAttack>of()) {
+            if (attack.cause == null) { volleyChange = Math.max(volleyChange, attack.terrainSeconds()); }
+            // As the marks themselves: a shot on this board, by a unit that is seen.
+            if (!attack.shot() || attack.defensive() || attack.event.boardId() != scene.boardId()
+                  || attack.event.attacker().sensorContact()) { continue; }
+            for (var mount : attack.event.result().mounts()) {
+                var profile = attack.profile(mount.entityId(), mount.equipmentIndex());
+                if (!GpuArtilleryBlast.blastsWherePlaced(profile, fuelAir)) { continue; }
+                if (areas.isEmpty()) { areas = new IdentityHashMap<>(); }
+                areas.computeIfAbsent(attack, ignored -> new HashSet<>()).addAll(blastArea(scene, attack, profile));
+            }
+        }
+        if (areas.isEmpty() && awaited.isEmpty()) { return; }
+        Set<Coords> cleared = new HashSet<>();
+        for (var gone : awaited.entrySet()) {
+            if (!areas.containsKey(gone.getKey()) && landed(gone.getKey())) { cleared.addAll(gone.getValue()); }
+        }
+        // Soonest first, the rounds that land within a volley's spread of launches clear once the last of them has.
+        List<UnitAttack> rounds = new ArrayList<>(areas.keySet());
+        rounds.sort(Comparator.comparingDouble(UnitAttack::terrainSeconds));
+        int next = 0, after = 0;
+        while (next < rounds.size()) {
+            float together = rounds.get(next).terrainSeconds() + UnitPlayback.VOLLEY_JITTER_SECONDS;
+            after = next + 1;
+            while (after < rounds.size() && rounds.get(after).terrainSeconds() <= together) { after++; }
+            if (!rounds.subList(next, after).stream().allMatch(GpuGroundDamage::landed)) { break; }
+            for (UnitAttack round : rounds.subList(next, after)) { cleared.addAll(areas.remove(round)); }
+            next = after;
+        }
+        if (!cleared.isEmpty()) { blast(cleared); }
+        incoming = new HashSet<>();
+        incomingLast = false;
+        for (UnitAttack round : rounds.subList(next, after)) {
+            incoming.addAll(areas.get(round));
+            incomingLast |= round.terrainSeconds() >= volleyChange - LANDING_SECONDS;
+        }
+        incoming.removeAll(blastedHexes);
+        awaited = areas;
+    }
+
+    /** How close to its landing, in its volley's seconds, a round has landed: the clock's rounding is well within. */
+    private static final float LANDING_SECONDS = .001f;
+
+    /** A round the queue dropped in flight, as when its unit's sighting is lost, sits well short of its landing. */
+    private static boolean landed(UnitAttack round) {
+        return round.seconds + round.delay >= round.terrainSeconds() - LANDING_SECONDS;
+    }
+
+    /** The dressing the awaited rounds that land next will clear and have not yet ({@link #await}). */
+    Set<Coords> incoming() { return incoming; }
+
+    /**
+     * Whether those rounds land as their volley's terrain change shows: the terrain to prepare is then the changed one
+     * without their areas, else the one shown now without them.
+     */
+    boolean incomingLast() { return incomingLast; }
 
     /**
      * The ground face directly beneath a point: the highest of the hex's top faces over it, or {@code null} when it lies
@@ -742,8 +868,6 @@ final class GpuGroundDamage implements Disposable {
                             page.putInt(address * 4, (layer & 255) << 24 | (layer >>> 8) << 16 | kept);
                             dirtyDirectory.set(key / (TILE_SIZE * TILE_SIZE));
                         }
-                        // The painted footprint, so a crater across a hex border clears both hexes.
-                        if (mark.area() && blastedHexes.add(receiver.coords())) { scorchRevision++; }
                         // Premultiplied coverage, authored luminance, gloss and relief; newer art blends over older art.
                         for (int y = Math.max(by, y0); y < Math.min(by + step, y1 + 1); y++) {
                             for (int x = Math.max(bx, x0); x < Math.min(bx + step, x1 + 1); x++) {
@@ -1000,6 +1124,9 @@ final class GpuGroundDamage implements Disposable {
         brushes.clear();
         texture = null; capacity = 0; seen.clear(); marks = 0; scorched = false;
         blastedHexes.clear();
+        awaited = Map.of();
+        incoming = Set.of();
+        incomingLast = false;
         scorchRevision++;
         authored = new byte[0]; authoredTiles = null; authoredAny = false;
         nextSurfaceKey = -1;

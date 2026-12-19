@@ -27,6 +27,7 @@ import java.util.stream.Stream;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.Cell;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.DamageTier;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.View;
+import megamek.client.ui.widgets.Label;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.MiscType;
 import megamek.common.loaders.MekFileParser;
@@ -369,5 +370,29 @@ class GpuPaperdollsTest {
         // No absorption left alone: the strip is destroyed, the panel keeps its number; never exposed.
         assertEquals(Map.of("DCLA", new Cell(DamageTier.CRITICAL, "4", false, false, 0), "DALA",
               new Cell(DamageTier.DESTROYED, "", false, false, 0)), GpuPaperdoll.shieldCells("LA", true, 4, 18, 0, 5));
+    }
+
+    /**
+     * On the card's small doll a shield's strip is too thin for its number, so both numbers share the capacity panel:
+     * each shows, and lies on the shield.
+     */
+    @Test
+    void theCardsDollPrintsBothShieldNumbersOnTheShield() {
+        GpuHudTestStage.run(hud -> {
+            GpuPaperdoll doll = new GpuPaperdoll(hud.theme.skin);
+            doll.maxFont(14);
+            doll.show(paperdolls.doll("biped", GpuPaperdolls.ARMOR, Set.of("LA")),
+                  GpuPaperdoll.shieldCells("LA", true, 11, 18, 5, 5), Map.of());
+            doll.setBounds(20, 20, 84, 118);
+            hud.window.addActor(doll);
+            hud.draw();
+            for (String number : List.of("11", "5")) {
+                Label label = doll.getChildren().stream().filter(child -> child.isVisible()
+                      && child instanceof Label shown && shown.textEquals(number)).map(Label.class::cast).findFirst()
+                      .orElseThrow(() -> new AssertionError("The doll does not show " + number));
+                assertEquals("DCLA", doll.pick(label.getX() + label.getWidth() / 2,
+                      label.getY() + label.getHeight() / 2), number + " lies on the shield");
+            }
+        });
     }
 }

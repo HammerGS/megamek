@@ -40,7 +40,6 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Files.FileType;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
@@ -625,7 +624,7 @@ public final class GpuBoardWindow {
         public Runnable standalone() { return GpuHost.desktopRenderer == null ? null : standalone; }
 
         @Override
-        public ApplicationListener listener() {
+        public GpuHost.Screen screen() {
             return new GpuBattleView(null) {
                 private boolean presentationRequested;
                 private boolean sourceAttached;

@@ -14,7 +14,6 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Gdx;
 import megamek.client.lobby.PlanetaryConditionsForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -210,7 +209,7 @@ final class GpuBoardTuning {
     }
 
     GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera) {
-        this(skin, source, camera, Gdx.graphics != null && GpuWireframe.supported());
+        this(skin, source, camera, GpuWireframe.supported());
     }
 
     GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean supportsWireframe) {
@@ -226,7 +225,7 @@ final class GpuBoardTuning {
         cameraRows = rows;
         rows.top().defaults().pad(0, 3, 0, 3);
         dramaticDeath = checkbox(skin, Messages.getString("GpuBoard.dramaticDeath"), "camera-dramatic-death");
-        dramaticDeath.setChecked(GpuBattleView.DRAMATIC_DEATH);
+        dramaticDeath.setChecked(UnitSlowMotion.DRAMATIC_DEATH);
         descriptions.put(dramaticDeath, Messages.getString("GpuBoard.dramaticDeathHelp"));
         firstPerson = checkbox(skin, "Free Flight", "tuning-free-flight");
         descriptions.put(firstPerson, "Fly freely: WASD moves, Q/E lowers/raises, Shift speeds up, "
@@ -480,8 +479,8 @@ final class GpuBoardTuning {
                 conditions.setChecked(false);
                 if (source == null || conditionsEditor == null) { return; }
                 conditions.setDisabled(true);
-                var application = Gdx.app;
-                source.editPlanetaryConditions(conditionsEditor, settings -> application.postRunnable(() -> {
+                var window = GpuHost.host().tasks();
+                source.editPlanetaryConditions(conditionsEditor, settings -> window.execute(() -> {
                     if (source.isClosed()) { return; }
                     conditions.setDisabled(false);
                     if (settings != null) { applyConditions(settings); }
@@ -987,7 +986,7 @@ final class GpuBoardTuning {
      * anti-aliasing choices saved preferences, not board values, so a reset leaves them alone.
      */
     private void restoreDefaults() {
-        dramaticDeath.setChecked(GpuBattleView.DRAMATIC_DEATH);
+        dramaticDeath.setChecked(UnitSlowMotion.DRAMATIC_DEATH);
         camera.setReturnAfterPlayback(true);
         syncing = true;
         firstPerson.setChecked(false);
@@ -1093,12 +1092,12 @@ final class GpuBoardTuning {
         if (chooseEnvironment.isDisabled()) { return; }
         chooseEnvironment.setDisabled(true);
         int request = ++environmentRequest;
-        var application = Gdx.app;
+        var window = GpuHost.host().tasks();
         environmentStatus.setText("Preparing " + file.getFileName());
         CompletableFuture.supplyAsync(() -> {
             try { return GpuLightingEnvironment.load(file); }
             catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
-        }).whenComplete((image, failure) -> application.postRunnable(() -> {
+        }).whenComplete((image, failure) -> window.execute(() -> {
             if (request != environmentRequest || source != null && source.isClosed()) { return; }
             chooseEnvironment.setDisabled(false);
             if (failure == null) { setEnvironmentImage(image); }
@@ -1136,7 +1135,7 @@ final class GpuBoardTuning {
 
     /** Build the form on the EDT and resolve the owning window's card on its render thread. */
     void conditionsEditor(Supplier<LobbyNativeDialogs> dialogs) {
-        var application = Gdx.app;
+        var window = GpuHost.host().tasks();
         conditionsEditor((initial, confirmed, closed) -> {
             PlanetaryConditionsForm form = new PlanetaryConditionsForm(initial);
             LobbyConditionsView.Host host = new LobbyConditionsView.Host() {
@@ -1151,12 +1150,12 @@ final class GpuBoardTuning {
                         try {
                             work.run();
                         } finally {
-                            application.postRunnable(then);
+                            window.execute(then);
                         }
                     });
                 }
             };
-            application.postRunnable(() -> {
+            window.execute(() -> {
                 LobbyNativeDialogs cards = dialogs.get();
                 if (cards == null) {
                     closed.run();

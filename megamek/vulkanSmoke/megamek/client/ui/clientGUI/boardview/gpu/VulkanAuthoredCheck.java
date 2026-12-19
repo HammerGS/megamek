@@ -13,7 +13,7 @@ import megamek.common.board.Coords;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import org.megamek.render.vulkan.VulkanBuffer;
 
-/** Same authored example, poses and assets as the OpenGL references in GpuAuthoredBuildingSmokeTest. */
+/** The shipped authored example board: HPG headquarters, civic arena and church, in fixed poses. */
 final class VulkanAuthoredCheck {
     private static final Coords HPG = new Coords(13, 10);
     private static final Coords ARENA = new Coords(28, 10);

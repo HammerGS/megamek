@@ -96,7 +96,7 @@ final class VulkanWaterReflection implements AutoCloseable {
             matrix[13] = Math.round(matrix[13] * target.height() * .5f) * (2f / target.height());
         }
         crop.invProjectionView.set(crop.combined).inv();
-        BoardProjectionCamera.updateFrustum(crop);
+        crop.updateFrustum();
         GpuIndirectInstances.sidePlanes(crop, view.planes);
         System.arraycopy(frame.camera, 0, view.camera, 0, view.camera.length);
         for (int col = 0; col < 16; col += 4) {

@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
@@ -131,7 +130,7 @@ class BoardBiomeTest {
         GdxNativesLoader.load();
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.GRASS,
               c.getY() == 0 ? 0 : c.getY() == 8 ? 12 : 8, -1, 0));
-        var camera = new PerspectiveCamera(60, 1280, 720);
+        var camera = Camera.perspective(60, 1280, 720);
         camera.near = .1f;
         camera.far = 40 * BoardGeometry.width();
         camera.position.set(BoardGeometry.center(new Coords(3, 4), 8)).add(0, 0, BoardRelief.metres(1));

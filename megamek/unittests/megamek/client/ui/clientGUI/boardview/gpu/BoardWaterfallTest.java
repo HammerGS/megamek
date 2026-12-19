@@ -238,7 +238,7 @@ class BoardWaterfallTest {
 
     @Test
     void moltenFlowAcrossTheCrestIsClearOfTheWallInTheLowerPool() {
-        var scene = GpuMagmaSmokeTest.scene(false);
+        var scene = BoardScenes.magmaBasin(false);
         var surface = new BoardSurface(scene, scene.tile(new Coords(6, 3)));
         var drop = surface.waterfalls.getFirst();
         var field = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of(), true);
@@ -255,7 +255,7 @@ class BoardWaterfallTest {
 
     @Test
     void moltenSheetTracksTravelTimeFromTheCrestAndRejoinsBothPools() {
-        var scene = GpuMagmaSmokeTest.scene(false);
+        var scene = BoardScenes.magmaBasin(false);
         var surface = new BoardSurface(scene, scene.tile(new Coords(6, 3)));
         var drop = surface.waterfalls.getFirst();
         var streams = GpuWaterfall.streams(surface, drop);

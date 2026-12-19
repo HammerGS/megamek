@@ -53,8 +53,12 @@ final class VulkanBackdrop implements AutoCloseable {
         }
     }
 
+    /**
+     * @param print the tile's place in a whole print, as {@link VulkanBoardRenderer#printTile} keeps it, so the stars
+     *              run on across tiles; null on screen
+     */
     void draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, float[] palette,
-          Vector3 sun, float[] light, float seconds, boolean relative) {
+          Vector3 sun, float[] light, float seconds, boolean relative, float[] print) {
         if (palette != null) {
             gradient.draw(cmd, target, 2 * (GpuAtmosphere.BACKDROP_ROWS + 1), palette);
             return;
@@ -64,7 +68,7 @@ final class VulkanBackdrop implements AutoCloseable {
         // modes. Unprojecting a far and a near position loses precision, especially during long pans.
         float sy = camera.perspective ? 1 / camera.projection.val[Matrix4.M11] : .85f;
         float sx = camera.perspective ? 1 / camera.projection.val[Matrix4.M00]
-              : sy * camera.viewportWidth / camera.viewportHeight;
+              : sy * (print == null ? camera.viewportWidth / camera.viewportHeight : print[4]);
         float[] view = camera.view.val;
         source.set(sun);
         if (relative) {
@@ -79,6 +83,15 @@ final class VulkanBackdrop implements AutoCloseable {
                 rays[i] = -view[4 * i + 2];
                 rays[i + 4] = sx * view[4 * i];
                 rays[i + 8] = sy * view[4 * i + 1];
+            }
+        }
+        if (print != null) {
+            // The tile spans part of the print's rays: offset the centre ray, then shrink the spans.
+            float x = 2 * print[0] - 1 + print[2], y = 2 * print[1] - 1 + print[3];
+            for (int i = 0; i < 3; i++) {
+                rays[i] += x * rays[i + 4] - y * rays[i + 8];
+                rays[i + 4] *= print[2];
+                rays[i + 8] *= print[3];
             }
         }
         rays[3] = seconds;

@@ -51,6 +51,8 @@ final class GpuArrivalCues implements GpuHud.Component {
     record Cue(Arrival arrival, Vector2 at) { }
 
     static final Color ALLY = Color.valueOf("8CB8FF");
+    /** How long another player's arrival or move stays marked on the board and at the window's edge. */
+    static final long ARRIVAL_NOTICE_MILLIS = 4500;
     /** The pointers' inset from the window's edges, and a hex this far inside counts as on screen. */
     private static final float EDGE = 18;
     private static final float ARROW = 22;
@@ -187,7 +189,7 @@ final class GpuArrivalCues implements GpuHud.Component {
         }
 
         private void reveal(long age) {
-            float life = 1 - age / (float) GpuBattleView.ARRIVAL_NOTICE_MILLIS;
+            float life = 1 - age / (float) ARRIVAL_NOTICE_MILLIS;
             float alpha = Math.clamp(Math.min(age / FADE_IN_MILLIS, life * 4), 0, 1);
             arrow.getColor().a = alpha;
             plate.getColor().a = alpha;

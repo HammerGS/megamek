@@ -21,7 +21,7 @@ import com.badlogic.gdx.utils.Disposable;
  * targets.
  */
 final class GpuDepthCues implements Disposable {
-    /** The Tuning panel's Depth cues: the haze's strength, from Crystalline Canyon reviews (GpuDepthCuesSmokeTest). */
+    /** The Tuning panel's Depth cues: the haze's strength, from Crystalline Canyon reviews. */
     static final float STRENGTH = .08f;
     /** The least depth the view spans, in view heights: from straight above the only depth is the relief's. */
     private static final float MIN_VIEW_DEPTH = 1;

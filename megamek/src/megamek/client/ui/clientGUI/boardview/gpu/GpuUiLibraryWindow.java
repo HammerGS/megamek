@@ -15,9 +15,6 @@ import java.util.function.Supplier;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.ApplicationListener;
-import com.badlogic.gdx.Gdx;
 import megamek.MegaMek;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -71,7 +68,7 @@ import megamek.logging.MMLogger;
  * native window ({@link GpuHost}): it replaces a map preview, refuses beside a board or editor, and ends when a board
  * opens.
  */
-public final class GpuUiLibraryWindow extends ApplicationAdapter {
+public final class GpuUiLibraryWindow implements GpuHost.Screen {
     private static final MMLogger LOGGER = MMLogger.create(GpuUiLibraryWindow.class);
     private static final String[] TABS = { "colors", "buttons", "selection", "inputs", "lists", "containers",
                                            "status", "hud" };
@@ -158,7 +155,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
     private Runnable afterClose;
     private final GpuHost.Scene scene = new GpuHost.Scene() {
         @Override
-        public ApplicationListener listener() {
+        public GpuHost.Screen screen() {
             return GpuUiLibraryWindow.this;
         }
 
@@ -348,7 +345,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
 
     /** Applies a change after this event, as the rebuilt pages replace the actors under the pointer. */
     private void rebuildPages(Runnable change) {
-        Gdx.app.postRunnable(() -> {
+        GpuHost.host().tasks().execute(() -> {
             change.run();
             float scrollY = scroll.getScrollY();
             Arrays.fill(pages, null);

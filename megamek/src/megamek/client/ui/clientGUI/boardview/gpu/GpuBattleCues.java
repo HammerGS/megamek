@@ -109,7 +109,7 @@ final class GpuBattleCues {
         }
         if (changed || !status.phase().isMovement() && !status.phase().isDeployment()) { notices.clear(); }
         long now = TimeUtils.millis();
-        notices.removeIf(notice -> now - notice.start() > GpuBattleView.ARRIVAL_NOTICE_MILLIS
+        notices.removeIf(notice -> now - notice.start() > GpuArrivalCues.ARRIVAL_NOTICE_MILLIS
               || !visible(GpuHudState.unit(status, notice.id())));
         if (status.phase().isDeployment()) { deployments(status, now); }
         if (status.phase().isMovement()) { moves(status, now, busy); }

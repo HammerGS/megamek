@@ -91,7 +91,6 @@ and beside-rail panels (216 cases total: 36 × 3 × 2). Their adjacent README an
 CSV give coordinates and regeneration instructions. `BoardRoadGradeFixtureTest` checks
 support under every carriageway, shared edge heights in both modes, level junction cores
 and rail support; `BoardRoadSlopeTest` checks that slopes around roads stay closed.
-`GpuRoadGradeFixtureSmokeTest` renders the saved maps in both graphics modes.
 
 ## Measured geometry work
 

@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -70,7 +69,7 @@ class BoardFungusTest {
 
     @Test
     void sporesRetainTheWindSinceBirthWhenTheAirGoesStill() {
-        var camera = new OrthographicCamera(200, 200);
+        var camera = Camera.orthographic(200, 200);
         camera.position.set(0, 0, 50);
         camera.update();
         var mist = new GpuFungus();
@@ -100,7 +99,7 @@ class BoardFungusTest {
         var floor = BoardGeometry.center(cell, -1);
         var bounds = new BoundingBox(floor.cpy().add(-3, -3, 0), floor.cpy().add(3, 3, 4));
         var source = GpuFungus.cloud(cell, bounds);
-        var camera = new OrthographicCamera(200, 200);
+        var camera = Camera.orthographic(200, 200);
         camera.far = 300;
         var mist = new GpuFungus();
         var wind = new BoardWind.Motion();

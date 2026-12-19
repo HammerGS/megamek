@@ -171,6 +171,24 @@ class GpuFireOrdersTest {
         }
     }
 
+    /** Removing a target drops its attacks; the target left is A, and a focus on the removed one moves to it. */
+    @Test
+    void removingATargetLeavesTheOthersLetteredFromA() throws Exception {
+        try (GpuFiringFixture firing = GpuFiringFixture.firing()) {
+            Entity crab = GpuFiringFixture.enemy(firing, "Crab CRB-20.mtf", 44, GpuFiringFixture.NORTH);
+            TargetKey archer = TargetKey.unit(firing.ahead.getId());
+            int cannon = GpuFiringFixture.eqNum(firing, "AC/20", Mek.LOC_RIGHT_TORSO);
+            int left = GpuFiringFixture.eqNum(firing, "Medium Laser", Mek.LOC_LEFT_ARM);
+            GpuFiringFixture.command(firing, fire -> fire.assign(cannon, archer));
+            GpuFiringFixture.command(firing, fire -> fire.assign(left, TargetKey.unit(crab.getId())));
+            assertEquals(archer, GpuFiringFixture.command(firing, fire -> fire.focusTarget(archer)).focus().key());
+            GpuFireOrders.Snapshot after = GpuFiringFixture.command(firing, fire -> fire.removeTarget(archer));
+            assertEquals(List.of("A 44 primary front"), GpuFiringFixture.targets(after));
+            assertEquals(List.of("Medium Laser LA@44"), GpuFiringFixture.queue(firing));
+            assertEquals(TargetKey.unit(crab.getId()), after.focus().key());
+        }
+    }
+
     @Test
     void aFrontArcTargetStaysPrimary() throws Exception {
         try (GpuFiringFixture firing = GpuFiringFixture.firing()) {

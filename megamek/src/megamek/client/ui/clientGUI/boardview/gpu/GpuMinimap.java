@@ -204,7 +204,8 @@ final class GpuMinimap implements GpuHud.Component {
                     }
                     // As the board's middle drag: the stage's y points up, the screen's down.
                     var at = cursor.trusted(x, y);
-                    camera.orbit((at.x - lastX) * GpuBattleView.ORBIT_DEGREES, (lastY - at.y) * GpuBattleView.ORBIT_DEGREES);
+                    camera.orbit((at.x - lastX) * BoardCameraControls.ORBIT_DEGREES,
+                          (lastY - at.y) * BoardCameraControls.ORBIT_DEGREES);
                     lastX = at.x;
                     lastY = at.y;
                 }
@@ -219,7 +220,7 @@ final class GpuMinimap implements GpuHud.Component {
                 @Override
                 public boolean scrolled(InputEvent event, float x, float y, float amountX, float amountY) {
                     // The board's step, about the view's centre: the pointer lies over the map, not over the board.
-                    camera.zoom(GpuBattleView.wheelZoom(amountY));
+                    camera.zoom(BoardCameraControls.wheelZoom(amountY));
                     return true;
                 }
             });

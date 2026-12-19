@@ -11,7 +11,6 @@ import java.util.List;
 
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -73,7 +72,7 @@ class UnitPickingTest {
 
             var binding = new UnitEquipmentAssembly.Binding(0, body.id, mount.id, "panel", false, List.of());
             var instance = new GpuUnitInstance(new GpuUnitModel(model, null, true, List.of(binding)));
-            var camera = new OrthographicCamera();
+            var camera = Camera.orthographic();
             camera.zoom = 4;
             var ray = new Ray(new Vector3(.25f, .25f, 3), new Vector3(0, 0, -1));
             var picking = new UnitPicking();

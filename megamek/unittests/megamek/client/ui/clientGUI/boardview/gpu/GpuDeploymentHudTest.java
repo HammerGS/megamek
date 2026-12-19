@@ -1,10 +1,25 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudFixtures.FIRST;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudTestStage.bounds;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
+import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -12,7 +27,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 
-/** The deployment HUD's incoming walk-on edges. */
+/** The deployment HUD: its incoming walk-on edges, the rail's unit names and the chip over a placed unit. */
 class GpuDeploymentHudTest {
     @Test
     void incomingEdgesGroupOnlyTheOwnUnitsStillToWalkOn() {
@@ -43,6 +58,90 @@ class GpuDeploymentHudTest {
               GpuForcesPanel.code(named("Basilisk ProtoMek", "B")), GpuForcesPanel.code(named("Basilisk", "3")),
               GpuForcesPanel.code(named("Timber Wolf (Mad Cat)", "Prime")),
               GpuForcesPanel.code(named("Manticore Heavy Tank", ""))));
+    }
+
+    /**
+     * The chip over a placed unit: Deploy sends MegaMek's Done, the unit's height reads on Deploy's second line and
+     * the chip's ends step it, and a setup that differs from how the unit began stands above as a tag that names the
+     * changes in short and lists them under the pointer, opening upward so nothing below it moves.
+     */
+    @Test
+    void aPlacedUnitsChipDeploysStepsItsHeightAndListsItsChangedSetupUnderThePointer() {
+        GpuDeploySetup.Tile masc = new GpuDeploySetup.Tile("equip-4", "MASC", List.of("Armed", "Off"), 1, 0,
+              GpuDeploySetup.Kind.TOGGLE, 1, "");
+        GpuDeploySetup.Tile ecm = new GpuDeploySetup.Tile("equip-7", "ECM Suite (Guardian)", List.of("ECM", "Off"), 1,
+              0, GpuDeploySetup.Kind.TOGGLE, 1, "");
+        GpuDeploySetup.Tile sinks = new GpuDeploySetup.Tile("sinks", "Heat sinks",
+              List.of("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"), 8, 10, GpuDeploySetup.Kind.STEP, 0, "");
+        List<GpuDeploySetup.Tile> changed = List.of(masc, ecm, sinks);
+        assertEquals(List.of("MASC Off", "MASC Off \u00B7 8/10 sinks", "MASC Off \u00B7 +2"),
+              List.of(GpuDeploySetup.brief(List.of(masc)), GpuDeploySetup.brief(List.of(masc, sinks)),
+                    GpuDeploySetup.brief(changed)), "what does not fit is counted");
+        GpuHudTestStage.run(hud -> {
+            GpuBoardSource source = mock(GpuBoardSource.class);
+            when(source.setupChoice()).thenReturn(new GpuDeploySetup.Choice(FIRST, changed, 3,
+                  List.of("2 heat sinks switched off"), GpuDeploySetup.brief(changed)));
+            when(source.heightChoice()).thenReturn(new GpuBoardSource.HeightChoice(FIRST, 2, List.of(0, 1, 2, 3),
+                  GpuDeployHeight.Kind.LIFT));
+            GpuHudState state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
+            GpuDeployConfirm confirm = new GpuDeployConfirm(hud.kit, source, state,
+                  new GpuNameplates(hud.kit, source, state), new GpuDeployHeight(source));
+            Group root = (Group) confirm.actor();
+            hud.window.addActor(root);
+            root.setBounds(0, 0, hud.width(), hud.height());
+            List<String> ran = new ArrayList<>();
+            place(hud, confirm, state, ran);
+            assertEquals(List.of(UiTheme.upper(GpuDeployHeight.label(GpuDeployHeight.Kind.LIFT, 2))),
+                  UiTestStage.texts(root.findActor("deploy-confirm-stats")));
+            Actor arrow = root.findActor("deploy-confirm-turn-left");
+            assertTrue(UiTestStage.shown(arrow) && !GpuHudTestStage.overlap(bounds(arrow),
+                  bounds(root.findActor("deploy-confirm-done").getParent()), 0), "the turn arrows keep off the chip");
+            hud.click(root.findActor("deploy-confirm-height-up"));
+            hud.click(root.findActor("deploy-confirm-done"));
+            verify(source).setPlacedHeight(FIRST, 3);
+            assertEquals(List.of("deployNext"), ran);
+
+            GpuSetupTag tag = root.findActor("deploy-setup-tag-box");
+            assertEquals(List.of("MASC OFF \u00B7 +2"), UiTestStage.texts(tag));
+            Rectangle collapsed = bounds(tag);
+            hud.move(tag);
+            hud.draw();
+            assertTrue(tag.isOpen() && tag.getHeight() > collapsed.height, "the pointer over the tag opens it");
+            assertEquals(collapsed.y, tag.getY(), .5f, "it opens upward: its bottom keeps its place");
+            assertEquals(collapsed.x + collapsed.width / 2, tag.getX() + tag.getWidth() / 2, 1, "and its middle");
+            assertEquals(List.of("MASC", "OFF", "ECM SUITE (GUARDIAN)", "OFF", "HEAT SINKS", "8 / 10",
+                  "\u25B2 2 heat sinks switched off"), UiTestStage.texts(tag));
+            hud.stage.mouseMoved(1, 1);
+            hud.draw();
+            assertFalse(tag.isOpen(), "off the tag it closes");
+
+            // Without a choice of heights the chip has no ends and Deploy reads on one line.
+            when(source.heightChoice()).thenReturn(null);
+            place(hud, confirm, state, ran);
+            assertFalse(UiTestStage.shown(root.findActor("deploy-confirm-height-up")));
+            assertFalse(UiTestStage.shown(root.findActor("deploy-confirm-stats")));
+        });
+    }
+
+    /** One frame of the local deployment turn with the first unit placed and on screen, MegaMek's Done enabled. */
+    private static void place(GpuHudTestStage hud, GpuDeployConfirm confirm, GpuHudState state, List<String> ran) {
+        String done = "deployNext";
+        BoardScene scene = mock(BoardScene.class);
+        when(scene.commands()).thenReturn(List.of(new BoardScene.Command(done, "Deploy", "", true, true,
+              List.of(), () -> ran.add(done))));
+        GpuBattleStatus.Snapshot status = GpuHudFixtures.status(1, GamePhase.DEPLOYMENT, true, FIRST, 0,
+              GpuHudFixtures.unit(FIRST, GpuBattleStatus.Side.OWN, true, true));
+        GpuHudData panels = GpuHudFixtures.panels(GpuMovePlan.Snapshot.EMPTY, GpuPhysicalOptions.Snapshot.EMPTY);
+        GpuBoardSource.Frame frame = GpuHudFixtures.frame(status, new GpuHudData(new GpuBoardActions.PhaseInfo("",
+              false, done, "", "", List.of(), List.of()), panels.move(), panels.fire(), panels.physical(),
+              panels.record(), panels.preview(), panels.chat(), panels.toasts(), panels.los(), panels.players()),
+              scene);
+        state.update(status, GpuUnitRecord.Snapshot.EMPTY, false);
+        Vector2 head = new Vector2(960, 500);
+        confirm.update(new GpuHud.Inputs(frame, new GpuHud.HudView(false, false, Map.of(FIRST,
+              new Rectangle(head.x - 30, head.y - 70, 60, 70)), Map.of(FIRST, head), Map.of(), null, Entity.NONE),
+              null, GpuHudFixtures.preferences(), GpuHud.Metrics.of(hud.width(), hud.height()), List.of()));
+        hud.draw();
     }
 
     private static GpuBattleStatus.UnitStatus named(String chassis, String model) {

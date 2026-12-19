@@ -1,6 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
+import java.util.concurrent.Executor;
+
+import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
@@ -86,6 +89,30 @@ public final class GdxHost implements Host, UiCursorCapture.Desktop {
     }
 
     @Override
+    public int framesPerSecond() {
+        return Gdx.graphics == null ? 0 : Gdx.graphics.getFramesPerSecond();
+    }
+
+    @Override
+    public void frameCap(int framesPerSecond) {
+        Gdx.graphics.setForegroundFPS(framesPerSecond);
+    }
+
+    /** A maximized or minimized window is restored first, so that it takes the size. */
+    @Override
+    public void resize(int width, int height) {
+        if (Gdx.graphics instanceof Lwjgl3Graphics graphics && graphics.getWindow() != null) {
+            graphics.getWindow().restoreWindow();
+        }
+        Gdx.graphics.setWindowedMode(width, height);
+    }
+
+    @Override
+    public void exit() {
+        Gdx.app.exit();
+    }
+
+    @Override
     public int pointerX() {
         return Gdx.input == null ? 0 : Gdx.input.getX();
     }
@@ -113,6 +140,15 @@ public final class GdxHost implements Host, UiCursorCapture.Desktop {
     @Override
     public InputProcessor input() {
         return Gdx.input.getInputProcessor() instanceof GdxInput installed ? installed.receiver : null;
+    }
+
+    /** The application in front now: another that opens later has its own queue. Without one, work is dropped. */
+    @Override
+    public Executor tasks() {
+        Application application = Gdx.app;
+        return work -> {
+            if (application != null) { application.postRunnable(work); }
+        };
     }
 
     @Override

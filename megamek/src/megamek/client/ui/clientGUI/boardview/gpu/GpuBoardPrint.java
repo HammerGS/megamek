@@ -180,6 +180,11 @@ final class GpuBoardPrint implements Disposable {
         return true;
     }
 
+    /** The tile drawn next: its left and top edge, its size and the print's width and height, in print pixels. */
+    int[] tile() {
+        return new int[] { x, y, TILE_SIZE, printWidth, printHeight };
+    }
+
     private void initialize(Tiles renderer) {
         BoardScene scene = request.scene();
         long width = ((long) scene.width() * 3 + 1) * HEX_WIDTH_PIXELS / 4;

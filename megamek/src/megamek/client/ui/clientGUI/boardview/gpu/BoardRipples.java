@@ -45,7 +45,7 @@ final class BoardRipples {
             if (arrival.boardId() != boardId || scene.tile(arrival.hex()) == null) {
                 continue;
             }
-            float life = 1 - (now - arrival.start()) / (float) GpuBattleView.ARRIVAL_NOTICE_MILLIS;
+            float life = 1 - (now - arrival.start()) / (float) GpuArrivalCues.ARRIVAL_NOTICE_MILLIS;
             if (life <= 0) {
                 continue;
             }

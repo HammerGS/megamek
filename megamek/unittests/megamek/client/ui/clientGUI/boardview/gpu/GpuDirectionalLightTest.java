@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.FloatBuffer;
 
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
 import org.junit.jupiter.api.Test;
@@ -112,11 +111,11 @@ class GpuDirectionalLightTest {
 
     static double maximumSource() {
         double maximum = 0;
-        var cameras = new OrthographicCamera[37];
+        var cameras = new Camera[37];
         for (int i = 0; i < cameras.length; i++) {
             double tilt = Math.min(179.5, i * 5.0);
             float sine = (float) Math.sin(Math.toRadians(tilt)), cosine = (float) Math.cos(Math.toRadians(tilt));
-            cameras[i] = new OrthographicCamera();
+            cameras[i] = Camera.orthographic();
             cameras[i].direction.set(0, sine, -cosine); cameras[i].up.set(0, cosine, sine);
         }
         for (Atmosphere pressure : Atmosphere.values()) {

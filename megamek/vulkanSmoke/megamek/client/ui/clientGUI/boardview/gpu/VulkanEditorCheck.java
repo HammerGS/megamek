@@ -80,7 +80,7 @@ final class VulkanEditorCheck {
             VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, check.camera,
                   empty -> check.revision(empty.assets().palette), true, offsets, null, check::sample);
             System.out.println("Verified Vulkan editor depth and picks through sculpt, undo, redo and Ctrl-click,"
-                  + " plus cache parity for interior, corner and FAR builds");
+                  + " plus cache parity for interior, corner and FAR builds and sealed tunnel mouths in both modes");
         } finally {
             SwingUtilities.invokeAndWait(source::close);
         }
@@ -367,7 +367,38 @@ final class VulkanEditorCheck {
                 throw new AssertionError("Cached tunnel approach or nearby water differs at stage " + stage);
             }
             compareBatch(retained, fresh);
+            verifyPortals(fresh, scene);
         }
+        verifyPortals(new VulkanScene.Load(BoardScene.Landscape.of(original, BoardAtmosphere.DEFAULTS, null), camera,
+              BoardAtmosphere.DEFAULTS, null, false, BoardSwitches.BASE, true).build(), original);
+    }
+
+    /** Each tunnel mouth seals its cliff cut with one portal model, placed at the mouth's own origin. */
+    private static void verifyPortals(VulkanScene.Revision revision, BoardScene scene) {
+        var batch = revision.batch();
+        var instances = batch.instances();
+        int mouths = 0;
+        for (var tile : scene.tiles()) {
+            for (var mouth : BoardTunnel.entrances(scene, tile)) {
+                mouths++;
+                var origin = mouth.transform().getTranslation(new Vector3());
+                int owner = VulkanScene.id(scene, tile.coords()), placed = 0;
+                for (int draw = revision.afterRoad(); draw < revision.meshDraws(); draw++) {
+                    int job = draw * InstancePass.JOB_WORDS, here = 0;
+                    for (int i = 0; i < batch.jobs()[job + 2]; i++) {
+                        int record = (batch.jobs()[job] + i) * InstancePass.INSTANCE_FLOATS;
+                        if ((int) instances[record + 13] == owner && instances[record] == origin.x
+                              && instances[record + 1] == origin.y && instances[record + 2] == origin.z) {
+                            here++;
+                        }
+                    }
+                    if (here > 1) { throw new AssertionError("Duplicate tunnel portal at " + tile.coords()); }
+                    placed += here;
+                }
+                if (placed == 0) { throw new AssertionError("Unsealed tunnel mouth at " + tile.coords()); }
+            }
+        }
+        if (mouths == 0) { throw new AssertionError("No tunnel mouth to seal"); }
     }
 
     private static void compareBatch(VulkanScene.Revision cached, VulkanScene.Revision fresh) {

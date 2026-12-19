@@ -121,7 +121,7 @@ actor, calls MegaMek's own code and republishes the frame.
 | `GpuFireOrders` | `panels.fire()` | `selectUnit`, `selectWeapon`, `focusTarget`, `assign`, `clickHex`, `remove`, `removeLast`, `removeTarget`, `retarget`, `move`, `setPrimary`, `setAmmo`, `cycleMode`, `calledShot`, `aim`, `twist`, `clearAll`, `resolvePhase`, `stopResolve` |
 | `GpuPhysicalOptions` | `panels.physical()` | `target`, `declare` |
 | `GpuUnitRecord` | `panels.record()`: the card unit's record | `setMode`, `setSystem`, `moveWeapon`, `setDumping`, `setAmmo` |
-| `GpuFirePreview` | `panels.preview()`: the movement fire preview | none (time-sliced jobs, 12.4) |
+| `GpuFirePreview` | `panels.preview()`: the movement fire preview | none (time-sliced jobs, 12.3) |
 | `GpuChat` | `panels.chat()` | `send` |
 | `GpuToasts` | `panels.toasts()` | none; `ClientGUI.addToast` feeds it through `GpuBoardWindow.toast` |
 | `GpuLosResult` / `RulerModel` | `panels.los()`: endpoints, heights, range, reciprocal LOS, locks and comparison | `lineOfSight`, `changeRuler`; native controls post to the EDT |
@@ -378,7 +378,7 @@ it damages (decals, route markers and building models stay).
    pending, the scrim takes every press.
 2. A press on the board calls `GpuHud.boardPress()`, which ends a keyboard focus and closes the context menu. Right
    drags pan and middle drags orbit; Shift held at the press swaps the two. A drag starts past 6 pixels times the layout scale. A left drag moves nothing and cancels its
-   click. A middle drag on the minimap's map orbits the camera as well, by the same `GpuBattleView.ORBIT_DEGREES` per
+   click. A middle drag on the minimap's map orbits the camera as well, by the same `BoardCameraControls.ORBIT_DEGREES` per
    unit. An orbit (in free flight a look) hides the
    cursor and wraps it inside the window (`UiCursorCapture`), so the screen's edge
    never stops it: the board's hides at the drag's start, so a click keeps the cursor, the minimap's at the press. The
@@ -593,7 +593,7 @@ Two board-space components are world meshes that `GpuBattleView` draws:
 - `GpuFireControl`: range walls of the displayed weapon, the firing lines and the flat range labels
   ([attack controls](gpu-attack-controls.md)). During the local weapon declaration the actor's lines are the HUD's
   traces instead; every other line is drawn in its attacker's side colour. Lines hide while an attack plays
-  (`GpuBattleView.HIDE_TARGET_ARROWS_DURING_ATTACKS`).
+  (`BoardFiringGeometry.HIDE_TARGET_ARROWS_DURING_ATTACKS`).
 
 **Region markings** The displayed weapon's range brackets are `GpuFireControl`'s continuous walls along the brackets'
 contours (`BoardFiringGeometry`) with the camera-facing S/M/L letters. 
@@ -693,7 +693,7 @@ Forwarded to MegaMek on purpose, among others: `NEXT_UNIT`/`PREV_UNIT` (Tab, Shi
 cycling binds, `FIRE`, `PHYS_PUNCH`, `PHYS_KICK` and `PHYS_PUSH` (they declare at once, because the native window
 skips the "To hit" question), `MINIMAP` and `PLANETARY_CONDITIONS` (menu accelerators that toggle the preferences
 the minimap and the conditions card follow), and in TARGETING and OFFBOARD the targeting display's own binds.
-`GpuHudRoutingSmokeTest` presses every default bind in 14 phase and turn scenarios and checks that exactly one
+`GpuHudInputTest` presses every default bind in 14 phase and turn scenarios and checks that exactly one
 handler runs.
 
 ## 5. The Tactical View
@@ -726,10 +726,7 @@ the tileset columns, Enhanced the shaded 3D terrain), without the scatter.
     off, the chip stays `CF n ▲h`.
   - The panel floats over the board's top-right corner; the camera's framing leaves no room for it. The utility bar's
     Jamming and Ranges buttons are gone (their settings are rows).
-  - Tests: `GpuTacticalOverlaysTest` (rows, settings, H, placement at 1920 x 1080 and 1280 x 800);
-    `GpuTacticalViewSmokeTest.theOverlaysPanelDrivesItsOverlaysAndStandsBesideTheRightColumn` (each Tactical View row's
-    overlay on the mock-up battle with the game's View menu; `tactical-overlays-*.png`); `GpuElectronicWarfareSmokeTest`
-    (Fields and Jamming).
+  - Tests: `GpuTacticalOverlaysTest` (rows, settings, H, placement at 1920 x 1080 and 1280 x 800).
 - **Camera.** `BoardCamera.setTactical(enabled, scene)` saves the full 3D pose (focus, zoom, azimuth, tilt, whether
   the view fits the window) and turns the same orthographic camera straight down. Pan, zoom, reset, fit
   and automatic framing work as usual; framing keeps the top view. Zoom has the
@@ -762,12 +759,7 @@ the tileset columns, Enhanced the shaded 3D terrain), without the scatter.
 - **Board overlay.** One palette serves both views; the route's ghost is the translucent icon, and the front arc and
   the selected weapon's wedge show as in 3D. Cliff strokes belong to the ground layer.
 - **Tests.** `BoardCameraTacticalTest` covers the camera, `GpuUnitBasesTest` the bases' spec and fade rules,
-  `GpuHexGridTest` the ground layer's codes. `GpuTacticalViewSmokeTest` renders a 12 x 10 board with woods, jungle,
-  buildings, a fuel tank, an industrial hex and a bridged river at 1920 x 1080 and enters and leaves through the real T
-  bind. It checks the restored pose, the icons and their bases, the fixed light, that the icons cast no shadow, that one
-  frame submits no scatter or grass draw while a click on every hex picks the same hex and floor as with the scatter
-  shown, in Enhanced and Classic, picking on the columns' art and the icons, and field-of-view dimming;
-  it captures the mock-up battle in both graphics. `GpuGraphicsModeSmokeTest` checks that T starts no rebuild.
+  `GpuHexGridTest` the ground layer's codes.
 
 ## 6. Zoom-out unit scaling
 
@@ -789,10 +781,10 @@ Zoomed out, the 3D view's units grow so they stay readable (`UnitScreenScale`).
 Tests:
 - `UnitScreenScaleTest`: the rule, the HUD-pixel measure across display scales, the uniform growth and a planted foot
   of a grown walking biped.
-- `GpuUnitScreenScaleSmokeTest` zooms the running view out from the threshold. The Atlas stays 46.9 pixels tall on
-  screen on hexes from 80 down to 40 pixels wide and 31.2 pixels at 26.7 (past the cap). Its anchor keeps pace, a
-  point above the ungrown Atlas's head picks it, and the tuning rows change the growth on the next frame.
-- `GpuLivePlaybackSmokeTest` measured the real Atlas's stride: 25.57 world units at its size and 50.64 grown twice.
+- `VulkanModelUnitCheck` (`checkUnits`) zooms the view out past the threshold: the unit grows about its feet, and a
+  pixel it grew into picks it. The Atlas stays 46.9 pixels tall on screen on hexes from 80 down to 40 pixels wide
+  and 31.2 pixels at 26.7 (past the cap).
+- The real Atlas's stride measured 25.57 world units at its size and 50.64 grown twice.
 - All on Windows 11 with an Intel Iris Xe.
 
 ## 7. Unit panel and paperdolls
@@ -926,15 +918,35 @@ from its GLFW callbacks; on the OpenGL fallback `GdxHost` wraps it for libGDX's 
 hides and moves the cursor through its host's `Desktop` side. `DisplayScale.read(host, preference)` gives a
 window's UI scale.
 
+`Host` is the window's shell too. `tasks()` is the queue of the window's own thread: a view takes it while it
+shows (`GpuHost.host().tasks()`) and hands results back through it from a worker or the Swing thread, so they
+stay with that window after another opens. `frameCap` and `framesPerSecond` pace and measure its frames, `resize`
+asks for a client size, and `exit` closes it after the frame in progress.
+
+A scene of the window (`GpuHost.Scene`) draws through a `GpuHost.Screen`: `create`, `resize`, `render`, `pause`
+and `dispose`, which the start screen, the lobby and the UI library implement directly. `GpuHost.Root` switches
+screens between frames for either renderer. The Vulkan desktop calls it from its own loop, and on the OpenGL
+fallback `GpuHost.OpenGlWindow` hands it libGDX's application callbacks. The OpenGL board view (`GpuBattleView`)
+is a `Screen` and still a libGDX listener.
+`GpuHost.capture` saves a probe's screenshot and runs what follows once the file is written: OpenGL reads the
+frame back at once, the Vulkan desktop as it presents it.
+
 A board view reports its units' rectangles, heads and positions to the HUD (`GpuHud.HudView`) in MegaMek's
 `Vector2` and `Rectangle`; `GpuHudProjection` and `GpuNameplates.project` convert what the board camera returns.
-HUD views use Java's own math and clocks. What they still take from libGDX belongs to the board or the shell: the
-camera, 3D vectors, rays and bounds where a view projects or picks board points; board colours and the texture
-regions handed to board batches; pixel buffers for image loading; and the application shell (scene listeners,
-tasks posted to the GPU thread, frame-rate caps, the window mode), which the Vulkan window serves with proxies.
-`VulkanHudBatch` turns rotated sprites with libGDX's `Affine2` so both renderers use one sine table. The board's
-own math, model and mesh types, the OpenGL fallback and desktop runtime packaging still depend on libGDX, so its
-Gradle and native dependencies stay.
+HUD views use Java's own math and clocks. What they still take from libGDX belongs to the board: 3D vectors,
+rays and bounds where a view projects or picks board points; board colours and the texture regions handed to
+board batches; and pixel buffers for image loading. The camera is the board's own (`Camera`). It projects to and
+picks through a viewport its caller names, y up from the viewport's lower edge, and reads no window. `VulkanHudBatch` turns rotated sprites with
+libGDX's `Affine2` so both renderers use one sine table. The lobby's developer probe (`GpuLobbyProbe`) still asks
+libGDX for the window's focus and its window count, so on Vulkan it reports no focus and an unknown count.
+
+`VulkanHudServices` installs nothing of libGDX's: on Vulkan its application, graphics, input, files and OpenGL
+statics stay empty, so code that still reaches for one fails at once. The scene's pixel scale comes from `Host`
+(`BoardCamera.scenePixelScale`). `GpuHost` keeps libGDX for the OpenGL fallback's window (`OpenGlWindow`, the
+link marker, the state reset, the frame read-back) and for `forget`, which drops a closed application's entries
+from libGDX's managed resources. The OpenGL renderer hands libGDX's batches, shaders and sorters a `GdxCamera`,
+the board camera copied into libGDX's type at each hand-over. The board's own math, model and mesh types, the
+OpenGL fallback and desktop runtime packaging still depend on libGDX, so its Gradle and native dependencies stay.
 
 `:megamek:vulkanBoard -PcheckUi=true` checks loading, cards, editor text, print cancellation and the Game Master
 tooltip. At two scales it compares tooltip output for the macOS Control symbol and a missing character with the
@@ -968,8 +980,8 @@ Only a hovered control creates its text widget. OpenGL uses a wrapping label.
 
 Rules (checkstyle enforces the first):
 - `config/checkstyle/import-control.xml` lists the permitted toolkit imports, including design tokens, font selections
-  and window metrics. Keep AWT out of the toolkit. Only the test harness `UiTestStage` may open a desktop
-  window. Checkstyle also rejects references to Scene2D and libGDX's bitmap font and glyph layout classes.
+  and window metrics. Keep AWT out of the toolkit. Checkstyle also rejects references to Scene2D and libGDX's bitmap
+  font and glyph layout classes.
 - Toolkit classes are `public final` (except `UiButton`), use no battle vocabulary, hold no static GL object, and take
   every user text from the caller. Tokens are read-only: derive colours with `UiTheme.alpha` or `tint`.
 - Battle-only widgets stay in `GpuHudKit`: unit sprites (masks tinted #E4EBE7 for friends, coral for enemies), unit
@@ -1017,9 +1029,9 @@ the size), merged into the same font. Icons are Material Symbols Rounded glyphs 
    `theme.font(...)`; a name the toolkit owns throws.
 8. `dispose()`: `stage.dispose()`, then `theme.dispose()`, which frees every texture, glyph page, font and generator.
    Never share a theme between two applications.
-9. Test with `UiTestStage.run(...)` (a hidden 1920 x 1080 window with a theme from `data/fonts`, which fails when a
-   texture outlives the test or a label shows a missing message key), `UiTestStage.place`, `capture` and `compare`,
-   as `UiGallerySmokeTest` does.
+9. Test with `UiTestStage.run(ui -> ...)` (a 1920 x 1080 window without a renderer and a theme from `data/fonts`; the
+   run fails when a texture page outlives it or a label shows a missing message key) and its helpers `place`,
+   `click`, `move`, `bounds`, `shown`, `texts` and `settle`, as `UiKitInputTest` does.
 
 ## 9. Swing in GPU mode
 
@@ -1067,16 +1079,15 @@ stage input dispatch needs no extra picker-specific handler. Continue acting/dra
 viewport on resize; the picker sizes itself in stage units. The battle HUD preserves existing game-dialog key
 bindings, and an incoming game prompt leaves the higher picker's focused field intact.
 
-Coverage: `FileDialogPathsTest`, `GpuEditorFilesTest`, `UiFileDialogSmokeTest`, and `GpuFileDialogSmokeTest` cover
-filesystem/path handling, document preservation and stale replies, rendering/focus/resize/fullscreen, and the two
-real HUD integrations. `GpuHudInputTest` and `GpuChatToastModalSmokeTest` check game-dialog key routing and focus,
-including a prompt arriving underneath another modal. Desktop execution is verified on Windows only; Linux and
-macOS runs remain required for platform verification. The Windows run skips symlink creation when the account lacks
-that privilege.
+Coverage: `FileDialogPathsTest`, `GpuEditorFilesTest` and `UiFileDialogTest` cover filesystem/path handling,
+document preservation and stale replies, and navigation/focus/resize. `GpuHudInputTest` and `GpuChatModalTest` check
+game-dialog key routing and focus, including a prompt arriving underneath another modal. Desktop execution is
+verified on Windows only; Linux and macOS runs remain required for platform verification. The Windows run skips
+symlink creation when the account lacks that privilege.
 
-`GpuFileDialogSmokeTest` also drives the editor's Save and Save As buttons in fullscreen, reloads the written
-boards, checks overwrite cancellation, remembered folders and dirty state, and verifies Ctrl+S after Save As.
-The save test isolates folder preferences and Recent Boards from the player's settings.
+`GpuEditorFilesTest` also drives the editor's Save and Save As, reads the written boards back, checks dirty state,
+and verifies Ctrl+S after Save As; `UiFileDialogTest` checks overwrite cancellation and remembered folders.
+The tests isolate folder preferences and Recent Boards from the player's settings.
 
 While the native window is active (`GpuBoardWindow.isActiveFor`), the HUD replaces the battle view's Swing surfaces.
 
@@ -1183,15 +1194,13 @@ A developer and tester tool, to be removed before release.
 | Camera | Fixed sun/moon, framing on selection, framing on movement (combat framing is the dock's Follow toggle); the model's camera rows: Free Flight, the thermal wireframe view, the Free Flight field of view; the live view as one line with Copy (`BoardCamera.readout`: `cam ortho\|persp\|fly fov az tilt span at x,y,z hex`) |
 
 **Removing it before release:**
-1. Delete `GpuTuningPanel`, `GpuTuningPanelSmokeTest` and `BoardCamera.readout`.
+1. Delete `GpuTuningPanel` and `BoardCamera.readout`.
 2. In `GpuHud`, delete the tuning block (its comment says so) and the `tuningModel` constructor parameter, and drop
    the argument in `GpuBattleView.createBoard`.
 3. Delete `GpuHudState.Dialog.TUNING` and the `GpuBoard.hud.tuning.*` message keys.
-4. Remove the panel steps from the tests that click `tuning-button` or measure it: GpuAtmosphereSmokeTest,
-   GpuBoardSmokeTest, GpuHudLayoutSmokeTest, GpuHudRoutingSmokeTest and GpuPlanetaryConditionsSmokeTest.
+4. Remove the panel steps from the tests that click `tuning-button` or measure it.
 5. Keep `GpuBoardTuning`: the board reads its values, and the Wireframe utility and Free Flight switch its camera
-   rows. Its `cameraRows()`, `boardRows()`, `atmosphereRows()`, `terrainRows()` and footer buttons also serve
-   `GpuBoardTestUi.tuning`, which many smoke tests use. Keep `UiKit.checkbox` too: `GpuModalDialog` uses it.
+   rows. Its `terrainRows()` also serves `VulkanGameCheck`. Keep `UiKit.checkbox` too: `GpuModalDialog` uses it.
 6. Move Reload assets and Edit shaders to another developer surface first, or drop them with the panel.
 
 The tuning model's "Planetary conditions…" button is the only caller of `GpuBoardSource.editPlanetaryConditions`, so
@@ -1207,36 +1216,38 @@ checkout. `test` excludes `@Tag("on-demand")`, runs `checkstyleMain` first and s
 .\gradlew.bat :megamek:test --tests "megamek.client.ui.clientGUI.boardview.gpu.*" --tests "megamek.client.ui.gdx.*"
 # One class or method
 .\gradlew.bat :megamek:test --tests "*GpuHudInputTest"
-# Smoke tests (on-demand; need desktop OpenGL; write PNGs to megamek/build/gpu-board-review)
-.\gradlew.bat :megamek:gpuBoardSmoke --tests "*GpuHudRoutingSmokeTest"
-.\gradlew.bat :megamek:gpuBoardSmoke
+# Vulkan checks (on demand; one -P<flag>=true each, see VulkanBoardPreview.main)
+.\gradlew.bat :megamek:vulkanBoard -PcheckClient=true
 # Checkstyle, as CI runs it
 .\gradlew.bat :megamek:checkstyleMain :megamek:checkstyleTest
 ```
 
-- `gpuBoardSmoke` runs the on-demand tests named `megamek.client.ui.clientGUI.boardview.gpu.*SmokeTest` and
-  `megamek.client.ui.gdx.*SmokeTest`, and always reruns. Most open hidden windows; `GpuBoardWindowSmokeTest` opens
-  the real, maximised native window.
-- `gpuBoardBenchmark` runs the smoke classes tagged `gpu-benchmark` instead: the benchmarks that print timing
-  reports and assert only that GL reports no error (ground cover, forests, biome zooms, board, terrain, mixed-unit
-  and unit-model draw cost). `gpuBoardSmoke` leaves them out; their knobs are the `megamek.gpu.*` system properties.
-- Screenshots go to `megamek/build/gpu-board-review` (system property `megamek.gpu.screenshots`). Side-by-side
-  comparisons with the hud-v3 screenshots read the folder named by `megamek.gpu.hudMock` (default
-  `../../megamek_temp/docs/design/claude-ui-concepts/hud-v3`, relative to `megamek`) and are skipped without it.
-- Every capture through `UiTestStage` or `GpuHudTestStage` fails when a label shows a missing message key
-  (`!key!`). `GpuUnitCardSmokeTest` runs that check on the whole stage of a real `GpuHud`.
+- The HUD, lobby and toolkit tests are ordinary unit tests in `test`. `UiTestStage.run(ui -> ...)` (toolkit and
+  lobby views) and `GpuHudTestStage.run(hud -> ...)` (battle HUD components; `GpuHudTestStage.Window` for a test
+  that builds a whole `GpuHud` before each method) give a test a window without a renderer (`TestWindow`,
+  `TestBatch`), 1920 x 1080 at one stage unit a pixel, with the theme, kit and stage. `draw()` is one frame: the
+  stage acts and walks its widgets without drawing, and the run fails when a label shows a missing message key
+  (`!key!`) or a texture page made during the run is not disposed. These tests need no GPU, write no screenshots
+  and read no pixels; they check input routing, the commands a control posts, selection and filter rules, and
+  layout invariants (inside the window, no overlap, lists scroll).
+- `vulkanBoard` runs the Vulkan checks its flag selects: `checkUi`, `checkUnits`, `checkUpdates`, `checkClient` (a
+  real client and HUD in a Vulkan window; with `checkScale` at 1.5x), `checkGame`, `checkPrint`, `checkWeather`,
+  `checkLevels`, `checkFlight`, `checkNight`, `checkLifetime=N` or `checkCover=<hexes>`.
+- `gpuBoardLargeMapTest` and `gpuTerrainLoadBenchmark` run one on-demand test each (CPU only); the benchmark's knobs
+  are the `megamek.gpu.benchmark*` system properties.
+- The Vulkan checks run in `megamek/build/vulkan` and write their captures to `captures/<GPU>` there.
 - Lit 3D scenes take a random time of day per board source, so their screenshots differ from run to run.
 
 | Area | Tests |
 | --- | --- |
-| Routing and keys | `GpuHudInputTest` (dispatch, Esc chain, focus rule, held units, click routing; no GL), `GpuHudRoutingSmokeTest` (real `BoardInput` and `GpuHud`: every default bind in 14 scenarios, clicks and drags, text fields, dialogs before the first board), `GpuKeyboardSmokeTest`, `ClientGUIHotKeyTest` |
-| Modal bridge and Swing cut | `GpuModalBridgeTest`, `GpuDialogRoutingTest`, `GpuListPromptBridgeTest`, `GpuChatToastModalSmokeTest`, `GpuSwingCutTest`, `GpuSwingCutSmokeTest` (a scripted round with real Swing windows under the native window), `GpuVictoryHexFormTest`, `GpuStoryDialogTest`, `GpuHexPickTest` (the bot orders' hex pick), `GpuTurretFacingRoutingTest`, `GpuSwingDialogGateTest` (every prompt opener with the window presented and on the Legacy 2D client; the allowlist) |
-| Live view | `GpuLiveBoardSpaceSmokeTest` (board labels, overlay, traces, minimap, 100 v 100), `GpuLivePlaybackSmokeTest` (presented units, review, speeds, stride), `GpuHudParitySmokeTest` (the live view of a real battle beside each of the 16 hud-v3 shots: every anchored panel within 2 units of the mock's frame; `parity-NN-sbs.png`) |
-| Layout and coverage | `GpuHudLayoutSmokeTest` (900 x 600, 1280 x 720, 1920 x 1080), `GpuMenuCoverageSmokeTest` (every menu item and every phase command of real phase displays reachable) |
-| Board overlay | `GpuBoardOverlaySmokeTest` (beside the mock's shots; envelopes, route, hover preview, ghost, rebuilds), `GpuRoutePulseSmokeTest` (the route's pulse frame by frame: the head from the unit to the destination, the surge, the rhythm across rebuilds, a jump's arc, a turn in place, none without a plotted route or switched off, the Tactical View, and the real view's own frames moving it on without a rebuild; `pulse-*.png` and its measured cost in `pulse-cost.txt`) |
+| Routing and keys | `GpuHudInputTest` (dispatch, Esc chain, focus rule, held units, click routing, every default bind in 14 scenarios, text fields), `GpuBoardKeysTest`, `ClientGUIHotKeyTest` |
+| Modal bridge and Swing cut | `GpuModalBridgeTest`, `GpuDialogRoutingTest`, `GpuListPromptBridgeTest`, `GpuChatModalTest` (dialogs also before the first board), `GpuSwingCutTest`, `VulkanClientCheck` (`checkClient`; a real client's round with no Swing window showing), `GpuVictoryHexFormTest`, `GpuStoryDialogTest`, `GpuHexPickTest` (the bot orders' hex pick), `GpuTurretFacingRoutingTest`, `GpuSwingDialogGateTest` (every prompt opener with the window presented and on the Legacy 2D client; the allowlist) |
+| Live view | `VulkanClientCheck` (selection, phase keys, window gestures, movement, deployment, firing and report phases in a Vulkan window), `GpuBoardLabelsTest`, `GpuNameplatesTest` |
+| Layout and coverage | `GpuHudLayoutTest` (900 x 600, 1280 x 720, 1920 x 1080), `GpuMenuCoverageTest` (every menu item and every phase command of real phase displays reachable) |
+| Board overlay | `VulkanUiCheck` (`checkUi`: hover and brush outlines; `checkUnits`: range walls, firing arrows, physical attack rings, plotted route and ghost), `GpuMoveRouteTest`, `GpuBoardSourceTest`, `BoardOrderGeometryTest` |
 | Services | `GpuHudServicesTest`, `GpuMovePlanTest`, `GpuFireOrdersTest`, `GpuFireDraftsTest`, `GpuOffBoardTargetsTest` (the off-board target rules pinned; the dock's command sends the same attack; the native choice and its Esc), `GpuPhysicalOptionsTest`, `GpuUnitRecordTest`, `GpuFirePreviewTest`, `GpuLosResultTest`, `GpuHudMessagesTest`, `GpuChatRoundLinesTest`, `GpuBattleStatusTest`, `GpuReportLogTest`, `GpuPlaybackHistoryTest`, `GpuBotCommandsTest` |
-| Components | one smoke test per component, e.g. `GpuPhaseHeaderSmokeTest`, `GpuForcesPanelSmokeTest`, `GpuCommandDockSmokeTest`, `GpuWeaponsPanelSmokeTest`, `GpuTargetCardsSmokeTest`, `GpuLogPanelSmokeTest`, `GpuUnitCardSmokeTest`, `GpuTuningPanelSmokeTest`; `GpuCardPlacementTest`, `GpuContextMenuTest` |
-| Toolkit and skin | `UiGallerySmokeTest`, `UiListSmokeTest`, `UiTreeSmokeTest`, `DisplayScaleTest`, `GpuHudKitSmokeTest`, `GpuHudSkinSmokeTest`, `GpuPaperdollsTest`, `GpuPaperdollSmokeTest` |
+| Components | a unit test per component or group of components, e.g. `GpuPhaseHeaderTest`, `GpuForcesViewsTest`, `GpuCommandDockTest`, `GpuWeaponsPanelTest`, `GpuTargetCardsTest`, `GpuLogPanelTest`, `GpuToastsTest`; `GpuCardPlacementTest`, `GpuContextMenuTest` |
+| Toolkit and skin | `UiKitInputTest`, `UiListTest`, `UiTreeTest`, `DisplayScaleTest`, `GpuBoardSkinTest`, `GpuPaperdollsTest` |
 
 ## 12. Known limits
 
@@ -1277,24 +1288,14 @@ checkout. `test` excludes `@Tag("on-demand")`, runs `checkstyleMain` first and s
   macOS Control symbol ⌃, the HUD displays ◈, … or `^` respectively. Other unsupported single UTF-16 code
   units draw as `?`. The conditions card omits unavailable indicators.
 
-### 12.3 Tests
-
-- `GpuBoardWindowSmokeTest`'s `switchesExclusiveWindows...` failed under load ("A second request must retain the same
-  framing"): it read the camera before the source's timer had published the center request. It now waits until the
-  render thread has applied the request.
-- Smoke tests bounded by a frame count can run out early when frames are very fast; `GpuCombatCameraSmokeTest` uses a
-  30-second budget because a hidden, uncapped window rendered 400-600 frames per second.
-- Five smoke tests outside the HUD fail in every recorded full run: `GpuAtmosphericTaintSmokeTest`,
-  `GpuBuildingMaterialsSmokeTest`, `GpuPlaybackSmokeTest`, `GpuScatterSmokeTest` and `GpuVolleySmokeTest`.
-
-### 12.4 Measured costs
+### 12.3 Measured costs
 
 All on Windows 11; GPU numbers on an Intel Iris Xe, often with other builds running on the machine.
 
 | What | Measured |
 | --- | --- |
 | Board overlay rebuild at 100 v 100 | 2.7-3.2 ms in 3D, 1.7-2.1 ms in the Tactical View; an unchanged recapture at most 0.22 ms and no rebuild |
-| The route's pulse, per frame (1920 x 1080, `GpuRoutePulseSmokeTest`) | the overlay's draw takes 0.026-0.039 ms more GPU time with the pulse (median of 100 timestamped frames each: 43 quads while the head travels, 75 while the ring ripples) and under 0.02 ms more submission time; filling and uploading the quads 0.001-0.004 ms median (CPU timings under JaCoCo) |
+| The route's pulse, per frame (1920 x 1080) | the overlay's draw takes 0.026-0.039 ms more GPU time with the pulse (median of 100 timestamped frames each: 43 quads while the head travels, 75 while the ring ripples) and under 0.02 ms more submission time; filling and uploading the quads 0.001-0.004 ms median (CPU timings under JaCoCo) |
 | The frame's "board-space HUD" stage (HudView, `GpuHud.update`, overlay update) at about 200 units | 0.39-0.66 ms median; while the pointer sweeps, 2.1-3.6 ms median, at most 10.4 ms |
 | Forces overview, first open at 100 v 100 | about 0.5 s in a profiling run (200 cards built in 251 ms, laid out in 91 ms, first frame 165 ms), 133 ms in a later run; a status change then 1.5-2.9 ms. Mostly the JVM's and the fonts' first use: a second overview built in the same run took 80-120 ms (cards 40-74 ms, layout 29-38 ms, first frame 6 ms), and 49 ms after other tests had run |
 | Movement fire preview (CPU only, i7-13700H) | a plan change 16-43 ms at 12 v 12 and 0.24-0.50 s at 100 v 100; slices of 8 ms budget, at least one enemy each, up to about 31 ms per Swing event at 100 v 100; where the unit stands, a preview starts only after 250 ms without a game change |

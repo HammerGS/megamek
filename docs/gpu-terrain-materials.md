@@ -332,11 +332,6 @@ remain, but new areas cannot receive image tiles. Storage and update cost theref
 depend on damaged area, not only board dimensions. These masks are combat-only;
 terrain weathering and authored board decorations use their existing resources.
 
-`GpuGroundDamageTilesSmokeTest` paints the same AC/20 scar on a 50-by-50 board and
-16 km along a 50-by-700 board. It checks unchanged local scale, a continuous
-four-tile join, the distant directory lookup and retention of existing layers after
-array growth.
-
 Scar coverage removes grass blades by their roots in the grass vertex shader and
 replaces turf colour with exposed soil. This shares the mask lookup above,
 without rebuilding vegetation meshes or allocating another
@@ -636,14 +631,6 @@ The solid magma source uses varied broken crust, quiet cold faces and sparse nar
 fissures instead of a few repeated large slabs. Its aligned maps are exported by
 the Material Maker project `mm-data/tools/materials/terrain/lava/lava-crust`.
 
-`GpuSurfaceScaleSmokeTest` captures 14 materials at identical overhead, oblique and
-close scales, including one-level slopes and three-level cliffs. These are visual
-review images, not an automated assertion of realism. `GpuSurfaceProjectionSmokeTest`
-compares GPU normals with independently differentiated physical height and checks
-the CPU/GPU sand exposure field. The scale audit also renders road ramps, retaining
-walls, wet/dry road materials and material LOD. Native sampler-budget and ice checks
-pass on the tested machine; no frame-time or cross-platform performance claim follows.
-
 ## Lighting, grading and inspection
 
 `BoardAtmosphere` supplies linear light. Lit shaders decode albedo, apply the common
@@ -678,7 +665,7 @@ close view averaged into their pixels. Nothing fades with distance; texture filt
   roughness in their normal maps.
 - **Relief.** A natural surface's normal length is its relief: how well the close view's
   normals under the pixel agree (`normalSpread`: half of one less the filtered read's
-  length, an empirical factor fitted on NVIDIA to `GpuMaterialLodSmokeTest`'s seven
+  length, an empirical factor fitted on NVIDIA to seven
   materials). Mixing independent reads adds their spreads times their squared weights, so
   the close view's mixed normals agree better than any one map's. The relief takes the
   share of direct sun that facets finer than the pixel turn away (`sunOnRelief`), counted
@@ -691,9 +678,8 @@ close view averaged into their pixels. Nothing fades with distance; texture filt
   Procedural fine noise, crop rows, rain and pool ripples and specular antialiasing keep
   their own footprint filtering.
 
-`GpuMaterialLodSmokeTest` renders every family, crust and lava with altered normal maps, which
-must change close pixels; dry surfaces must still reflect light. These native checks
-establish the rendering behaviour, not an FPS change; frame times need measurement in the
+Altered normal maps must change close pixels in every family, crust and lava; dry surfaces must still reflect light.
+This establishes the rendering behaviour, not an FPS change; frame times need measurement in the
 complete board view.
 
 ## Themes and the SAND gameplay treatment
@@ -729,8 +715,6 @@ draw pass is introduced. Only existing mixed-material boundaries need refinement
 `BoardAridSurfaceTest` covers actual artwork capture of SAND with desert, Mars,
 grass/marsh, rough and buildings, the shared grass-root field, plus the flat mesh
 budget at all four LODs in grass, dirt, rock, lunar, desert and Mars themes.
-`GpuAridSurfaceSmokeTest` provides matching overhead, oblique and close native
-views of these themes.
 
 ## Tundra terrain
 
@@ -780,9 +764,7 @@ mats, mineral crust and pavement lichen grow none. Material Maker projects and
 their required source images remain the authoring source of truth.
 
 `BoardTundraTest` checks native capture, theme preservation, precedence, cliff
-reach, connected coverage, grass roots and the tussocks. `GpuTundraSmokeTest` renders paired
-base/tundra patches for ten themes, terraced slopes and paved lichen through the actual OpenGL renderer in both
-cameras, saving review images under `build/gpu-board-review/tundra`.
+reach, connected coverage, grass roots and the tussocks.
 
 ## Volcano theme
 
@@ -807,8 +789,7 @@ Theme variations belong in the shared material/cover system, while SAND, ICE,
 pavement and magma keep their gameplay precedence.
 
 `BoardAridSurfaceTest` covers volcanic/lunar SAND capture and the six-triangle flat
-mesh at every LOD. Native board captures cover Thunder Rift and Crystalline Canyon;
-`GpuMaterialLodSmokeTest` also exercises the volcanic normal maps.
+mesh at every LOD. Native board captures cover Thunder Rift and Crystalline Canyon.
 
 ## Ultra-sublevel pits
 
@@ -859,8 +840,6 @@ response at a dry roughness of 0.86. Bark and snow-covered plants also reflect l
 using rough 0.90/0.95 estimates; leaf maps retain their authored roughness, and separately
 marked snow surfaces do not gain a rain film. Distant cards retain their combined
 leaf/body approximation. These plant responses add no sampler, geometry or pass.
-`GpuVegetationLightingSmokeTest` checks dry and wet plant reflection in both camera
-views.
 
 ## Plateau weathering
 
@@ -892,9 +871,6 @@ their mauve skin, weathered into violet bedrock; raised cyan crust has separate
 colony gaps. Grass and tropical ground keep continuous cover and their native
 banks. SAND remains a separate gameplay cover.
 
-`GpuMaterialLodSmokeTest` checks mineral patches at close and normal map zoom,
-and fungal weathering and palette identity at levels -3, 0 and +3.
-
 ## Authoring and related features
 
 Sandstone and basalt caps and cliff faces use a registered height source,
@@ -907,9 +883,7 @@ The two caps use translated sampling at their 8-metre scale, for both color
 and normal/cavity. This avoids overlaying an enlarged second set of fractures.
 Single-scale sand and cap colour/height samples use their explicit texture
 gradients and mipmaps without the extra fade toward the texture's overall mean.
-Resolved ripples and fractures therefore survive normal gameplay zoom. `GpuTerrainMaterialReviewSmokeTest` checks
-its stability during a deterministic pan and zoom; see
-[native reviews](gpu-terrain-realism.md#native-reviews).
+Resolved ripples and fractures therefore survive normal gameplay zoom.
 
 The [board asset format](../../mm-data/data/models/board/README.md) owns dimensions,
 mesh roles and editable source locations. Runtime loads the generated models/maps;

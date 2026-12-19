@@ -20,15 +20,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Pixmap;
 import megamek.MMConstants;
 import megamek.Version;
 import megamek.client.ui.Messages;
@@ -87,7 +84,7 @@ import megamek.logging.MMLogger;
  * ({@link StartCommandEffects}). Once
  * the intro has played, only the slow ambience moves, at 30 frames a second.
  */
-final class GpuStartScreen extends ApplicationAdapter {
+final class GpuStartScreen implements GpuHost.Screen {
     static final MMLogger LOGGER = MMLogger.create(GpuStartScreen.class);
     private static final double TIP_SECONDS = 10;
     private static final int EMBERS = 140;
@@ -467,48 +464,11 @@ final class GpuStartScreen extends ApplicationAdapter {
     /** Saves the frame just drawn as the developer switch's PNG, then quits when it asks to. */
     private void saveShot() {
         shotSaved = true;
-        if (saveFrame(probe.shot(), bw, bh)) {
-            LOGGER.info("Start screen shot saved to {}", probe.shot().getAbsoluteFile());
-        }
-        if (probe.quit()) {
-            window.quit();
-        }
-    }
-
-    /** GPU thread: saves the frame just drawn, {@code width} by {@code height} pixels, as a PNG; false when it can't. */
-    static boolean saveFrame(File shot, int width, int height) {
-        if (GpuHost.desktop != null) {
-            GpuHost.desktop.capture(shot);
-            return true;
-        }
-        Pixmap pixels = Pixmap.createFromFrameBuffer(0, 0, width, height);
-        try {
-            return savePixels(shot, width, height, pixels.getPixels(), true);
-        } finally {
-            pixels.dispose();
-        }
-    }
-
-    static boolean savePixels(File shot, int width, int height, ByteBuffer rgba, boolean flip) {
-        try {
-            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-            for (int y = 0; y < height; y++) {
-                int from = (flip ? height - y - 1 : y) * width * 4;
-                for (int x = 0; x < width; x++, from += 4) {
-                    image.setRGB(x, y, (rgba.get(from) & 0xFF) << 16 | (rgba.get(from + 1) & 0xFF) << 8
-                          | rgba.get(from + 2) & 0xFF);
-                }
+        GpuHost.capture(probe.shot(), bw, bh, () -> {
+            if (probe.quit()) {
+                window.quit();
             }
-            File file = shot.getAbsoluteFile();
-            if (file.getParentFile() != null) {
-                file.getParentFile().mkdirs();
-            }
-            ImageIO.write(image, "png", file);
-            return true;
-        } catch (IOException failure) {
-            LOGGER.error(failure, "Could not save the shot to {}", shot);
-            return false;
-        }
+        });
     }
 
     private static BufferedImage readImage(File file) {
@@ -766,11 +726,11 @@ final class GpuStartScreen extends ApplicationAdapter {
      */
     <T> void background(String name, Supplier<T> work, Consumer<T> done) {
         int asked = generation;
-        // Gdx.app moves to the next native window once this one closes; results stay with this one
-        Application app = Gdx.app;
+        // Another native window opens once this one closes; results stay with this one
+        Executor window = GpuHost.host().tasks();
         Thread thread = new Thread(() -> {
             T result = work.get();
-            app.postRunnable(() -> {
+            window.execute(() -> {
                 if (!disposed && asked == generation) {
                     done.accept(result);
                 }
@@ -1040,7 +1000,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         start = System.nanoTime();
         tipShownAt = 0;
         settledRate = false;
-        Gdx.graphics.setForegroundFPS(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
+        stage.host().frameCap(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
     }
 
     private void move(int step) {
@@ -1490,7 +1450,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (!settledRate && t >= StartTimeline.INTRO_END) {
             // The settled screen has only slow motes: 30 frames a second is plenty
             settledRate = true;
-            Gdx.graphics.setForegroundFPS(30);
+            stage.host().frameCap(30);
             askGraphicsCard();
             window.settled();
         }

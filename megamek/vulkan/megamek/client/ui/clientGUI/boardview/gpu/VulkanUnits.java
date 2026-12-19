@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -159,7 +158,8 @@ final class VulkanUnits implements AutoCloseable {
             dirty = true;
         }
         marks.update(presented, hud, hovered, hex,
-              GpuBattleView.HIDE_TARGET_ARROWS_DURING_ATTACKS && !playback.attacks().isEmpty(), playback, overlays);
+              BoardFiringGeometry.HIDE_TARGET_ARROWS_DURING_ATTACKS && !playback.attacks().isEmpty(), playback,
+              overlays);
     }
 
     /** The Tactical View's badges over the board, in the HUD's pixel batch. */
@@ -287,7 +287,8 @@ final class VulkanUnits implements AutoCloseable {
                 if (instance == null || tile == null) { continue; }
                 instance.transform.getTranslation(top);
                 var motion = playback.motions.get(unit.id());
-                float ground = GpuBattleView.tetherGround(unit, tile.elevation(), top, motion != null && motion.isMoving());
+                float ground = UnitAnimator.tetherGround(unit, tile.elevation(), top,
+                      motion != null && motion.isMoving());
                 if (ground < top.z) { lines.line(top.x, top.y, top.z, top.x, top.y, ground, 1); }
             }
         }

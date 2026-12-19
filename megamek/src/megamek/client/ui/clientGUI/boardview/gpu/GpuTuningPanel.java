@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Gdx;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiFileDialog;
 import megamek.client.ui.gdx.UiKit;
@@ -172,7 +171,7 @@ final class GpuTuningPanel implements GpuHud.Component {
             ui.tip(fps).setText(text("GpuBoard.hud.tuning.fpsHelp", GpuFrameRate.LOW_SECONDS));
         }
         shows.add(() -> {
-            int rate = Gdx.graphics.getFramesPerSecond();
+            int rate = GpuHost.host().framesPerSecond();
             int low = tuning.frameRate == null ? -1 : tuning.frameRate.low();
             if (rate != fpsShown || low != lowShown) {
                 fpsShown = rate;

@@ -44,7 +44,7 @@ class GpuRoadSourceTest {
 
     @Test
     void roadEndCoversTheTerrainRimBeyondItsHex() {
-        var scene = GpuRailTessellationSmokeTest.scene(true);
+        var scene = BoardScenes.risingTracks(true);
         var source = scene.tile(3, 4);
         var road = BoardRoad.of(scene, source);
         var pavement = GpuRoads.patches(source, road).stream()

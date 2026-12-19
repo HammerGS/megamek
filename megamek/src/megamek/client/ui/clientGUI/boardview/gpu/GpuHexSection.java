@@ -11,7 +11,6 @@ import java.util.function.Supplier;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.DirectionalLightsAttribute;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
@@ -69,7 +68,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private final DoubleSupplier azimuth;
     private final Function<BoardDecoration, String> objectLabel;
     private final BoardEditorBlueprint blueprint = BoardEditorBlueprint.get();
-    private final OrthographicCamera camera = new OrthographicCamera();
+    private final Camera camera = Camera.orthographic();
     private final Label hint, ghostText;
     /** Labels reused by the ruler and the pills; their texts change only when the layout does. */
     private final List<Label> tickLabels = new ArrayList<>(), pillLabels = new ArrayList<>();
@@ -81,7 +80,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     interface SideView {
         BoardEditorGeometry.SectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate);
         com.badlogic.gdx.math.collision.BoundingBox roof(Coords at);
-        void draw(Batch batch, OrthographicCamera camera, Coords at, String isolate, boolean changed,
+        void draw(Batch batch, Camera camera, Coords at, String isolate, boolean changed,
               float left, float bottom, float width, float height);
         boolean bed(Batch batch, List<Vector2> cut, float left, float bottom, float margin, float pixelsPerLevel, float alpha);
     }
@@ -279,7 +278,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     /** The level of the geometry under the pointer: a placed object, a picked structure, or the ground cut. */
     private String geometryKey(float x, float y) {
         if (x > plotRight()) { return null; }
-        var ray = camera.getPickRay(x, Gdx.graphics.getHeight() - y, 0, 0, getWidth(), getHeight());
+        var ray = camera.pickRay(x, y, getWidth(), getHeight());
         var hit = installed != null ? installed.view().hit(shown(), ray, reveal ? snapshot.object() : "")
               : terrain.get() == null ? null : terrain.get().editorSectionHit(shown(), ray);
         if (hit != null) { return hit.object().isEmpty() ? hit.component() : hit.object(); }
