@@ -28,7 +28,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanEditorObjectCheck {
     private static final Coords START = new Coords(2, 2), END = new Coords(2, 3), POOL = new Coords(4, 1);
     private static final Coords BRIDGE = new Coords(1, 4);
-    private static final Coords UNKNOWN = new Coords(4, 4), WOODS = new Coords(5, 5);
+    private static final Coords UNKNOWN = new Coords(4, 4), WOODS = new Coords(5, 5), FORT = new Coords(0, 3);
     private static final Coords BUILDING = new Coords(0, 0), PAD = new Coords(5, 2), OUTSIDE = new Coords(-3, 2);
     private static final String MISSING = "scenery/missing-editor-fixture";
     private static final String CAR = "scenery/vehicles/car";
@@ -73,6 +73,8 @@ final class VulkanEditorObjectCheck {
             woods.setDecorations(List.of(new BoardDecoration("shaded", "prop", CAR, null, 0, 0, 0, false, 1,
                   BoardDecoration.Placement.ground(), 0)));
             board.setHex(WOODS, woods);
+            // The strongpoint stands out of the water.
+            board.setHex(FORT, new Hex(0, "water:1;fortified:1", ""));
             board.getHex(PAD).setDecorations(List.of(new BoardDecoration("pad", "decal", "decal/emblems/red-cross", null,
                   0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0), new BoardDecoration("post", "prop",
                   "scenery/parks/pillar", null, 0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0)));
@@ -167,6 +169,7 @@ final class VulkanEditorObjectCheck {
         if (BoardBridge.standing(publish().scene().tile(BRIDGE)) == null) { throw new AssertionError("Undo lost the bridge"); }
         expect(click(view, above(END), 0), END, "", "ground");
         woods(view);
+        fort(view);
         // Open water takes its hex; the car on that selected bed takes the next click through the surface.
         var water = above(POOL, -.3f, 0);
         expect(click(view, water, 0), POOL, "", "water");
@@ -244,6 +247,24 @@ final class VulkanEditorObjectCheck {
         }
         if (picking.decoration(hidden) != null) { throw new AssertionError("A crown in front must hide the car"); }
         expect(click(view, hidden, 0), WOODS, "", "vegetation");
+    }
+
+    /** Authored scenery belongs to no layer: a click on it takes its hex's Ground, the open water around it Water. */
+    private void fort(VulkanBoardSession view) throws IOException {
+        var picking = view.board().picking();
+        Ray scenery = null, water = null;
+        for (float dx = -.4f; dx <= .4f; dx += .05f) {
+            for (float dy = -.4f; dy <= .4f; dy += .05f) {
+                var ray = above(FORT, dx, dy);
+                var struck = new VulkanBuildingPick.Struck();
+                var hit = picking.hit(ray, struck);
+                if (hit == null || !FORT.equals(hit.coords()) || picking.decoration(ray) != null) { continue; }
+                if (struck.part != null) { scenery = ray; } else if (hit.face() == null) { water = ray; }
+            }
+        }
+        if (scenery == null || water == null) { throw new AssertionError("The strongpoint must stand out of open water"); }
+        expect(click(view, scenery, 0), FORT, "", "ground");
+        expect(click(view, water, 0), FORT, "", "water");
     }
 
     private double tank() {
