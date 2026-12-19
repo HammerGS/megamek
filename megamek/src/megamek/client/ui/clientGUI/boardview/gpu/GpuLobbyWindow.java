@@ -1244,6 +1244,23 @@ public final class GpuLobbyWindow {
         });
     }
 
+    /** Whether this lobby is on a dedicated server: only one has an admin login, and offers its scenarios. */
+    boolean onDedicatedServer() {
+        return gui.getClient().serverHasAdminLogin();
+    }
+
+    /**
+     * Any thread: asks the server for its scenarios, then opens them as the start screen's scenario page does. Start
+     * sends {@code /loadScenario} for the chosen one, with the server password when the server asked for it.
+     */
+    void serverScenario() {
+        LOGGER.debug("[ScenarioList] asking the server for its scenarios");
+        gui.getClient().requestServerScenarios(contents -> onScreen(shown -> shown.nativeDialog(
+              dialogs -> dialogs.serverScenarios(contents.scenarios(), contents.passwordNeeded(),
+                    (path, password) -> SwingUtilities.invokeLater(
+                          () -> gui.getClient().sendChat(LobbyServerScenarioView.loadCommand(path, password)))))));
+    }
+
     /** Any thread: asks for a file through the system's dialog and saves the game to it, as the menu bar's Save did. */
     void saveGame() {
         SwingUtilities.invokeLater(() -> {

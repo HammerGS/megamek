@@ -553,6 +553,16 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             }
 
             @Override
+            public boolean onDedicatedServer() {
+                return window.onDedicatedServer();
+            }
+
+            @Override
+            public void serverScenario() {
+                window.serverScenario();
+            }
+
+            @Override
             public void helpContents() {
                 window.helpContents();
             }

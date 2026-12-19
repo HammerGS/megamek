@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -58,6 +59,7 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiChoice;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
+import megamek.common.scenario.ScenarioSummary;
 import megamek.client.ui.settings.ClientSettingsForm;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.Player;
@@ -844,6 +846,12 @@ final class LobbyNativeDialogs {
 
         void leave();
 
+        /** Whether the lobby is on a dedicated server, which offers its scenarios (Start Scenario on Server). */
+        boolean onDedicatedServer();
+
+        /** Asks the server for its scenarios and opens them (Start Scenario on Server). */
+        void serverScenario();
+
         /** Opens the help contents. */
         void helpContents();
 
@@ -873,6 +881,9 @@ final class LobbyNativeDialogs {
             saves.add(menuEntry("Lobby.gameMenu.load", KeyCommandBind.LOCAL_LOAD, actions::load));
             saves.add(menuEntry("Lobby.gameMenu.quickLoad", KeyCommandBind.QUICK_LOAD, actions::quickLoad));
         }
+        if (actions.onDedicatedServer()) {
+            saves.add(menuEntry("Lobby.menu.serverScenario", null, actions::serverScenario));
+        }
         groups.add(saves);
         List<List<GpuGameMenu.Entry>> help = List.of(List.of(
               menuEntry("Lobby.menu.helpContents", null, actions::helpContents),
@@ -889,6 +900,22 @@ final class LobbyNativeDialogs {
     private static GpuGameMenu.Entry menuEntry(String key, KeyCommandBind binding, Runnable action) {
         return GpuGameMenu.Entry.button(key, Messages.getString(key),
               binding == null ? "" : KeyCommandBind.getDesc(binding), true, action);
+    }
+
+    /**
+     * Opens the server's scenarios, browsed as on the start screen's scenario page ({@link LobbyServerScenarioView}).
+     *
+     * @param scenarios      the server's scenarios, each with its path below the server's scenarios folder
+     * @param passwordNeeded whether this player must give the server password to start one
+     * @param start          runs with the chosen scenario's path and the typed password (empty when none was asked)
+     */
+    UiDialog serverScenarios(List<ScenarioSummary> scenarios, boolean passwordNeeded,
+          BiConsumer<String, String> start) {
+        UiDialog dialog = begin(Messages.getString("ScenarioChooser.serverTitle"), "dialog.lg", false, () -> { });
+        new LobbyServerScenarioView(kit, dialog, scenarios, passwordNeeded, bodyWidth(dialog, "dialog.lg"), start,
+              this::close);
+        show(dialog);
+        return dialog;
     }
 
     /**

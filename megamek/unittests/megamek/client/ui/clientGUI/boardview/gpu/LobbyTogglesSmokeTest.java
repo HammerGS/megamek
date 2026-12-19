@@ -302,6 +302,15 @@ class LobbyTogglesSmokeTest {
         }
 
         @Override
+        public boolean onDedicatedServer() {
+            return false;
+        }
+
+        @Override
+        public void serverScenario() {
+        }
+
+        @Override
         public void helpContents() {
             runs[6]++;
         }
