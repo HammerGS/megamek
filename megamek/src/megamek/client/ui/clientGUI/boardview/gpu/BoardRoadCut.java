@@ -56,6 +56,8 @@ final class BoardRoadCut {
     }
 
     private static final int OUTSIDE = -2, TOP = -1;
+    /** Barycentric probes of the centre and three edge midpoints of a replacement triangle. */
+    private static final float[][] FLAT_PROBES = { { 1 / 3f, 1 / 3f }, { .5f, 0 }, { 0, .5f }, { .5f, .5f } };
 
     /** A cut face's two edges, its top and its foot, from a to b, facing (fx, fy) towards the lower side. */
     interface WallBuilder {
@@ -359,16 +361,25 @@ final class BoardRoadCut {
             ends.computeIfAbsent(s.by(), key -> new ArrayList<>()).add(s.bx());
         }
         // A crossing where the grade bends along the side, for any source meeting there, holds the road's shape: it stays.
-        Set<Point> bends = new HashSet<>();
+        Set<Point> keep = new HashSet<>(), tested = new HashSet<>();
+        float[] endpoints = new float[2 * sweep.segments().size()];
         for (int source = 0; source < triangles.size(); source++) {
+            if (triangles.get(source).isEmpty()) { continue; }
+            // A crossing belongs to several triangles. Only the current source can share its test and endpoint
+            // heights. A road, the track beside it and the ground may all meet here at different elevations.
+            tested.clear();
+            boolean graded = source > 0 && pieces.get(source - 1).grade().graded();
+            if (graded) { Arrays.fill(endpoints, Float.NaN); }
             for (Point[] t : triangles.get(source)) {
                 for (Point p : t) {
-                    if (!bends.contains(p) && !end(p, ends) && bends(p, source - 1, sweep.segments())) { bends.add(p); }
+                    if (tested.add(p) && !keep.contains(p) && !end(p, ends)
+                          && bends(p, source - 1, sweep.segments(), graded ? endpoints : null)) {
+                        keep.add(p);
+                    }
                 }
             }
         }
         // A crossing whose rejoined faces would leave the grade, in any source, stays in every source.
-        Set<Point> keep = new HashSet<>(bends);
         List<List<Point[]>> kept = new ArrayList<>();
         for (boolean again = true; again; ) {
             Set<Point> failed = new HashSet<>();
@@ -428,7 +439,10 @@ final class BoardRoadCut {
                 int i = t[0].equals(v) ? 0 : t[1].equals(v) ? 1 : 2;
                 next.put(t[(i + 1) % 3], t[(i + 2) % 3]);
             }
-            Point start = next.keySet().stream().filter(w -> !next.containsValue(w)).findFirst().orElse(null);
+            Point start = null;
+            for (Point w : next.keySet()) {
+                if (!next.containsValue(w)) { start = w; break; }
+            }
             List<Point> ring = new ArrayList<>();
             for (Point w = start; w != null && ring.size() <= fan.size(); w = next.get(w)) { ring.add(w); }
             if (ring.size() != fan.size() + 1) {
@@ -475,11 +489,12 @@ final class BoardRoadCut {
 
     /** Whether faces lie on a source's surface: at their middles and the middles of their edges, within .001 of a hex. */
     private boolean flat(List<Point[]> faces, int source) {
+        if (source == TOP || !pieces.get(source).grade().graded()) { return true; }
         float tolerance = .001f * BoardGeometry.hexScale();
         for (Point[] t : faces) {
             float ha = height(source, t[0].x(), t[0].y()), hb = height(source, t[1].x(), t[1].y());
             float hc = height(source, t[2].x(), t[2].y());
-            for (float[] w : new float[][] { { 1 / 3f, 1 / 3f }, { .5f, 0 }, { 0, .5f }, { .5f, .5f } }) {
+            for (float[] w : FLAT_PROBES) {
                 float x = t[0].x() + w[0] * (t[1].x() - t[0].x()) + w[1] * (t[2].x() - t[0].x());
                 float y = t[0].y() + w[0] * (t[1].y() - t[0].y()) + w[1] * (t[2].y() - t[0].y());
                 if (Math.abs(height(source, x, y) - (ha + w[0] * (hb - ha) + w[1] * (hc - ha))) > tolerance) { return false; }
@@ -498,15 +513,23 @@ final class BoardRoadCut {
 
     /**
      * Whether a source's surface bends along the side through a row's crossing: its height there departs from the straight
-     * line between the side's own ends.
+     * line between the side's own ends. Level sources need no endpoint heights, but even they retain a point
+     * when no side through it was found.
      */
-    private boolean bends(Point p, int source, List<Segment> sides) {
-        for (Segment s : sides) {
+    private boolean bends(Point p, int source, List<Segment> sides, float[] endpoints) {
+        for (int i = 0; i < sides.size(); i++) {
+            Segment s = sides.get(i);
             if (s.ay() == s.by() || p.y() <= s.low() || p.y() >= s.high() || Math.abs(s.x(p.y()) - p.x()) > 4 * epsilon) {
                 continue;
             }
+            if (endpoints == null) { return false; }
+            int start = 2 * i;
+            if (Float.isNaN(endpoints[start])) {
+                endpoints[start] = height(source, s.ax(), s.ay());
+                endpoints[start + 1] = height(source, s.bx(), s.by());
+            }
             float u = (p.y() - s.ay()) / (s.by() - s.ay());
-            float straight = height(source, s.ax(), s.ay()) + u * (height(source, s.bx(), s.by()) - height(source, s.ax(), s.ay()));
+            float straight = endpoints[start] + u * (endpoints[start + 1] - endpoints[start]);
             return Math.abs(height(source, p.x(), p.y()) - straight) > .001f * BoardGeometry.hexScale();
         }
         return true;
