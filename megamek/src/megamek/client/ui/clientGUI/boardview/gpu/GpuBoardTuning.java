@@ -1116,7 +1116,7 @@ final class GpuBoardTuning {
 
     /** The Display page's effective rendering choices. */
     BoardDisplaySettings displaySettings() {
-        return new BoardDisplaySettings(switches(), BoardCamera.renderScale, antiAliasing(), normalMaps(), depthCues(),
+        return new BoardDisplaySettings(switches(), renderResolution(), antiAliasing(), normalMaps(), depthCues(),
               vignette());
     }
 
@@ -1240,7 +1240,6 @@ final class GpuBoardTuning {
     /** The view reads the choice each frame; it is also saved for later sessions, on the Swing thread. */
     private void applyRenderResolution() {
         float resolution = renderResolution();
-        BoardCamera.renderScale = resolution;
         updateReadings(renderResolution);
         showRenderSize();
         SwingUtilities.invokeLater(() -> GUIPreferences.getInstance().setBoardRenderResolution(resolution));
@@ -1263,7 +1262,7 @@ final class GpuBoardTuning {
     }
 
     private void showRenderSize() {
-        float scale = BoardCamera.renderScale;
+        float scale = renderResolution();
         renderSize.setText(windowWidth <= 0 ? "" : String.format(Locale.ROOT, "Scene %d x %d px (window %d x %d)",
               GpuAtmosphere.scaled(windowWidth, scale), GpuAtmosphere.scaled(windowHeight, scale), windowWidth,
               windowHeight));

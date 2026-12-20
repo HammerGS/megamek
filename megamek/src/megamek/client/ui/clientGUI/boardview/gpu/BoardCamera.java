@@ -8,7 +8,6 @@ import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-import megamek.client.ui.widgets.Host;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
 import org.megamek.render.math.BoundingBox;
@@ -126,12 +125,6 @@ final class BoardCamera {
         camera.viewportHeight = 1;
     }
 
-    /**
-     * The 3D scene's render resolution, a share of the window's pixels; the tuning panel sets it for the window. The
-     * scene's pixel footprints ({@link #pixelsPerUnit}, detail and shader fades) count the scene's own pixels.
-     */
-    static float renderScale = 1;
-
     /** Viewport pixels, y up. Anchors behind the near plane have no visible label or marker. */
     static Vector2 project(Camera camera, Vector3 anchor) {
         var point = new Vector3();
@@ -145,16 +138,9 @@ final class BoardCamera {
         return true;
     }
 
-    /** Projected size at the orbit pivot in scene pixels, including framebuffer/display scaling. */
+    /** Projected size at the orbit pivot in scene pixels. */
     static float pixelsPerUnit(Camera camera) {
-        return scenePixelScale() / worldUnitsPerPixel(camera);
-    }
-
-    /** Scene pixels per logical window pixel: the display's framebuffer scaling times the render resolution. */
-    static float scenePixelScale() {
-        Host window = GpuHost.host();
-        int height = window == null ? 0 : window.height();
-        return height == 0 ? 1 : window.pixelHeight() / (float) height * renderScale;
+        return camera.sceneScale / worldUnitsPerPixel(camera);
     }
 
     static float worldUnitsPerPixel(Camera camera) {
@@ -163,12 +149,12 @@ final class BoardCamera {
     }
 
     static float pixelsPerUnit(Camera camera, Vector3 point) {
-        return scenePixelScale() / worldUnitsPerPixel(camera, point);
+        return camera.sceneScale / worldUnitsPerPixel(camera, point);
     }
 
     /** Use the nearest corner along the view direction so every part of a chunk has sufficient detail. */
     static float pixelsPerUnit(Camera camera, BoundingBox box) {
-        return scenePixelScale() / worldUnitsPerPixel(camera, box);
+        return camera.sceneScale / worldUnitsPerPixel(camera, box);
     }
 
     static float worldUnitsPerPixel(Camera camera, BoundingBox box) {
@@ -177,7 +163,7 @@ final class BoardCamera {
               direction.y >= 0 ? box.min.y : box.max.y, direction.z >= 0 ? box.min.z : box.max.z);
     }
 
-    /** World distance corresponding to one logical screen pixel at the supplied point's camera depth. */
+    /** World distance corresponding to one viewport pixel at the supplied point's camera depth. */
     static float worldUnitsPerPixel(Camera camera, Vector3 point) {
         return worldUnitsPerPixel(camera, point.x, point.y, point.z);
     }

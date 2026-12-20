@@ -28,6 +28,8 @@ class Camera {
     final Frustum frustum = new Frustum();
     /** Orthographic: the world units one viewport unit spans. */
     float zoom = 1;
+    /** Actual scene pixels per viewport pixel. Picking and UI projection stay at full resolution. */
+    float sceneScale = 1;
     boolean perspective;
     /** Perspective: the vertical field of view, in degrees. */
     float fieldOfView = 67;

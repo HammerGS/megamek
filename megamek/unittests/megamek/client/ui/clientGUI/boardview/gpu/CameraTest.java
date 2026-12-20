@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Random;
 
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
 import org.megamek.render.math.Vector3;
 
 class CameraTest {
@@ -54,6 +55,31 @@ class CameraTest {
             assertEquals(sign, camera.direction.y, 1e-6f);
             assertEquals(sign, camera.up.z, 1e-6f);
             assertEquals(0, camera.direction.dot(camera.up), 1e-6f);
+        }
+    }
+
+    @Test
+    void reducedResolutionOnlyAffectsTheRenderingCamerasDetailLevel() {
+        var nativeView = Camera.orthographic(800, 600);
+        nativeView.zoom = .5f;
+        var point = new Vector3(5, 0, -150);
+        var bounds = new BoundingBox(new Vector3(0, 0, -180), point);
+        for (boolean perspective : new boolean[] { false, true }) {
+            var view = new BoardProjectionCamera();
+            view.viewportWidth = 800;
+            view.viewportHeight = 600;
+            view.zoom = .5f;
+            view.perspective = perspective;
+            view.fieldOfView = 90;
+            view.far = 300;
+            view.update();
+            assertEquals(2, BoardCamera.pixelsPerUnit(view, point), .0001f);
+            view.sceneScale = .5f;
+            assertEquals(1, BoardCamera.pixelsPerUnit(view), .0001f);
+            assertEquals(1, BoardCamera.pixelsPerUnit(view, point), .0001f);
+            assertEquals(1, BoardCamera.pixelsPerUnit(view, bounds), .0001f);
+            assertEquals(410, BoardCamera.project(view, point).x, .0001f);
+            assertEquals(2, BoardCamera.pixelsPerUnit(nativeView, point), .0001f);
         }
     }
 

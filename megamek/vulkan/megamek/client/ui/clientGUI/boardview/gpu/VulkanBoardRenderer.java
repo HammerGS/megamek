@@ -670,9 +670,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanTimings timings) {
         // The wireframe shader measures line widths in physical pixels. Keep its cached shaded scene for the return.
         var target = eid ? output : filters.fsr().scene(output);
+        // Use the actual target, including offscreen views, rounded FSR sizes and full-resolution wireframes.
+        board.camera.sceneScale = (float) target.height() / output.height();
+        float parallel = board.perspective() ? 0 : BoardCamera.pixelsPerUnit(board.camera);
         // Crossing this threshold updates future shadow draws without discarding a cached whole-board map.
-        float sceneScale = (float) target.height() / output.height();
-        smallHidden = TreeLod.hideSmall(sceneScale / board.camera.zoom, board.perspective(), smallHidden);
+        smallHidden = TreeLod.hideSmall(parallel, board.perspective(), smallHidden);
         // Preparatory draws must never capture a descriptor set this frame is about to rewrite.
         materials.clearOverlay();
         camera.update(board);
@@ -751,7 +753,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             cover.prepare(cmd, batch, picking.scene(), board, switches, afterRoad, firstMagma,
                   opaqueDraws - firstMagma + waterDraws, phase, hexPixels);
         }
-        detail(cmd, seconds, sceneScale);
+        detail(cmd, seconds, parallel);
         if (flags != null && !eid) {
             if (tacticalShadow) { flags.wind(0, Vector3.Zero, Vector3.Zero, false); }
             else { flags.wind(phase, prevailing, breeze, atmosphere.pressure().isVacuum()); }
@@ -964,18 +966,16 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return 1;
     }
 
-    private void detail(VkCommandBuffer cmd, float seconds, float sceneScale) {
+    private void detail(VkCommandBuffer cmd, float seconds, float parallel) {
         boolean cut = perspective != board.perspective();
         perspective = board.perspective();
         float now = cut ? 0 : seconds;
-        // LOD thresholds use the scene's pixel density. Projection and picking stay in framebuffer pixels.
-        float pixels = perspective ? 0 : sceneScale / board.camera.zoom;
-        if (!perspective) { lod.update(pixels, now, !eid); }
+        if (!perspective) { lod.update(parallel, now, !eid); }
         boolean dressing = !eid && !board.tactical();
         boolean visible = false, hidden = false, placed = false;
         var pinned = picking.objects() == null ? Set.<String>of() : picking.objects().pinned;
         for (var group : groups) {
-            group.measure(board, pixels, sceneScale, dressing);
+            group.measure(board, parallel, dressing);
             if (group.visibility(smallHidden, pinned)) { pointer = null; }
             placed |= group.placed != null;
             if (group.stoneDiameter > 0) {

@@ -27,8 +27,8 @@ record VulkanScaleCheck(VulkanBoardSession view, VulkanBuffer readback) {
             var output = ByteBuffer.allocate(bytes).order(original.order());
             original.put(0, test.frame(false), 0, bytes);
             view.resolution(.5f);
-            if (!original.equals(test.frame(true))) {
-                throw new AssertionError("Resolution changed native EID color, depth or IDs");
+            if (!original.equals(test.frame(true)) || camera.camera.sceneScale != 1) {
+                throw new AssertionError("Resolution changed native EID color, depth, IDs or detail level");
             }
             view.resolution(1);
             board.eid(false);
@@ -42,6 +42,10 @@ record VulkanScaleCheck(VulkanBoardSession view, VulkanBuffer readback) {
                 if (scene == view.target() || scene.width() != GpuAtmosphere.scaled(view.target().width(), fraction)
                       || scene.height() != GpuAtmosphere.scaled(view.target().height(), fraction)) {
                     throw new AssertionError("Incorrect scene size at " + percent + "%");
+                }
+                float scale = (float) scene.height() / view.target().height();
+                if (camera.camera.sceneScale != scale) {
+                    throw new AssertionError("Detail level ignored scene resolution at " + percent + "%");
                 }
                 // CPU rays still intersect native pixel centres. The scaled depth samples use a different grid.
                 if (!picks.equals(verifyPicks(board, board.scene(), camera, original))) {
@@ -62,7 +66,8 @@ record VulkanScaleCheck(VulkanBoardSession view, VulkanBuffer readback) {
                 if (!output.equals(test.frame(false))) { throw new AssertionError("SMAA toggle changed FSR replay"); }
             }
             view.resolution(1);
-            if (view.sceneTarget() != view.target() || !original.equals(test.frame(false))) {
+            if (view.sceneTarget() != view.target() || !original.equals(test.frame(false))
+                  || camera.camera.sceneScale != 1) {
                 throw new AssertionError("Native frame changed after resolution switches");
             }
         } finally {
