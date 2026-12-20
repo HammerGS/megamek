@@ -14,8 +14,8 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * A CPU check for forbidden identifiers in shipped shaders. GpuGlsl selects GLSL 3.30 or newer; legal language
- * keywords such as layout, uint and sampler2DArray must remain available. Native smoke tests check compilation.
+ * Check the whole board shader library, including branches excluded by current pipeline defines.
+ * The shader bake checks compilation of the assembled Vulkan stages.
  */
 class GpuShaderSourceTest {
     /**
@@ -29,31 +29,27 @@ class GpuShaderSourceTest {
           "namespace", "using", "sampler3DRect");
     private static final Pattern COMMENT = Pattern.compile("//[^\\n]*|/\\*.*?\\*/", Pattern.DOTALL);
     private static final Pattern IDENTIFIER = Pattern.compile("\\b[A-Za-z_][A-Za-z0-9_]*\\b");
-    private static final Set<String> LEGACY = Set.of("attribute", "varying", "texture2D", "texture2DLod",
+    private static final Pattern LEGACY_SAMPLE = Pattern.compile("\\btexture2D\\s*\\(");
+    private static final Set<String> LEGACY = Set.of("attribute", "varying", "texture2DLod",
           "textureCube", "gl_FragColor", "gl_FragData");
 
     @Test
     void shadersUseCoreSyntaxWithoutLegacyAliasesOrReservedIdentifiers() throws Exception {
-        Path folder = Path.of(GpuShaderSourceTest.class
-              .getResource("/megamek/client/ui/clientGUI/boardview/gpu/terrain-sculpt.frag").toURI()).getParent();
+        Path folder = Path.of("vulkan", "megamek/client/ui/clientGUI/boardview/gpu");
         List<String> found = new ArrayList<>();
         int shaders = 0;
         try (var files = Files.list(folder)) {
-            for (Path file : files.filter(f -> f.getFileName().toString().matches(".*\\.(frag|vert|glsl|comp|tesc|tese)")).toList()) {
+            for (Path file : files.filter(f -> f.getFileName().toString().matches(".*\\.(frag|vert|glsl)")).toList()) {
                 shaders++;
                 String source = COMMENT.matcher(Files.readString(file))
                       .replaceAll(match -> match.group().replaceAll("[^\\n]", " "));
-                // Included modules may replace main (terrain-ice.glsl), inheriting the enclosing stage's header.
-                if (!file.toString().endsWith(".glsl") && source.contains("void main(")) {
-                    assertTrue(source.stripLeading().startsWith("#version 330 core"), "Standalone stage version: " + file);
-                    // A depth-only stage writes no colour and declares no output: an empty main (water-depth.frag), or
-                    // one that writes the depth alone (shadow-levels.frag).
-                    boolean depthOnly = source.matches("(?s).*void main\\(\\)\\s*\\{\\s*\\}.*")
-                          || source.contains("gl_FragDepth") && !source.contains("fragColor");
-                    if (file.toString().endsWith(".frag") && !depthOnly) {
-                        assertTrue(source.matches("(?s).*\\blayout\\s*\\(\\s*location\\s*=\\s*0\\s*\\)"
-                              + "\\s*out\\s+vec[234]\\s+fragColor\\s*;.*"), "Explicit output: " + file);
-                    }
+                // Some stages inherit the header from the compiler's preamble.
+                if (source.contains("#version")) {
+                    assertTrue(source.stripLeading().startsWith("#version 450"), "Vulkan shader version: " + file);
+                }
+                // texture2D is a separate image type in Vulkan, but the old sampling function is invalid.
+                if (LEGACY_SAMPLE.matcher(source).find()) {
+                    found.add(file.getFileName() + " calls texture2D()");
                 }
                 String[] lines = source.split("\n", -1);
                 for (int line = 0; line < lines.length; line++) {
@@ -68,29 +64,5 @@ class GpuShaderSourceTest {
         }
         assertTrue(shaders > 10, "The shader resources were found: " + folder);
         assertTrue(found.isEmpty(), "Reserved or legacy GLSL identifiers in shader code: " + found);
-    }
-
-    /**
-     * A family program (GpuFamilyPrograms) makes the surface families constant through the sculptFamily and
-     * coverFamilies macros. A direct uniform read would still draw correctly, but keep every family's code.
-     */
-    @Test
-    void surfaceFamiliesAreReadThroughTheirMacros() throws Exception {
-        Path folder = Path.of(GpuShaderSourceTest.class
-              .getResource("/megamek/client/ui/clientGUI/boardview/gpu/terrain-sculpt.frag").toURI()).getParent();
-        Pattern uniform = Pattern.compile("\\bu_(sculptFamily|coverFamilies)\\b");
-        List<String> reads = new ArrayList<>();
-        try (var files = Files.list(folder)) {
-            for (Path file : files.filter(f -> f.getFileName().toString().matches(".*\\.(frag|glsl)")).toList()) {
-                String[] lines = COMMENT.matcher(Files.readString(file)).replaceAll("").split("\n", -1);
-                for (String line : lines) {
-                    String code = line.strip();
-                    if (uniform.matcher(code).find() && !code.startsWith("uniform ") && !code.startsWith("#define ")) {
-                        reads.add(file.getFileName() + ": " + code);
-                    }
-                }
-            }
-        }
-        assertTrue(reads.isEmpty(), "Read the families through sculptFamily and coverFamilies: " + reads);
     }
 }

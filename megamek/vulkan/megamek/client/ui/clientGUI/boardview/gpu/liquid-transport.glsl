@@ -14,7 +14,6 @@ layout(push_constant) uniform Step {
     vec3 u_seaWind;
 };
 
-#define VK_BOARD
 #define u_fallTime seconds
 // SHORE_TRANSPORT
 

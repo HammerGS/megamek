@@ -1,8 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-#ifdef VK_BOARD
 layout(binding=17) uniform sampler2D u_nearShadow;
 layout(binding=3)
-#endif
 uniform sampler2D u_shadow;
 
 bool orthographicView() {
@@ -10,17 +8,13 @@ bool orthographicView() {
 }
 
 vec3 towardEye(vec3 point) {
-    // Orthographic depth increases toward the eye in Vulkan and away from it in the OpenGL reference.
+    // Reversed orthographic depth increases toward the eye.
     vec3 axis = vec3(u_view[0][2], u_view[1][2], u_view[2][2]);
-#ifndef VK_BOARD
-    axis = -axis;
-#endif
     return normalize(orthographicView() ? axis : u_eye - point);
 }
 
 vec2 shadowOffset = vec2(0.0);
 
-#ifdef VK_BOARD
 // Compare four adjacent 2x2 gathers on the receiver plane. Distance is measured in units
 // of two shadow texels along the light axis. Only XY is cropped in the near map.
 vec2 receiverGradient = vec2(0.0);
@@ -64,7 +58,7 @@ float filteredShadow(sampler2D map, vec2 p, float ref, float texels) {
     float count = dot(probe, blocked);
     if (count <= .0001) { return 1.0; }
     if (count >= 15.9999) { return 0.0; }
-    // Solar angular diameter in radians, matching surface-lighting.glsl. Bound a sparse
+    // Solar angular diameter in radians, matching the board lighting. Bound a sparse
     // blocker near the outside of the probe to keep a single leaf from widening the filter.
     float separation = dot(probe, distances) / max(count, .25);
     // The close map can resolve subpixel twigs. Integrate their coverage over a scene
@@ -84,16 +78,13 @@ vec2 terrainShadowOffset(vec3 face) {
     vec2 projected = vec2(dot(face, u_light[0].xyz), -dot(face, u_light[1].xyz));
     return projected * (1.35 * grazing / length(u_light[0].xyz));
 }
-#endif
 
 // Four depth comparisons combined using the subtexel position, including on portability devices.
 float shadowVisibility(sampler2D depthsMap, vec3 q, float bias, float scale) {
     float size = float(textureSize(depthsMap, 0).x);
     float ref = q.z - bias / size;
     vec2 p = q.xy * size - 0.5 + shadowOffset;
-#ifdef VK_BOARD
     if (u_filters >= 2.0) { return filteredShadow(depthsMap, p, ref, size * scale); }
-#endif
     vec2 f = fract(p);
     // Gather the footprint at its centre. Using q.xy directly can round across a texel before fract(p) does.
     vec4 depths = textureGather(depthsMap, (floor(p) + 1.0) / size).wzxy;
@@ -103,12 +94,9 @@ float shadowVisibility(sampler2D depthsMap, vec3 q, float bias, float scale) {
 
 float visibilityAt(vec3 lightClip, float NoL) {
     vec3 q = lightClip * 0.5 + 0.5;
-#ifdef VK_BOARD
     q.y = 1.0 - q.y;
-#endif
     if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) { return 1.0; }
     float bias = 0.35 + (1.0 - NoL) * 1.3;
-#ifdef VK_BOARD
     if (u_shadowCrop.w > 0.0) {
         vec2 scaled = lightClip.xy * u_shadowCrop.z;
         vec2 delta = abs(scaled - u_shadowBlend.xy);
@@ -121,7 +109,6 @@ float visibilityAt(vec3 lightClip, float NoL) {
             return mix(shadowVisibility(u_shadow, q, bias, 1.0), lit, weight);
         }
     }
-#endif
     return shadowVisibility(u_shadow, q, bias, 1.0);
 }
 

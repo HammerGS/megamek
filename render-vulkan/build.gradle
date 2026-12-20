@@ -42,6 +42,7 @@ dependencies {
         // LWJGL's macOS Vulkan native contains MoltenVK. The Windows and Linux loaders come from the system.
         runtimeOnly natives.map { "org.lwjgl:lwjgl-vulkan:3.3.3:${it}".toString() }
     }
+    vulkanCompilerCompileOnly project(':render-engine')
     vulkanCompilerImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
     vulkanCompilerRuntimeOnly natives.map { "org.lwjgl:lwjgl:3.3.3:${it}".toString() }
     vulkanCompilerRuntimeOnly natives.map { "org.lwjgl:lwjgl-shaderc:3.3.3:${it}".toString() }

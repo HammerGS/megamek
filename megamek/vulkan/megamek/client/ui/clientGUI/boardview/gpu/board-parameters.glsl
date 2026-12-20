@@ -1,5 +1,4 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-#ifdef VK_BOARD
 layout(std140, binding=5) uniform Board {
 #ifdef ICE_PASS
     vec4 u_iceMap; // Material coverage and freeboard, shared by the land and lake pipelines.
@@ -124,9 +123,4 @@ vec4 terrainMaterial(vec4 m, float scale) {
 #endif
 #ifdef COVER_PASS
 #define u_light u_coverLight
-#endif
-#else
-uniform vec4 u_terrain[64], u_illumination[2];
-const float u_normalMaps = 1.0;
-const float u_specularAA = 1.0;
 #endif

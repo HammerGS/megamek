@@ -1,6 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #version 450
-#define VK_BOARD
 layout(input_attachment_index=0, binding=1) uniform subpassInput u_depth;
 layout(binding=2) uniform sampler2D u_color;
 #ifdef HEAT_GLOW

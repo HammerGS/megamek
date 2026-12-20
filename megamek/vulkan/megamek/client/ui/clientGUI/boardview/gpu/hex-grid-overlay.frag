@@ -1,6 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #version 450
-#define VK_BOARD
 // Match the labels' per-hex ink, mixed in display space as in hex-grid.frag.
 layout(std430, set=0, binding=0) readonly buffer History { vec4 board; vec4 thresholds; vec2 cells[]; };
 layout(input_attachment_index=0, set=0, binding=1) uniform subpassInput u_depth;

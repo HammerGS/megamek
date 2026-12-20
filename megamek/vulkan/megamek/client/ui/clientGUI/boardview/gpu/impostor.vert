@@ -8,9 +8,7 @@ layout(location=2) in vec2 uv;
 layout(location=3) in vec4 color;
 layout(location=4) in vec4 material;
 layout(location=12) in vec4 recordData;
-#ifdef VK_BOARD
 layout(location=13) in vec4 crownWavesData;
-#endif
 layout(location=14) in vec4 place;
 layout(location=15) in vec4 turn;
 
@@ -32,7 +30,6 @@ void main() {
     vec2 topCorner = (vec2(uv.x, 1.0 - uv.y) * vec2(IMPOSTOR_AZIMUTHS, IMPOSTOR_ROWS) * 2.0 - 1.0) * abs(position.x);
     vec3 front;
     world = impostorPosition(position, topCorner, v_impostorPoint, v_impostorFrame, front);
-#ifdef VK_BOARD
     // Translate the entire distant crown and its depth bound together, keeping the baked frame intact.
     if (recordData.x > .5) {
         float height = max(position.z * turn.z, 0.0);
@@ -50,7 +47,6 @@ void main() {
             front += rotation * center - center;
         }
     }
-#endif
     v_impostorTree = vec4(turn.xy, place.w, turn.z);
     v_levelDissolve = turn.w;
 #ifndef CAMERA_DEPTH

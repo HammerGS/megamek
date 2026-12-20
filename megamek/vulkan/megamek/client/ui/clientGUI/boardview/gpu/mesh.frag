@@ -37,7 +37,7 @@ layout(location=4) flat in vec4 surface;
 bool clampedUV() { return surface.w >= 0.0 && fract(surface.w) >= .5; }
 #ifdef IMPOSTOR_PASS
 layout(binding=8) uniform sampler2DArray u_albedo;
-#elif defined(VK_BOARD)
+#else
 layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=15) uniform sampler meshFilter;
 layout(binding=16) uniform sampler groundFilter;
@@ -48,19 +48,9 @@ vec4 modelSample(texture2DArray image, vec3 uv, float lod) {
 }
 #define u_albedo sampler2DArray(albedoMap, meshFilter)
 #define u_groundAlbedo sampler2DArray(albedoMap, groundFilter)
-#else
-uniform sampler2DArray u_albedo, u_edgeAlbedo, u_edgeFinish, u_edgeMetal;
-#define albedoMap u_albedo, u_edgeAlbedo
-#define finishMap u_finish, u_edgeFinish
-#define metalMap u_metal, u_edgeMetal
-vec4 modelSample(sampler2DArray image, sampler2DArray edge, vec3 uv, float lod) {
-    return clampedUV() ? textureLod(edge, uv, lod) : textureLod(image, uv, lod);
-}
 #endif
 #if !defined(IMPOSTOR_PASS) && !defined(OPAQUE_GROUND)
-#ifdef VK_BOARD
 layout(binding=6)
-#endif
 uniform sampler2DArray u_mask;
 #endif
 #ifndef SHADOW_PASS
@@ -72,16 +62,13 @@ layout(location=6) in vec3 lightPosition;
 #endif
 #ifdef IMPOSTOR_PASS
 layout(binding=9) uniform sampler2DArray u_finish;
-#elif defined(VK_BOARD)
+#else
 layout(binding=1) uniform texture2DArray finishMap;
 #define u_finish sampler2DArray(finishMap, meshFilter)
 #define u_groundFinish sampler2DArray(finishMap, groundFilter)
-#else
-uniform sampler2DArray u_finish;
-#define u_groundFinish u_finish
 #endif
 #define specularAntialiasingFlag
-#if defined(VK_BOARD) && defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
+#if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
 layout(location=10) flat in vec2 stoneTurn;
 #define STONE_TURN
 #endif
@@ -97,13 +84,13 @@ layout(location=8) in vec3 crystalLocal;
 layout(location=10) flat in vec4 crystalFrame;
 bool ruby() { return surface.y >= 32.0 && surface.x >= 0.0 && surface.w >= 0.0; }
 #endif
-#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH)
+#if !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH)
 #define RECEIVE_TRANSMISSION
 #endif
 MODEL_LIGHTING
 // The half-resolution grid is centred on even scene pixels. Reject samples across
 // depth edges before interpolating sky and contact visibility.
-#if defined(VK_BOARD) && !defined(CAMERA_DEPTH)
+#if !defined(CAMERA_DEPTH)
 layout(set=1,binding=0) uniform sampler2D localVisibility;
 
 vec2 screenVisibility(float depth) {
@@ -134,14 +121,9 @@ vec2 screenVisibility(float depth) {
 vec2 screenVisibility(float depth) { return vec2(1.0); }
 #endif
 #ifndef IMPOSTOR_PASS
-#ifdef VK_BOARD
 layout(binding=2) uniform texture2DArray metalMap;
 #define u_metal sampler2DArray(metalMap, meshFilter)
 #define u_groundMetal sampler2DArray(metalMap, groundFilter)
-#else
-uniform sampler2DArray u_metal;
-#define u_groundMetal u_metal
-#endif
 
 // VulkanTextures keeps the array layer in the integer part. Its exact fraction selects zero, one, or
 // the compact metal or leaf transmission map. The fraction is below 0.5, so all filtered array reads use the original layer.
@@ -232,7 +214,6 @@ void preparePalette(vec3 n) {
 }
 #endif
 
-#ifdef VK_BOARD
 #if defined(THIN_LIGHTING) || defined(ROAD_PASS)
 vec4 materialVector(int at) {
     return intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1], u_surfaceData[at + 2], u_surfaceData[at + 3]));
@@ -607,7 +588,7 @@ void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 w
     }
 }
 
-// Reuse the OpenGL shoreline distances, including the wider transition on a sandy bank.
+// Widen the shoreline transition on a sandy bank.
 void beachSurface(ivec4 families, float desert, float sediment, vec3 face, vec2 dx, vec2 dy,
       inout vec4 base, inout vec3 orm, inout vec3 N) {
     if (u_beachShoreCount == 0.0 || face.z <= .25 || bankProfile.y < -1.0) { return; }
@@ -1016,7 +997,6 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
     }
     return turf;
 }
-#endif
 
 #endif
 #ifndef CAMERA_DEPTH
@@ -1076,7 +1056,7 @@ void rejectCutout(vec4 base, float lod) {
     if (alpha < cutoff) { discard; }
 }
 #endif
-#if defined(VK_BOARD) && defined(THIN_LIGHTING)
+#if defined(THIN_LIGHTING)
 // VulkanBoardSession selects a contiguous draw range. Terrain and projected stones stay in range 0.
 layout(constant_id=0) const int meshRange = 0;
 layout(constant_id=1) const bool editorCard = false;
@@ -1199,7 +1179,6 @@ void main() {
 #ifdef PORTAL_LIGHTING
     if (!foliageOnly) { portalDaylight(wx, wy); }
 #endif
-#ifdef VK_BOARD
     // Opaque Classic magma uses the same animated atlas as the translucent pools in glass.frag.
     if (!projected && meshRange == 0 && surface.y == 1.75) {
         float span = tint.z - 6.0 / float(textureSize(u_albedo, 0).x);
@@ -1260,9 +1239,8 @@ void main() {
             if (!mixed && tint.g >= 0.0) { base.rgb *= tint.rgb; }
         }
     } else
-#endif
     {
-#if defined(VK_BOARD) && defined(THIN_LIGHTING)
+#if defined(THIN_LIGHTING)
         // Keep helper lanes alive through the final mapped normal derivatives when filtering is enabled.
         earlyCutout = foliageOnly && surface.z > 0.0 && u_specularAA < .5;
         if (earlyCutout) {
@@ -1273,7 +1251,7 @@ void main() {
         vec2 xy;
         vec3 tangent, bitangent;
         bool mapped = u_normalMaps > .5 && modelFrame(N, wx, wy, du, dv, tangent, bitangent);
-#if defined(VK_BOARD) && (defined(THIN_LIGHTING) || defined(ROAD_PASS))
+#if (defined(THIN_LIGHTING) || defined(ROAD_PASS))
         // Move the material together. The coat mask, silhouette coverage and world-space damage stay fixed.
         // Cutouts reserve alpha for coverage. Opaque models and road coats can carry relief.
         if (mapped && u_parallax > .5 && surface.z <= 0.0 && uv.z < u_reliefLayers) {
@@ -1283,7 +1261,7 @@ void main() {
 #endif
         if (!earlyCutout) {
             base = modelSample(albedoMap, uv, lod);
-#if defined(VK_BOARD) && defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
+#if defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
         if (!plainFoliage && surface.x >= 16777216.0) { base = modelPaint(int(surface.x - 16777216.0), base); }
         else
 #endif
@@ -1294,13 +1272,11 @@ void main() {
         vec2 finish = vec2(factors >> 12, factors & 4095) / 4095.0;
 #else
         vec2 finish = surface.xy;
-#ifdef VK_BOARD
         // Classic art uses its original UVs and shares only the elevation cue with projected terrain.
         if (meshRange == 0 && surface.y == 1.25) {
             finish.y = 0.0;
             base.rgb = levelGrade(base.rgb, world.z / u_boardScale.y);
         }
-#endif
 #ifdef THIN_LIGHTING
         if (tunnel || surface.y >= 3.0) { finish.y = 0.0; }
 #endif
@@ -1308,7 +1284,7 @@ void main() {
         if (ruby()) { finish.y = 0.0; }
 #endif
 #endif
-#if defined(VK_BOARD) && (defined(THIN_LIGHTING) || defined(ROAD_PASS))
+#if (defined(THIN_LIGHTING) || defined(ROAD_PASS))
         // Ordinary coats use at most 24 bits for their finish. Paint and lights reference four aligned vectors.
         if (!plainFoliage && surface.x >= 16777216.0) {
             emission = materialEmission(int(surface.x - 16777216.0), uv.xy, lod, dot(face, V), base.rgb, finish);
@@ -1510,7 +1486,7 @@ void main() {
         damp = soil.y;
     }
 #endif
-#if defined(VK_BOARD) && defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
+#if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
     if (!projected && surface.y >= 3.0) {
         vec3 tissue = modelSample(albedoMap, vec3(uv.xy, surface.y - 3.0), lod).rgb;
         float pulse = .94 + .06 * sin(u_levelClock * .65 + dot(world.xy / u_boardScale.z, vec2(.073, .051)));
@@ -1521,7 +1497,6 @@ void main() {
     volcanic = min(volcanic, 1.0);
     emission = heat;
 #endif
-#ifdef VK_BOARD
 #ifdef SOIL_PASS
     if (hasFungus && natural && fungus > 0.0) {
         // The cyan strands in each authored skin are faintly self-lit. Violet tissue stays in shade.
@@ -1687,7 +1662,7 @@ void main() {
 #ifdef SOIL_PASS
         float dry = 1.0;
         if (bankProfile.y < 0.0) {
-            // Keep the fractional level of a sloping stream, as in terrain-sculpt.frag. The local water
+            // Keep the fractional level of a sloping stream. The local water
             // line sits one hexScale below its game level, even between the two banks.
             float above = bankProfile.x * u_metre;
             level = (world.z - above + u_boardScale.x / BOARD_HEX.x) / u_levelHeight;
@@ -1712,7 +1687,6 @@ void main() {
         base.rgb = mix(base.rgb, ungraded, volcanic);
 #endif
     }
-#endif
 #ifdef CRYSTAL_PASS
     bool traceRuby = ruby();
     if (traceRuby) {
@@ -1784,7 +1758,6 @@ void main() {
     vec3 ambient = (sky * diffuse + ground * through) * (1.0 - f0);
     vec3 linear = sun + (skyAccess * ambient + f0 * sky) * (orm.r * localLight.x);
 #else
-#ifdef VK_BOARD
     // Fetch only for surviving fragments, after cutouts and LOD dithering. No implicit derivatives here.
     vec2 localLight = screenVisibility(gl_FragCoord.z);
     contactVisibility = localLight.y;
@@ -1794,7 +1767,6 @@ void main() {
     // Projected terrain carries independent microcavities. Model AO estimates the same shade as the screen.
     if (projected) { orm.r *= min(surfaceOcclusion, localLight.x); }
     else { skyOcclusion = localLight.x; }
-#endif
     float metal = clamp(orm.b, 0.0, 1.0);
 #ifdef THIN_LIGHTING
     if (canopy || scatteringModel()) {
@@ -1808,12 +1780,10 @@ void main() {
     }
 #endif
     vec3 linear = boardSurface(base.rgb, N, face, V, rough, metal, orm.r, film) + emission;
-#ifdef VK_BOARD
     if (!topOnly && projected && texCoord.y > 1.5) {
         float light = smoothstep(0.0, .9, texCoord.y - 2.0);
         linear *= light * light;
     }
-#endif
 #ifdef THIN_LIGHTING
     // Attenuate the whole lighting response once, including reflections at grazing angles.
     if (tunnel) { linear *= tint.r; }

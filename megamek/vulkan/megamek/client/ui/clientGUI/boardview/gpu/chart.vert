@@ -20,7 +20,17 @@ layout(location=2) out float v_kind;
 layout(location=3) out vec3 v_tone;
 layout(location=4) out float v_near;
 
-// STAR_POSITION
+vec4 starView() {
+    v_uv = a_texCoord0;
+    v_when = a_when;
+    v_kind = a_kind;
+    v_tone = a_tone;
+    vec4 view = u_view * vec4(a_position, 1.0);
+    float d = length(view.xyz);
+    v_near = smoothstep(0.08, 0.5, d) * (1.0 - smoothstep(u_far.x, u_far.y, d));
+    view.xy += (a_texCoord0 * 2.0 - 1.0) * a_size;
+    return view;
+}
 void main() {
     vec4 view = starView();
     vec2 xy = view.xy * projection.xy;
