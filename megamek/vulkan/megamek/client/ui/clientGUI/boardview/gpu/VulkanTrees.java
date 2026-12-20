@@ -12,11 +12,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.FloatArray;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanMeshPass;
 
@@ -33,7 +33,7 @@ final class VulkanTrees {
 
     private static final class Chunk {
         final VulkanLod.Group group;
-        final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand(INSTANCE_FLOATS);
+        final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand();
         float scale = Float.NaN, settles;
         int tilted;
 
