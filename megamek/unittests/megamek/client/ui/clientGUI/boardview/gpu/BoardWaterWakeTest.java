@@ -35,6 +35,25 @@ class BoardWaterWakeTest {
     }
 
     @Test
+    void largeHullsReserveTheirCutWithoutPaintingAnOvalUnderIt() {
+        var field = new BoardWaterWake();
+        var unit = standing();
+        unit.multiHex = 1;
+        field.update(pool(false), Map.of(), unit, 1, 1, 0, 0, 0);
+        var data = field.pixels();
+        int covered = 0;
+        for (int p = 0; p < data.remaining(); p += 4) {
+            assertEquals(0, data.get(p), "Only the hull cut supplies windward foam");
+            int alpha = Byte.toUnsignedInt(data.get(p + 3));
+            if (alpha != 0) { covered++; }
+            assertTrue(alpha < .15f * 255, "No analytic waterline");
+        }
+        assertTrue(covered > 0);
+        unit.begin();
+        assertEquals(0, unit.multiHex);
+    }
+
+    @Test
     void foamFormsUpwindAndShelterDownwindAndAnUnchangedPoseNeedsNoUpload() {
         var field = new BoardWaterWake();
         var scene = pool(false);

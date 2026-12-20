@@ -76,11 +76,19 @@ vec4 waterContact(vec2 point) {
             if (min(at.x, at.y) <= 0.0 || max(at.x, at.y) >= 1.0) continue;
             vec2 cell = vec2(i % 4, i / 4);
             // One texel per tile at mip 7. Empty geometry keeps the analytic footprint.
-            if (textureLod(u_waterCut, vec3((cell + .5) * .25, 0.0), 7.0).r == 0.0) break;
+            if (textureLod(u_waterCut, vec3((cell + .5) * .25, 0.0), 7.0).r == 0.0) continue;
             vec3 uv = vec3((cell + at) * .25, 0.0);
             vec4 wind = cuts[i].wind, flow = cuts[i].flow;
             float nearBody = textureLod(u_waterCut, uv, wind.w).r;
             vec2 outward = normalize(at - .5 + 1e-5);
+            if (largeHull(i)) {
+                if (nearBody <= .001) continue;
+                // Orient breakers by the local hull normal, even inside a recess or alongside a flat deck.
+                float stepUv = exp2(wind.w) / float(textureSize(u_waterCut, 0).x);
+                vec2 gradient = vec2(textureLod(u_waterCut, uv + vec3(stepUv, 0, 0), wind.w).r,
+                                     textureLod(u_waterCut, uv + vec3(0, stepUv, 0), wind.w).r) - nearBody;
+                if (dot(gradient, gradient) > .0001) outward = -normalize(gradient);
+            }
             float facing = dot(outward, flow.xy), ahead = max(-facing, 0.0);
             float shed = max(facing, 1.0 - abs(facing)) * flow.w;
             float windward = max(-dot(outward, wind.xy), 0.0);

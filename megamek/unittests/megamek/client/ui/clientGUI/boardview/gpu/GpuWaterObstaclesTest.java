@@ -53,6 +53,37 @@ class GpuWaterObstaclesTest {
     }
 
     @Test
+    void aConnectedHullHasOneExteriorAndOnlyAtTheWaterline() {
+        for (int foot : new int[] { 0, 3, 5 }) {
+            var scene = BoardScenes.scene(at -> {
+                if (!at.equals(AT) && !at.equals(NEXT)) {
+                    return BoardScenes.tile(at, BoardScene.Surface.GRASS, 0, 4, 0);
+                }
+                int exits = at.equals(AT) ? 8 : 1;
+                var feature = new BoardScene.Feature(BoardFeatures.MOBILE_STRUCTURE, 0, 0, 0, 1, 3, foot,
+                      BoardScene.FeatureKind.BUILDING, exits, false);
+                var cover = new BoardScene.Cover(0, false, 2, exits, 40, 0, 2);
+                return new BoardScene.Tile(at, BoardScene.Tile.Ground.plain(0, 4, BoardScene.Surface.GRASS),
+                      List.of(feature), cover, true, false, List.of(), null, null, BoardFireSmoke.NONE, false, null);
+            });
+            var pools = new WaterField.Pools(scene, Map.of(), Map.of());
+            var middle = BoardGeometry.center(AT, 0).lerp(BoardGeometry.center(NEXT, 0), .5f);
+            float[] sample = new float[4];
+            for (float offset : new float[] { -.25f, 0, .25f }) {
+                pools.sample(middle.x, middle.y + offset * BoardGeometry.height(), sample);
+                if (foot == 3) {
+                    assertTrue(sample[0] < -.12f, "No water or foam on the shared side");
+                } else {
+                    assertTrue(sample[0] > .3f, "A submerged or raised body leaves open water");
+                }
+            }
+            pools.sample(middle.x + .48f * BoardGeometry.width(), middle.y, sample);
+            assertTrue(sample[0] > 0, "Keep the water in the recess between the two hexes");
+            if (foot == 3) { assertTrue(sample[0] < .25f, "Follow the exposed wall"); }
+        }
+    }
+
+    @Test
     void theOutsideOfABendStaysFasterEvenWhenTheRiverReverses() {
         for (int sign : new int[] { -1, 1 }) {
             for (int turn : new int[] { -1, 0, 1 }) {

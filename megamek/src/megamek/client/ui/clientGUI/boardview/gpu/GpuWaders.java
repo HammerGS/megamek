@@ -46,6 +46,8 @@ final class GpuWaders {
     /** Per unit: its footprint, an ellipse: half-axes along its first and second axis, and the first's direction. */
     final float[] shapes = new float[MAX * 4];
     int count;
+    /** Slots for large hulls and their parts. Their contact comes from the mesh, never a per-part oval. */
+    int multiHex;
 
     private static final class Motion {
         int frame;
@@ -70,6 +72,7 @@ final class GpuWaders {
         frame++;
         tracked = 0;
         count = 0;
+        multiHex = 0;
     }
 
     /** Follow a posed unit by its stable key, including on land. Return its cut tile or -1 outside the surface. */
@@ -131,6 +134,8 @@ final class GpuWaders {
     void cutParameters(int i, float wind, float windX, float windY, float clock,
           float[] tiles, int tileOffset, float[] winds, int windOffset) {
         float radius = bodies[i * 4 + 2], half = cutHalf(i), texel = 2 * half / TILE;
+        // Keep the contact band measured in metres as the vessel grows across more hexes.
+        if ((multiHex & (1 << i)) != 0) { radius = Math.min(radius, BoardRelief.metres(7)); }
         tiles[tileOffset] = bodies[i * 4] - half;
         tiles[tileOffset + 1] = bodies[i * 4 + 1] - half;
         tiles[tileOffset + 2] = 1 / (2 * half);

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import com.badlogic.gdx.math.Intersector;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
@@ -550,7 +551,7 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
             }
             float distance = (float) Math.sqrt(nearest);
             if (inside == null) { distance = -distance; }
-            else if (!molten) { distance = inside.pierShore(x, y, distance); }
+            else if (!molten) { distance = inside.solidShore(x, y, distance); }
             result[0] = distance / BoardGeometry.width();
             blend(x, y, result);
             outletPull = inside != null ? draw(x, y, inside, result) : 0;
@@ -678,7 +679,8 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
         final BoardSurface surface;
         final float[] outline;
         final float[] banks;
-        final int firstPier;
+        final int firstHull, firstPier;
+        final Vector2 hullCenter;
         final float minX, minY, maxX, maxY, centerX, centerY;
         final float currentX, currentY, agitation;
         final List<Outlet> outlets = new ArrayList<>();
@@ -738,6 +740,8 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
                 // Existing cut-edge skirts intersect the opening's water level: reuse those real ice banks.
                 for (BoardSurface.Face face : surface.iceBroken) { waterline(segments, surface, face); }
             }
+            firstHull = segments.size();
+            hullCenter = water ? hull(scene, surface, segments) : null;
             // Retain the four edges together so their interior can block the flow too. A submerged footing
             // and the elevated deck do not touch the stream. Still water keeps its existing wave exposure.
             firstPier = segments.size();
@@ -808,7 +812,42 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
             return surface.cliffWater.stream().anyMatch(face -> Float.isFinite(face.height(x, y)));
         }
 
-        float pierShore(float x, float y, float distance) {
+        /** A vessel's hull is scenery. The posed unit parts are just its weapons. Use the same continuous
+         * exterior walls as the building kit, leaving shared sides open even across water texture pages. */
+        private static Vector2 hull(BoardScene scene, BoardSurface surface, List<Float> segments) {
+            var tile = surface.tile;
+            var feature = KitDoors.building(tile);
+            if (feature == null) { return null; }
+            float x = BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale();
+            float y = BoardGeometry.centerY(tile.coords()) + feature.y() * BoardGeometry.hexScale();
+            var world = new Matrix4();
+            BoardPropPlacement.placeProp(world, feature, x, y, surface.height(x, y), 0, 0, 0, true);
+            float depth = surface.waterHeight(x, y) - world.val[Matrix4.M23];
+            if (depth <= 0 || depth >= feature.height() * BoardGeometry.level()) { return null; }
+            var frame = KitDoors.frame(feature);
+            if (frame == null) { return null; }
+            int mask = KitDoors.mask(scene, tile, Math.round(feature.height()));
+            var point = new Vector3();
+            for (var wall : KitDoors.runs(frame, mask)) {
+                for (var end : wall) {
+                    point.set((float) end[0], (float) end[1], 0).mul(world);
+                    segments.add(point.x);
+                    segments.add(point.y);
+                }
+            }
+            return new Vector2(x, y);
+        }
+
+        float solidShore(float x, float y, float distance) {
+            if (hullCenter != null) {
+                // The centre is inside, including a fully surrounded piece with no exterior walls.
+                boolean solid = true;
+                for (int i = firstHull; i < firstPier; i += 4) {
+                    if (Intersector.intersectSegments(hullCenter.x, hullCenter.y, x, y,
+                          banks[i], banks[i + 1], banks[i + 2], banks[i + 3], null)) { solid = !solid; }
+                }
+                if (solid) { return -distance; }
+            }
             for (int i = firstPier; i < banks.length; i += 16) {
                 if (Intersector.isPointInPolygon(banks, i, 16, x, y)) { return -distance; }
                 // A thin maglev shaft can fall entirely between samples. Cover the nearest texel centre

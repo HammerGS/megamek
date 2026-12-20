@@ -921,6 +921,11 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
             return !sensorContact && model != null && model.state() != null && model.state().pose().dead();
         }
 
+        /** The model is the armament of the building drawn as terrain on this hex. */
+        boolean armedBuilding() {
+            return model != null && model.state() != null && model.state().structure().building() != null;
+        }
+
         Unit withAttachment(Attachment value) {
             return new Unit(id, part, name, location, image, sensorContact, annotations, height, airborne, model, outlineRgb,
                   footprint, value, heat);

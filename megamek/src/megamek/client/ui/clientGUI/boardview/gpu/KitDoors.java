@@ -276,7 +276,7 @@ final class KitDoors {
         });
     }
 
-    private static int mask(BoardScene scene, BoardScene.Tile tile, int storeys) {
+    static int mask(BoardScene scene, BoardScene.Tile tile, int storeys) {
         int mask = 0;
         int[] reach = ConnectedKit.reach(scene, tile, storeys);
         for (int side = 0; side < 6; side++) { if (reach[side] > 0) { mask |= 1 << side; } }
@@ -284,7 +284,7 @@ final class KitDoors {
     }
 
     /** The doors' frame of a building feature's kit; null for one that is not generated, or cannot be read. */
-    private static Frame frame(BoardScene.Feature feature) {
+    static Frame frame(BoardScene.Feature feature) {
         String asset = feature.asset();
         if (!asset.startsWith("buildings/") || BoardWall.supports(asset)
               || !megamek.common.board.TilesetScenery.generatedKit(asset)) { return null; }
