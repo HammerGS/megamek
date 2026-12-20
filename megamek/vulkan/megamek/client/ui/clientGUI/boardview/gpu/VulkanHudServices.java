@@ -253,12 +253,6 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     public int height() { return metrics.pixelHeight(); }
 
     @Override
-    public int pixelWidth() { return metrics.pixelWidth(); }
-
-    @Override
-    public int pixelHeight() { return metrics.pixelHeight(); }
-
-    @Override
     public float contentScale() { return metrics.contentScale(); }
 
     @Override

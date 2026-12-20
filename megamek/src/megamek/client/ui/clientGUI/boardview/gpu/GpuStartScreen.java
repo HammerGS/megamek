@@ -1151,8 +1151,8 @@ final class GpuStartScreen implements GpuHost.Screen {
         scale = DisplayScale.read(stage.host(), preferences.getGUIScale());
         boardSkin.uiTheme().wantScale(scale);
         stage.resize(width, height, 1 / scale);
-        bw = stage.host().pixelWidth();
-        bh = stage.host().pixelHeight();
+        bw = stage.host().width();
+        bh = stage.host().height();
         w = bw / scale;
         h = bh / scale;
         pixels.setToOrtho(bw, bh);

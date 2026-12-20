@@ -25,8 +25,8 @@ public final class TestBatch implements Batch {
 
     @Override public void begin() { }
     @Override public void end() { }
-    @Override public int width() { return window.pixelWidth(); }
-    @Override public int height() { return window.pixelHeight(); }
+    @Override public int width() { return window.width(); }
+    @Override public int height() { return window.height(); }
     @Override public Color getColor() { return tint; }
     @Override public void setColor(Color color) { tint.set(color); }
     @Override public void setColor(float r, float g, float b, float a) { tint.set(r, g, b, a); }

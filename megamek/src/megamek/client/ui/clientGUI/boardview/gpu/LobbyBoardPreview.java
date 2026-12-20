@@ -424,7 +424,7 @@ final class LobbyBoardPreview extends Table {
     }
 
     private void render(float delta) {
-        float scale = getStage().host().pixelWidth() / getStage().getWidth();
+        float scale = getStage().host().width() / getStage().getWidth();
         int width = Math.max(1, Math.round(image.getWidth() * scale));
         int height = Math.max(1, Math.round(image.getHeight() * scale));
         if (!installed || width != camera.camera.viewportWidth || height != camera.camera.viewportHeight) {

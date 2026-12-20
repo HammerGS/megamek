@@ -18,15 +18,10 @@ public interface Host {
 
     void cursor(Cursor shape);
 
-    /** The window's size in the pixels of its pointer events. A new stage covers it. */
+    /** Framebuffer dimensions. The desktop converts pointer events to these same pixels before dispatch. */
     int width();
 
     int height();
-
-    /** The window's size in the pixels it draws, which a dense display has more of than {@link #width()}. */
-    int pixelWidth();
-
-    int pixelHeight();
 
     /** The monitor's content scale: how much larger than 96 dpi the system wants things drawn. */
     float contentScale();
