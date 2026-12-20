@@ -9,8 +9,7 @@ import com.badlogic.gdx.math.collision.Ray;
 /**
  * A view of the board's world: where the eye stands and how it projects, with the matrices and the frustum that
  * {@link #update} derives from them. It reads no window: a viewport is the size its caller names. Clip depth runs
- * from -1 to 1 here, for picking and culling on either renderer; the Vulkan renderer takes its own depth from the same
- * matrices (VulkanCamera).
+ * from -1 to 1 here, for picking and culling. VulkanCamera maps the projection to reversed depth for drawing.
  */
 class Camera {
     final Vector3 position = new Vector3();
@@ -32,8 +31,6 @@ class Camera {
     boolean perspective;
     /** Perspective: the vertical field of view, in degrees. */
     float fieldOfView = 67;
-    /** OpenGL only: this camera as libGDX's batches take it. */
-    GdxCamera openGl;
     private final Vector3 scratch = new Vector3();
     private final Ray ray = new Ray(new Vector3(), new Vector3());
 
@@ -77,13 +74,13 @@ class Camera {
     void update(boolean updateFrustum) {
         if (perspective) {
             projection.setToProjection(Math.abs(near), Math.abs(far), fieldOfView, viewportWidth / viewportHeight);
-            view.setToLookAt(position, scratch.set(position).add(direction), up);
         } else {
             projection.setToOrtho(zoom * -viewportWidth / 2, zoom * (viewportWidth / 2), zoom * -(viewportHeight / 2),
                   zoom * viewportHeight / 2, near, far);
-            view.setToLookAt(direction, up);
-            view.translate(-position.x, -position.y, -position.z);
         }
+        // Adding a unit direction to a distant eye position would round away part of the viewing angle.
+        view.setToLookAt(direction, up);
+        view.translate(-position.x, -position.y, -position.z);
         combined.set(projection);
         Matrix4.mul(combined.val, view.val);
         if (updateFrustum) {

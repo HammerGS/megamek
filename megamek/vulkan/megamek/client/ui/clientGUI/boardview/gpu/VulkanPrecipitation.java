@@ -25,8 +25,8 @@ final class VulkanPrecipitation implements AutoCloseable {
         var vertices = new ByteBuffer[KINDS.length];
         var fragments = new ByteBuffer[KINDS.length];
         for (int i = 0; i < KINDS.length; i++) {
-            vertices[i] = shader(KINDS[i].source.replace(".glsl", ".vert"));
-            fragments[i] = shader(KINDS[i].source.replace(".glsl", ".frag"));
+            vertices[i] = shader(KINDS[i].source + ".vert");
+            fragments[i] = shader(KINDS[i].source + ".frag");
         }
         particles = new VulkanBillboards(gpu, cache, target, volumes, GpuWeatherParticles.seeds(), parameters.length,
               vertices, fragments);
