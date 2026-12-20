@@ -3,8 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Objects;
 
-import com.badlogic.gdx.math.Affine2;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Batch;
@@ -27,7 +25,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
     private final Affine transform = new Affine();
     /** Positions to the target's pixels from its lower left corner. */
     private final Affine pixels = new Affine();
-    private final Affine2 pose = new Affine2();
+    private final Affine pose = new Affine();
     private boolean drawing, clipped;
     private int width, height, clipX, clipY, clipWidth, clipHeight;
     private int textureId, used;
@@ -151,25 +149,23 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
     }
 
     void view(int id, float x, float y, float width, float height) {
-        use(id);
-        vertex(x, y, packed, 0, 1);
-        vertex(x, y + height, packed, 0, 0);
-        vertex(x + width, y + height, packed, 1, 0);
-        vertex(x + width, y, packed, 1, 1);
+        rectangle(id, x, y, width, height, 0, 1, 1, 0);
     }
 
-    void strip(int id, float x, float y, Vector2 a, Vector2 b, float bottom, float scale, float low, float high) {
+    void strip(int id, float x, float y, float ax, float ay, float bx, float by, float bottom, float scale,
+          float low, float high) {
         use(id);
-        float ay = Math.max(bottom, a.y), by = Math.max(bottom, b.y);
-        vertex(x + a.x, y + bottom, low, a.x * scale, -bottom * scale);
-        vertex(x + a.x, y + ay, high, a.x * scale, -ay * scale);
-        vertex(x + b.x, y + by, high, b.x * scale, -by * scale);
-        vertex(x + b.x, y + bottom, low, b.x * scale, -bottom * scale);
+        ay = Math.max(bottom, ay);
+        by = Math.max(bottom, by);
+        vertex(x + ax, y + bottom, low, ax * scale, -bottom * scale);
+        vertex(x + ax, y + ay, high, ax * scale, -ay * scale);
+        vertex(x + bx, y + by, high, bx * scale, -by * scale);
+        vertex(x + bx, y + bottom, low, bx * scale, -bottom * scale);
     }
 
     private void vertex(float x, float y, float abgr, float u, float v) {
-        vertices[used++] = pixels.m00 * x + pixels.m01 * y + pixels.m02;
-        vertices[used++] = pixels.m10 * x + pixels.m11 * y + pixels.m12;
+        vertices[used++] = pixels.x(x, y);
+        vertices[used++] = pixels.y(x, y);
         vertices[used++] = abgr;
         vertices[used++] = u;
         vertices[used++] = v;
@@ -187,12 +183,20 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         }
     }
 
-    /** Opposite UV corners. */
-    private void quad(Texture texture, Affine2 local, float w, float h, float u, float v, float u2, float v2) {
+    /** Most HUD rectangles only use the stage transform. */
+    private void rectangle(int id, float x, float y, float w, float h, float u, float v, float u2, float v2) {
+        use(id);
+        vertex(x, y, packed, u, v);
+        vertex(x, y + h, packed, u, v2);
+        vertex(x + w, y + h, packed, u2, v2);
+        vertex(x + w, y, packed, u2, v);
+    }
+
+    private void placed(Texture texture, float w, float h, float u, float v, float u2, float v2) {
         use(texture);
-        float x = local.m02, y = local.m12;
-        float rightX = local.m00 * w, rightY = local.m10 * w;
-        float upX = local.m01 * h, upY = local.m11 * h;
+        float x = pose.m02, y = pose.m12;
+        float rightX = pose.m00 * w, rightY = pose.m10 * w;
+        float upX = pose.m01 * h, upY = pose.m11 * h;
         vertex(x, y, packed, u, v);
         vertex(x + upX, y + upY, packed, u, v2);
         vertex(x + rightX + upX, y + rightY + upY, packed, u2, v2);
@@ -200,7 +204,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
     }
 
     private void place(float x, float y, float ox, float oy, float sx, float sy, float rotation) {
-        pose.setToTrnRotScl(x + ox, y + oy, rotation, sx, sy).translate(-ox, -oy);
+        pose.idt().translate(x + ox, y + oy).rotate(rotation).scale(sx, sy).translate(-ox, -oy);
     }
 
     @Override
@@ -210,7 +214,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
 
     @Override
     public void draw(Texture texture, float x, float y, float w, float h, float u, float v, float u2, float v2) {
-        quad(texture, pose.setToTranslation(x, y), w, h, u, v, u2, v2);
+        rectangle(VulkanHudTextures.id(texture), x, y, w, h, u, v, u2, v2);
     }
 
     @Override
@@ -221,23 +225,19 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         float du = 1f / texture.getWidth(), dv = 1f / texture.getHeight();
         float u = srcX * du, u2 = (srcX + srcWidth) * du;
         float v = (srcY + srcHeight) * dv, v2 = srcY * dv;
-        quad(texture, pose, w, h, flipX ? u2 : u, flipY ? v2 : v, flipX ? u : u2, flipY ? v : v2);
+        placed(texture, w, h, flipX ? u2 : u, flipY ? v2 : v, flipX ? u : u2, flipY ? v : v2);
     }
 
     @Override
     public void draw(TextureRegion region, float x, float y, float w, float h) {
-        draw(region, w, h, pose.setToTranslation(x, y));
+        draw(region.getTexture(), x, y, w, h, region.getU(), region.getV2(), region.getU2(), region.getV());
     }
 
     @Override
     public void draw(TextureRegion region, float x, float y, float ox, float oy,
           float w, float h, float sx, float sy, float rotation) {
         place(x, y, ox, oy, sx, sy, rotation);
-        draw(region, w, h, pose);
-    }
-
-    private void draw(TextureRegion region, float w, float h, Affine2 local) {
-        quad(region.getTexture(), local, w, h, region.getU(), region.getV2(), region.getU2(), region.getV());
+        placed(region.getTexture(), w, h, region.getU(), region.getV2(), region.getU2(), region.getV());
     }
 
     void dispose() { tooltips.close(); }

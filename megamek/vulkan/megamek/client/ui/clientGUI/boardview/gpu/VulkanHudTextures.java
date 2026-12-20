@@ -19,8 +19,8 @@ final class VulkanHudTextures implements UiPixels.Maker {
         final int levels;
         final int anisotropy;
         final boolean kept;
-        /** The caller's own pixels when it keeps them, else a copy. */
-        final ByteBuffer pixels;
+        /** Mutable pages keep their source. A one-shot copy belongs to the sprite renderer after upload. */
+        ByteBuffer pixels;
         final Filter filter;
         /** The rows to send next: all of a new page. */
         int top;
@@ -92,6 +92,8 @@ final class VulkanHudTextures implements UiPixels.Maker {
             sprites.upload(page.id, page.width, page.height, page.format, page.pixels,
                   page.levels, page.filter != Texture.Filter.NEAREST, false, false, page.anisotropy, page.top,
                   page.bottom - page.top);
+            // VulkanSprites holds a slice until the page is first drawn, even if it isn't visible this frame.
+            if (!page.kept) { page.pixels = null; }
             page.top = page.height;
             page.bottom = 0;
         }

@@ -117,7 +117,7 @@ final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
         for (int i = 1; i < cut.size(); i++) {
             var a = cut.get(i - 1);
             var b = cut.get(i);
-            hud.strip(BED, left, bottom, a, b, margin, scale, low, high);
+            hud.strip(BED, left, bottom, a.x, a.y, b.x, b.y, margin, scale, low, high);
         }
         return true;
     }
