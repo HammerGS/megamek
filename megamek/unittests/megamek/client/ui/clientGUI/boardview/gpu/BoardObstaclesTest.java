@@ -11,21 +11,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.RailRoute;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 
 class BoardObstaclesTest {
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     @Test
     void indexedFootprintsMatchExactTriangleTestsAcrossCellEdgesAndRadii() {
@@ -347,19 +340,9 @@ class BoardObstaclesTest {
         assertTrue(spot != null);
         var scatter = new BoardScene.Feature("scatter-rock", (spot.x - center.x) / BoardGeometry.hexScale(),
               (spot.y - center.y) / BoardGeometry.hexScale(), 17, 1, .15f, 0, BoardScene.FeatureKind.SCATTER);
-        var blocked = mesh();
-        GpuScatter.build(blocked, scene.tile(CENTER), surface, scatter);
-        assertEquals(0, blocked.getNumIndices());
-        var available = mesh();
-        GpuScatter.build(available, clear.tile(CENTER), freeSurface, scatter);
-        assertTrue(available.getNumIndices() > 0, "The same scatter remains visible on free ground");
-    }
-
-    private static MeshBuilder mesh() {
-        var mesh = new MeshBuilder();
-        mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal | VertexAttributes.Usage.ColorPacked
-              | VertexAttributes.Usage.TextureCoordinates, GL20.GL_TRIANGLES);
-        return mesh;
+        assertNull(GpuScatter.stone(surface, surface.foundation(), scatter));
+        assertNotNull(GpuScatter.stone(freeSurface, freeSurface.foundation(), scatter),
+              "The same scatter remains visible on free ground");
     }
 
     @Test
@@ -377,10 +360,7 @@ class BoardObstaclesTest {
                 assertTrue(surface.faces.stream().anyMatch(face -> face.finish() == BoardSurface.Finish.BED));
                 var rock = new BoardScene.Feature("scatter-rock", 16, 0, 17, 1, .15f, 0,
                       BoardScene.FeatureKind.SCATTER);
-                var mesh = mesh();
-                GpuScatter.build(mesh, scene.tile(CENTER), surface, rock);
-                assertEquals(0, mesh.getNumIndices(), "Deep-water cosmetics remain excluded: scatter-rock");
-                // A bush is a plant of the scatter stand, placed by GpuScatter#bush (GpuTerrain#scatterPlant).
+                assertNull(GpuScatter.stone(surface, surface.foundation(), rock), "Deep-water scatter remains excluded");
                 var bush = new BoardScene.Feature("scatter-plant", 16, 0, 17, 1, .15f, 0,
                       BoardScene.FeatureKind.SCATTER);
                 assertNull(GpuScatter.bush(scene.tile(CENTER), surface, bush),
@@ -405,10 +385,7 @@ class BoardObstaclesTest {
         assertFalse(BoardScatter.allowed(water(1, List.of()).tile(CENTER)));
         var surface = new BoardSurface(shallow, tile);
         var rock = new BoardScene.Feature("scatter-rock", 16, 0, 17, 1, .15f, 0, BoardScene.FeatureKind.SCATTER);
-        var mesh = mesh();
-        GpuScatter.build(mesh, tile, surface, rock);
-        assertTrue(mesh.getNumIndices() > 0, "Visible depth-zero scatter remains allowed: scatter-rock");
-        // A bush is a plant of the scatter stand, placed by GpuScatter#bush (GpuTerrain#scatterPlant).
+        assertNotNull(GpuScatter.stone(surface, surface.foundation(), rock), "Visible depth-zero stones remain allowed");
         var bush = new BoardScene.Feature("scatter-plant", 16, 0, 17, 1, .15f, 0, BoardScene.FeatureKind.SCATTER);
         assertNotNull(GpuScatter.bush(tile, surface, bush),
               "Visible depth-zero scatter remains allowed: scatter-plant");

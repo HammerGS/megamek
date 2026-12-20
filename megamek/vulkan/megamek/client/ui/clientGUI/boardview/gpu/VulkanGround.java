@@ -9,10 +9,10 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
 import org.megamek.render.InstancePass;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanWireframe;
 
 /** Emits an Enhanced chunk's opaque terrain from the same CPU preparation as drawing and picking. */
@@ -28,7 +28,7 @@ final class VulkanGround {
             var family = i < FAMILIES.size() ? FAMILIES.get(i) : BoardScene.Surface.VOLCANO;
             GROUND[i] = new Layer("terrain/surfaces/" + family.groundMaterial(), i, false);
             WALL[i] = new Layer("terrain/surfaces/" + family.wallMaterial(), i, false);
-            STONE[i] = new Layer(VulkanStone.material(family), i, true);
+            STONE[i] = new Layer(GpuScatter.stoneMaterial(family), i, true);
         }
     }
     static final Layer CONCRETE_WALL = WALL[BoardScene.Surface.CONCRETE.ordinal()];
@@ -165,14 +165,14 @@ final class VulkanGround {
                     if (feature.kind() != BoardScene.FeatureKind.SCATTER) { continue; }
                     if (BoardScatter.stone(feature.asset())) {
                         if (terrain == null) { terrain = surface.foundation(); }
-                        var stone = VulkanStone.scatter(surface, terrain, feature);
+                        var stone = GpuScatter.stone(surface, terrain, feature);
                         if (stone != null) { sink.stone(owner, FAMILIES.get(surface.relief.family()), stone); }
                         continue;
                     }
                     if (!feature.asset().equals("scatter-dry-grass")) { continue; }
                     if (largest == 0) { sink.endHex(0); }
                     largest = Math.max(largest, GpuScatter.diameter(feature));
-                    GpuScatter.emit((material, a, b, c) -> sink.textured(owner, GpuScatter.material(material), a, b, c),
+                    GpuScatter.grass((material, a, b, c) -> sink.textured(owner, material, a, b, c),
                           tile, surface, feature);
                 }
                 if (largest > 0) { sink.endHex(largest); }
