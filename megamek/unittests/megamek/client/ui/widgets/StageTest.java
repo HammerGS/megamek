@@ -238,6 +238,33 @@ class StageTest {
     }
 
     @Test
+    void reorderingDuringDrawUpdatesPickingWithoutChangingTheCurrentPass() {
+        var group = new Group();
+        var batch = new TestBatch(new TestWindow(64, 64));
+        var painted = new ArrayList<Actor>();
+        var first = new Actor() {
+            @Override public void draw(Batch batch, float alpha) {
+                painted.add(this);
+                toFront();
+                assertSame(this, group.hit(1, 1, true));
+            }
+        };
+        var second = new Actor() {
+            @Override public void draw(Batch batch, float alpha) { painted.add(this); }
+        };
+        first.setSize(10, 10);
+        second.setSize(10, 10);
+        group.addActor(first);
+        group.addActor(second);
+        assertSame(second, group.hit(1, 1, true));
+        group.draw(batch, 1);
+        assertEquals(List.of(first, second), painted);
+        painted.clear();
+        group.draw(batch, 1);
+        assertEquals(List.of(second, first), painted);
+    }
+
+    @Test
     void theStageProjectsItsCornersAndCentreAtFractionalScale() {
         Batch batch = mock(Batch.class);
         var stage = new Stage(batch, new TestWindow(0, 0));
