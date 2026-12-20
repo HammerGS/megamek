@@ -65,6 +65,17 @@ class GpuTexturesTest {
     }
 
     @Test
+    void straightRgbaNeedsNoRepackingAndSmallerFormatsStillExpand() {
+        var bytes = new byte[] { 17, 34, 51, 68 };
+        var rgba = GpuTextures.rgba(new MaterialPixels(1, 1, bytes));
+        assertSame(bytes, rgba.array());
+        assertEquals(0x11223344, rgba.getInt());
+        assertEquals(0x112233FF, GpuTextures.rgba(new MaterialPixels(1, 1, 3, new byte[] { 17, 34, 51 })).getInt());
+        assertEquals(0x11111122, GpuTextures.rgba(new MaterialPixels(1, 1, 2, new byte[] { 17, 34 })).getInt());
+        assertEquals(0xFFFFFF11, GpuTextures.rgba(new MaterialPixels(1, 1, 1, new byte[] { 17 })).getInt());
+    }
+
+    @Test
     void artworkReplacedInPlaceSendsItsRowsAndTheirFilterBorderOnce() {
         var atlas = new GpuTextures<String>(true);
         var kept = image(8, 6, 0xFF2040FF);

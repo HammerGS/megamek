@@ -21,8 +21,7 @@ interface GpuEditorPreviews {
     void reload();
 
     default Texture texture(String id, byte[] rgba, int width, int height) {
-        ByteBuffer pixels = ByteBuffer.allocateDirect(rgba.length).put(rgba).flip();
-        var texture = UiPixels.rgba(width, height, pixels, Texture.Filter.LINEAR);
+        var texture = UiPixels.rgba(width, height, ByteBuffer.wrap(rgba), Texture.Filter.LINEAR);
         if (id != null) { cache(id, rgba, width, height); }
         return texture;
     }

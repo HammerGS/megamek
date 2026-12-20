@@ -101,8 +101,8 @@ final class VulkanHudTextures implements UiPixels.Maker {
         if (width < 1 || height < 1) { throw new IllegalArgumentException("Invalid HUD image size"); }
         int size = Math.multiplyExact(Math.multiplyExact(width, height), format.bytes);
         if (pixels.remaining() < size) { throw new IllegalArgumentException("Missing HUD pixels"); }
-        ByteBuffer content = kept ? pixels.slice(pixels.position(), size)
-              : ByteBuffer.allocate(size).put(0, pixels, pixels.position(), size);
+        // The window owns one-shot images until staging. Freeze just the range, avoiding a full image copy.
+        ByteBuffer content = pixels.slice(pixels.position(), size);
         var page = new Page(width, height, stored, content, filter, levels, anisotropy, kept);
         pending.add(page);
         return page;

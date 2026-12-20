@@ -36,8 +36,8 @@ public final class UiPixels {
         /**
          * @param levels     the smaller copies a {@link Texture.Filter#MIPMAP} sample may use, 0 with other filters
          * @param anisotropy the most texels a slanted sample may span, 1 for a plain one
-         * @param kept       whether {@code pixels} stay with the caller as the page's content until it is disposed.
-         *                   Pixels that are not kept may be released as soon as this returns.
+         * @param kept       mutable pages share their pixels with the caller. For a one-shot page the renderer owns
+         *                   the supplied storage until the first upload, which may be several frames later.
          */
         Page page(int width, int height, Format format, ByteBuffer pixels, Texture.Filter filter, int levels,
               int anisotropy, boolean kept);
@@ -84,7 +84,10 @@ public final class UiPixels {
         return rgba(image.getWidth(), image.getHeight(), rgba(image), filter);
     }
 
-    /** A single upload. A {@link Texture.Filter#MIPMAP} page gets every smaller copy. */
+    /**
+     * Transfers the current range of an immutable RGBA image. The caller may reuse the buffer's position and limit,
+     * but must leave the underlying pixels untouched. A mipmapped page gets the full chain.
+     */
     public static Texture rgba(int width, int height, ByteBuffer pixels, Texture.Filter filter) {
         return maker().page(width, height, Format.RGBA, pixels, filter, filter == Texture.Filter.MIPMAP ? ALL_LEVELS : 0,
               1, false);

@@ -50,8 +50,9 @@ final class VulkanSceneCheck {
                         sprites.clear();
                         pages.beginFrame();
                         scene.begin();
-                        var white = pages.page(1, 1, UiPixels.Format.RGBA, ByteBuffer.allocate(4).putInt(0, -1),
-                              Texture.Filter.NEAREST, 0, 1, false);
+                        var pixels = ByteBuffer.allocate(12).putInt(4, -1).position(4).limit(8);
+                        var white = pages.page(1, 1, UiPixels.Format.RGBA, pixels, Texture.Filter.NEAREST, 0, 1, false);
+                        pixels.clear(); // A deferred upload must retain the range the caller handed it.
                         if (frame == 0) {
                             inset.begin();
                             mesh.vertices(quad(-1, 1, 0));
