@@ -278,12 +278,13 @@ class GpuNameplatesTest {
             // The tag names the unit as the client's label style does; a style that names none leaves the tag its
             // status words, and a unit without words its pip, even under the hover.
             List<UnitStatus> named = new ArrayList<>(roster);
-            change(named, ATLAS, Map.of("label", "\"ACE\" (AS7-D)"));
+            change(named, ATLAS, Map.of("label", "\"ACE\" (AS7-D)", "gunnery", 1, "piloting", 2));
             change(named, WARHAMMER, Map.of("label", ""));
             change(named, KING_CRAB, Map.of("label", ""));
             plates.state.inspected = KING_CRAB;
             plates.update(hud, status(GamePhase.MOVEMENT, named), NONE, heads, false, WARHAMMER);
             assertEquals(List.of("\"ACE\" (AS7-D)", ""), plates.marker(ATLAS));
+            assertEquals("A 1/2", line(plates.tag(ATLAS), 1), "The same plate follows a change of crew");
             assertEquals(PIP, plates.marker(WARHAMMER), "Nothing to show: the hovered unit keeps its pip");
             assertEquals(List.of("", "PRONE"), plates.marker(KING_CRAB));
             hud.draw();

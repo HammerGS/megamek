@@ -265,9 +265,13 @@ class GpuTargetCardsTest {
             Rectangle moved = layer.cards.placed().get(TargetKey.unit(BATTLEMASTER));
             assertFalse(GpuHudTestStage.overlap(moved, panel, 0), moved + " keeps clear of the panel " + panel);
 
+            layer.update(hud, twoTargets(), GpuHud.HudView.EMPTY, List.of());
+            assertTrue(layer.cards.placed().isEmpty(), "Off-screen cards reserve no space");
+            assertFalse(layer.card(TIMBER_WOLF).isVisible());
             heads.remove(BATTLEMASTER);
             layer.update(hud, twoTargets(), new GpuHud.HudView(false, false, units, heads, Map.of(), null, Entity.NONE),
                   List.of());
+            assertTrue(layer.card(TIMBER_WOLF).isVisible());
             assertFalse(layer.card(BATTLEMASTER).isVisible(), "a target behind the camera has no card");
             assertEquals(List.of(TargetKey.unit(TIMBER_WOLF)), List.copyOf(layer.cards.placed().keySet()));
 

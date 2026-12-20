@@ -243,6 +243,9 @@ final class GpuFireOrders implements AutoCloseable {
          * letter order, then the focus without attacks.
          */
         Set<TargetKey> carded() {
+            if (targets.isEmpty()) {
+                return focus.key().equals(TargetKey.NONE) ? Set.of() : Set.of(focus.key());
+            }
             return GpuFireOrders.carded(targets.stream().map(Target::key).toList(), focus.key());
         }
 

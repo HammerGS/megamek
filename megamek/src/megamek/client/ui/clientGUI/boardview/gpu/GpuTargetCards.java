@@ -164,24 +164,27 @@ final class GpuTargetCards implements GpuHud.Component {
         if (!carded.contains(opened)) {
             opened = TargetKey.NONE;
         }
-        Map<TargetKey, CardView> views = new LinkedHashMap<>();
-        for (TargetKey key : carded) {
-            views.put(key, view(fire, key, inputs.metrics()));
+        if (!cards.isEmpty()) {
+            cards.entrySet().removeIf(entry -> {
+                if (carded.contains(entry.getKey())) {
+                    return false;
+                }
+                entry.getValue().table().remove();
+                return true;
+            });
         }
-        cards.keySet().removeIf(key -> {
-            boolean gone = !views.containsKey(key);
-            if (gone) {
-                cards.get(key).table().remove();
-            }
-            return gone;
-        });
+        if (carded.isEmpty()) {
+            placed = Map.of();
+            return;
+        }
         int order = 0;
-        for (CardView view : views.values()) {
-            Card card = cards.get(view.key());
+        for (TargetKey key : carded) {
+            CardView view = view(fire, key, inputs.metrics());
+            Card card = cards.get(key);
             // A card whose row is dragged or still moves keeps it: the new orders show once the rows rest.
             if (card == null || !card.view().equals(view) && !card.busy()) {
                 card = rebuild(card, view);
-                cards.put(view.key(), card);
+                cards.put(key, card);
             }
             card.table().setZIndex(order++);
         }
@@ -278,6 +281,10 @@ final class GpuTargetCards implements GpuHud.Component {
             table.validate();
             shown.add(new GpuCardPlacement.Card(keys.size(), table.getWidth(), table.getHeight(), target));
             keys.add(key);
+        }
+        if (shown.isEmpty()) {
+            placed = Map.of();
+            return;
         }
         List<Rectangle> panels = new ArrayList<>();
         for (Rectangle panel : inputs.panelBounds()) {
