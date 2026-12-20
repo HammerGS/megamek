@@ -17,6 +17,12 @@ configurations {
         canBeResolved = false
         canBeConsumed = true
         extendsFrom vulkanCompilerImplementation, vulkanCompilerRuntimeOnly
+        // Included builds can request just the tools, independently of the renderer.
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+        }
+        outgoing.capability("org.megamek:shader-tools:${project.version}")
     }
 }
 
