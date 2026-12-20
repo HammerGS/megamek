@@ -9,13 +9,11 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import org.junit.jupiter.api.Test;
 
 class GpuLavaMotionTest {
     @Test
     void aPocketSwellsBeforeItsBurstAndSettlesAfterTheBeadsLand() {
-        GdxNativesLoader.load();
         var lava = new BoardLiquid(BoardLiquid.Kind.MAGMA, "", 0);
         var scene = BoardScenes.scene(at -> BoardScenes.newTile(at, 0, 0, false, 0,
               BoardScene.Surface.ROCK, List.of(), List.of(), lava, null));
