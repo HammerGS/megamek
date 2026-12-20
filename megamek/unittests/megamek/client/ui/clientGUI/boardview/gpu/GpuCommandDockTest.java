@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -32,6 +33,7 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.gdx.UiButton;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actor;
@@ -423,7 +425,7 @@ class GpuCommandDockTest {
                 }
             }
             assertNull(dock.find("dock-mode-walk"), "a flight has no gaits");
-            assertEquals(List.of("dock-decelerate", "dock-turn-right", "dock-land"),
+            assertEquals(List.of("dock-decelerate", "dock-turn-right", "dock-land", "dock-ram"),
                   row.stream().filter(name -> button(dock, name).isDisabled()).toList());
             assertTrue(button(dock, "dock-main").isDisabled(), "a fighter flies its whole velocity first");
             assertEquals(List.of("MoveAccNext", "MoveOff"), usable(dock));
@@ -433,7 +435,7 @@ class GpuCommandDockTest {
             verify(moves).turn(-1);
             verify(moves).flyOn();
             verify(moves).evade(true);
-            verify(moves).ram();
+            verify(moves, never()).ram();
 
             // Maneuver opens its picker in the drawer: a closed maneuver plots nothing, an open one plots and closes
             // the drawer.
@@ -456,6 +458,18 @@ class GpuCommandDockTest {
                   GpuFlightActions.Approach.NONE, null);
             Case strip = flight(unmoved(left, right, owed, landing.apply(low)), landable, true);
             show(hud, dock, strip);
+            var hover = inOrder(moves);
+            hud.move(button(dock, "dock-land"));
+            hover.verify(moves).previewFlight(ATLAS, MoveStepType.LAND);
+            hud.move(button(dock, "dock-ram"));
+            hover.verify(moves).previewFlight(ATLAS, null);
+            hover.verify(moves).previewFlight(ATLAS, MoveStepType.RAM);
+            float before = GpuHudTestStage.bounds(button(dock, "dock-land")).y;
+            show(hud, dock, flight(unmoved(left, right, owed, landing.apply(low).previewLanding(MoveStepType.LAND)),
+                  landable, true));
+            assertEquals(before, GpuHudTestStage.bounds(button(dock, "dock-land")).y, .5f);
+            assertEquals(Messages.getString("GpuBoard.hud.flight.runway", 5),
+                  ((Label) dock.find("dock-flown")).getText().toString());
             press(hud, dock, strip, "dock-land");
             verify(moves).land(false);
             // With nothing plotted the main button holds the fighter through MegaMek's Skip, with no second button;
@@ -472,19 +486,21 @@ class GpuCommandDockTest {
             assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.dock.confirmMove")),
                   caption(dock, "dock-main"));
 
-            // An armed landing presses Land, holds the flight's other controls and Fly on, and lands through the
-            // main button, as a second click on Land does.
+            // Only Confirm submits. Clicking the selected action again cancels, as for Ram.
             Case armed = flight(unmoved(left, right, owed, landing.apply(new GpuFlightActions.Landing(1, true, false,
                   false, false, clear, GpuFlightActions.Approach.NONE, MoveStepType.LAND))), commands, true);
-            show(hud, dock, armed);
+            showFlightConfirmation(hud, dock, armed, "CONFIRM LANDING");
             assertTrue(button(dock, "dock-land").isChecked());
             assertNull(dock.find("dock-secondary"));
             for (String held : List.of("dock-accelerate", "dock-turn-left", "dock-evade")) {
                 assertTrue(button(dock, held).isDisabled(), held + " waits while it lands");
             }
             ran.clear();
-            press(hud, dock, armed, "dock-land", "dock-main");
-            assertEquals(List.of(DONE, DONE), ran);
+            press(hud, dock, armed, "dock-land");
+            verify(moves).undo();
+            assertTrue(ran.isEmpty());
+            press(hud, dock, armed, "dock-main");
+            assertEquals(List.of(DONE), ran);
             // A VSTOL lands on a strip or vertically: one Land slot opens the choice in the drawer, and a choice arms
             // it and closes the drawer.
             List<BoardScene.Command> vstolCommands = new ArrayList<>(landable);
@@ -506,6 +522,15 @@ class GpuCommandDockTest {
                   null);
             GpuFlightActions.Ram sparrow = new GpuFlightActions.Ram(12, "Sparrowhawk", new Coords(6, 1), 0,
                   TargetRoll.IMPOSSIBLE, 0, 0, "Target must be done with movement");
+            show(hud, dock, flight(unmoved(left, right, owed, ram.apply(new GpuFlightActions.Ramming(false,
+                  List.of(sparrow), null))), commands, true));
+            assertTrue(button(dock, "dock-ram").isDisabled());
+            float ramX = GpuHudTestStage.bounds(button(dock, "dock-ram")).x;
+            show(hud, dock, flight(unmoved(left, right, owed, ram.apply(new GpuFlightActions.Ramming(false,
+                  List.of(lucifer, sparrow), null))), commands, true));
+            assertEquals(ramX, GpuHudTestStage.bounds(button(dock, "dock-ram")).x, .5f);
+            hud.click(button(dock, "dock-ram"));
+            verify(moves).ram();
             show(hud, dock, flight(unmoved(left, right, owed, ram.apply(new GpuFlightActions.Ramming(true,
                   List.of(lucifer, sparrow), null))), commands, true));
             assertTrue(button(dock, "dock-ram").isChecked() && !button(dock, "dock-ram").isDisabled(),
@@ -513,7 +538,7 @@ class GpuCommandDockTest {
             assertTrue(button(dock, "dock-main").isDisabled());
             Case ramming = flight(unmoved(left, right, List.of(), ram.apply(new GpuFlightActions.Ramming(false,
                   List.of(), lucifer))), commands, true);
-            show(hud, dock, ramming);
+            showFlightConfirmation(hud, dock, ramming, "CONFIRM RAM · 3.5%");
             ran.clear();
             press(hud, dock, ramming, "dock-main");
             assertEquals(List.of(DONE), ran);
@@ -528,7 +553,7 @@ class GpuCommandDockTest {
 
             // A carrier's Launch opens its form in the drawer, a row per craft, a bay without doors disabled; Launch
             // there sends every craft ticked by default.
-            GpuFlightActions.Bay fighters = new GpuFlightActions.Bay(0, 1, false, 2, 4, List.of(
+            GpuFlightActions.Bay fighters = new GpuFlightActions.Bay(0, 1, false, 1, 2, List.of(
                   new GpuFlightActions.Craft(21, "Lucifer LCF-R16", 5, true),
                   new GpuFlightActions.Craft(22, "Lucifer LCF-R16", 5, true),
                   new GpuFlightActions.Craft(23, "Sparrowhawk SPR-H5", 5, true)));
@@ -542,8 +567,15 @@ class GpuCommandDockTest {
                   command("moveNext", "Next Unit", true), command("MoveLaunch", "Launch", true),
                   command(DONE, "Move", true)), true);
             show(hud, dock, carrier);
+            assertTrue(UiTestStage.texts(dock.root()).contains("3 control rolls · Door damage: 1 in 36 per check"));
             press(hud, dock, carrier, "dock-launch");
             assertTrue(dock.drawer().<UiButton>findActor("dock-launch-craft-41").isDisabled(), "no doors left");
+            Label risk = dock.drawer().findActor("dock-launch-risk-1");
+            assertTrue(risk.getText().toString().contains("1 in 36"));
+            assertTrue(risk.getPrefWidth() <= risk.getWidth() + .5f, "Door damage warning must fit");
+            hud.click(dock.drawer().findActor("dock-launch-craft-23"));
+            assertFalse(risk.getText().toString().contains("1 in 36"));
+            hud.click(dock.drawer().findActor("dock-launch-craft-23"));
             hud.click(dock.drawer().findActor("dock-launch-go"));
             verify(moves).launch(Map.of(0, List.of(21, 22, 23)), Map.of());
 
@@ -1386,6 +1418,16 @@ class GpuCommandDockTest {
             return source.takeFrame();
         });
         return new Case(status, frame.panels(), frame.scene().commands());
+    }
+
+    private static void showFlightConfirmation(GpuHudTestStage hud, Dock dock, Case flight, String action) {
+        for (int[] size : new int[][] { { 900, 600 }, { 1280, 720 } }) {
+            hud.size(size[0], size[1]);
+            show(hud, dock, flight);
+            Label confirm = button(dock, "dock-main").getLabel();
+            assertTrue(caption(dock, "dock-main").startsWith(action));
+            assertTrue(confirm.getPrefWidth() <= confirm.getWidth() + .5f, action + " at " + size[0]);
+        }
     }
 
     /**

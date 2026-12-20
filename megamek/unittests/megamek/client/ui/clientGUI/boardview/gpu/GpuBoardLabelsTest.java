@@ -314,6 +314,55 @@ class GpuBoardLabelsTest {
     }
 
     @Test
+    void launchAndDoorResultsShareAHexWithoutCoveringEachOther() {
+        withLabels(labels -> {
+            var hex = new Rectangle(400, 300, 40, 100);
+            labels.show(null, Map.of(), view(false, Entity.NONE, Map.of(KING_CRAB, hex, TIMBER_WOLF, hex)));
+            labels.boardLabels.show(new GpuReportLog.PsrItem(-1, 3, GamePhase.MOVEMENT, TIMBER_WOLF, 6, 4, false,
+                  "safe launch rate exceeded", GpuReportLog.CheckKind.LAUNCH, 20));
+            labels.boardLabels.show(new GpuReportLog.PsrItem(-2, 3, GamePhase.MOVEMENT, KING_CRAB, 3, 2, false,
+                  "bay 3, door 2", GpuReportLog.CheckKind.BAY_DOOR, 0));
+            var craft = labels.pops().getFirst();
+            var door = labels.pops().getLast();
+            assertEquals(List.of("LAUNCH \u00b7 20 DAMAGE", "Timber Wolf Prime \u00b7 Needed 6+ \u00b7 rolled 4"),
+                  UiTestStage.texts(craft));
+            assertEquals(List.of("BAY DOOR DESTROYED", "bay 3, door 2 \u00b7 Needed 3+ \u00b7 rolled 2"),
+                  UiTestStage.texts(door));
+            assertTrue(craft.getY() >= door.getY() + door.getHeight());
+            labels.hud.stage.act(6.5f);
+            assertEquals(List.of(craft, door), labels.pops());
+            assertEquals(1f, craft.getColor().a);
+            assertEquals(1f, door.getColor().a);
+            labels.hud.stage.act(.3f);
+            assertEquals(.5f, craft.getColor().a, .001f);
+            assertEquals(.5f, door.getColor().a, .001f);
+            labels.hud.stage.act(.31f);
+            assertTrue(labels.pops().isEmpty());
+        });
+    }
+
+    @Test
+    void aSingleCheckStaysStillAndReadableEvenAtFastPlaybackThenLiftsAsItFades() {
+        withLabels(labels -> {
+            labels.state.history.speed(UnitMotion.Speed.QUADRUPLE);
+            labels.show(null, Map.of(), view(false, Entity.NONE, Map.of(KING_CRAB, new Rectangle(400, 300, 40, 100))));
+            labels.boardLabels.show(new GpuReportLog.PsrItem(-1, 3, GamePhase.MOVEMENT, KING_CRAB, 6, 5, false,
+                  "standing up"));
+            Actor check = labels.pops().getFirst();
+            float start = check.getY();
+            labels.hud.stage.act(3);
+            assertEquals(List.of(check), labels.pops());
+            assertEquals(1f, check.getColor().a);
+            assertEquals(start, check.getY());
+            labels.hud.stage.act(.3f);
+            assertEquals(.5f, check.getColor().a, .001f);
+            assertTrue(check.getY() > start && check.getY() <= start + 6);
+            labels.hud.stage.act(.31f);
+            assertTrue(labels.pops().isEmpty());
+        });
+    }
+
+    @Test
     void popUpsNameTheShotOrRollFollowTheirUnitStackAndEndUnlessThePlaybackHoldsTheNewest() {
         withLabels(labels -> {
             Map<Integer, Rectangle> units = new HashMap<>(Map.of(KING_CRAB, new Rectangle(400, 300, 40, 100),
@@ -337,6 +386,13 @@ class GpuBoardLabelsTest {
             board.show(shot(UUID.randomUUID(), KING_CRAB, "AC/20", false, 0));
             board.show(new GpuReportLog.PsrItem(1, 3, GamePhase.FIRING, KING_CRAB, 5, 7, true, "20+ damage"));
             board.show(new GpuReportLog.PsrItem(2, 3, GamePhase.FIRING, KING_CRAB, 5, 3, false, "20+ damage"));
+            board.show(new GpuReportLog.PsrItem(3, 3, GamePhase.MOVEMENT, KING_CRAB, 6, 3, false, "",
+                  GpuReportLog.CheckKind.LANDING, 30));
+            board.show(new GpuReportLog.PsrItem(4, 3, GamePhase.MOVEMENT, TIMBER_WOLF, 5, 5, true, "",
+                  GpuReportLog.CheckKind.LANDING, 0));
+            Actor failed = labels.pops().get(9);
+            assertTrue(failed.getY() > labels.plates.top(KING_CRAB, 400));
+            assertTrue(labels.pops().get(8).getY() >= failed.getY() + failed.getHeight());
             board.show(entry(null, null, null, "Target not in arc.", false));
             // An attack that was made, or one at a hex or a building (no unit to show it at), pops nothing up.
             board.show(entry(null, 8, 4, null, false));
@@ -349,9 +405,20 @@ class GpuBoardLabelsTest {
                   List.of("HIT", "TAG"), // no damage
                   List.of("MISS", "4 vs 8+"),
                   List.of("MISS"), // no report entry
-                  List.of("PSR PASSED"),
-                  List.of("FALLS"),
+                  List.of("PSR PASSED", "Needed 5+ \u00b7 rolled 7"),
+                  List.of("FALLS", "Needed 5+ \u00b7 rolled 3"),
+                  List.of("LANDING FAILED \u00b7 30 DAMAGE", "Needed 6+ \u00b7 rolled 3"),
+                  List.of("LANDED", "Needed 5+ \u00b7 rolled 5"),
                   List.of("NOT FIRED")), labels.pops().stream().map(UiTestStage::texts).toList());
+            labels.pops().forEach(Actor::remove);
+
+            board.show(new GpuReportLog.PsrItem(5, 3, GamePhase.MOVEMENT, KING_CRAB, 6, 5, false, "",
+                  GpuReportLog.CheckKind.NON_FALL, 0));
+            board.show(new GpuReportLog.PsrItem(6, 3, GamePhase.MOVEMENT, TIMBER_WOLF, 7, 8, true, "",
+                  GpuReportLog.CheckKind.MANEUVER, 0));
+            assertEquals(List.of(List.of("PSR FAILED", "Needed 6+ \u00b7 rolled 5"),
+                  List.of("MANEUVER SUCCESSFUL", "Needed 7+ \u00b7 rolled 8")),
+                  labels.pops().stream().map(UiTestStage::texts).toList());
             labels.pops().forEach(Actor::remove);
 
             // A pop-up rises, follows its unit (the King Crab moves 100 to the right) and ends by itself.

@@ -620,15 +620,19 @@ final class UnitPlayback {
      */
     Set<Integer> moving() {
         Set<Integer> ids = new HashSet<>();
-        if (active instanceof BoardScene.Movement move && !completed) { ids.add(move.entityId()); }
+        if (!completed && movesUnit(active)) { ids.add(active.entityId()); }
         for (var event : pending) {
-            if (event instanceof BoardScene.Movement move) { ids.add(move.entityId()); }
+            if (movesUnit(event)) { ids.add(event.entityId()); }
         }
         for (var reaction : reactions) {
             var motion = motions.get(reaction.movement().entityId());
             if (motion != null && motion.isMoving()) { ids.add(reaction.movement().entityId()); }
         }
         return ids;
+    }
+
+    static boolean movesUnit(BoardScene.Animation event) {
+        return event instanceof BoardScene.Movement || event instanceof BoardScene.AttachmentChange;
     }
 
     /**

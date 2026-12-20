@@ -643,4 +643,24 @@ public class Bay implements Transporter, ITechnology {
     public int getSafeLaunchRate() {
         return getUsableDoors() * 2;
     }
+
+    public record LaunchSlot(int door, int modifier, boolean risksDoor) { }
+
+    /**
+     * Spread a wave evenly, then launch in door order. Everyone using an overloaded door checks control;
+     * only the third and later craft through it risk damaging the door.
+     */
+    public static List<LaunchSlot> launchSlots(int count, int doors) {
+        if (doors <= 0) {
+            throw new IllegalArgumentException("Launching requires a working bay door");
+        }
+        List<LaunchSlot> slots = new ArrayList<>(count);
+        for (int door = 0; door < doors; door++) {
+            int through = count / doors + (door < count % doors ? 1 : 0);
+            for (int craft = 0; craft < through; craft++) {
+                slots.add(new LaunchSlot(door, Math.max(0, through - 2), craft >= 2));
+            }
+        }
+        return slots;
+    }
 }

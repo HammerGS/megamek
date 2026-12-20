@@ -778,6 +778,30 @@ class GpuPlaybackCameraTest {
     }
 
     @Test
+    void explicitLocateCentersAnAlreadyVisibleUnitWithoutFollowingTheActingUnit() {
+        var source = mock(GpuBoardSource.class);
+        var view = new GpuBattleView(source);
+        var acting = UnitPlaybackFixture.unit(1, 5);
+        var target = UnitPlaybackFixture.unit(2, 7);
+        view.boardCamera.resize(800, 600);
+        view.boardCamera.setIsometric(false);
+        try {
+            var scene = scene(acting.id(), acting, target);
+            view.updateCameraFocus(scene, INITIAL_CENTER);
+            view.boardCamera.center(BoardGeometry.center(acting.location().coords(), 0));
+            BoardCameraFramingTest.assertVisible(view.boardCamera, 800, target);
+            var request = new BoardFocus(2, target.location().coords(), target.id());
+            when(source.userCenterSequence()).thenReturn(request.sequence());
+            view.updateCameraFocus(scene, request);
+            view.boardCamera.advance(BoardCamera.CAMERA_FRAMING_SECONDS);
+            view.updateCameraFocus(scene, request);
+            assertFocus(view, 7);
+        } finally {
+            view.dispose();
+        }
+    }
+
+    @Test
     void idleSelectionChangesAnimateOnceAndExplicitCenterRequestsStillTakeControl() {
         var first = UnitPlaybackFixture.unit(1, 0);
         var next = UnitPlaybackFixture.unit(3, 11);

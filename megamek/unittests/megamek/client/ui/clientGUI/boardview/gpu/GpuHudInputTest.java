@@ -39,6 +39,7 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.MapMenu;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
@@ -74,6 +75,7 @@ import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.MiscMounted;
+import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.AfterEach;
@@ -311,7 +313,7 @@ class GpuHudInputTest {
 
     @Test
     void nonPlannerMovementKeepsMegaMeksOwnKeys() {
-        // An aerospace or vector route is MegaMek's own (plan A.7 G20): its keys and CANCEL reach the phase display.
+        // Without a flight dock, the keys and CANCEL reach MegaMek's phase display (plan A.7 G20).
         update(GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, GpuHudFixtures.FIRST, 1, GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true)),
               GpuHudFixtures.panels(GpuHudFixtures.move(false, List.of(STEP)), GpuPhysicalOptions.Snapshot.EMPTY), null);
         for (Key key : List.of(new Key(Keys.A, KeyEvent.VK_A, CTRL_DOWN_MASK),
@@ -334,6 +336,19 @@ class GpuHudInputTest {
         assertTrue(escape());
         assertEquals(GpuHudState.Dialog.MENU, hud.state.dialog);
         verifyNoInteractions(moves);
+    }
+
+    @Test
+    void flightBackspaceUsesTheDockUndoButControlBackspaceStillSteps() {
+        var actor = GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true);
+        var status = GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, actor.id(), 1, actor);
+        var flight = new GpuFlight(1, 1, 1, 0, 5, 8, 12);
+        var move = GpuHudFixtures.with(GpuHudFixtures.move(false, List.of(STEP)), Map.of("traits",
+              new GpuMovePlan.Traits(false, false, true, 5, false, flight)));
+        update(status, GpuHudFixtures.panels(move, GpuPhysicalOptions.Snapshot.EMPTY), null);
+        tap(Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, 0);
+        assertFalse(press(Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, CTRL_DOWN_MASK));
+        verify(moves).undo();
     }
 
     @Test
@@ -1591,6 +1606,145 @@ class GpuHudInputTest {
         assertFalse(UiTestStage.texts(tag).contains(dfa.damage()));
         draw.accept(GpuMoveAttack.Options.NONE);
         assertNull(find("attack-" + FOE + "-CHARGE"));
+    }
+
+    @Test
+    void aircraftShowCurrentAltitudeAndOnlyTheHoveredTargetExplainsABlockedRam() {
+        int actor = GpuHudFixtures.FIRST;
+        var shilone = GpuHudFixtures.with(GpuHudFixtures.unit(actor, OWN, true, true),
+              Map.of("label", "Shilone SL-17", "altitude", 4, "weightClass", "Medium", "gunnery", 4, "piloting", 4));
+        var stuka = GpuHudFixtures.with(GpuHudFixtures.unit(FOE, ENEMY, false, true),
+              Map.of("label", "Stuka STU-K5", "altitude", 5, "weightClass", "Heavy", "gunnery", 4, "piloting", 5,
+                    "walk", 5, "run", "8"));
+        var ally = GpuHudFixtures.with(GpuHudFixtures.unit(12, OWN, false, false),
+              Map.of("label", "Cheetah F-11", "altitude", 6, "weightClass", "Light", "gunnery", 4, "piloting", 4));
+        var contact = GpuHudFixtures.unit(13, ENEMY, false, false, 1, true);
+        var pending = new GpuFlightActions.Ram(FOE, "Stuka", stuka.position(), stuka.boardId(),
+              TargetRoll.IMPOSSIBLE, 0, 0, Messages.getString("GpuBoard.hud.flight.ramPending"));
+        var actions = GpuFlightActions.NONE.withRams(new GpuFlightActions.Ramming(false, List.of(pending), null));
+        var flight = new GpuFlight(0, 3, 2, 6, 6, 9, 18, 16, 30, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
+              List.of(), null, List.of(), 400, 0, actions);
+        var move = GpuHudFixtures.with(GpuHudFixtures.move(false, List.of(STEP)), Map.of("traits",
+              new GpuMovePlan.Traits(false, false, true, 5, false, flight)));
+        var status = GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, actor, 1, shilone, stuka, ally, contact);
+        var frame = withDone(status, GpuHudFixtures.panels(move, GpuPhysicalOptions.Snapshot.EMPTY),
+              new AtomicInteger());
+        var prefs = GpuHudFixtures.with(GpuHudFixtures.preferences(), Map.of("nameplates", NameplateMode.ALWAYS));
+        for (int[] size : new int[][] { { 900, 600 }, { 1280, 720 } }) {
+            hud.resize(size[0], size[1], 1);
+            float x = size[0] / 2f;
+            var heads = Map.of(actor, new Vector2(x - 146, 315), FOE, new Vector2(x, 390),
+                  12, new Vector2(x + 119, 315), 13, new Vector2(x - 230, 390));
+            var aircraft = new Rectangle(x - 15, 352, 30, 36);
+            for (int hovered : new int[] { 13, FOE, 13 }) {
+                var view = new GpuHud.HudView(false, false, Map.of(FOE, aircraft), heads, Map.of(), null, hovered);
+                hud.update(frame, view, null, prefs);
+                hud.draw();
+                var own = UiTestStage.texts(find("nameplate-" + actor));
+                assertTrue(own.contains("ALT 5 · VEL 3"));
+                assertFalse(own.stream().anyMatch(s -> s.contains("ALT 4")));
+                assertTrue(UiTestStage.texts(find("nameplate-12")).contains("ALT 6"));
+                var target = UiTestStage.texts(find("nameplate-" + FOE));
+                assertTrue(target.stream().anyMatch(s -> s.contains("ALT 5")));
+                assertFalse(target.stream().anyMatch(s -> s.contains("VEL")));
+                if (hovered == FOE) {
+                    var box = UiTestStage.bounds(find("nameplate-" + FOE));
+                    assertTrue(hud.panelBounds().stream().noneMatch(box::overlaps));
+                    assertFalse(box.overlaps(aircraft));
+                }
+                assertEquals(hovered == FOE, target.stream().anyMatch(s -> s.contains("Ram unavailable")));
+                assertEquals(hovered == FOE, target.stream().anyMatch(s -> s.contains("hasn't finished moving")));
+                assertEquals(hovered == FOE, target.stream().anyMatch(s -> s.contains("18 hexes remaining")));
+                assertFalse(UiTestStage.texts(find("nameplate-13")).stream()
+                      .anyMatch(s -> s.contains("ALT") || s.contains("Ram")));
+                assertNull(find("attack-" + FOE + "-RAM"));
+            }
+        }
+    }
+
+    @Test
+    void ramOnAnEnemyNameplatePreviewsDamageAndLeavesConfirmationToTheDock() {
+        hud.resize(900, 600, 1);
+        int actor = GpuHudFixtures.FIRST;
+        var foe = GpuHudFixtures.with(GpuHudFixtures.unit(FOE, ENEMY, false, false),
+              Map.of("label", "Stuka STU-K5", "altitude", 5, "weightClass", "Heavy", "gunnery", 4, "piloting", 5));
+        var ram = new GpuFlightActions.Ram(FOE, "Stuka", foe.position(), foe.boardId(), 7, 32, 48, null);
+        var status = GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, actor, 1,
+              GpuHudFixtures.unit(actor, OWN, true, true), foe);
+        var view = new GpuHud.HudView(false, false, Map.of(), Map.of(FOE, new Vector2(450, 355)), Map.of(), null, FOE);
+        AtomicInteger done = new AtomicInteger();
+        Consumer<GpuFlightActions> draw = actions -> {
+            var flight = new GpuFlight(1, 1, 1, 0, 5, 8, 16).withActions(actions);
+            var move = GpuHudFixtures.with(GpuHudFixtures.move(false, List.of()), Map.of("traits",
+                  new GpuMovePlan.Traits(false, false, true, 5, false, flight)));
+            hud.update(withDone(status, GpuHudFixtures.panels(move, GpuPhysicalOptions.Snapshot.EMPTY), done),
+                  view, null, GpuHudFixtures.preferences());
+            hud.draw();
+        };
+        draw.accept(GpuFlightActions.NONE.withRams(new GpuFlightActions.Ramming(false, List.of(ram), null)));
+        Actor tag = find("nameplate-" + FOE);
+        assertTrue(UiTestStage.texts(tag).contains("RAM 4.9%"));
+        assertFalse(find("ram-rolls").isVisible());
+        Actor button = find("attack-" + FOE + "-RAM");
+        Rectangle before = UiTestStage.bounds(button);
+        UiTestStage.move(hud.stage, button);
+        hud.stage.act(1 / 60f);
+        verify(moves).showAttack(ram.attack(actor), false);
+        draw.accept(GpuFlightActions.NONE.withRams(
+              new GpuFlightActions.Ramming(false, List.of(ram), null, ram, false)));
+        assertTrue(UiTestStage.texts(tag).contains("Deals 32 damage · takes 48 back"));
+        Actor rolls = find("ram-rolls");
+        assertTrue(rolls.isVisible());
+        assertTrue(UiTestStage.texts(rolls).contains("Pilot resolve 11+ (8.3%)\nTo hit 7+ (58.3%)"));
+        assertTrue(hud.panelBounds().stream().noneMatch(UiTestStage.bounds(rolls)::overlaps));
+        assertFalse(UiTestStage.bounds(rolls).overlaps(UiTestStage.bounds(tag)));
+        assertEquals("RAM PREVIEW · 4.9%", this.<UiButton>find("dock-main").getText().toString());
+        assertEquals(before.x, UiTestStage.bounds(button).x, 1);
+        assertEquals(before.y, UiTestStage.bounds(button).y, 1);
+        assertTrue(this.<UiButton>find("dock-main").isDisabled());
+        clickOn(button);
+        verify(moves).showAttack(ram.attack(actor), true);
+        assertEquals(0, done.get());
+        draw.accept(GpuFlightActions.NONE.withRams(new GpuFlightActions.Ramming(true, List.of(ram), null)));
+        assertNull(find("attack-" + FOE + "-RAM"));
+        assertFalse(rolls.isVisible());
+    }
+
+    @Test
+    void hoveringTheLaunchPlateShowsEveryCraftAndItsOdds() {
+        int actor = GpuHudFixtures.FIRST;
+        var status = GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, actor, 1,
+              GpuHudFixtures.unit(actor, OWN, true, true));
+        var craft = IntStream.rangeClosed(10, 15)
+              .mapToObj(id -> new GpuFlightActions.Craft(id, "Sparrowhawk SPR-H5", 5, true)).toList();
+        var bay = new GpuFlightActions.Bay(0, 1, false, 2, 4, craft);
+        var launch = new GpuFlightActions.Launching(List.of(bay), List.of(), 2, 3, false, null);
+        var actions = GpuHudFixtures.with(GpuFlightActions.NONE, Map.of("launching", launch, "carrier", true));
+        var flight = new GpuFlight(2, 2, 0, 0, 3, 5, 0, 16, 32, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
+              List.of(), null, List.of(), 400, 0, actions);
+        var roll = GpuMovePlan.launchPlate(GpuHudFixtures.HEX, 0, launch);
+        assertNotNull(roll);
+        var move = GpuHudFixtures.with(GpuHudFixtures.move(false, List.of(STEP)), Map.of("traits",
+              new GpuMovePlan.Traits(false, false, true, 3, false, flight), "rolls", List.of(roll)));
+        var frame = withDone(status, GpuHudFixtures.panels(move, GpuPhysicalOptions.Snapshot.EMPTY), new AtomicInteger());
+        for (int[] size : new int[][] { { 900, 600 }, { 1280, 720 } }) {
+            hud.resize(size[0], size[1], 1);
+            var at = new Vector2(size[0] / 2f, size[1] * .57f);
+            hud.routeRolls(List.of(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, UiTheme.AMBER, null, roll)));
+            var pointer = hud.stage.stageToScreenCoordinates(new Vector2(at));
+            window.host.pointerX = Math.round(pointer.x);
+            window.host.pointerY = Math.round(pointer.y);
+            hud.update(frame, GpuHud.HudView.EMPTY, null, GpuHudFixtures.preferences());
+            hud.draw();
+            Actor card = find("route-rolls-card");
+            assertTrue(card.isVisible());
+            var text = UiTestStage.texts(card);
+            assertTrue(text.contains("Sparrowhawk SPR-H5 #10") && text.contains("Sparrowhawk SPR-H5 #15"));
+            assertEquals(6, text.stream().filter(s -> s.contains("6+") && s.contains("72%")).count());
+            Rectangle bounds = UiTestStage.bounds(card);
+            assertTrue(bounds.x >= 0 && bounds.x + bounds.width <= size[0]);
+            assertTrue(bounds.y >= 0 && bounds.y + bounds.height <= size[1]);
+        }
     }
 
     @Test

@@ -11,6 +11,7 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuReportLog.Entry;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Color;
 import megamek.common.ResolvedAttack;
+import megamek.common.rolls.TargetRoll;
 
 /**
  * A playback event's who and what, from its report entry and step: the combat log's
@@ -81,10 +82,9 @@ final class GpuEventLine {
             parts.add(Part.plain(UiTheme.upper(text("GpuBoard.hud.labels.notFired"))));
             parts.add(Part.plain(SEPARATOR + entry.notFired()));
         } else if (step != null) {
-            boolean passed = step.roll().passed();
-            parts.add(new Part(UiTheme.upper(text(passed ? "GpuBoard.hud.log.passed" : "GpuBoard.hud.log.failedFalls")),
-                  SIZE, passed ? UiTheme.MINT : UiTheme.CORAL));
-            if (!step.roll().reasons().isBlank()) {
+            parts.add(outcome(step.roll(), false));
+            if (step.roll().kind() != GpuReportLog.CheckKind.LANDING && step.roll().kind() != GpuReportLog.CheckKind.LAUNCH
+                  && !step.roll().reasons().isBlank()) {
                 parts.add(Part.plain(SEPARATOR + step.roll().reasons()));
             }
         } else {
@@ -95,6 +95,30 @@ final class GpuEventLine {
             destroyed(entry, parts);
         }
         return parts;
+    }
+
+    static Part outcome(GpuReportLog.PsrItem roll, boolean board) {
+        boolean passed = roll.passed();
+        String result = switch (roll.kind()) {
+            case LANDING -> passed ? text("GpuBoard.hud.labels.landed")
+                  : roll.damage() > 0 ? text("GpuBoard.hud.labels.landingDamage", roll.damage())
+                  : text("GpuBoard.hud.labels.landingFailed");
+            case MANEUVER -> text(passed ? "GpuBoard.hud.labels.maneuverPassed" : "GpuBoard.hud.labels.maneuverFailed");
+            case LAUNCH -> passed ? text("GpuBoard.hud.labels.launched")
+                  : roll.damage() > 0 ? text("GpuBoard.hud.labels.launchDamage", roll.damage())
+                  : text("GpuBoard.hud.labels.launchFailed");
+            case BAY_DOOR -> text(passed ? "GpuBoard.hud.labels.doorIntact" : "GpuBoard.hud.labels.doorDestroyed");
+            case NON_FALL -> text(passed ? "GpuBoard.hud.labels.psrPassed" : "GpuBoard.hud.labels.psrFailed");
+            case PILOTING -> board
+                  ? text(passed ? "GpuBoard.hud.labels.psrPassed" : "GpuBoard.hud.labels.falls")
+                  : text(passed ? "GpuBoard.hud.log.passed" : "GpuBoard.hud.log.failedFalls");
+        };
+        return new Part(UiTheme.upper(result), SIZE, passed ? UiTheme.MINT : UiTheme.CORAL);
+    }
+
+    static String dice(GpuReportLog.PsrItem roll) {
+        return roll.targetNumber() == TargetRoll.AUTOMATIC_FAIL ? ""
+              : text("GpuBoard.hud.log.roll", roll.targetNumber(), roll.roll());
     }
 
     /** "\u00B7 location destroyed" and "\u00B7 unit destroyed" in coral (.bad). */

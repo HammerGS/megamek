@@ -33,7 +33,6 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Vector2;
 import megamek.common.enums.GamePhase;
-import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
 
 /**
@@ -228,7 +227,7 @@ final class GpuLogPanel implements GpuHud.Component {
             totalNumbers.add(ui.label("", "hud-name", 18, Color.WHITE));
             totalCaptions.add(ui.label("", "hud-caption", 10.5f, UiTheme.MUTED));
         }
-        totalsCell = root.add((Actor) null).growX().pad(8, 14, 6, 14);
+        totalsCell = root.add((Actor) null).growX();
         root.row();
 
         list.top();
@@ -418,11 +417,8 @@ final class GpuLogPanel implements GpuHud.Component {
         keywordCell.setActor(shown.keywords() ? keywordRow : null);
         keywordSelect.setText(shown.keyword());
         filterSelect.setText(shown.filterKeyword().isEmpty() ? text(KEYWORD_FILTER) : shown.filterKeyword());
-        boolean showTotals = !earlier && !source.strategic();
-        totalsCell.setActor(showTotals ? totals : null);
-        if (showTotals) {
-            totals(log);
-        }
+        boolean showTotals = !earlier && !source.strategic() && updateTotals(log);
+        totalsCell.setActor(showTotals ? totals : null).pad(showTotals ? 8 : 0, 14, showTotals ? 6 : 0, 14);
 
         List<Card> all = cards(log, shown.round(), earlier);
         List<Card> listed = all.stream().filter(card -> shown.tab() == FULL_LOG
@@ -454,6 +450,7 @@ final class GpuLogPanel implements GpuHud.Component {
             group("GpuBoard.hud.log.weaponAttacks", listed, GpuReportLog.Kind.WEAPON, cards);
             group("GpuBoard.hud.log.physical", listed, GpuReportLog.Kind.PHYSICAL, cards);
             group("GpuBoard.hud.log.pilotingRolls", listed, GpuReportLog.Kind.PSR, cards);
+            group("GpuBoard.hud.log.launchChecks", listed, GpuReportLog.Kind.LAUNCH, cards);
             group("GpuBoard.hud.log.heatStatus", listed, GpuReportLog.Kind.HEAT, cards);
             if (!artillery.isEmpty()) {
                 section(text("GpuBoard.hud.log.artilleryInFlight"), String.valueOf(artillery.size()));
@@ -560,8 +557,7 @@ final class GpuLogPanel implements GpuHud.Component {
     /** The roll line: the target number and the roll of the attack, the piloting roll or the first heat check. */
     private static String roll(Entry entry, Step step) {
         if (step != null && step.roll() != null) {
-            return step.roll().targetNumber() == TargetRoll.AUTOMATIC_FAIL ? ""
-                  : text("GpuBoard.hud.log.roll", step.roll().targetNumber(), step.roll().roll());
+            return GpuEventLine.dice(step.roll());
         }
         return entry.targetNumber() == null || entry.roll() == null ? ""
               : text("GpuBoard.hud.log.roll", entry.targetNumber(), entry.roll());
@@ -752,7 +748,7 @@ final class GpuLogPanel implements GpuHud.Component {
     }
 
     /** The totals (K5): hits and misses of the attacks presented so far, and the round's heat alerts. */
-    private void totals(GpuReportLog.Snapshot log) {
+    private boolean updateTotals(GpuReportLog.Snapshot log) {
         int round = Math.max(1, log.round());
         List<GpuReportLog.CombatEvent> attacks = state.history.playedAttacks().stream()
               .filter(attack -> attack.round() == round
@@ -760,6 +756,10 @@ final class GpuLogPanel implements GpuHud.Component {
         int hits = (int) attacks.stream().filter(GpuReportLog.CombatEvent::hit).count();
         int alerts = (int) log.entries().stream().filter(entry -> entry.round() == round && entry.heatAlert())
               .count();
+        // Leave room for control rolls instead of empty attack and heat counters during movement.
+        if (log.phase().isMovement() && attacks.isEmpty() && alerts == 0) {
+            return false;
+        }
         int[] values = { hits, attacks.size() - hits, alerts };
         String[] keys = { "GpuBoard.hud.log.hits", "GpuBoard.hud.log.misses", "GpuBoard.hud.log.heatAlerts" };
         for (int index = 0; index < values.length; index++) {
@@ -776,6 +776,7 @@ final class GpuLogPanel implements GpuHud.Component {
             cell.add(totalCaptions.get(index)).padBottom(shown.narrow() ? 0 : 3).bottom();
         }
         totalNumbers.get(2).setColor(alerts > 0 ? UiTheme.AMBER : Color.WHITE);
+        return true;
     }
 
     /** The shown cards for the clipboard: MegaMek's report text of each entry, the lines of the other cards. */

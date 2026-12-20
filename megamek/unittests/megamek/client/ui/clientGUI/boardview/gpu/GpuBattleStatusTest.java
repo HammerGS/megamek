@@ -176,6 +176,26 @@ class GpuBattleStatusTest {
     }
 
     @Test
+    void aircraftAltitudeFollowsMovementPlaybackAndClearsOnLanding() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            SwingUtilities.invokeAndWait(() -> {
+                Entity fighter = add(fixture, enemy(fixture.game), "Chippewa CHP-W7.blk", 62, new Coords(11, 7));
+                fighter.setAltitude(5);
+                fixture.source.refresh();
+            });
+            var flying = unit(fixture.source.takeFrame().status(), 62);
+            assertEquals(5, flying.altitude());
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.game.getEntity(62).setAltitude(0);
+                fixture.source.refresh();
+            });
+            var landed = unit(fixture.source.takeFrame().status(), 62);
+            assertEquals(0, flying.withMove(landed).altitude());
+            assertEquals(5, landed.withMove(flying).altitude());
+        }
+    }
+
+    @Test
     void theHoveredEnemysArcsAreItsSideTableAndSpottersLinkToTheirTargets() throws Exception {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
             AtomicReference<Entity> warwolf = new AtomicReference<>();

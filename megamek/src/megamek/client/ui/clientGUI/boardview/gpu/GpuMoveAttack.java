@@ -22,7 +22,7 @@ import megamek.common.units.Entity;
 
 /** One legal approach to an identified enemy. The mutable path stays with the planner on the EDT. */
 record GpuMoveAttack(int actor, int target, Coords at, int boardId, String name, MoveStepType type,
-      String roll, int odds, int deals, int takes, String landing, int landingOdds) {
+      String roll, double odds, int deals, int takes, String landing, int landingOdds) {
     private static final Color CHARGE = Color.valueOf("80D9E5");
 
     record Options(List<GpuMoveAttack> choices, @Nullable GpuMoveAttack shown, boolean planned) {
@@ -38,14 +38,24 @@ record GpuMoveAttack(int actor, int target, Coords at, int boardId, String name,
     }
 
     Color accent() {
-        return dfa() ? UiTheme.VIOLET : CHARGE;
+        return type == MoveStepType.RAM ? UiTheme.AMBER : dfa() ? UiTheme.VIOLET : CHARGE;
+    }
+
+    String icon() {
+        return type == MoveStepType.RAM ? "ram" : dfa() ? "south" : "charge";
     }
 
     String label() {
+        if (type == MoveStepType.RAM) {
+            return Messages.getString("GpuBoard.hud.flight.act.ram");
+        }
         return Messages.getString(dfa() ? "GpuBoard.hud.attack.dfa" : "MovementDisplay.moveCharge");
     }
 
     String damage() {
+        if (type == MoveStepType.RAM) {
+            return Messages.getString("GpuBoard.hud.roll.ramDamage", deals, takes);
+        }
         return Messages.getString("GpuBoard.hud.attack.damage", roll, deals, takes);
     }
 
