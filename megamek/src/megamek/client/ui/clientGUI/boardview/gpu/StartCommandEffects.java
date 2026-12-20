@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 
 /**
@@ -121,7 +122,7 @@ final class StartCommandEffects {
         if (mask != null) {
             mask.dispose();
         }
-        mask = GpuStartScreen.texture(image, false);
+        mask = UiPixels.rgba(image, Texture.Filter.LINEAR);
     }
 
     /** The brightest opening the light comes through: which pixels it covers and its centre (fractions, from the top). */

@@ -26,6 +26,7 @@ import megamek.client.ui.toolkit.UiChoice;
 import megamek.client.ui.toolkit.UiDialog;
 import megamek.client.ui.toolkit.UiFormField;
 import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.toolkit.UiSegmented;
 import megamek.client.ui.toolkit.UiSelect;
 import megamek.client.ui.toolkit.UiStepper;
@@ -228,7 +229,7 @@ final class LobbyUnitBayView {
         float spriteSize = size("control.lg") * 2;
         Table stack = new Table();
         for (int i = 0; i < Math.min(STACKED, sprites.size()); i++) {
-            Texture texture = GpuStartScreen.texture(sprites.get(i), true);
+            Texture texture = UiPixels.rgba(sprites.get(i), Texture.Filter.MIPMAP);
             textures.add(texture);
             Image image = new Image(new TextureRegionDrawable(texture), Scaling.FIT);
             float shown = (i == 0) ? spriteSize : spriteSize * .75f;
@@ -1193,7 +1194,7 @@ final class LobbyUnitBayView {
         if (image == null || picture == null) {
             return;
         }
-        Texture texture = GpuStartScreen.texture(picture, true);
+        Texture texture = UiPixels.rgba(picture, Texture.Filter.MIPMAP);
         textures.add(texture);
         image.setDrawable(new TextureRegionDrawable(texture));
     }

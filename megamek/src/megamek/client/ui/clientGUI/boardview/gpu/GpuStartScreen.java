@@ -14,7 +14,6 @@ import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -274,7 +273,7 @@ final class GpuStartScreen implements GpuHost.Screen {
         art = artFile == null ? null : readImage(artFile);
         BufferedImage logoImage = content.logo();
         if (logoImage != null) {
-            logoTexture = texture(logoImage, true);
+            logoTexture = UiPixels.rgba(logoImage, Texture.Filter.MIPMAP);
             logo = new Image(logoTexture);
             stage.addActor(logo);
         }
@@ -1217,7 +1216,7 @@ final class GpuStartScreen implements GpuHost.Screen {
         if (backdrop != null) {
             backdrop.dispose();
         }
-        backdrop = texture(image, false);
+        backdrop = UiPixels.rgba(image, Texture.Filter.LINEAR);
         if (effects != null) {
             findLights();
         }
@@ -1362,24 +1361,12 @@ final class GpuStartScreen implements GpuHost.Screen {
         g.setColor(color);
         g.drawString(line, 0, ascent);
         g.dispose();
-        return new TextLine(texture(image, false), widths, ascent, charWidth);
+        return new TextLine(UiPixels.rgba(image, Texture.Filter.LINEAR), widths, ascent, charWidth);
     }
 
     private static void textHints(Graphics2D g) {
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-    }
-
-    static Texture texture(BufferedImage image, boolean mipMaps) {
-        int width = image.getWidth();
-        int height = image.getHeight();
-        int[] row = new int[width];
-        ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * 4);
-        for (int y = 0; y < height; y++) {
-            image.getRGB(0, y, width, 1, row, 0, width);
-            for (int argb : row) { pixels.putInt(Integer.rotateLeft(argb, 8)); }
-        }
-        return UiPixels.rgba(width, height, pixels.flip(), mipMaps ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR);
     }
 
     private static Path2D hexPath(double cx, double cy, double r) {

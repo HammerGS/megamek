@@ -29,6 +29,7 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.toolkit.UiButton;
 import megamek.client.ui.toolkit.UiChoice;
 import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.toolkit.UiPopover;
 import megamek.client.ui.toolkit.UiRangeInput;
 import megamek.client.ui.toolkit.UiSegmented;
@@ -1196,7 +1197,7 @@ final class LobbyMapSetupView {
             old.dispose();
         }
         if (image != null) {
-            Texture texture = GpuStartScreen.texture(image, true);
+            Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
             textures.put(key, texture);
             drawables.put(key, new TextureRegionDrawable(texture));
         }

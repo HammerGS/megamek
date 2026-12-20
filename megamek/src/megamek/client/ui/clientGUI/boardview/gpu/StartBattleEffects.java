@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 
 /**
@@ -102,8 +103,8 @@ final class StartBattleEffects {
                 old.dispose();
             }
         }
-        mask = GpuStartScreen.texture(image, false);
-        blasts = GpuStartScreen.texture(blastImage, false);
+        mask = UiPixels.rgba(image, Texture.Filter.LINEAR);
+        blasts = UiPixels.rgba(blastImage, Texture.Filter.LINEAR);
     }
 
     /**

@@ -22,6 +22,7 @@ import megamek.client.ui.toolkit.UiButton;
 import megamek.client.ui.toolkit.UiChoice;
 import megamek.client.ui.toolkit.UiDialog;
 import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.toolkit.UiSelect;
 import megamek.client.ui.toolkit.UiStepper;
 import megamek.client.ui.toolkit.UiTextField;
@@ -531,7 +532,7 @@ final class LobbyGameMasterViews {
             if (image == null) {
                 previewCell.add(noPreview).left();
             } else {
-                shown[0] = GpuStartScreen.texture(image, false);
+                shown[0] = UiPixels.rgba(image, Texture.Filter.LINEAR);
                 preview.setDrawable(new TextureRegionDrawable(shown[0]));
                 previewCell.add(preview).size(image.getWidth(), image.getHeight()).left();
             }

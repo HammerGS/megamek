@@ -49,6 +49,7 @@ import megamek.client.ui.toolkit.DisplayScale;
 import megamek.client.ui.toolkit.UiCollapsible;
 import megamek.client.ui.toolkit.UiDialog;
 import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.toolkit.UiRangeInput;
 import megamek.client.ui.toolkit.UiVirtualList;
 import megamek.client.ui.util.KeyCommandBind;
@@ -844,7 +845,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
         if (stage == null) {
             return;
         }
-        Texture texture = GpuStartScreen.texture(image, true);
+        Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
         String key = LobbyRequisition.spriteKey(unit, camouflage);
         TextureRegionDrawable old = requisitionSprites.put(key, new TextureRegionDrawable(texture));
         if (old != null) {
@@ -911,7 +912,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
             battlefield.map(null, LobbyBattlefieldPanel.MAP_ASPECT, drawing);
             return;
         }
-        mapTexture = GpuStartScreen.texture(image, true);
+        mapTexture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
         float aspect = Math.clamp((float) image.getHeight() / image.getWidth(), .4f, 1f);
         battlefield.map(new TextureRegionDrawable(mapTexture), aspect, false);
     }
@@ -934,7 +935,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
         }
         images.forEach((key, image) -> {
             // Mipmapped and linear, as the cards draw the sprites smaller than the tiles
-            Texture texture = GpuStartScreen.texture(image, true);
+            Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
             Texture old = spriteTextures.put(key, texture);
             if (old != null) {
                 old.dispose();
@@ -960,7 +961,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
             return;
         }
         images.forEach((key, image) -> {
-            Texture texture = GpuStartScreen.texture(image, true);
+            Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
             Texture old = camoTextures.put(key, texture);
             if (old != null) {
                 old.dispose();

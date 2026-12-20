@@ -10,6 +10,7 @@ import java.util.function.Supplier;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.UnitConfigForm;
 import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
@@ -120,7 +121,7 @@ final class LobbyZoneMap extends Stack {
 
     /** GPU thread: installs the background image without rebuilding the zone controls or selection. */
     void picture(BufferedImage picture) {
-        Texture next = GpuStartScreen.texture(picture, false);
+        Texture next = UiPixels.rgba(picture, Texture.Filter.LINEAR);
         if (terrain != null) { terrain.dispose(); }
         terrain = next;
         base.setDrawable(new TextureRegionDrawable(terrain));
@@ -170,8 +171,8 @@ final class LobbyZoneMap extends Stack {
             return;
         }
         int longSide = Math.round(Math.max(width, height) * 2);
-        zone = GpuStartScreen.texture(LobbyMapThumbnail.bakeZone(shown, LobbyMapThumbnail.chosenStyle(), longSide),
-              false);
+        zone = UiPixels.rgba(LobbyMapThumbnail.bakeZone(shown, LobbyMapThumbnail.chosenStyle(), longSide),
+              Texture.Filter.LINEAR);
         overlay.setDrawable(new TextureRegionDrawable(zone));
     }
 

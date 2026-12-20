@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.toolkit;
 
+import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 
 import megamek.client.ui.widgets.Texture;
@@ -52,6 +53,35 @@ public final class UiPixels {
     private static Maker maker() {
         if (maker == null) { throw new IllegalStateException("No window owns the UI textures"); }
         return maker;
+    }
+
+    /** Decode straight ARGB on a worker, leaving only the page upload for the window thread. */
+    public static ByteBuffer rgba(BufferedImage image) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        int[] row = new int[width];
+        ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * Integer.BYTES);
+        for (int y = 0; y < height; y++) {
+            image.getRGB(0, y, width, 1, row, 0, width);
+            putRgba(pixels, row);
+        }
+        return pixels.flip();
+    }
+
+    /** Convert a tightly packed snapshot of straight ARGB pixels, in row order. */
+    public static ByteBuffer rgba(int[] argb) {
+        ByteBuffer pixels = ByteBuffer.allocateDirect(argb.length * Integer.BYTES);
+        putRgba(pixels, argb);
+        return pixels.flip();
+    }
+
+    private static void putRgba(ByteBuffer pixels, int[] argb) {
+        for (int value : argb) { pixels.putInt(Integer.rotateLeft(value, 8)); }
+    }
+
+    /** Upload a decoded picture to the active window. */
+    public static Texture rgba(BufferedImage image, Texture.Filter filter) {
+        return rgba(image.getWidth(), image.getHeight(), rgba(image), filter);
     }
 
     /** A single upload. A {@link Texture.Filter#MIPMAP} page gets every smaller copy. */

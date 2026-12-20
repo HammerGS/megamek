@@ -19,6 +19,7 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.toolkit.UiButton;
 import megamek.client.ui.toolkit.UiDialog;
 import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.toolkit.UiSelect;
 import megamek.client.ui.toolkit.UiSliderInput;
 import megamek.client.ui.toolkit.UiTree;
@@ -303,7 +304,7 @@ final class LobbyCamoView {
         previewTextures.clear();
         previews.clearChildren();
         for (BufferedImage image : images) {
-            Texture texture = GpuStartScreen.texture(image, true);
+            Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
             previewTextures.add(texture);
             Image picture = new Image(new TextureRegionDrawable(texture), Scaling.FIT);
             previews.add(picture).size(PREVIEW).padRight(space("sm"));

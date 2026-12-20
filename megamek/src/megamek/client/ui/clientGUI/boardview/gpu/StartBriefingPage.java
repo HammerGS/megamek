@@ -30,6 +30,7 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuStartWindow.Role;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuStartWindow.ScenarioRequest;
 import megamek.client.ui.toolkit.UiButton;
 import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.toolkit.UiSelect;
 import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.util.PlayerColour;
@@ -273,7 +274,7 @@ final class StartBriefingPage {
 
     /** A side's camouflage swatch; a click chooses another camouflage for it. */
     private UiButton swatchButton(int index) {
-        Texture texture = GpuStartScreen.texture(briefing.swatches().get(index), false);
+        Texture texture = UiPixels.rgba(briefing.swatches().get(index), Texture.Filter.LINEAR);
         swatchTextures.add(texture);
         Image image = new Image(texture);
         swatches.add(image);
@@ -317,7 +318,7 @@ final class StartBriefingPage {
                       if (!current(asked)) {
                           return;
                       }
-                      Texture texture = GpuStartScreen.texture(chosen, false);
+                      Texture texture = UiPixels.rgba(chosen, Texture.Filter.LINEAR);
                       swatchTextures.set(index, texture).dispose();
                       swatches.get(index).setDrawable(new TextureRegionDrawable(texture));
                   }));
@@ -359,7 +360,7 @@ final class StartBriefingPage {
             if (image == null || briefing != asked || briefingMap != frame) {
                 return;
             }
-            Texture texture = GpuStartScreen.texture(image, true);
+            Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
             frame.setMap(texture);
         });
     }

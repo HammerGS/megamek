@@ -48,6 +48,7 @@ import megamek.client.ui.toolkit.UiButton;
 import megamek.client.ui.toolkit.UiFilterChip;
 import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.toolkit.UiOptionBar;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.toolkit.UiReveal;
 import megamek.client.ui.toolkit.UiSegmented;
 import megamek.client.ui.toolkit.UiSelect;
@@ -1575,7 +1576,7 @@ final class LobbyRequisitionPanel {
                 failed = true;
                 return;
             }
-            Texture next = GpuStartScreen.texture(image, false);
+            Texture next = UiPixels.rgba(image, Texture.Filter.LINEAR);
             if (texture != null) {
                 texture.dispose();
             }
