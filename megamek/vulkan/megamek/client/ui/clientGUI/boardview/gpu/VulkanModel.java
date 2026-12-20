@@ -55,6 +55,25 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             return new Parts(solid, panes == null || panes.empty() ? null : panes.build());
         }
 
+        /** Cut walls are already in kit space. Group the original streams without welding a temporary indexed kit. */
+        static Parts of(GeneratedMesh.Assembly walls) {
+            var data = walls.data();
+            var frame = new Matrix4();
+            var normals = new Matrix3();
+            var groups = new LinkedHashMap<String, List<Part>>();
+            for (var node : walls.pieces().values()) {
+                node.parts.forEach((id, part) -> {
+                    if (part.size > 0) {
+                        groups.computeIfAbsent(id, ignored -> new ArrayList<>())
+                              .add(new Part(part.items, null, part.size / RigidGlb.STRIDE, frame, normals, false));
+                    }
+                });
+            }
+            var panes = data.blends.isEmpty() ? null : new Builder();
+            var solid = grouped(data, groups, panes);
+            return new Parts(solid, panes == null || panes.empty() ? null : panes.build());
+        }
+
         VulkanModel shape() { return solid == null ? glass : solid; }
 
         long bytes() {
@@ -171,10 +190,14 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         GeneratedMesh.PartConsumer collect = (material, vertices, indices, frame, normals, mirror) -> {
             if (indices.length != 0 && !material.endsWith(GeneratedMesh.BUILDING_FLOOR)) {
                 groups.computeIfAbsent(material, key -> new ArrayList<>())
-                      .add(new Part(vertices, indices, frame, normals, mirror));
+                      .add(new Part(vertices, indices, indices.length, frame, normals, mirror));
             }
         };
         for (var node : data.nodes) { GeneratedMesh.visit(data, node, parent, collect); }
+        return grouped(data, groups, glass);
+    }
+
+    private static VulkanModel grouped(RigidGlb.Data data, Map<String, List<Part>> groups, Builder glass) {
         // A modular node borrows a full kit. Resolve only the finishes touched by its visible triangles.
         var materials = materials(data, groups.keySet());
         var builder = new Builder();
@@ -184,9 +207,9 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         for (var parts : groups.values()) {
             for (var part : parts) {
                 int vertices = part.vertices.length / RigidGlb.STRIDE;
-                floats = Math.addExact(floats, Math.min(vertices, part.indices.length) * RigidGlb.STRIDE);
-                elements = Math.addExact(elements, part.indices.length);
-                largest = Math.max(largest, vertices);
+                floats = Math.addExact(floats, Math.min(vertices, part.count) * RigidGlb.STRIDE);
+                elements = Math.addExact(elements, part.count);
+                if (part.indices != null) { largest = Math.max(largest, vertices); }
             }
         }
         builder.packed.ensureCapacity(floats);
@@ -211,7 +234,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         return builder.build();
     }
 
-    private record Part(float[] vertices, short[] indices, Matrix4 frame, Matrix3 normals, boolean mirror) { }
+    private record Part(float[] vertices, short[] indices, int count, Matrix4 frame, Matrix3 normals, boolean mirror) { }
 
     private static Map<String, Material> materials(RigidGlb.Data source, Set<String> used) {
         var materials = new HashMap<String, Material>();
@@ -325,8 +348,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             int count = 0;
             int window = material.reverseWindow();
             for (var part : parts) {
-                Arrays.fill(remap, 0, part.vertices.length / RigidGlb.STRIDE, 0);
-                for (int i = 0; i < part.indices.length; i += 3) {
+                if (part.indices != null) { Arrays.fill(remap, 0, part.vertices.length / RigidGlb.STRIDE, 0); }
+                for (int i = 0; i < part.count; i += 3) {
                     // Keep the original 16-bit part boundaries, including the scope of reversed-face detection.
                     if (count == GeneratedMesh.MAX_PART_VERTICES) {
                         finishRange(material, first, startIndex, Vector3.Zero);
@@ -335,6 +358,12 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                         count = 0;
                     }
                     for (int k = 0; k < 3; k++) {
+                        if (part.indices == null) {
+                            GeneratedMesh.appendVertex(packed, part.vertices, (i + k) * RigidGlb.STRIDE,
+                                  part.frame, part.normals, point);
+                            indices.add(welded.weldLast());
+                            continue;
+                        }
                         int src = Short.toUnsignedInt(part.indices[i + (part.mirror && k > 0 ? 3 - k : k)]);
                         if (remap[src] == 0) {
                             GeneratedMesh.appendVertex(packed, part.vertices, src * RigidGlb.STRIDE,

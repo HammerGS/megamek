@@ -1052,6 +1052,7 @@ final class VulkanProps {
                     return new VulkanModel.Parts(VulkanModel.rubble(ruin.layout(), ruin.level()), null);
                 }
                 if (component instanceof SlabKey slab) { return interior(slab).models(); }
+                if (component instanceof DoorKey door) { return VulkanModel.Parts.of(walls(door)); }
                 var source = build(component);
                 return source == null ? null : VulkanModel.Parts.of(source, new Matrix4());
             });
@@ -1063,10 +1064,13 @@ final class VulkanProps {
                 case RuinKey ruin -> ruin.layout().model(ruin.level());
                 case SlabKey slab -> interior(slab).data();
                 case PieceKey part -> piece(part);
-                case DoorKey door -> KitDoors.model(kit, door.level(),
-                      GpuBuilding.placements(kit, door.recipe(), door.level()), door.recipe().doors(),
-                      kit.lods().getFirst().id + "-doored-lod" + door.level());
+                case DoorKey door -> walls(door).bake();
             };
+        }
+
+        private GeneratedMesh.Assembly walls(DoorKey door) {
+            return KitDoors.assemble(kit, door.level(), GpuBuilding.placements(kit, door.recipe(), door.level()),
+                  door.recipe().doors(), kit.lods().getFirst().id + "-doored-lod" + door.level());
         }
 
         /** Borrow the selected node and its mesh buffers. The model loader applies the authored node frame. */

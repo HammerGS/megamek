@@ -148,7 +148,7 @@ public final class VulkanKitSmoke {
             }
             if (failures.getSuppressed().length != 0) { throw failures; }
         }
-        if (compare) { KitFrame.verifyIndexedPlacement(); }
+        KitFrame.verifyIndexedPlacement();
     }
 
     private static void read(VkCommandBuffer cmd, VulkanTarget target, VulkanBuffer readback, VulkanCommands commands) {

@@ -411,7 +411,7 @@ final class GeneratedKit {
                 light(light, KitOutline.elbow(side, LIGHT_INSET), deck.applyAsDouble(lod), lod);
                 nodes.put(kit + "-lod" + lod + "-aol-" + side, light);
             }
-            var generated = GeneratedMesh.kit(kit + "-lod" + lod, nodes, boardUVs);
+            var generated = GeneratedMesh.assemble(kit + "-lod" + lod, nodes, boardUVs).bake();
             finishes(generated, modelled, lod, deck != null);
             return generated;
         }).toList();

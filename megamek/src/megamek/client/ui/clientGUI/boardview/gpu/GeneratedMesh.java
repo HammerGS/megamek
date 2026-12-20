@@ -583,16 +583,17 @@ final class GeneratedMesh {
         return data;
     }
 
-    /**
-     * Named pieces as a connected kit's nodes ({@link ConnectedKit}), their materials the board materials of the same
-     * names, in meshes of welded vertices; {@code boardUVs}, the {@link #BOARD_UV} parts' repeats on
-     * the board's axes ({@link RigidGlb.Data#boardUVs}).
-     */
-    static RigidGlb.Data kit(String id, Map<String, GeneratedMesh> pieces, Map<String, Float> boardUVs) {
+    /** Triangle streams in storey order, with each board finish registered once. */
+    record Assembly(RigidGlb.Data data, Map<String, GeneratedMesh> pieces) {
+        /** Bake the streams into named, indexed model nodes when the consumer needs individual pieces. */
+        RigidGlb.Data bake() { return kit(data, pieces); }
+    }
+
+    static Assembly assemble(String id, Map<String, GeneratedMesh> pieces, Map<String, Float> boardUVs) {
         var data = new RigidGlb.Data();
         data.id = id;
         for (var piece : pieces.values()) { piece.materials(data, boardUVs); }
-        return kit(data, pieces);
+        return new Assembly(data, pieces);
     }
 
     /** Register each board finish at its first use, in the same order as the mesh parts. */

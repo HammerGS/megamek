@@ -419,11 +419,15 @@ final class KitDoors {
         return new Opening(p, u, KitOutline.normal(p, q), length, start, length - end, top);
     }
 
-    /**
-     * A hex's kit pieces as {@code placements} stands them at level of detail {@code lod}, cut open over its doors,
-     * with the doors: a model of its own in the kit's materials, a node per storey (a fall's pieces) and one of doors.
-     */
-    static RigidGlb.Data model(ConnectedKit.Kit kit, int lod, List<ConnectedKit.Placement> placements, Layout layout, String id) {
+    /** Keep a named node for each falling storey and a separate node for the doors. */
+    static RigidGlb.Data model(ConnectedKit.Kit kit, int lod, List<ConnectedKit.Placement> placements, Layout layout,
+          String id) {
+        return assemble(kit, lod, placements, layout, id).bake();
+    }
+
+    /** Fit the walls and doors before either renderer welds the triangles into its own buffers. */
+    static GeneratedMesh.Assembly assemble(ConnectedKit.Kit kit, int lod, List<ConnectedKit.Placement> placements,
+          Layout layout, String id) {
         Frame frame = kit.doors();
         var source = kit.lods().get(lod);
         Map<String, GeneratedMesh> nodes = new LinkedHashMap<>();
@@ -449,7 +453,8 @@ final class KitDoors {
         if (layout.damage() != null) { layout.damage().apply(frame, layout.doors(), nodes, id, lod); }
         nodes.values().removeIf(mesh -> mesh.parts.isEmpty());
         if (!doors.parts.isEmpty()) { nodes.put(id + "-doors", doors); }
-        var result = GeneratedMesh.kit(id, nodes, source.boardUVs);
+        var assembly = GeneratedMesh.assemble(id, nodes, source.boardUVs);
+        var result = assembly.data();
         GeneratedKit.finishes(result, frame.modelled(), lod, true);
         parts.forEach((part, look) -> {
             if (!result.surfaces.containsKey(part)) { return; }
@@ -460,7 +465,7 @@ final class KitDoors {
         if (layout.damage() != null) {
             for (String material : result.surfaces.keySet()) { result.emissions.put(material, RigidGlb.Emission.OFF); }
         }
-        return result;
+        return assembly;
     }
 
     /** {@code mesh} less what lies in a door's opening: its span along the wall, through the wall's depth, up to its top. */

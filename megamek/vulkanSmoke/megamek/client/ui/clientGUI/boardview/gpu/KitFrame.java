@@ -16,6 +16,7 @@ import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.Hex;
+import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;
 import megamek.common.board.TilesetScenery;
 import megamek.common.units.Terrain;
@@ -134,6 +135,23 @@ final class KitFrame {
                   .findFirst().orElseThrow(), at);
             for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
                 verifyPlacement(VulkanModel.baked(layout.model(lod)), VulkanModel.rubble(layout, lod));
+            }
+        }
+        // Check a broken wing with separate translucent panes as well as a solid one.
+        for (var asset : List.of("buildings/standard/building-medium", "buildings/frontier/frontier@greenhouse")) {
+            var kit = GpuBuilding.kit(asset);
+            var layout = GpuBuilding.recipe(kit, GpuBuilding.hasJunctions(kit), 3, new int[6],
+                  GpuBuilding.seed(at, asset), BuildingInteriors.YES, false, null, KitDoors.Layout.NONE,
+                  BoardScene.Ruin.CONCRETE);
+            for (int lod = 0; lod < kit.lods().size(); lod++) {
+                var walls = KitDoors.assemble(kit, lod, GpuBuilding.placements(kit, layout, lod), layout.doors(), asset);
+                var direct = VulkanModel.Parts.of(walls);
+                var indexed = VulkanModel.Parts.of(walls.bake(), new Matrix4());
+                verifyPlacement(indexed.solid(), direct.solid());
+                if ((indexed.glass() == null) != (direct.glass() == null)) {
+                    throw new AssertionError("Changed glass pass for " + asset);
+                }
+                if (indexed.glass() != null) { verifyPlacement(indexed.glass(), direct.glass()); }
             }
         }
         System.out.println("Verified repeated and mirrored model placement and collapsed building meshes");
