@@ -36,16 +36,24 @@ final class VulkanSkyCheck {
         float[] floors = heights.clone();
         for (int y = 3; y < height; y++) { floors[y * width + 15] = 0; }
         var relief = new BoardSkyVisibility.Field(width, height, 9, 0, 0, -2 * layer, cell, layer, heights, floors);
+        // An abandoned terrain replacement can release its volume before the first binding or readback.
+        var before = view.gpu().memoryUsage();
+        trace(view, relief).close();
+        if (!view.gpu().memoryUsage().equals(before)) { throw new AssertionError("Abandoned sky search leaked"); }
         // Allow one byte step for the final normalized image conversion.
         compare(view, readback, relief, 1);
+    }
+
+    private static VulkanSkyVisibility trace(VulkanBoardSession view, BoardSkyVisibility.Field field) throws IOException {
+        return new VulkanSkyVisibility(view.gpu(), VK_NULL_HANDLE, VulkanSpirv.shader("sky-volume"),
+              field.width(), field.height(), field.layers(), field.z(), field.layer(), field.heights(), field.floors(),
+              field.rays());
     }
 
     private static void compare(VulkanBoardSession view, VulkanBuffer readback, BoardSkyVisibility.Field field,
           int tolerance) throws IOException {
         var commands = view.commands();
-        try (var sky = new VulkanSkyVisibility(view.gpu(), VK_NULL_HANDLE, VulkanSpirv.shader("sky-volume"),
-              field.width(), field.height(), field.layers(), field.z(), field.layer(), field.heights(), field.floors(),
-              field.rays())) {
+        try (var sky = trace(view, field)) {
             var cmd = commands.begin();
             sky.readback(cmd, readback);
             VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
