@@ -11,7 +11,6 @@ import java.util.Set;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.bot.princess.LanceRolePreview;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
@@ -20,7 +19,6 @@ import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.orders.LanceRole;
 import megamek.common.units.Entity;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class BoardOrderGeometryTest {
@@ -29,9 +27,6 @@ class BoardOrderGeometryTest {
     private static final int BOT = 42;
     private static final int RGB = 0xFF6080;
     private static final GpuBotOrderMarks.Ground EMPTY = GpuBotOrderMarks.Ground.EMPTY;
-
-    @BeforeAll
-    static void loadMathNatives() { GdxNativesLoader.load(); }
 
     private static final class Mesh implements GpuBoardMarks.Triangle {
         int count;

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.gdx.UiTheme;
@@ -28,6 +29,15 @@ final class BoardFiringGeometry {
     private static final float TARGET_ARROW_SIZE = 1f;
 
     private BoardFiringGeometry() { }
+
+    /** Keep the lowest corner of a camera-facing letter a third of a level above the surface, including over water. */
+    static void rangeLabelCenter(Vector3 out, Camera camera, BoardScene.Tile tile) {
+        float[] view = camera.view.val;
+        float halfHeight = (BoardGeometry.width() * Math.abs(view[Matrix4.M02])
+              + BoardGeometry.height() * Math.abs(view[Matrix4.M12])) / 2;
+        out.set(BoardGeometry.centerX(tile.coords()), BoardGeometry.centerY(tile.coords()),
+              (tile.elevation() + 1f / 3) * BoardGeometry.level() + halfHeight);
+    }
 
     record RangeEdge(Vector3 bottomA, Vector3 bottomB, Vector3 topA, Vector3 topB) { }
 

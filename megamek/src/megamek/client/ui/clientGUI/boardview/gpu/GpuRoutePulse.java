@@ -2,30 +2,15 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.Renderable;
-import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.FloatArray;
 
 /**
- * The plotted route's pulse (user item 55): a glowing head leaves the moving unit, runs along the route lighting the
- * marks it passes and settles into the destination, where the ghost surges and a ring ripples out; after a rest it
- * leaves again. GpuBoardOverlay hands it the route while it builds its meshes, and draws it after them every frame: a
- * few dozen soft glowing quads of one small mesh, which add light and tint what lies under them, depth-tested in 3D
- * without writing depth, on top in the Tactical View, which sees the same pulse from above. It decides no rule. GL
- * thread only; it owns its mesh and its glow texture.
+ * Animated light along the plotted route. The HUD draws the projected quads, and the destination ghost brightens
+ * as the pulse arrives. Both use the same clock.
  */
-final class GpuRoutePulse implements Disposable {
+final class GpuRoutePulse {
     /** Whether the plotted route pulses; the Tuning panel switches it while the board runs. */
     static final boolean ENABLED = true;
     /** The head's speed: at 1 it takes {@link #SECONDS_PER_HEX} per hex, within the travel bounds. */
@@ -83,6 +68,7 @@ final class GpuRoutePulse implements Disposable {
     /** The glow texture's side in texels and its falloff: exp(-falloff r^2), shifted to reach 0 at the edge. */
     static final int GLOW_TEXELS = 64;
     private static final float GLOW_FALLOFF = 4.5f;
+    private static final float GLOW_EDGE = (float) Math.exp(-GLOW_FALLOFF);
     /** One route sample: x, y, z, the ground under it, its distance along the route, red, green, blue. */
     private static final int SAMPLE = 8;
     /** One mark: its two ends (the same for a dot), its half width, its distance along the route, red, green, blue. */
@@ -109,13 +95,9 @@ final class GpuRoutePulse implements Disposable {
     private int hexes;
     /** Seconds since the pulse last left the unit. */
     private float clock;
-    private Texture glow;
-    private Mesh mesh;
-    private final Renderable renderable = new Renderable();
     private float[] vertices;
     private int quads;
     private int vertex;
-    private boolean sprites;
     // Per-frame scratch: a frame allocates nothing.
     private final Vector3 point = new Vector3();
     private final Color pointColour = new Color();
@@ -259,33 +241,12 @@ final class GpuRoutePulse implements Disposable {
               + SETTLE / MathUtils.PI2 * MathUtils.sin(MathUtils.PI * settling / SETTLE));
     }
 
-    /** Its quad mesh and material ahead of a first route, for GpuBoardOverlay.prepare to link their program. */
-    Renderable prepare() {
-        if (mesh == null) { create(); }
-        return renderable;
-    }
-
-    /**
-     * This frame's quads, or null when nothing shows; GpuBoardOverlay draws them after its own meshes. While the
-     * head travels: the lit marks behind it, its streak and the head; after it lands: the flare, the fading trail,
-     * the destination's flash and two ripples.
-     */
-    Renderable renderable(Camera camera) {
-        frame(camera, false);
-        if (quads == 0) { return null; }
-        if (mesh == null) { create(); }
-        mesh.setVertices(vertices, 0, vertex);
-        renderable.meshPart.size = quads * 6;
-        return renderable;
-    }
-
     /** Both views consume the same world-space geometry, including the trail, rising motes and arrival ripple. */
-    private void frame(Camera camera, boolean sprites) {
+    private void frame(Camera camera) {
         quads = 0;
         vertex = 0;
         if (!shows()) { return; }
         if (vertices == null) { vertices = new float[QUADS * 4 * VERTEX]; }
-        this.sprites = sprites;
         face(camera);
         float strength = Math.min(intensity, 2) * share;
         float travel = travel();
@@ -322,7 +283,7 @@ final class GpuRoutePulse implements Disposable {
      * Returns the number of floats to consume from {@link #spriteVertices()} before the next frame.
      */
     int project(Camera camera, int width, int height) {
-        frame(camera, true);
+        frame(camera);
         if (vertex == 0) { return 0; }
         float near = camera.position.dot(camera.direction) + camera.near;
         int output = 0;
@@ -612,77 +573,14 @@ final class GpuRoutePulse implements Disposable {
     private float glow(Color colour, float light, float cover) {
         float shine = MathUtils.clamp(light, 0, 1);
         // The sprite target blends linear light. Keep emission independent of background attenuation.
-        if (sprites) {
-            return Color.toFloatBits(GpuColor.linear(colour.r) * shine, GpuColor.linear(colour.g) * shine,
-                  GpuColor.linear(colour.b) * shine, MathUtils.clamp(cover, 0, 1));
-        }
-        return Color.toFloatBits(colour.r * shine, colour.g * shine, colour.b * shine,
-              MathUtils.clamp(cover, 0, 1));
-    }
-
-    /**
-     * The glow texture (a soft white disc, premultiplied), the quad mesh and its material: premultiplied blending (see
-     * {@link #glow}), visible through scene geometry without writing depth, both faces.
-     */
-    private void create() {
-        Pixmap pixmap = new Pixmap(GLOW_TEXELS, GLOW_TEXELS, Pixmap.Format.RGBA8888);
-        pixmap.setBlending(Pixmap.Blending.None);
-        try {
-            for (int y = 0; y < GLOW_TEXELS; y++) {
-                for (int x = 0; x < GLOW_TEXELS; x++) {
-                    float alpha = glowAlpha(x, y);
-                    pixmap.drawPixel(x, y, Color.rgba8888(alpha, alpha, alpha, alpha));
-                }
-            }
-            glow = new Texture(pixmap);
-            glow.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        } finally {
-            pixmap.dispose();
-        }
-        createMesh();
+        return Color.toFloatBits(GpuColor.linear(colour.r) * shine, GpuColor.linear(colour.g) * shine,
+              GpuColor.linear(colour.b) * shine, MathUtils.clamp(cover, 0, 1));
     }
 
     static float glowAlpha(int x, int y) {
-        float edge = (float) Math.exp(-GLOW_FALLOFF);
         float dx = (x + .5f) * 2 / GLOW_TEXELS - 1;
         float dy = (y + .5f) * 2 / GLOW_TEXELS - 1;
         float squared = dx * dx + dy * dy;
-        return squared >= 1 ? 0 : ((float) Math.exp(-GLOW_FALLOFF * squared) - edge) / (1 - edge);
-    }
-
-    private void createMesh() {
-        short[] indices = new short[QUADS * 6];
-        for (int quad = 0; quad < QUADS; quad++) {
-            int first = quad * 4;
-            int at = quad * 6;
-            indices[at] = (short) first;
-            indices[at + 1] = (short) (first + 1);
-            indices[at + 2] = (short) (first + 2);
-            indices[at + 3] = (short) (first + 2);
-            indices[at + 4] = (short) (first + 3);
-            indices[at + 5] = (short) first;
-        }
-        mesh = new Mesh(false, QUADS * 4, indices.length, VertexAttribute.Position(), VertexAttribute.ColorPacked(),
-              VertexAttribute.TexCoords(0));
-        mesh.setIndices(indices);
-        renderable.material = new Material(TextureAttribute.createDiffuse(glow),
-              new BlendingAttribute(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA),
-              MeepleVisual.overScene(),
-              IntAttribute.createCullFace(GL20.GL_NONE));
-        renderable.meshPart.set("route-pulse", mesh, 0, 0, GL20.GL_TRIANGLES);
-    }
-
-    @Override
-    public void dispose() {
-        if (mesh != null) {
-            mesh.dispose();
-            mesh = null;
-        }
-        if (glow != null) {
-            glow.dispose();
-            glow = null;
-        }
-        vertices = null;
-        active = false;
+        return squared >= 1 ? 0 : ((float) Math.exp(-GLOW_FALLOFF * squared) - GLOW_EDGE) / (1 - GLOW_EDGE);
     }
 }

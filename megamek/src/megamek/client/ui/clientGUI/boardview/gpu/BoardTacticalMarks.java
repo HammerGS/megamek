@@ -472,8 +472,7 @@ final class BoardTacticalMarks {
 
     /**
      * Each published mark in the client's order. Line-of-sight ends stay live and objective control zones are held
-     * through playback; the rest hide while units move. Weapon ranges are GpuFireControl's; the markers are native
-     * markers.
+     * through playback; the rest hide while units move. Range contours and markers are drawn separately.
      */
     private static void marks(BoardTacticalGraphics graphics, BoardClientState view,
           List<? extends TacticalMark> marks) {

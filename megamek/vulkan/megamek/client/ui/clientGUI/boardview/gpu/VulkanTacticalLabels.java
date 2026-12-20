@@ -8,7 +8,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.TacticalGlyphs;
@@ -17,10 +16,10 @@ import org.megamek.render.vulkan.VulkanUi;
 
 /** Camera-facing range letters and the client painter's text at its captured anchors. */
 final class VulkanTacticalLabels {
+    private static final int LABEL_ART_SCALE = 3;
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
     private final VulkanUi.Layer layer;
     private final Map<String, Font> sizes = new HashMap<>();
-    private final Matrix4 pose = new Matrix4();
     private final Vector3 point = new Vector3();
     private final float[] projection = new float[16];
     private List<BoardScene.RangeLabel> ranges = List.of();
@@ -61,21 +60,20 @@ final class VulkanTacticalLabels {
         for (var label : ranges) {
             var tile = scene.tile(label.coords());
             if (tile == null) { continue; }
-            GpuFireControl.labelTransform(pose, camera, tile);
-            pose.getTranslation(point);
+            BoardFiringGeometry.rangeLabelCenter(point, camera, tile);
             if (!camera.frustum.sphereInFrustum(point, BoardGeometry.width())) { continue; }
-            float scale = BoardGeometry.hexScale() / (GpuFireControl.LABEL_ART_SCALE
+            float scale = BoardGeometry.hexScale() / (LABEL_ART_SCALE
                   * BoardCamera.worldUnitsPerPixel(camera, point));
             camera.project(point, 0, 0, w, h);
             if (point.z < 0 || point.z > 1) { continue; }
             layer.elevation(tactical ? 1 : 1 - point.z);
             var font = sizes.computeIfAbsent(label.label(), value -> TacticalGlyphs.hexTextFont(value, CONTEXT,
-                  (int) Math.ceil(BoardGeometry.TILE_WIDTH) * GpuFireControl.LABEL_ART_SCALE,
-                  (int) BoardGeometry.TILE_HEIGHT * GpuFireControl.LABEL_ART_SCALE));
+                  (int) Math.ceil(BoardGeometry.TILE_WIDTH) * LABEL_ART_SCALE,
+                  (int) BoardGeometry.TILE_HEIGHT * LABEL_ART_SCALE));
             var run = atlas.layout(font, label.label());
             float left = point.x - run.width() * scale / 2;
             float baseline = h - point.y + (run.ascent() - run.descent()) * scale / 2;
-            atlas.layout(font, label.label(), GpuFireControl.LABEL_ART_SCALE).draw(left, baseline, scale, 0xff000000, layer);
+            atlas.layout(font, label.label(), LABEL_ART_SCALE).draw(left, baseline, scale, 0xff000000, layer);
             run.draw(left, baseline, scale, 0xff000000 | label.rgb(), layer);
         }
         layer.elevation(1);
