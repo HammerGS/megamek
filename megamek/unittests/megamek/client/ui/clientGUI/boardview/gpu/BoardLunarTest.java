@@ -52,11 +52,24 @@ class BoardLunarTest {
         assertTrue(surface.waterFaces.isEmpty());
         assertEquals(expected == 0 ? List.of() : List.of(BoardHexText.level(expected)),
               lunar.text().stream().map(BoardHexText::text).toList());
+        assertSame(lunar.text(), BoardHexLabels.labels(lunar, true, false, false),
+              "A drained bed needs neither a depth chip nor a label reshuffle");
         assertTrue(lunar.text().stream().allMatch(label -> label.baseline() == 66),
               "Without DEPTH and FOLIAGE the bed's height line settles on the bottom edge");
         assertEquals(lunar, lunar.lunar(true), "Repeated presentation must not lower the bed again");
         assertEquals(elevation, original.elevation());
         assertEquals(depth, original.waterDepth());
+    }
+
+    @Test
+    void tacticalDepthChipOnlyAppearsOnExposedOpenWaterWithoutTypeLabels() {
+        var water = BoardScenes.newTile(ORIGIN, 0, 2, false, 0, BoardScene.Surface.GRASS, List.of(), List.of());
+        var ice = water.lunar(false);
+        assertEquals(List.of("2"), BoardHexLabels.labels(water, true, false, false).stream()
+              .map(BoardHexText::text).toList());
+        assertTrue(BoardHexLabels.labels(water, true, false, true).isEmpty());
+        assertTrue(BoardHexLabels.labels(water, true, true, false).isEmpty());
+        assertTrue(BoardHexLabels.labels(ice, true, false, false).isEmpty());
     }
 
     @ParameterizedTest

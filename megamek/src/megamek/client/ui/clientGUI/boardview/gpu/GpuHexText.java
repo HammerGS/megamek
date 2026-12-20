@@ -38,9 +38,8 @@ import megamek.common.board.Coords;
 /**
  * Captured labels, each on its outline unless that setting is off: a roof label (HEIGHT, or with Hex Types the structure line) shows through its
  * own hex; top view also reveals the enabled ground labels. The Tactical View adds its own: water depths and
- * structures' construction factors ({@link BoardHexText#tactical}). A label whose text is too small on screen to
- * read is neither laid out nor drawn ({@link #readable}); the others are laid out as the view shows their terrain
- * chunk ({@link #build}).
+ * structures' construction factors ({@link BoardHexText#tactical}). Only {@link BoardHexLabels#readable readable}
+ * labels are laid out and drawn as the view shows their terrain chunk ({@link #build}).
  */
 final class GpuHexText implements Disposable {
     /**
@@ -51,23 +50,10 @@ final class GpuHexText implements Disposable {
     private static final int GLYPH_FLOATS = 16;
     /** Eight borrowed font pages, plus depth, unit depth and contrast, fit the GL 3.3 minimum of sixteen units. */
     private static final int TEXTURES = 8;
-    /**
-     * The smallest text a player reads: a label's font size on screen, in pixels. The 10-unit labels read at 40 px a hex
-     * (6.4 px; the user, 2026-11-20), and so does the smallest line a hex fits (6.87 units, 4.4 px): every label is drawn
-     * there, none at 20 px a hex (3.2 px). Smaller, a label is neither laid out nor drawn ({@link #readable}), at every
-     * preset.
-     */
-    static final float MIN_TEXT_PIXELS = 4.3f;
     /** The time a frame of a live view spends laying out the labels of chunks that came into view ({@link #build}). */
     private static final long BUILD_NANOS = 2_000_000;
 
-    /**
-     * Whether text of this font size (world units) can be read at this many screen pixels a world unit: the one rule
-     * of what is laid out and of what is drawn.
-     */
-    static boolean readable(float size, float pixelsPerUnit) { return size * pixelsPerUnit >= MIN_TEXT_PIXELS; }
-
-    /** {@code size}: its labels' font size in world units, to a quarter: what {@link #readable} is asked. */
+    /** The font size for {@link BoardHexLabels#readable} is rounded to a quarter world unit. */
     private record Plane(int elevation, boolean overlay, float size) { }
     /** One label of a hex, laid out: its plane, and its outline's and its text's glyph instances by font page. */
     private record Laid(Plane plane, List<FloatArray> outlines, List<FloatArray> pages) {
@@ -151,7 +137,7 @@ final class GpuHexText implements Disposable {
             boolean changed = !uploaded;
             for (int index = 0; index < ranges.size(); index++) {
                 boolean shown = !dead.contains(ranges.get(index).cell())
-                      && readable(ranges.get(index).size(), pixelsPerUnit)
+                      && BoardHexLabels.readable(ranges.get(index).size(), pixelsPerUnit)
                       && camera.frustum.boundsInFrustum(ranges.get(index).bounds());
                 if (visible.get(index) != shown) { visible.set(index, shown); changed = true; }
             }
@@ -356,7 +342,7 @@ final class GpuHexText implements Disposable {
     }
 
     /**
-     * Lays out a chunk's labels that can be read at the last draw's scale ({@link #readable}), tile by tile until
+     * Lays out a chunk's {@link BoardHexLabels#readable readable} labels at the last draw's scale, tile by tile until
      * {@code deadline} (System.nanoTime), and then makes its meshes ({@link #freshen}); false where the deadline cut
      * it short: the next call goes on from there ({@link #laying}), what the chunk drew before still drawn. With
      * {@code hexes} only those hexes anew, the chunk's others as they were laid out. The chunk notes the largest size
@@ -402,7 +388,7 @@ final class GpuHexText implements Disposable {
             }
             laid.put(at, parts);
             for (BoardHexText label : kept != null ? List.<BoardHexText>of()
-                  : labels(tile, tactical, types, covered.contains(at))) {
+                  : BoardHexLabels.labels(tile, tactical, types, covered.contains(at))) {
                 BoundingBox roof = label.elevation() > 0 ? roofBounds.apply(tile.coords()) : null;
                 if (label.elevation() > 0) {
                     roofs.put(tile.coords(), roof == null ? null : new BoundingBox(roof));
@@ -412,30 +398,30 @@ final class GpuHexText implements Disposable {
                     }
                 }
                 // A label too small to read is not laid out; a roof's fit only makes it smaller.
-                if (!readable(label.font().getSize2D(), pixelsPerUnit)) {
+                if (!BoardHexLabels.readable(label.font().getSize2D(), pixelsPerUnit)) {
                     skipped = Math.max(skipped, label.font().getSize2D());
                     continue;
                 }
-                float headroom = headroom(tile, label);
+                float headroom = BoardHexLabels.headroom(tile, label);
                 float scale = label.font().getSize2D() / GpuBoardSkin.FONT_RESOLUTION;
                 int argb = label.argb();
                 // Space always uses white ink and its dark outline; other neutral ink adapts without
                 // rebuilding, and deliberately colored labels retain their color.
-                float contrast = contrast(tile, argb);
+                float contrast = BoardHexLabels.contrast(tile, argb);
                 color.set(((argb >>> 16) & 255) / 255f, ((argb >>> 8) & 255) / 255f,
                       (argb & 255) / 255f, ((argb >>> 24) & 255) / 255f);
                 var layout = font.layout(label.text(), scale);
                 float x = centerX;
-                float baseline = baseline(label, centerY);
+                float baseline = BoardHexLabels.baseline(label, centerY);
                 if (roof != null) {
-                    float fit = roofFit(roof, layout.width());
+                    float fit = BoardHexLabels.roofFit(roof.getWidth(), layout.width());
                     scale *= fit;
                     layout = font.layout(label.text(), scale);
                     x = roof.getCenterX();
                     baseline = roof.getCenterY() - layout.height() / 2;
                 }
                 float size = Math.round(scale * GpuBoardSkin.FONT_RESOLUTION * 4) / 4f;
-                if (!readable(size, pixelsPerUnit)) {
+                if (!BoardHexLabels.readable(size, pixelsPerUnit)) {
                     skipped = Math.max(skipped, size);
                     continue;
                 }
@@ -548,9 +534,11 @@ final class GpuHexText implements Disposable {
         for (var cell : cellBounds.entrySet()) {
             Extent extent = laidCells.get(cell.getKey());
             boolean seen = camera.frustum.boundsInFrustum(cell.getValue());
-            if (extent != null && (!seen || extent.laid() > 0 && !readable(extent.laid(), pixelsPerUnit))) {
+            if (extent != null && (!seen || extent.laid() > 0
+                  && !BoardHexLabels.readable(extent.laid(), pixelsPerUnit))) {
                 gone.add(cell.getKey());
-            } else if (seen && (extent == null || extent.skipped() > 0 && readable(extent.skipped(), pixelsPerUnit))) {
+            } else if (seen && (extent == null || extent.skipped() > 0
+                  && BoardHexLabels.readable(extent.skipped(), pixelsPerUnit))) {
                 wanted.add(cell.getKey());
             }
         }
@@ -606,7 +594,8 @@ final class GpuHexText implements Disposable {
         return held.elevation() == tile.elevation() && held.backdrop() == tile.backdrop()
               && held.liquid().present() == tile.liquid().present()
               && BoardRelief.decoration(held) == BoardRelief.decoration(tile)
-              && labels(held, tactical, types, covered).equals(labels(tile, tactical, types, covered));
+              && BoardHexLabels.labels(held, tactical, types, covered)
+                    .equals(BoardHexLabels.labels(tile, tactical, types, covered));
     }
 
     private static boolean sameRoof(BoundingBox now, BoundingBox then) {
@@ -642,27 +631,6 @@ final class GpuHexText implements Disposable {
             }
         }
         return stale;
-    }
-
-    /**
-     * A tile's labels: its captured text, {@link BoardHexText#settled settled} so that the ground lines still end on
-     * the bottom edge while a roof label lies on its roof, and in the Tactical View its water depth (not with Hex
-     * Types, whose type block tells it) and its structure's CF chip, whose height the captured text decides.
-     */
-    static List<BoardHexText> labels(BoardScene.Tile tile, boolean tactical, boolean types, boolean covered) {
-        if (!tactical) { return BoardHexText.settled(tile.text(), tile.text()); }
-        int depth = !types && tile.liquid().present() && !tile.frozen() ? Math.max(0, tile.waterDepth()) : 0;
-        int structure = tile.cover().structure();
-        int cf = structure > 0 && structure != BoardScene.Cover.INDUSTRIAL ? tile.cover().cf() : 0;
-        return BoardHexText.tactical(tile.text(), depth, cf, tile.cover().height(), covered);
-    }
-
-    static float roofFit(BoundingBox roof, float width) {
-        return Math.min(1, Math.max(8, roof.getWidth() - 4 * BoardGeometry.hexScale()) / width);
-    }
-
-    static float baseline(BoardHexText label, float centerY) {
-        return centerY + BoardGeometry.height() / 2 - label.baseline() * BoardGeometry.hexScale();
     }
 
     private record Glyphs(List<FloatArray> regions, BoundingBox bounds, float size, UiFont font, Coords cell) { }
@@ -785,17 +753,6 @@ final class GpuHexText implements Disposable {
         trash.clear();
         spares.forEach(Mesh::dispose);
         spares.clear();
-    }
-
-    static int contrast(BoardScene.Tile tile, int argb) {
-        if (tile.backdrop() == BoardBackdrop.SPACE) { return 2; }
-        return (argb >>> 16 & 255) == (argb >>> 8 & 255) && (argb >>> 8 & 255) == (argb & 255) ? 1 : 0;
-    }
-
-    static float headroom(BoardScene.Tile tile, BoardHexText label) {
-        if (label.elevation() > 0 || tile.liquid().present()) { return 0; }
-        // Keep the existing relief envelope; each glyph carries it without splitting the plane into font batches.
-        return (float) Math.ceil(BoardRelief.decoration(tile) / BoardGeometry.hexScale()) * BoardGeometry.hexScale();
     }
 
     /** A print: what it shows is laid out at once. */
