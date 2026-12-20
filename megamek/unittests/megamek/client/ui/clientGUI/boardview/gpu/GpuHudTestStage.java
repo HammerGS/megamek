@@ -151,10 +151,10 @@ final class GpuHudTestStage {
         return shared.width > slack && shared.height > slack;
     }
 
-    /** Whether the segment touches the box, by libGDX's test: a reference the HUD's own geometry does not share. */
+    /** Independent Java2D reference for segment and HUD overlap. */
     static boolean crosses(Vector2 from, Vector2 to, Rectangle box) {
-        return com.badlogic.gdx.math.Intersector.intersectSegmentRectangle(from.x, from.y, to.x, to.y,
-              new com.badlogic.gdx.math.Rectangle(box.x, box.y, box.width, box.height));
+        return new java.awt.geom.Rectangle2D.Float(box.x, box.y, box.width, box.height)
+              .intersectsLine(from.x, from.y, to.x, to.y);
     }
 
     /** Fails when a visible actor at or below {@code group} reaches past the left or right edge of {@code bounds}. */

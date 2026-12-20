@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -335,26 +336,22 @@ final class GpuHudKit {
         }
     }
 
-    /**
-     * Keeps one mipmapped atlas of the sprite masks that the owner's current snapshots reference, as GpuBattleView
-     * keeps its unit textures. The owner calls it once per frame, before drawing. A mask lives while it is
-     * referenced, whether or not a widget draws it in that frame.
-     */
+    /** Retain the masks used by the current snapshots, including widgets that are temporarily hidden. */
     void update(Set<BoardScene.Pixels> referenced) {
+        if (whiteCopies.keySet().equals(referenced)) { return; }
         whiteCopies.keySet().retainAll(referenced);
         referenced.forEach(pixels -> whiteCopies.computeIfAbsent(pixels, GpuHudKit::whiteCopy));
         masks.update(whiteCopies);
     }
 
-    /** A sprite's coverage in white, so that the batch color fills it (the SpriteBatch shader multiplies RGB). */
+    /** A sprite's coverage in white, so that the batch color fills it (the HUD shader multiplies RGB). */
     private static BoardScene.Pixels whiteCopy(BoardScene.Pixels pixels) {
-        int[] argb = new int[pixels.width() * pixels.height()];
+        var image = new BufferedImage(pixels.width(), pixels.height(), BufferedImage.TYPE_INT_ARGB);
+        int[] argb = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
         for (int index = 0; index < argb.length; index++) {
             // rgba() holds the alpha in its low byte.
             argb[index] = pixels.rgba(index) << 24 | 0xFFFFFF;
         }
-        BufferedImage image = new BufferedImage(pixels.width(), pixels.height(), BufferedImage.TYPE_INT_ARGB);
-        image.setRGB(0, 0, pixels.width(), pixels.height(), argb, 0, pixels.width());
         return new BoardScene.Pixels(image);
     }
 
@@ -365,7 +362,7 @@ final class GpuHudKit {
         return masks.sprite(pixels);
     }
 
-        public void dispose() {
+    public void dispose() {
         masks.dispose();
         whiteCopies.clear();
     }

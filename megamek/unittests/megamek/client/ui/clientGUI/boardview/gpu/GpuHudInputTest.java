@@ -92,7 +92,7 @@ class GpuHudInputTest {
     private static final int BLIP = 8;
     private static final GpuMovePlan.Step STEP = new GpuMovePlan.Step(GpuHudFixtures.HEX, 0, 0, 0, GpuMovePlan.Band.WALK, false);
 
-    /** A key as the board view passes it: the libGDX code and the AWT code and modifiers. */
+    /** A key as the board view passes it: the widget code and the AWT code and modifiers. */
     private record Key(int gdx, int awt, int modifiers) { }
 
     /** One phase of the local player's view: whose turn it is and whether the HUD plans the movement. */

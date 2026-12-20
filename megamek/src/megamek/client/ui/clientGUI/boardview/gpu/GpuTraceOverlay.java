@@ -102,7 +102,7 @@ final class GpuTraceOverlay {
             loaded = file;
             if (!file.isBlank()) {
                 try {
-                    texture = GpuTextures.picture(MaterialPixels.read(new File(file), 0), true);
+                    texture = GpuTextures.picture(MaterialPixels.read(new File(file), 0));
                 } catch (IllegalArgumentException | UncheckedIOException failure) {
                     LOGGER.warn("The trace overlay image {} could not be loaded: {}", file, failure.getMessage());
                 }

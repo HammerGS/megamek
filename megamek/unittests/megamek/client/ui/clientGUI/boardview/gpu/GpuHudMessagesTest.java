@@ -275,7 +275,7 @@ class GpuHudMessagesTest {
         }
     }
 
-    /** Polls the published dialog as the GL thread does every frame. */
+    /** Polls the published dialog as the GPU thread does every frame. */
     private static DialogRequest awaitDialog(GpuBoardSource source) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (source.dialog() == null && System.nanoTime() < deadline) {

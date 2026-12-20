@@ -234,7 +234,7 @@ final class GpuModalDialog implements GpuHud.Component {
             Label text = paragraph(request.message());
             try {
                 byte[] bytes = Base64.getDecoder().decode(request.image());
-                texture = GpuTextures.picture(MaterialPixels.decode(bytes, 0), false);
+                texture = GpuTextures.picture(MaterialPixels.decode(bytes, 0));
             } catch (RuntimeException unreadable) {
                 LOGGER.warn(unreadable, "The dialog \"{}\" shows its text without its image, which does not decode",
                       request.title());

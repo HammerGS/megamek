@@ -108,7 +108,7 @@ final class GpuHud implements GpuBoardHud {
      * The board view's facts of one frame, by unit id: the view mode and whether the playback still animates; each
      * drawn unit's screen rectangle and label anchor (head) in stage units, y up, left out while its head lies behind
      * the camera; each drawn unit's animated board position in world units; the hovered hex and unit; the height of the ring the view draws on a building
-     * floor under the pointer, NaN while the pointer is on the hovered hex's ground (GpuBattleView.hoverTop); and the
+     * floor under the pointer, NaN while the pointer is on the hovered hex's ground; and the
      * anchor of each fire target that is no unit, its hex's centre, as a unit's head is its anchor.
      */
     record HudView(boolean tactical, boolean playbackBusy, Map<Integer, Rectangle> unitRects,
@@ -243,6 +243,10 @@ final class GpuHud implements GpuBoardHud {
     private final List<Container<Actor>> panelSlots = new ArrayList<>();
     /** Keys whose press the HUD consumed, so their release is consumed as well. */
     private final Set<Integer> consumedKeys = new HashSet<>();
+    /** Immutable snapshot collections whose icons the atlas currently holds. */
+    private List<GpuBattleStatus.UnitStatus> maskPresented, maskUnits;
+    private Map<Integer, BoardScene.Pixels> maskReports;
+    private List<GpuToasts.Toast> maskToasts;
     private Metrics metrics;
     private float scale = 1;
     private Inputs inputs;
@@ -508,7 +512,7 @@ final class GpuHud implements GpuBoardHud {
         facing.update(inputs.frame());
     }
 
-    /** Whether the player pans, orbits or turns the camera this frame; GpuBattleView reports it before the update. */
+    /** Whether the player pans, orbits or turns the camera this frame; reported before the update. */
     @Override
     public void cameraGesture(boolean moving) {
         cameraMoving = moving;
@@ -788,18 +792,33 @@ final class GpuHud implements GpuBoardHud {
     /** Draws the HUD over the board. The kit's sprite masks follow the units, reports and toasts of the snapshots. */
     @Override
     public void draw() {
-        Set<BoardScene.Pixels> sprites = new HashSet<>();
-        if (inputs != null) {
-            state.presentedUnits().stream().map(GpuBattleStatus.UnitStatus::icon).forEach(sprites::add);
-            inputs.frame().status().units().stream().map(GpuBattleStatus.UnitStatus::icon).forEach(sprites::add);
-            sprites.addAll(inputs.frame().reports().icons().values());
-            inputs.frame().panels().toasts().toasts().stream().map(GpuToasts.Toast::icon).forEach(sprites::add);
-            sprites.remove(null);
-        }
-        kit.update(sprites);
-        GpuHost.windowViewport(stage);
+        if (inputs != null) { updateMasks(); }
         stage.act(Math.min(stage.host().delta(), .1f));
         stage.draw();
+    }
+
+    /** Skip icon collection entirely while the HUD redraws the same snapshots. */
+    private void updateMasks() {
+        var presented = state.presentedUnits();
+        var units = inputs.frame().status().units();
+        var reports = inputs.frame().reports().icons();
+        var toasts = inputs.frame().panels().toasts().toasts();
+        if (presented == maskPresented && units == maskUnits && reports == maskReports && toasts == maskToasts) {
+            return;
+        }
+        Set<BoardScene.Pixels> sprites = new HashSet<>();
+        for (var unit : presented) { sprites.add(unit.icon()); }
+        if (units != presented) {
+            for (var unit : units) { sprites.add(unit.icon()); }
+        }
+        sprites.addAll(reports.values());
+        for (var toast : toasts) { sprites.add(toast.icon()); }
+        sprites.remove(null);
+        kit.update(sprites);
+        maskPresented = presented;
+        maskUnits = units;
+        maskReports = reports;
+        maskToasts = toasts;
     }
 
     /** True over a HUD widget, and everywhere while a dialog is pending (its scrim takes every press). */
@@ -846,7 +865,7 @@ final class GpuHud implements GpuBoardHud {
     }
 
     /**
-     * A key press (C.4), with its libGDX code and its AWT code and modifiers. Returns true when the HUD consumed it;
+     * A key press (C.4), with its widget code and its AWT code and modifiers. Returns true when the HUD consumed it;
      * the board view then neither moves the camera nor forwards it to Swing. The order: a pending dialog takes every
      * key; the CANCEL bind runs the Esc chain; a focused text field takes every other key; a focused grip or menu gets
      * the key first; then the hotkeys.
@@ -1221,7 +1240,7 @@ final class GpuHud implements GpuBoardHud {
     }
 
     /**
-     * A press on the board, outside every panel; GpuBattleView calls it on every board pointer-down, before a drag
+     * A press on the board, outside every panel; the input handler calls it on every board pointer-down, before a drag
      * pans or orbits. As a press outside them in the prototype, it ends a keyboard focus and closes the open menu.
      */
     @Override
