@@ -867,11 +867,12 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
 #endif
     int desertSlot = -1;
 #ifdef SOIL_PASS
-    if (!topOnly && bankProfile.y > 0.0 && texCoord.y >= 0.0) {
-        cliff.exposed = vec2(surface.w >= 0.0 ? 1.0 : 0.0, 0.0);
-        if (surface.w >= 0.0 || (texCoord.x < 0.0 && dot(cliff.rock, paletteCoverage) > 0.0)) {
-            cliffStone(world / u_metre);
-        }
+    // Mixed ground samples rock by layer. A helper invocation outside a thin triangle can
+    // extrapolate the bank profile below zero and still supply a normal for specular filtering.
+    cliff.exposed = vec2(surface.w >= 0.0 ? 1.0 : 0.0, 0.0);
+    if (!topOnly && (surface.w < 0.0 ? texCoord.x < 0.0 && dot(cliff.rock, paletteCoverage) > 0.0
+                                     : bankProfile.y > 0.0 && texCoord.y >= 0.0)) {
+        cliffStone(world / u_metre);
     }
     if (topOnly || texCoord.x >= 0.0) { groundFields = groundPatches(world / u_metre, phaseOffset); }
     // A single non-volcanic bed can be fully covered by the gravel below. Keep the fields for beach
