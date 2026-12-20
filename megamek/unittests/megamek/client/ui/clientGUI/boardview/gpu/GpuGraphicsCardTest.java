@@ -10,7 +10,7 @@ import java.util.List;
 import javax.swing.SwingUtilities;
 
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;

@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.onChange;
 
 import java.awt.EventQueue;
 import java.io.IOException;
@@ -16,15 +16,15 @@ import megamek.client.lobby.RandomMapForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiFileDialog;
-import megamek.client.ui.gdx.UiHexSides;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiMessageDialog;
-import megamek.client.ui.gdx.UiModal;
-import megamek.client.ui.gdx.UiPopover;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiFileDialog;
+import megamek.client.ui.toolkit.UiHexSides;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiMessageDialog;
+import megamek.client.ui.toolkit.UiModal;
+import megamek.client.ui.toolkit.UiPopover;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Container;
@@ -183,7 +183,7 @@ final class GpuMapHud implements GpuBoardHud {
     }
 
     @Override
-    public megamek.client.ui.gdx.UiKit uiKit() { return kit.ui; }
+    public megamek.client.ui.toolkit.UiKit uiKit() { return kit.ui; }
 
     @Override
     public void resize(int width, int height, float displayScale) {
@@ -483,7 +483,7 @@ final class GpuMapHud implements GpuBoardHud {
             return stage.keyDown(key);
         }
         // A tree that holds the keyboard focus (Layers, after a click on a row) takes its navigation keys.
-        if (stage.getKeyboardFocus() instanceof megamek.client.ui.gdx.UiTree && stage.keyDown(key)) { return true; }
+        if (stage.getKeyboardFocus() instanceof megamek.client.ui.toolkit.UiTree && stage.keyDown(key)) { return true; }
         if (key == Keys.ESCAPE) { escape(); return true; }
         // Bare tool keys win inside the editor only; B waits for a picker click without ending a stroke.
         if (editor != null && modifiers == 0 && (key == Keys.B || editor.toolKey(key))) { return true; }

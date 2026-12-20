@@ -19,7 +19,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-import megamek.client.ui.gdx.UiButton;
+import megamek.client.ui.toolkit.UiButton;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;

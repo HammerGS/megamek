@@ -20,7 +20,7 @@ import java.util.function.Predicate;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
-import megamek.client.ui.gdx.UiCursorCapture;
+import megamek.client.ui.toolkit.UiCursorCapture;
 import megamek.common.board.Coords;
 import org.lwjgl.glfw.GLFW;
 import org.megamek.render.InstancePass;

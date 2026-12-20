@@ -14,7 +14,7 @@ import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.util.LauncherReadySignal;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Host;
@@ -569,7 +569,7 @@ public final class GpuHost {
 
     /** GPU thread: the window's tooltips show after the delay the player set. */
     static void tooltipDelay() {
-        megamek.client.ui.gdx.UiTip.setDelay(Math.max(0, GUIPreferences.getInstance().getTooltipDelay()) / 1000f);
+        megamek.client.ui.toolkit.UiTip.setDelay(Math.max(0, GUIPreferences.getInstance().getTooltipDelay()) / 1000f);
     }
 
     /** Hands each of the window's frames to the scene and switches scenes between frames. */

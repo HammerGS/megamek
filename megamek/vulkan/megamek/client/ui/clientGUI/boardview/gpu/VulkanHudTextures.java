@@ -5,7 +5,7 @@ import java.nio.ByteBuffer;
 import java.util.HashSet;
 import java.util.Set;
 
-import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 import org.megamek.render.vulkan.VulkanSprites;
 

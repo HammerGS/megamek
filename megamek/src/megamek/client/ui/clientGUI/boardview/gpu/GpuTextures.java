@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import megamek.client.ui.gdx.AtlasLayout;
-import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.toolkit.AtlasLayout;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 

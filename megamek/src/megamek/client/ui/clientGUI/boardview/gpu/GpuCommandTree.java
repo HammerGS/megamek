@@ -9,9 +9,9 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiMenuList;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiMenuList;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;

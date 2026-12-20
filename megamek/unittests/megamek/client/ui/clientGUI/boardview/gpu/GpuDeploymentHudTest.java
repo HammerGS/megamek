@@ -14,8 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import megamek.client.ui.gdx.UiTestStage;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiTestStage;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.common.Player;

@@ -18,7 +18,7 @@ import java.util.UUID;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Contact;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Side;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Group;

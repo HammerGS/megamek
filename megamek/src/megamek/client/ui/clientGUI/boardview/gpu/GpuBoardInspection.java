@@ -8,8 +8,8 @@ import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
 import jakarta.annotation.Nullable;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.UiFont;
 import megamek.common.board.Board;

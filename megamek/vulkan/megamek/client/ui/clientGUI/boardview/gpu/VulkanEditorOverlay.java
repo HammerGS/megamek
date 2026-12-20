@@ -3,7 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.common.board.Coords;

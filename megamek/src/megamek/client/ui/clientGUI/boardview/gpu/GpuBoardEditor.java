@@ -2,7 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardHud.GAP;
-import static megamek.client.ui.gdx.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.onChange;
 import static megamek.common.board.BoardEditorBlueprint.themeLabel;
 
 import java.util.ArrayList;
@@ -19,17 +19,17 @@ import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiCardGrid;
-import megamek.client.ui.gdx.UiChoiceGrid;
-import megamek.client.ui.gdx.UiHexSides;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiNumber;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
-import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiCardGrid;
+import megamek.client.ui.toolkit.UiChoiceGrid;
+import megamek.client.ui.toolkit.UiHexSides;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiNumber;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
+import megamek.client.ui.toolkit.UiTree;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
@@ -260,7 +260,7 @@ final class GpuBoardEditor {
     private final Table mapSettings = new Table();
     private List<String> mapState = List.of();
     /** Asks before Clear Board empties every hex. */
-    private final megamek.client.ui.gdx.UiConfirmation clearConfirm;
+    private final megamek.client.ui.toolkit.UiConfirmation clearConfirm;
     /** The Settings dialog's scroll, which the Menu's New scrolls to the Size section. */
     private final ScrollPane settingsScroll;
     /** Menu → Help: the editor's keys and gestures ({@link #openHelp}). */
@@ -468,7 +468,7 @@ final class GpuBoardEditor {
         settingsResult.setName("editor-settings-result");
         dialog.add(settingsResult).growX().minWidth(0).padTop(6);
         settingsLayer.add(dialog).width(480); stage.addActor(settingsLayer);
-        clearConfirm = new megamek.client.ui.gdx.UiConfirmation(ui, "editor-clear-confirm", () -> { });
+        clearConfirm = new megamek.client.ui.toolkit.UiConfirmation(ui, "editor-clear-confirm", () -> { });
         stage.addActor(clearConfirm.actor());
         helpLayer.setFillParent(true); helpLayer.setName("editor-help");
         helpLayer.setBackground(ui.skin.newDrawable("white", UiTheme.alpha(UiTheme.PANEL, .75f)));

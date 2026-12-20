@@ -5,7 +5,7 @@ import java.util.Objects;
 
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import megamek.common.units.Entity;

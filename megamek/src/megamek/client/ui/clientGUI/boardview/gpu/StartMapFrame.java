@@ -2,7 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiReveal;
+import megamek.client.ui.toolkit.UiReveal;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;

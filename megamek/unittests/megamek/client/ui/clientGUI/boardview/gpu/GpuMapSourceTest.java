@@ -30,7 +30,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;

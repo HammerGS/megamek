@@ -3,7 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Objects;
 
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Stage;

@@ -24,7 +24,7 @@ import megamek.client.lobby.LobbyError;
 import megamek.client.lobby.LobbyFiles;
 import megamek.client.lobby.LobbyPrompts;
 import megamek.client.lobby.PlayerSettingsForm;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.common.Hex;

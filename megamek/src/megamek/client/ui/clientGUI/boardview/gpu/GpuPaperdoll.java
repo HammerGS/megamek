@@ -1,15 +1,15 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiTheme.alpha;
+import static megamek.client.ui.toolkit.UiTheme.alpha;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;

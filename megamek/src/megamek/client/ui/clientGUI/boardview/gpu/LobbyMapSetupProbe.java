@@ -8,7 +8,7 @@ import java.util.function.Consumer;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.MapSetupForm;
 import megamek.client.lobby.RandomMapForm;
-import megamek.client.ui.gdx.UiDialog;
+import megamek.client.ui.toolkit.UiDialog;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Stage;
 import megamek.logging.MMLogger;

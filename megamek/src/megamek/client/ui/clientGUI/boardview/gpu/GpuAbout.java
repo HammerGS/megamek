@@ -5,8 +5,8 @@ import javax.swing.SwingUtilities;
 
 import megamek.MMConstants;
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.util.UIUtil;
 import megamek.client.ui.widgets.Table;
 

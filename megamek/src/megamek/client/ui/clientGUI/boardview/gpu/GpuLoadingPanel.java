@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;

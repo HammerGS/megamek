@@ -16,7 +16,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.clientGUI.RecentBoardList;
-import megamek.client.ui.gdx.UiFileDialog;
+import megamek.client.ui.toolkit.UiFileDialog;
 import megamek.common.board.Board;
 import megamek.common.board.BoardFile;
 import org.junit.jupiter.api.Test;

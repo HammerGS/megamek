@@ -6,7 +6,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Stage;

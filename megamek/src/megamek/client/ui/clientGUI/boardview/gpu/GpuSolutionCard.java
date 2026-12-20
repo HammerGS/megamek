@@ -3,7 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.percent;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.shown;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.List;
 import java.util.Locale;
@@ -11,10 +11,10 @@ import java.util.Locale;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Modifier;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Solution;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Target;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiFlow;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiFlow;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.HorizontalGroup;

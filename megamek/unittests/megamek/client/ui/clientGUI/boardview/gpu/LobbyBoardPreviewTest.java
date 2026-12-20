@@ -16,8 +16,8 @@ import java.util.List;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;

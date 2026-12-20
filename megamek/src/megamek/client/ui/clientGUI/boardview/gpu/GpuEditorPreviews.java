@@ -5,7 +5,7 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
 
-import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 
 /** Offscreen renderer for cards without shipped artwork. Only finished RGBA pixels cross onto the UI thread. */

@@ -1,9 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
-import static megamek.client.ui.gdx.UiTheme.alpha;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
+import static megamek.client.ui.toolkit.UiTheme.alpha;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -25,10 +25,10 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.View;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuRecordSheet.Density;
 import megamek.client.ui.clientGUI.unitDisplay.UnitDisplayData;
 import megamek.client.ui.entityreadout.EntityReadout;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiList;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiList;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;

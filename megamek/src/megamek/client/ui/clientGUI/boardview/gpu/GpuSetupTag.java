@@ -2,8 +2,8 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import jakarta.annotation.Nullable;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Image;

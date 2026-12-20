@@ -12,7 +12,7 @@ import java.util.stream.Collectors;
 
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.GlyphQuads;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Texture;

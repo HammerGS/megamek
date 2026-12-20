@@ -13,7 +13,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
-import megamek.client.ui.gdx.UiHexSides;
+import megamek.client.ui.toolkit.UiHexSides;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.SplitPane;
 import megamek.common.board.Board;

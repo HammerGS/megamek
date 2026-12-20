@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.common.board.Coords;
 import org.megamek.render.math.Color;
 import org.megamek.render.math.Matrix4;

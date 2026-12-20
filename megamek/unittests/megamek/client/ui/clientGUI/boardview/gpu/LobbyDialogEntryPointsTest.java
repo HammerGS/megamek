@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
  * Every Swing dialog the native lobby opens goes through {@link GpuSceneDialogs}: the lobby's own on its
  * {@link GpuSceneDialogs#parent()}, the lobby services' on the same client frame, and nothing
  * else in the lobby watches the toolkit or opens a dialog of its own. The dialogs the lobby draws itself (a native
- * {@link megamek.client.ui.gdx.UiDialog}) all open through {@link LobbyNativeDialogs}.
+ * {@link megamek.client.ui.toolkit.UiDialog}) all open through {@link LobbyNativeDialogs}.
  */
 class LobbyDialogEntryPointsTest {
     private static final Path GPU = Path.of("src/megamek/client/ui/clientGUI/boardview/gpu");

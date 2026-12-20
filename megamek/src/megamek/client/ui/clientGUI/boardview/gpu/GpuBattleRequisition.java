@@ -14,7 +14,7 @@ import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyRequisition;
 import megamek.client.lobby.RequisitionSkills;
 import megamek.client.ui.clientGUI.ClientGUI;
-import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.widgets.Drawable;
 import megamek.common.Player;
 import megamek.common.event.GameListener;

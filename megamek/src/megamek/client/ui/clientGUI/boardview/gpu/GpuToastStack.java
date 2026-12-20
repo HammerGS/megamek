@@ -11,8 +11,8 @@ import java.util.stream.Collectors;
 
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;

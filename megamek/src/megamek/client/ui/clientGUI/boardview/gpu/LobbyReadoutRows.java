@@ -8,8 +8,8 @@ import megamek.client.lobby.RequisitionReadout;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.entityreadout.EntityReadout;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiReveal;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiReveal;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 

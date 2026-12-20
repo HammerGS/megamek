@@ -5,8 +5,8 @@ import java.util.List;
 
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.common.ToHitData;
 import megamek.common.actions.ChargeAttackAction;
 import megamek.common.actions.DfaAttackAction;

@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import megamek.client.ui.design.HudFonts;
-import megamek.client.ui.gdx.UiTestStage;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiTestStage;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.UiFont;
 import org.junit.jupiter.api.Test;
 import org.megamek.render.GlyphAtlas;

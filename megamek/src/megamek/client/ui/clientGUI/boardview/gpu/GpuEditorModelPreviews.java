@@ -64,7 +64,7 @@ final class GpuEditorModelPreviews {
                 current.target().setUserObject("Ready");
             } catch (Exception failure) {
                 LOGGER.warn(failure, "No editor preview of {}", current.asset());
-                current.target().setUserObject(megamek.client.ui.gdx.UiKit.text("BoardEditor.noPreview"));
+                current.target().setUserObject(megamek.client.ui.toolkit.UiKit.text("BoardEditor.noPreview"));
             }
             current = null;
             pixels = null;

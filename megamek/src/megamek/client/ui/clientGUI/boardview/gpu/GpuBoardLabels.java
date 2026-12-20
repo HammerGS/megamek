@@ -3,8 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.percent;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.shown;
-import static megamek.client.ui.gdx.UiKit.text;
-import static megamek.client.ui.gdx.UiTheme.rgba;
+import static megamek.client.ui.toolkit.UiKit.text;
+import static megamek.client.ui.toolkit.UiTheme.rgba;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -15,10 +15,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiPixels;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTheme.EdgeBox;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTheme.EdgeBox;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Drawable;

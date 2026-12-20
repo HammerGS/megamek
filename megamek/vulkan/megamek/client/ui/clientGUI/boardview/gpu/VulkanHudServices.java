@@ -8,8 +8,8 @@ import java.util.EnumMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 
-import megamek.client.ui.gdx.UiCursorCapture;
-import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.toolkit.UiCursorCapture;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Cursor;
 import megamek.client.ui.widgets.Host;
 import megamek.client.ui.widgets.InputProcessor;

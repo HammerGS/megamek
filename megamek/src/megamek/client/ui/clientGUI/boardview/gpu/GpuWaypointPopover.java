@@ -2,21 +2,21 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBotControls.space;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiHexSides;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiSegmented;
-import megamek.client.ui.gdx.UiStepper;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiHexSides;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiSegmented;
+import megamek.client.ui.toolkit.UiStepper;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;

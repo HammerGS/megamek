@@ -118,7 +118,7 @@ final class GpuEditorTerrainPreviews {
             LOGGER.warn(failure, "Editor sample preview failed: {}", current);
             List<Image> targets = queue.remove(current);
             if (targets != null) {
-                String unavailable = megamek.client.ui.gdx.UiKit.text("BoardEditor.previewUnavailable");
+                String unavailable = megamek.client.ui.toolkit.UiKit.text("BoardEditor.previewUnavailable");
                 targets.forEach(target -> target.setUserObject(unavailable));
             }
             current = null; pixels = null;

@@ -10,8 +10,8 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 import megamek.client.ui.clientGUI.boardview.RulerModel;
-import megamek.client.ui.gdx.UiCursorCapture;
-import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.toolkit.UiCursorCapture;
+import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Cursor;
 import megamek.common.board.Coords;

@@ -12,7 +12,7 @@ import megamek.client.lobby.RatBrowser;
 import megamek.client.ratgenerator.RATGenerator;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiDialog;
+import megamek.client.ui.toolkit.UiDialog;
 import megamek.client.ui.widgets.Actions;
 import megamek.codeUtilities.MathUtility;
 import megamek.common.icons.Camouflage;

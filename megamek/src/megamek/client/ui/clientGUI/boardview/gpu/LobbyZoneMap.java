@@ -9,8 +9,8 @@ import java.util.function.Supplier;
 
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.UnitConfigForm;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ClickListener;

@@ -16,9 +16,9 @@ import java.util.List;
 import java.util.Map;
 
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.Side;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.common.board.Coords;

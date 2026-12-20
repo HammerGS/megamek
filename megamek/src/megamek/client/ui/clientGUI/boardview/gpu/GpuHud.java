@@ -12,9 +12,9 @@ import java.util.Set;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiModal;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
@@ -466,7 +466,7 @@ final class GpuHud implements GpuBoardHud {
     }
 
     @Override
-    public megamek.client.ui.gdx.UiKit uiKit() { return kit.ui; }
+    public megamek.client.ui.toolkit.UiKit uiKit() { return kit.ui; }
 
     @Override
     public void resize(int width, int height, float displayScale) {

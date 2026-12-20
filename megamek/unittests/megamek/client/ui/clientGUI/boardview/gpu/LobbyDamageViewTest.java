@@ -14,12 +14,12 @@ import java.util.function.Predicate;
 
 import megamek.client.lobby.GameMasterUnitTools;
 import megamek.client.lobby.UnitDamageForm;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiHealthBar;
-import megamek.client.ui.gdx.UiLevelTiles;
-import megamek.client.ui.gdx.UiStepper;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiHealthBar;
+import megamek.client.ui.toolkit.UiLevelTiles;
+import megamek.client.ui.toolkit.UiStepper;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;

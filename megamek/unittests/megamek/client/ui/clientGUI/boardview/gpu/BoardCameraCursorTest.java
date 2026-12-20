@@ -8,7 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
-import megamek.client.ui.gdx.UiCursorCapture;
+import megamek.client.ui.toolkit.UiCursorCapture;
 import megamek.client.ui.widgets.Host;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

@@ -3,8 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.percent;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.shown;
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,11 +16,11 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Attack;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Target;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.WeaponRow;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiFlow;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiList;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiFlow;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiList;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;

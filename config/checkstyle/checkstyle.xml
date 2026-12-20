@@ -54,23 +54,21 @@
         <!-- The native UI toolkit's imports (import-control.xml); other packages are not checked. -->
         <module name="ImportControl">
             <property name="file" value="${config_loc}/import-control.xml" />
-            <property name="path" value="megamek.client.ui.gdx." />
+            <property name="path" value="megamek.client.ui.toolkit." />
         </module>
 
-        <!-- The HUD owns its scene graph and typography. Guard imports and fully qualified references in screens and tests. -->
+        <!-- Guard both imports and fully qualified references. -->
         <module name="RegexpSinglelineJava">
-            <property name="id" value="HudWidgets" />
-            <property name="format" value="\bcom\.badlogic\.gdx\.(scenes\.|graphics\.g2d\.(BitmapFont(Cache)?|GlyphLayout)\b)" />
+            <property name="format" value="\b(com\.badlogic\.gdx|org\.lwjgl\.opengl)\." />
             <property name="ignoreComments" value="true" />
-            <property name="message" value="Use megamek.client.ui.widgets for HUD controls, events and typography." />
+            <property name="message" value="Use the render engine and the Vulkan backend." />
         </module>
 
-        <!-- The HUD widgets own their types. checkstyle-suppressions.xml limits this check to their sources. -->
         <module name="RegexpSinglelineJava">
-            <property name="id" value="WidgetsOwnTypes" />
-            <property name="format" value="\bcom\.badlogic\." />
+            <property name="id" value="WidgetBackend" />
+            <property name="format" value="\borg\.(lwjgl|megamek\.render\.vulkan)\." />
             <property name="ignoreComments" value="true" />
-            <property name="message" value="megamek.client.ui.widgets does not use libGDX types." />
+            <property name="message" value="Keep native graphics and window bindings out of UI widgets." />
         </module>
 
         <!-- Nullability annotations must be jakarta.annotation.Nullable and jakarta.annotation.Nonnull -->

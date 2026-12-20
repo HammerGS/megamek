@@ -17,7 +17,7 @@ import javax.swing.SwingUtilities;
 import megamek.client.lobby.PlanetaryConditionsForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiSliderInput;
+import megamek.client.ui.toolkit.UiSliderInput;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.ButtonGroup;

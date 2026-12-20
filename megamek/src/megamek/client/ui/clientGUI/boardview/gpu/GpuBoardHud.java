@@ -5,8 +5,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiMessageDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiMessageDialog;
 import megamek.client.ui.widgets.Stage;
 
 /**

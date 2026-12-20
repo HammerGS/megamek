@@ -5,11 +5,11 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.List;
 
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiCursorCapture;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiPixels;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiCursorCapture;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
