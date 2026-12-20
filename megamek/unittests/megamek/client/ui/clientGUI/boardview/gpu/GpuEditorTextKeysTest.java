@@ -36,7 +36,7 @@ class GpuEditorTextKeysTest {
           "clientGUI/boardview/gpu/GpuHexSection.java", "clientGUI/boardview/gpu/GpuMapSource.java",
           "clientGUI/boardview/gpu/GpuMapHud.java", "clientGUI/boardview/gpu/GpuEditorNorth.java",
           "clientGUI/boardview/gpu/GpuEditorModelPreviews.java", "clientGUI/boardview/gpu/GpuEditorTerrainPreviews.java",
-          "gdx/UiNumber.java");
+          "toolkit/UiNumber.java");
     /** These name message keys too; the session's refusals of malformed commands stay developer English. */
     private static final List<String> KEYED = List.of("boardeditor/BoardEditorSession.java",
           "clientGUI/boardview/gpu/BoardEditorTerrain.java", "clientGUI/boardview/gpu/GpuBoardWindow.java");
