@@ -47,7 +47,7 @@ final class VulkanDamage implements AutoCloseable {
         }
         surfaces.clear();
         directory = EMPTY;
-        ground.dispose();
+        ground.clear();
         picking = null;
     }
 
@@ -65,7 +65,7 @@ final class VulkanDamage implements AutoCloseable {
 
     void scorch(GpuGroundDamage.Scorch scorch) { ground.scorch(scorch); }
 
-    private record Wall(GpuSurfaceScars.Receiver receiver, List<BoardSurface.Face> faces)
+    private record Wall(int owner, List<BoardSurface.Face> faces)
           implements GpuScarPainter.Triangles {
         @Override public int size() { return faces.size() * 3; }
         @Override public Vector3 point(int index, Vector3 out) {
@@ -74,7 +74,7 @@ final class VulkanDamage implements AutoCloseable {
         }
     }
 
-    private record Model(GpuSurfaceScars.Receiver receiver, VulkanBuildingPick part, VulkanBuildingPick.Faces faces)
+    private record Model(int owner, VulkanBuildingPick part, VulkanBuildingPick.Faces faces)
           implements GpuScarPainter.Triangles {
         @Override public int size() { return faces.indices().length; }
         @Override public Vector3 point(int index, Vector3 out) {
@@ -91,14 +91,14 @@ final class VulkanDamage implements AutoCloseable {
             var at = tile.coords();
             var surface = picking.surfaces().get(at);
             if (surface == null) { continue; }
-            var owner = new GpuSurfaceScars.Receiver(at, -1, -1, -1);
+            int owner = VulkanScene.id(picking.scene(), at);
             if (!surface.walls().isEmpty()) { result.add(new Wall(owner, surface.walls())); }
             if (!surface.faces().isEmpty()) { result.add(new Wall(owner, surface.faces())); }
         }
         for (var entry : picking.bridges().entrySet()) {
             var span = entry.getValue();
             if (area.intersects(span.bounds())) {
-                var owner = new GpuSurfaceScars.Receiver(entry.getKey(), -1, -1, -1);
+                int owner = VulkanScene.id(picking.scene(), entry.getKey());
                 result.add(new Wall(owner, span.facets().stream()
                       .map(f -> new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.WALL)).toList()));
             }
@@ -108,7 +108,7 @@ final class VulkanDamage implements AutoCloseable {
             for (int i = group.first(); i < group.end(); i++) {
                 var part = picking.buildings().get(i);
                 if (!area.intersects(part.bounds())) { continue; }
-                var owner = new GpuSurfaceScars.Receiver(part.owner(), -1, 0, -1);
+                int owner = -VulkanScene.id(picking.scene(), part.owner());
                 result.add(new Model(owner, part, part.shell()));
                 if (part.floors() != null) { result.add(new Model(owner, part, part.floors())); }
             }
@@ -122,8 +122,7 @@ final class VulkanDamage implements AutoCloseable {
         int size = Integer.highestOneBit(surfaces.tiles().size() * 2 - 1) << 1;
         directory = new int[size * ENTRY];
         surfaces.tiles().forEach((key, tile) -> {
-            int id = VulkanScene.id(picking.scene(), key.receiver().coords());
-            int owner = key.receiver().prop() < 0 ? id : -id;
+            int owner = key.owner();
             int hash = owner * 31 ^ key.x() * 73856093 ^ key.y() * 19349663 ^ key.z() * 83492791 ^ key.axis();
             int slot = hash & (size - 1);
             while (directory[slot * ENTRY] != 0) { slot = (slot + 1) & (size - 1); }

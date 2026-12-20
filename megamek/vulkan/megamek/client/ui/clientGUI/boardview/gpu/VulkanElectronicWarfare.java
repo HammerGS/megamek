@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.List;
 import java.util.function.Function;
 
 import com.badlogic.gdx.math.Vector3;
@@ -16,13 +17,9 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanCellDrape;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/**
- * The board's E(C)CM in Vulkan: {@link GpuElectronicWarfare}'s state and shaders (VulkanShaders bakes them), draped
- * over the same terrain carriers ({@link GpuHexSurface#carriers}) of every hex a field covers. The window's drape
- * draws it; this board's marks own its triangles, rebuilt only when the covered hexes change.
- */
+/** Electronic warfare fields draped over terrain. Only changes to the covered hexes rebuild geometry. */
 final class VulkanElectronicWarfare {
-    /** The table's head, as GpuElectronicWarfare's uniforms: own and enemy lines, then own and enemy pulse glows. */
+    /** The table begins with own and enemy lines, then own and enemy pulse glows. */
     private static final int[] COLOURS = { Color.rgba8888(UiTheme.MINT), Color.rgba8888(UiTheme.CORAL),
           Color.rgba8888(GpuElectronicWarfare.OWN_PULSE), Color.rgba8888(GpuElectronicWarfare.ENEMY_PULSE) };
     private final VulkanCellDrape drape;
@@ -31,6 +28,7 @@ final class VulkanElectronicWarfare {
     private final float[] constants = new float[VulkanCellDrape.CONSTANTS];
     private final FloatArray triangles = new FloatArray();
     private BitSet covered = new BitSet();
+    private int[] table = COLOURS;
     private boolean fields, hatch;
 
     VulkanElectronicWarfare(VulkanCellDrape drape, Function<Coords, BoardTacticalGeometry.Surface> surfaces) {
@@ -41,7 +39,7 @@ final class VulkanElectronicWarfare {
         drape.cells(new int[0]);
     }
 
-    /** As GpuTactical#update and #render: the scene's snapshot, the pointer and the Overlays' Fields and Jamming. */
+    /** Follow the current scene, pointer and tactical overlay settings. */
     void update(BoardScene scene, @Nullable Coords hover, int hoveredUnit, BoardSource.UiPreferences.Overlays overlays) {
         fields = overlays.ecmFields();
         hatch = overlays.ecmHatch();
@@ -49,9 +47,9 @@ final class VulkanElectronicWarfare {
         boolean snapshotChanged = shown != state.shown();
         if (!state.update(shown, scene.selectedId(), hover, hoveredUnit)) { return; }
         if (snapshotChanged) { carriers(scene, shown); }
-        int[] texels = state.texels();
-        int[] table = Arrays.copyOf(COLOURS, COLOURS.length + texels.length);
-        System.arraycopy(texels, 0, table, COLOURS.length, texels.length);
+        int size = COLOURS.length + shown.hexes().size();
+        if (table.length != size) { table = Arrays.copyOf(COLOURS, size); }
+        state.texels(table, COLOURS.length);
         drape.cells(table);
     }
 
@@ -66,13 +64,48 @@ final class VulkanElectronicWarfare {
         triangles.clear();
         for (int i = covered.nextSetBit(0); i >= 0; i = covered.nextSetBit(i + 1)) {
             int x = i / shown.height(), y = i % shown.height();
-            GpuHexSurface.carriers(scene, x, y, surfaces, face -> {
-                vertex(face.a(), x, y);
-                vertex(face.b(), x, y);
-                vertex(face.c(), x, y);
-            });
+            carriers(scene, x, y);
         }
         drape.geometry(triangles.items, triangles.size);
+    }
+
+    /** Gather nearby tops and slopes reaching the hex's bounds. The shader clips them at the hex edge. */
+    private void carriers(BoardScene scene, int x, int y) {
+        float left = x * BoardGeometry.TILE_WIDTH * .75f;
+        float top = (y + (x & 1) * .5f) * BoardGeometry.TILE_HEIGHT;
+        float right = left + BoardGeometry.TILE_WIDTH, bottom = top + BoardGeometry.TILE_HEIGHT;
+        int firstX = Math.max(0, (int) Math.floor(left / (BoardGeometry.TILE_WIDTH * .75f)) - 1);
+        int lastX = Math.min(scene.width() - 1, (int) Math.floor(right / (BoardGeometry.TILE_WIDTH * .75f)));
+        int firstY = Math.max(0, (int) Math.floor(top / BoardGeometry.TILE_HEIGHT) - 1);
+        int lastY = Math.min(scene.height() - 1, (int) Math.floor(bottom / BoardGeometry.TILE_HEIGHT));
+        float minX = left * BoardGeometry.hexScale(), maxX = right * BoardGeometry.hexScale();
+        float minY = -bottom * BoardGeometry.hexScale(), maxY = -top * BoardGeometry.hexScale();
+        for (int cx = firstX; cx <= lastX; cx++) {
+            for (int cy = firstY; cy <= lastY; cy++) {
+                var surface = surfaces.apply(new Coords(cx, cy));
+                faces(surface.top(), x, y, minX, minY, maxX, maxY);
+                faces(surface.slopes(), x, y, minX, minY, maxX, maxY);
+            }
+        }
+    }
+
+    private void faces(List<BoardSurface.Face> faces, int x, int y, float minX, float minY, float maxX, float maxY) {
+        for (var face : faces) {
+            if (!intersects(face, minX, minY, maxX, maxY)) { continue; }
+            vertex(face.a(), x, y);
+            vertex(face.b(), x, y);
+            vertex(face.c(), x, y);
+        }
+    }
+
+    private static boolean intersects(BoardSurface.Face face, float minX, float minY, float maxX, float maxY) {
+        float area = (face.b().x - face.a().x) * (face.c().y - face.a().y)
+              - (face.b().y - face.a().y) * (face.c().x - face.a().x);
+        if (Math.abs(area) < .00001f) { return false; }
+        return Math.max(face.a().x, Math.max(face.b().x, face.c().x)) >= minX
+              && Math.min(face.a().x, Math.min(face.b().x, face.c().x)) <= maxX
+              && Math.max(face.a().y, Math.max(face.b().y, face.c().y)) >= minY
+              && Math.min(face.a().y, Math.min(face.b().y, face.c().y)) <= maxY;
     }
 
     private void vertex(Vector3 point, int x, int y) {
@@ -80,7 +113,7 @@ final class VulkanElectronicWarfare {
         triangles.add(x, y);
     }
 
-    /** Advances the open field's pulse on the board's clock, as the OpenGL board does per frame. */
+    /** Advances the open field's pulse on the board's clock. */
     void advance(float seconds) {
         state.advance(seconds);
     }
@@ -101,7 +134,6 @@ final class VulkanElectronicWarfare {
         constants[25] = shown.strength() / 128f;
         constants[26] = BoardGeometry.hexScale();
         constants[27] = GpuElectronicWarfare.pulseIntensity;
-        // The deployment fill (bit 3) is OpenGL's lobby overlay only.
         int flags = (tactical ? 1 : 0) | (fields ? 2 : 0) | (hatch ? 4 : 0) | state.openKinds() << 4
               | (state.ownPulse() ? 256 : 0);
         constants[28] = Float.intBitsToFloat(flags);

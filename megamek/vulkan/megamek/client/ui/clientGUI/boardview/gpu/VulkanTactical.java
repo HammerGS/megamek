@@ -20,6 +20,10 @@ import org.megamek.render.vulkan.VulkanTarget;
 
 /** Tactical commands for one installed board. The client owns the choice of visible hexes and contours. */
 final class VulkanTactical {
+    /** Depth-test annotations above their own hex slopes while allowing hills in front to occlude them. */
+    static final float PLANE_SEE_THROUGH_LEVELS = 2;
+    private static final float COPLANAR_DEPTH_FAR = 1f - .000001f;
+    private static final float DEPLOYMENT_TINT_ALPHA = .18f;
     private final VulkanScene.Picking ground;
     private final VulkanShapes batch;
     private final float[] biased = new float[VulkanCellDrape.CONSTANTS];
@@ -143,7 +147,7 @@ final class VulkanTactical {
     /** Whole-hex ownership includes cliff faces outside the hex footprint and the installed bridge deck. */
     private void tint(Coords coords, int argb) {
         var surface = ground.surfaces().get(coords);
-        float alpha = (argb >>> 24) / 255f * GpuHexMasks.DEPLOYMENT_TINT_ALPHA;
+        float alpha = (argb >>> 24) / 255f * DEPLOYMENT_TINT_ALPHA;
         for (var faces : List.of(surface.faces(), surface.water(), surface.walls())) {
             for (var face : faces) { triangle(face.a(), face.b(), face.c(), argb, alpha); }
         }
@@ -173,7 +177,7 @@ final class VulkanTactical {
      */
     static void coplanar(float[] view, float[] biased) {
         System.arraycopy(view, 0, biased, 0, 16);
-        float far = GpuTactical.COPLANAR_DEPTH_FAR;
+        float far = COPLANAR_DEPTH_FAR;
         for (int i = 2; i < 16; i += 4) { biased[i] = view[i] * far + view[i + 1] * (1 - far); }
     }
 

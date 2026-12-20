@@ -14,13 +14,13 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 
 /** Projects an impact once onto nearby receivers. Each signed projection owns one mask per occupied world cell. */
 final class GpuScarPainter {
-    record Key(GpuSurfaceScars.Receiver receiver, int axis, int x, int y, int z) { }
+    /** Positive owners are terrain and bridge hexes. Negative owners are structures in the same hex. */
+    record Key(int owner, int axis, int x, int y, int z) { }
 
     interface Triangles {
-        GpuSurfaceScars.Receiver receiver();
+        int owner();
         int size();
         Vector3 point(int index, Vector3 out);
-        default void painted(Key key) { }
     }
 
     private static final int MAX_PENDING = 64;
@@ -90,7 +90,7 @@ final class GpuScarPainter {
         var a = new Vector3(); var b = new Vector3(); var c = new Vector3(); var facing = new Vector3();
         var bounds = new BoundingBox();
         for (var mesh : receivers) {
-            var owner = mesh.receiver().owner();
+            int owner = mesh.owner();
             for (int i = 0; i < mesh.size(); i += 3) {
                 mesh.point(i, a); mesh.point(i + 1, b); mesh.point(i + 2, c);
                 bounds.inf().ext(a).ext(b).ext(c);
@@ -107,7 +107,6 @@ final class GpuScarPainter {
                             var key = new Key(owner, axis, x, y, z);
                             BitSet written = painted.computeIfAbsent(key, ignored -> new BitSet());
                             raster(key, a, b, c, center, along, across, normal, radius, brush, written);
-                            if (tiles.containsKey(key)) { mesh.painted(key); }
                         }
                     }
                 }
@@ -161,13 +160,13 @@ final class GpuScarPainter {
         }
     }
 
-    static int axis(Vector3 normal) {
+    private static int axis(Vector3 normal) {
         int axis = Math.abs(normal.x) >= Math.abs(normal.y) && Math.abs(normal.x) >= Math.abs(normal.z) ? 0
               : Math.abs(normal.y) >= Math.abs(normal.z) ? 1 : 2;
         return axis + (component(normal, axis) < 0 ? 3 : 0);
     }
     private static int cell(float coordinate, float size) { return (int) Math.floor(coordinate / size); }
-    static float component(Vector3 point, int axis) { return axis == 0 ? point.x : axis == 1 ? point.y : point.z; }
-    static float u(Vector3 point, int axis) { return axis == 0 ? point.y : point.x; }
-    static float v(Vector3 point, int axis) { return axis == 2 ? point.y : point.z; }
+    private static float component(Vector3 point, int axis) { return axis == 0 ? point.x : axis == 1 ? point.y : point.z; }
+    private static float u(Vector3 point, int axis) { return axis == 0 ? point.y : point.x; }
+    private static float v(Vector3 point, int axis) { return axis == 2 ? point.y : point.z; }
 }

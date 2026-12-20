@@ -50,26 +50,22 @@ class BoardScorchTest {
     @Test
     void aLargeScorchUpdatesBothDirectoryPagesOnlyOnce() {
         var damage = new GpuGroundDamage();
-        try {
-            damage.update(BoardScenes.sandScene(100, 0, Map.of(), Map.of(), false), 256);
-            damage.write(false, (layer, bytes) -> { });
-            // Centre the blast on the first cell of the second page. The row above it is on the first.
-            int page = GpuGroundDamage.TILE_SIZE * GpuGroundDamage.TILE_SIZE;
-            int columns = damage.tileColumns();
-            float cell = damage.tileWorldSize();
-            var centre = new Vector3((page % columns + .5f) * cell, -(page / columns + .5f) * cell, 0);
-            var blast = new GpuGroundDamage.Scorch(centre, 4 * cell, 1.5f * cell);
-            damage.scorch(blast);
-            assertEquals(2, damage.dirtyLayers());
-            damage.write(false, (layer, bytes) -> {
-                int index = layer == 0 ? page - columns : 0;
-                assertEquals(0x0000FF00, bytes.getInt(index * 4));
-            });
-            damage.scorch(blast);
-            assertEquals(0, damage.dirtyLayers());
-        } finally {
-            damage.dispose();
-        }
+        damage.update(BoardScenes.sandScene(100, 0, Map.of(), Map.of(), false), 256);
+        damage.write(false, (layer, bytes) -> { });
+        // Centre the blast on the first cell of the second page. The row above it is on the first.
+        int page = GpuGroundDamage.TILE_SIZE * GpuGroundDamage.TILE_SIZE;
+        int columns = damage.tileColumns();
+        float cell = damage.tileWorldSize();
+        var centre = new Vector3((page % columns + .5f) * cell, -(page / columns + .5f) * cell, 0);
+        var blast = new GpuGroundDamage.Scorch(centre, 4 * cell, 1.5f * cell);
+        damage.scorch(blast);
+        assertEquals(2, damage.dirtyLayers());
+        damage.write(false, (layer, bytes) -> {
+            int index = layer == 0 ? page - columns : 0;
+            assertEquals(0x0000FF00, bytes.getInt(index * 4));
+        });
+        damage.scorch(blast);
+        assertEquals(0, damage.dirtyLayers());
     }
 
     @Test
@@ -77,27 +73,24 @@ class BoardScorchTest {
         var source = BoardScenes.scene(board());
         var dressing = new GpuGroundDamage.Dressing();
         var damage = new GpuGroundDamage();
-        try {
-            damage.update(source, 256);
-            assertSame(source, dressing.apply(source, damage));
-            var blast = new GpuGroundDamage.Scorch(BoardGeometry.center(AT, 0), BoardGeometry.width() * .7f, 0);
-            damage.scorch(blast);
-            var first = dressing.apply(source, damage);
-            assertTrue(first.tile(AT).features().isEmpty());
-            assertSame(source.tile(AT).footing(), first.tile(AT).footing());
-            assertSame(source.tile(FAR), first.tile(FAR));
-            damage.scorch(blast);
-            assertSame(first.tiles(), dressing.apply(source, damage).tiles());
-            var forecast = dressing.forecast();
-            damage.scorch(new GpuGroundDamage.Scorch(BoardGeometry.center(FAR, 0), BoardGeometry.width(), 0));
-            var later = forecast.apply(source, damage);
-            assertSame(first.tile(AT), later.tile(AT));
-            assertTrue(later.tile(FAR).features().isEmpty());
-            assertFalse(first.tile(FAR).features().isEmpty());
-            assertEquals(later.tiles(), dressing.apply(source, damage).tiles());
-        } finally {
-            damage.dispose();
-        }
+        damage.update(source, 256);
+        assertSame(source, dressing.apply(source, damage));
+        var blast = new GpuGroundDamage.Scorch(BoardGeometry.center(AT, 0), BoardGeometry.width() * .7f, 0);
+        damage.scorch(blast);
+        var first = dressing.apply(source, damage);
+        assertTrue(first.tile(AT).features().isEmpty());
+        assertSame(source.tile(AT).footing(), first.tile(AT).footing());
+        assertSame(source.tile(FAR), first.tile(FAR));
+        damage.scorch(blast);
+        assertSame(first.tiles(), dressing.apply(source, damage).tiles());
+        var forecast = dressing.forecast();
+        damage.scorch(new GpuGroundDamage.Scorch(BoardGeometry.center(FAR, 0), BoardGeometry.width(), 0));
+        var later = forecast.apply(source, damage);
+        assertSame(first.tile(AT), later.tile(AT));
+        assertTrue(later.tile(FAR).features().isEmpty());
+        assertFalse(first.tile(FAR).features().isEmpty());
+        assertEquals(later.tiles(), dressing.apply(source, damage).tiles());
+        damage.clear();
         assertSame(source, dressing.apply(source, damage));
     }
 
@@ -116,29 +109,25 @@ class BoardScorchTest {
         var damage = new GpuGroundDamage();
         var dressing = new GpuGroundDamage.Dressing();
         var blasts = new GpuArtilleryBlast();
-        try {
-            damage.update(source, 256);
-            var shown = dressing.apply(source, damage).tiles();
-            int changes = 0;
-            blasts.detonate(BoardGeometry.center(TARGET, 0), attack.event.result().shot(), attack, 5);
-            damage.impact(source, crater(attack, TARGET), at -> ground);
-            for (int frame = 0; frame < 120; frame++) {
-                damage.paint();
-                var next = dressing.apply(source, damage).tiles();
-                if (next != shown) { changes++; }
-                shown = next;
-                blasts.advance(1 / 60f);
-                blasts.groundMarks(mark -> damage.impact(source, mark, at -> ground));
-            }
-            assertFalse(damage.pending());
-            assertEquals(18, damage.marks(), "The crater and a mark in each of the 17 ring hexes of land are painted");
-            assertEquals(1, changes);
-            var cleared = BoardScenes.scene(at -> at.distance(TARGET) <= 2 && !at.equals(lake)
-                  ? source.tile(at).withoutGroundCover(false) : source.tile(at));
-            assertEquals(cleared.tiles(), shown, "The target hex and the land of its two rings, and no other hex");
-        } finally {
-            damage.dispose();
+        damage.update(source, 256);
+        var shown = dressing.apply(source, damage).tiles();
+        int changes = 0;
+        blasts.detonate(BoardGeometry.center(TARGET, 0), attack.event.result().shot(), attack, 5);
+        damage.impact(source, crater(attack, TARGET), at -> ground);
+        for (int frame = 0; frame < 120; frame++) {
+            damage.paint();
+            var next = dressing.apply(source, damage).tiles();
+            if (next != shown) { changes++; }
+            shown = next;
+            blasts.advance(1 / 60f);
+            blasts.groundMarks(mark -> damage.impact(source, mark, at -> ground));
         }
+        assertFalse(damage.pending());
+        assertEquals(18, damage.marks(), "The crater and a mark in each of the 17 ring hexes of land are painted");
+        assertEquals(1, changes);
+        var cleared = BoardScenes.scene(at -> at.distance(TARGET) <= 2 && !at.equals(lake)
+              ? source.tile(at).withoutGroundCover(false) : source.tile(at));
+        assertEquals(cleared.tiles(), shown, "The target hex and the land of its two rings, and no other hex");
     }
 
     /**
@@ -155,38 +144,34 @@ class BoardScorchTest {
         var flying = List.of(first, second);
         var damage = new GpuGroundDamage();
         var dressing = new GpuGroundDamage.Dressing();
-        try {
-            damage.update(source, 256);
-            assertSame(source.tiles(), dressing.apply(source, damage).tiles());
-            damage.await(source, List.of(longTom(source, TARGET, false)), FuelAirStrength.FULL);
-            assertTrue(damage.incoming().isEmpty(), "A round the server did not place has no blast area to prepare");
+        damage.update(source, 256);
+        assertSame(source.tiles(), dressing.apply(source, damage).tiles());
+        damage.await(source, List.of(longTom(source, TARGET, false)), FuelAirStrength.FULL);
+        assertTrue(damage.incoming().isEmpty(), "A round the server did not place has no blast area to prepare");
 
-            damage.await(source, flying, FuelAirStrength.FULL);
-            assertEquals(source.tiles().stream().filter(tile -> tile.coords().distance(TARGET) <= 2
-                  || tile.coords().distance(SECOND_TARGET) <= 2).count(), damage.incoming().size());
-            var forecast = dressing.forecast();
-            var prepared = forecast.apply(source, damage, damage.incoming()).tiles();
-            assertTrue(prepared.get(source.tiles().indexOf(source.tile(SECOND_TARGET))).barren());
-            damage.await(source, flying, FuelAirStrength.FULL);
-            assertSame(prepared, forecast.apply(source, damage, damage.incoming()).tiles(), "The same on every frame");
+        damage.await(source, flying, FuelAirStrength.FULL);
+        assertEquals(source.tiles().stream().filter(tile -> tile.coords().distance(TARGET) <= 2
+              || tile.coords().distance(SECOND_TARGET) <= 2).count(), damage.incoming().size());
+        var forecast = dressing.forecast();
+        var prepared = forecast.apply(source, damage, damage.incoming()).tiles();
+        assertTrue(prepared.get(source.tiles().indexOf(source.tile(SECOND_TARGET))).barren());
+        damage.await(source, flying, FuelAirStrength.FULL);
+        assertSame(prepared, forecast.apply(source, damage, damage.incoming()).tiles(), "The same on every frame");
 
-            first.seconds = first.contactSeconds;
-            second.seconds = first.seconds + first.delay - second.delay;
-            damage.impact(source, crater(first, TARGET), at -> levelGround());
-            damage.await(source, flying, FuelAirStrength.FULL);
-            assertFalse(forecast.released(damage));
-            assertSame(source.tiles(), dressing.apply(source, damage).tiles(), "The first crater clears nothing");
+        first.seconds = first.contactSeconds;
+        second.seconds = first.seconds + first.delay - second.delay;
+        damage.impact(source, crater(first, TARGET), at -> levelGround());
+        damage.await(source, flying, FuelAirStrength.FULL);
+        assertFalse(forecast.released(damage));
+        assertSame(source.tiles(), dressing.apply(source, damage).tiles(), "The first crater clears nothing");
 
-            second.seconds = second.contactSeconds;
-            damage.await(source, flying, FuelAirStrength.FULL);
-            assertTrue(forecast.released(damage));
-            assertSame(prepared, forecast.apply(source, damage).tiles());
-            damage.impact(source, crater(second, SECOND_TARGET), at -> levelGround());
-            assertSame(prepared, forecast.apply(source, damage).tiles(), "Their marks clear nothing more");
-            assertTrue(damage.incoming().isEmpty());
-        } finally {
-            damage.dispose();
-        }
+        second.seconds = second.contactSeconds;
+        damage.await(source, flying, FuelAirStrength.FULL);
+        assertTrue(forecast.released(damage));
+        assertSame(prepared, forecast.apply(source, damage).tiles());
+        damage.impact(source, crater(second, SECOND_TARGET), at -> levelGround());
+        assertSame(prepared, forecast.apply(source, damage).tiles(), "Their marks clear nothing more");
+        assertTrue(damage.incoming().isEmpty());
     }
 
     /**
@@ -204,32 +189,28 @@ class BoardScorchTest {
         var flying = List.of(first, second);
         var damage = new GpuGroundDamage();
         var dressing = new GpuGroundDamage.Dressing();
-        try {
-            damage.update(source, 256);
-            dressing.apply(source, damage);
-            damage.await(changed, flying, FuelAirStrength.FULL);
-            assertEquals(19, damage.incoming().size());
-            assertFalse(damage.incomingLast(), "The volley changes its terrain later");
-            var forecast = dressing.forecast();
-            var prepared = forecast.apply(source, damage, damage.incoming()).tiles();
+        damage.update(source, 256);
+        dressing.apply(source, damage);
+        damage.await(changed, flying, FuelAirStrength.FULL);
+        assertEquals(19, damage.incoming().size());
+        assertFalse(damage.incomingLast(), "The volley changes its terrain later");
+        var forecast = dressing.forecast();
+        var prepared = forecast.apply(source, damage, damage.incoming()).tiles();
 
-            first.seconds = first.contactSeconds;
-            damage.await(changed, flying, FuelAirStrength.FULL);
-            assertTrue(forecast.captured(source) && forecast.released(damage));
-            assertSame(prepared, forecast.apply(source, damage).tiles());
-            assertTrue(damage.incomingLast());
-            var last = forecast.forecast();
-            var both = last.apply(changed, damage, damage.incoming()).tiles();
-            assertFalse(last.released(damage));
+        first.seconds = first.contactSeconds;
+        damage.await(changed, flying, FuelAirStrength.FULL);
+        assertTrue(forecast.captured(source) && forecast.released(damage));
+        assertSame(prepared, forecast.apply(source, damage).tiles());
+        assertTrue(damage.incomingLast());
+        var last = forecast.forecast();
+        var both = last.apply(changed, damage, damage.incoming()).tiles();
+        assertFalse(last.released(damage));
 
-            second.seconds = second.contactSeconds;
-            damage.await(changed, List.of(), FuelAirStrength.FULL);
-            assertTrue(last.captured(changed) && last.released(damage));
-            assertSame(both, last.apply(changed, damage).tiles());
-            assertTrue(both.get(changed.tiles().indexOf(changed.tile(SECOND_TARGET))).barren());
-        } finally {
-            damage.dispose();
-        }
+        second.seconds = second.contactSeconds;
+        damage.await(changed, List.of(), FuelAirStrength.FULL);
+        assertTrue(last.captured(changed) && last.released(damage));
+        assertSame(both, last.apply(changed, damage).tiles());
+        assertTrue(both.get(changed.tiles().indexOf(changed.tile(SECOND_TARGET))).barren());
     }
 
     /** A shell the queue drops in flight, as when its unit's sighting is lost, never lands: it clears nothing. */
@@ -239,17 +220,13 @@ class BoardScorchTest {
         var attack = longTom(source, TARGET, true);
         var damage = new GpuGroundDamage();
         var dressing = new GpuGroundDamage.Dressing();
-        try {
-            damage.update(source, 256);
-            damage.await(source, List.of(attack), FuelAirStrength.FULL);
-            assertFalse(damage.incoming().isEmpty());
-            attack.seconds = attack.contactSeconds / 2;
-            damage.await(source, List.of(), FuelAirStrength.FULL);
-            assertTrue(damage.incoming().isEmpty());
-            assertSame(source.tiles(), dressing.apply(source, damage).tiles());
-        } finally {
-            damage.dispose();
-        }
+        damage.update(source, 256);
+        damage.await(source, List.of(attack), FuelAirStrength.FULL);
+        assertFalse(damage.incoming().isEmpty());
+        attack.seconds = attack.contactSeconds / 2;
+        damage.await(source, List.of(), FuelAirStrength.FULL);
+        assertTrue(damage.incoming().isEmpty());
+        assertSame(source.tiles(), dressing.apply(source, damage).tiles());
     }
 
     /** Level ground under the whole board. */
@@ -288,28 +265,24 @@ class BoardScorchTest {
     @Test
     void anInterruptedTileUploadCanRetryTheSameRgbaSamples() throws Exception {
         var damage = new GpuGroundDamage();
-        try {
-            damage.update(BoardScenes.scene(board()), 256);
-            damage.write(false, (layer, bytes) -> assertEquals(0, bytes.getInt(0)));
-            var tile = damage.surfaceTile();
-            GpuGroundDamage.blend(tile, 2, 1, 0x80402010, 1);
-            damage.changed(tile);
-            int offset = (GpuGroundDamage.TILE_SIZE + 2) * 4;
-            assertThrows(IllegalStateException.class, () -> damage.write(false, (layer, bytes) -> {
-                assertTrue(bytes.isReadOnly());
-                assertEquals(tile.layer(), layer);
-                assertEquals(0x80402010, bytes.position(offset).getInt());
-                throw new IllegalStateException("Transfer interrupted");
-            }));
-            assertEquals(1, damage.dirtyLayers());
-            damage.write(false, (layer, bytes) -> {
-                assertEquals(0, bytes.position());
-                assertEquals(0x80402010, bytes.getInt(offset));
-            });
-            assertEquals(0, damage.dirtyLayers());
-        } finally {
-            damage.dispose();
-        }
+        damage.update(BoardScenes.scene(board()), 256);
+        damage.write(false, (layer, bytes) -> assertEquals(0, bytes.getInt(0)));
+        var tile = damage.surfaceTile();
+        GpuGroundDamage.blend(tile, 2, 1, 0x80402010, 1);
+        damage.changed(tile);
+        int offset = (GpuGroundDamage.TILE_SIZE + 2) * 4;
+        assertThrows(IllegalStateException.class, () -> damage.write(false, (layer, bytes) -> {
+            assertTrue(bytes.isReadOnly());
+            assertEquals(tile.layer(), layer);
+            assertEquals(0x80402010, bytes.position(offset).getInt());
+            throw new IllegalStateException("Transfer interrupted");
+        }));
+        assertEquals(1, damage.dirtyLayers());
+        damage.write(false, (layer, bytes) -> {
+            assertEquals(0, bytes.position());
+            assertEquals(0x80402010, bytes.getInt(offset));
+        });
+        assertEquals(0, damage.dirtyLayers());
     }
 
     @Test
