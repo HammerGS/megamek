@@ -68,7 +68,7 @@ final class VulkanArtwork {
             height = Math.max(height, image.height());
         }
         int layers = images.size();
-        int levels = GpuTextureCompression.levelCount(width, height);
+        int levels = ColorMipmaps.levelCount(width, height);
         int[] offsets = new int[levels];
         int size = 0;
         for (int level = 0; level < levels; level++) {
@@ -97,7 +97,7 @@ final class VulkanArtwork {
                     source.writeRgba(pixels.position(y * w), y * source.width(), source.width());
                 }
             }
-            var mips = ColorMipmaps.levels(rgba, w, h, GpuTextureCompression.Kind.COLOR);
+            var mips = ColorMipmaps.levels(rgba, w, h, ColorMipmaps.Kind.COLOR);
             for (int level = 0; level < levels; level++) {
                 int stride = 4 * Math.max(1, width >> level);
                 if (level < mips.length) {

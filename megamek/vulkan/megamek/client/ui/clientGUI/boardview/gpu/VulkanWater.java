@@ -11,13 +11,12 @@ import java.util.Map;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Liquid sheets from the same finished surfaces used by board picking. No graphics context is required. */
@@ -87,12 +86,12 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     VulkanWater(boolean molten, boolean editing) {
         this.molten = molten;
         motion = molten ? new GpuLavaMotion() : null;
-        atlasHash = editing ? GpuTextureCompression.sha256() : null;
+        atlasHash = editing ? BoardTextureCache.sha256() : null;
     }
 
     // Source order breaks ties in overlapping margins. Include placement as well as the RGBA samples.
     private static byte[] fingerprint(WaterField image) {
-        var hash = GpuTextureCompression.sha256();
+        var hash = BoardTextureCache.sha256();
         hash.update(ByteBuffer.allocate(20).putInt(image.width()).putInt(image.height()).putFloat(image.spacing())
               .putInt(image.firstX()).putInt(image.firstY()).flip());
         return hash.digest(image.pixels());
@@ -211,7 +210,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     /** Surface pools share the ripple mip chain even on boards without any open water. */
     private VulkanMaterials.Water water(Supplier<ByteBuffer> field, VulkanMaterials.Exposure exposure) {
         int size = WaterDetail.DETAIL_SIZE;
-        var levels = GpuTextureCompression.boxLevels(WaterDetail.prepareDetail().join(), size, size, false);
+        var levels = ColorMipmaps.boxLevels(WaterDetail.prepareDetail().join(), size, size, false);
         int bytes = 0;
         for (var level : levels) { bytes += level.length; }
         var detail = ByteBuffer.allocate(bytes);
@@ -411,7 +410,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             for (var hit : impacts) {
                 var a = hit.from();
                 var b = hit.to();
-                float d = Intersector.distanceSegmentPoint(a.x, a.y, b.x, b.y, p.x, p.y) / hit.radius();
+                float d = BoardRelief.distance(p.x, p.y, a.x, a.y, b.x, b.y) / hit.radius();
                 if (d >= gap) { continue; }
                 gap = d;
                 float x = b.x - a.x, y = b.y - a.y;

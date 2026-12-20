@@ -93,7 +93,7 @@ record BoardShape(List<BoardShape.Polygon> polygons, float height, BoardShape.So
 
     /**
      * Every root node of the asset's finest authored level by name, its colour slots in {@code colours} by the one
-     * recolour rule ({@link RigidGlb#recolour}): the CPU twin of {@link GpuAssets#model(String, BoardDecoration.Colours)}.
+     * recolour rule ({@link RigidGlb#recolour}).
      */
     static Map<String, BoardShape> loadNodes(String asset, BoardDecoration.Colours colours) {
         File root = new File(Configuration.dataDir(), "models/board");

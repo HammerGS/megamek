@@ -7,6 +7,8 @@ final class ModelTexture {
     static final int USAGE_NORMAL = 1;
     static final int USAGE_AMBIENT = 2;
     static final int USAGE_EMISSIVE = 3;
+    static final int USAGE_METALLIC_ROUGHNESS = 4;
+    static final int USAGE_HEIGHT = 5;
 
     final int usage;
     final String fileName;

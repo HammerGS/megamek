@@ -30,7 +30,7 @@ import org.megamek.render.vulkan.VulkanMaterials;
  */
 final class VulkanTextures {
     static final int SIZE = 512;
-    static final int LEVELS = GpuTextureCompression.levelCount(SIZE, SIZE);
+    static final int LEVELS = ColorMipmaps.levelCount(SIZE, SIZE);
     private static final int BED_MIP = 2;
     static final int BED_SIZE = SIZE >> BED_MIP;
 
@@ -38,13 +38,13 @@ final class VulkanTextures {
 
     // Only CPU map decoding, channel packing and mip generation affect the stored RGBA chains.
     // Include new cooking dependencies here. HUD, shader and device changes reuse the same files.
-    private static final String COOKING_CODE = GpuTextureCompression.cookingCode(VulkanTextures.class,
-          GpuTextureCompression.class, GpuAssets.class, GpuLinearImage.class, GpuColor.class,
+    private static final String COOKING_CODE = BoardTextureCache.cookingCode(VulkanTextures.class,
+          BoardTextureCache.class, GpuAssets.class, GpuLinearImage.class, GpuColor.class,
           GpuMaterialMaps.class, GodotMaterial.class, ColorMipmaps.class, MaterialPixels.class);
 
     /** Only the install owner publishes this description. It holds no model, full mip chain or device handle. */
     record Palette(String[] keys, BitSet channels, float[] coordinates, int metals,
-          List<GpuTextureCompression.Source> sources, Map<Integer, ByteBuffer> beds) {
+          List<BoardTextureCache.Source> sources, Map<Integer, ByteBuffer> beds) {
         /** The old materials and impostors retain their order. Only the new square layers need CPU pixels. */
         private int insertion(String[] incoming, BitSet required, int layers) {
             int added = layers - coordinates.length;
@@ -209,7 +209,7 @@ final class VulkanTextures {
             this.width = width;
             this.height = height;
             this.layers = layers;
-            levels = GpuTextureCompression.levelCount(width, height);
+            levels = ColorMipmaps.levelCount(width, height);
         }
 
         void allocate(int first, int count) {
@@ -232,10 +232,10 @@ final class VulkanTextures {
 
     static boolean impostor(String materialId) { return "impostor".equals(materialId); }
 
-    private static GpuTextureCompression.Kind colorKind(VulkanModel.Material m) {
-        if (m.paintMask()) { return GpuTextureCompression.Kind.PAINT; }
-        return m.height() == null ? GpuTextureCompression.Kind.albedo(m.id(), m.alphaCutoff(), m.albedo())
-              : GpuTextureCompression.Kind.COLOR;
+    private static ColorMipmaps.Kind colorKind(VulkanModel.Material m) {
+        if (m.paintMask()) { return ColorMipmaps.Kind.PAINT; }
+        return m.height() == null ? ColorMipmaps.Kind.albedo(m.id(), m.alphaCutoff(), m.albedo())
+              : ColorMipmaps.Kind.COLOR;
     }
 
     // Different per-draw factors and emission tints can share the same texture inputs across pieces and LODs.
@@ -337,7 +337,7 @@ final class VulkanTextures {
         if (cancelled.getAsBoolean()) { throw new CancellationException(); }
         coordinates = new float[layers()];
         byte[][] metals = new byte[layers()][];
-        var sources = ConcurrentHashMap.<GpuTextureCompression.Source>newKeySet();
+        var sources = ConcurrentHashMap.<BoardTextureCache.Source>newKeySet();
         int added = first < 0 ? 0 : layers() - previous.coordinates.length;
         while (true) {
             int start = Math.max(0, first);
@@ -348,7 +348,7 @@ final class VulkanTextures {
             var next = new AtomicInteger(start);
             IntStream.range(0, Math.min(workers, end - start)).parallel().forEach(worker -> {
                 // Two packed RGBA chains, an optional R8 chain, and space for the KTX header and source fingerprints.
-                var input = new GpuTextureCompression.ReadBuffer(offset(LEVELS, 1, 9) + 64 * 1024);
+                var input = new BoardTextureCache.ReadBuffer(offset(LEVELS, 1, 9) + 64 * 1024);
                 ByteBuffer scratch = null;
                 // Stop between layers. Allow every writer to return before the coordinator drops the planes.
                 for (int i; !cancelled.getAsBoolean() && (i = next.getAndIncrement()) < end; progress.advance()) {
@@ -358,7 +358,7 @@ final class VulkanTextures {
                     boolean channel = target == standard && channels.get(slot);
                     if (keys[i] == null) { keys[i] = cacheKey(m, target); }
                     var key = keys[i];
-                    var kept = key == null ? null : GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8,
+                    var kept = key == null ? null : BoardTextureCache.readArray(key,
                           target.width, target.height, target.levels, 2, input);
                     if (kept != null && (target == trees || validChannel(input.channel()))) {
                         hits.incrementAndGet();
@@ -473,24 +473,24 @@ final class VulkanTextures {
               new Maps(m).toString()));
         for (var image : new RigidGlb.Image[] { m.albedo(), m.normal(), m.finish(), m.occlusion(), m.height() }) {
             // Embedded images retain their path and index even when a GLB is edited.
-            if (image != null && image.encoded() != null) { parts.add(GpuTextureCompression.digest(image.encoded())); }
+            if (image != null && image.encoded() != null) { parts.add(BoardTextureCache.digest(image.encoded())); }
         }
         if (m.id().startsWith("flag:")) {
             if (FlagCode.KEY == null) { return null; }
             parts.add(FlagCode.KEY);
         }
-        return GpuTextureCompression.cookKey(COOKING_CODE, parts);
+        return BoardTextureCache.cookKey(COOKING_CODE, parts);
     }
 
     private static final class FlagCode {
-        static final String KEY = GpuTextureCompression.cookingCode(BoardFlagCloth.class,
+        static final String KEY = BoardTextureCache.cookingCode(BoardFlagCloth.class,
               megamek.common.board.BoardFlag.class);
     }
 
     /** Filter full normals before packing XY. Only the final packed chains go into the KTX. */
     private byte[] prepare(String key, Planes target, int slot, VulkanModel.Material m, ByteBuffer scratch,
-          VulkanFlags.Artwork artwork, Set<GpuTextureCompression.Source> files) {
-        var directions = GpuTextureCompression.recording(files, () -> {
+          VulkanFlags.Artwork artwork, Set<BoardTextureCache.Source> files) {
+        var directions = BoardTextureCache.recording(files, () -> {
             if (target == trees) {
                 atlas(slot, m);
                 return null;
@@ -501,14 +501,14 @@ final class VulkanTextures {
         });
         byte[] data = target == trees ? null : packFinish(slot, directions, m.canopy() || m.scatter() > 0);
         if (key == null) { return data; }
-        var maps = new GpuTextureCompression.Levels[2];
+        var maps = new BoardTextureCache.Levels[2];
         for (int i = 0; i < maps.length; i++) {
             var plane = i == 0 ? target.color : target.finish;
             var levels = new ByteBuffer[target.levels];
             for (int j = 0; j < levels.length; j++) { levels[j] = target.layer(plane, j, slot); }
-            maps[i] = new GpuTextureCompression.Levels(GpuTextureCompression.RGBA8, target.width, target.height, levels);
+            maps[i] = new BoardTextureCache.Levels(target.width, target.height, levels);
         }
-        GpuTextureCompression.writeArray(key, maps, files, data);
+        BoardTextureCache.writeArray(key, maps, files, data);
         return data;
     }
 
@@ -534,14 +534,14 @@ final class VulkanTextures {
     private static void cutout(Planes target, int slot, MaterialPixels source) {
         byte[] rgba = GpuLinearImage.resize(source, target.width, target.height, true, true);
         target.write(target.color, slot,
-              ColorMipmaps.levels(rgba, target.width, target.height, GpuTextureCompression.Kind.COLOR));
+              ColorMipmaps.levels(rgba, target.width, target.height, ColorMipmaps.Kind.COLOR));
     }
 
     /** The atlases are authored together. Preserve coverage in the colour and all four linear shape channels. */
     private void atlas(int slot, VulkanModel.Material m) {
         cutout(trees, slot, decode(m.albedo()));
         byte[] rgba = GpuLinearImage.resize(decode(m.normal()), trees.width, trees.height, false, false);
-        trees.write(trees.finish, slot, GpuTextureCompression.boxLevels(rgba, trees.width, trees.height, false));
+        trees.write(trees.finish, slot, ColorMipmaps.boxLevels(rgba, trees.width, trees.height, false));
     }
 
     private void color(int slot, VulkanModel.Material m, ByteBuffer scratch) {
@@ -554,17 +554,17 @@ final class VulkanTextures {
         var layout = pixels(ByteBuffer.wrap(rgba), m.albedo(), ModelTexture.USAGE_DIFFUSE);
         if (m.height() != null && layout != GpuMaterialMaps.Layout.COLOR_HEIGHT) {
             // HEIGHT applies the authored inversion. Filter height linearly, independently of colour coverage.
-            pixels(scratch, m.height(), GpuMaterialMaps.HEIGHT_USAGE);
+            pixels(scratch, m.height(), ModelTexture.USAGE_HEIGHT);
             for (int at = 0; at < rgba.length; at += 4) { rgba[at + 3] = scratch.get(at); }
         }
         standard.write(standard.color, slot, layout == GpuMaterialMaps.Layout.COLOR_HEIGHT || m.height() != null
-              ? GpuTextureCompression.boxLevels(rgba, SIZE, SIZE, true)
+              ? ColorMipmaps.boxLevels(rgba, SIZE, SIZE, true)
               : ColorMipmaps.levels(rgba, SIZE, SIZE, colorKind(m)));
     }
 
     private ByteBuffer[] finish(int slot, VulkanModel.Material m, ByteBuffer auxiliary) {
         var base = standard.layer(standard.finish, 0, slot);
-        pixels(base, m.finish(), GpuMaterialMaps.METALLIC_ROUGHNESS_USAGE);
+        pixels(base, m.finish(), ModelTexture.USAGE_METALLIC_ROUGHNESS);
         pixels(auxiliary, m.occlusion(), ModelTexture.USAGE_AMBIENT);
         boolean ambientTransmission = m.canopy() && m.occlusion() != null;
         byte scatter = (byte) Math.round(255 * m.scatter());
@@ -576,7 +576,7 @@ final class VulkanTextures {
         List<ByteBuffer> chain;
         if (m.normal() != null) {
             pixels(auxiliary, m.normal(), ModelTexture.USAGE_NORMAL);
-            // Keep the mean direction unit length before dropping Z, as for BC5 model normals.
+            // Keep the mean direction unit length before dropping Z.
             // The model path box-filters roughness independently through the last mip.
             var mips = GpuAssets.mipmaps(List.of(auxiliary, base), SIZE, SIZE, new int[] { -1, 1 }, LEVELS - 1);
             directions = new ByteBuffer[LEVELS];

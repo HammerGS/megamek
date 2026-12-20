@@ -55,7 +55,7 @@ class BoardBuildingDesignTest {
     @Test void paintMaskedMipsKeepTheUnpaintedColourAndThePaintedShareOfTheLight() {
         // A painted white wall beside unpainted dark glass, as a building's far atlas holds them (alpha: the paint mask).
         byte[] pixels = { -1, -1, -1, -1, 32, 32, 32, 0 };
-        byte[] mip = ColorMipmaps.levels(pixels, 2, 1, GpuTextureCompression.Kind.PAINT)[1];
+        byte[] mip = ColorMipmaps.levels(pixels, 2, 1, ColorMipmaps.Kind.PAINT)[1];
         double glass = GpuColor.linear(0x20 / 255f), mean = (1 + glass) / 2;
         assertEquals(GpuColor.display((float) mean) * 255, mip[0] & 255, 1, "The glass keeps its share of the colour");
         assertEquals(255 / (1 + glass), mip[3] & 255, 1, "The paint tints its share of the light");

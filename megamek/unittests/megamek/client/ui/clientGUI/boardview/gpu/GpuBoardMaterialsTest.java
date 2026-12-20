@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,9 +19,6 @@ import java.util.Random;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -232,8 +228,6 @@ class GpuBoardMaterialsTest {
         var reloaded = new GpuAssets();
         assertEquals(15, reloaded.sculptTile("test"));
         assertEquals(2, reloaded.coverage("terrain/surfaces/test"));
-        assets.dispose();
-        assertEquals(15, assets.sculptTile("test"), "Disposal releases cached definitions too");
 
         BoardMaterialFiles.sculpt(textures, "test", image(8, 4, 3), image(8, 4, 4), 7.5f);
         var error = assertThrows(IllegalArgumentException.class, () -> new GpuAssets().sculptTile("test"));
@@ -262,7 +256,11 @@ class GpuBoardMaterialsTest {
         for (String file : List.of("test_normal.png", "test_heightmap.png", "test.tres")) {
             BoardMaterialFiles.sculpt(textures, "test", image(4, 4, 1), image(4, 4, 2), 7.5f);
             Files.delete(textures.resolve("terrain/surfaces/" + file));
-            missing(file, () -> new GpuAssets().sculptArray(List.of("test")));
+            missing(file, () -> {
+                var material = new GpuAssets().definition("terrain/surfaces/test");
+                GpuMaterialMaps.packPixels(material, GpuMaterialMaps.Layout.COLOR_HEIGHT);
+                GpuMaterialMaps.packPixels(material, GpuMaterialMaps.Layout.NORMAL_OCCLUSION);
+            });
         }
         BoardMaterialFiles.sculpt(textures, "test", image(4, 4, 1), image(4, 4, 2), 7.5f);
         Files.delete(textures.resolve("materials.json"));
@@ -277,13 +275,12 @@ class GpuBoardMaterialsTest {
 
     @Test
     void packingReproducesTheRenderersLayoutsExactly() throws Exception {
-        GdxNativesLoader.load();
         var color = image(16, 16, 5);
         var normal = image(16, 16, 6);
         BoardMaterialFiles.sculpt(textures, "test", color, normal, 7.5f);
         var sculpt = new GpuAssets().definition("terrain/surfaces/test");
-        assertPixels(color, GpuMaterialMaps.pack(sculpt, GpuMaterialMaps.Layout.COLOR_HEIGHT), "colour and height");
-        assertPixels(normal, GpuMaterialMaps.pack(sculpt, GpuMaterialMaps.Layout.NORMAL_OCCLUSION), "normal and occlusion");
+        assertPixels(color, GpuMaterialMaps.packPixels(sculpt, GpuMaterialMaps.Layout.COLOR_HEIGHT), "colour and height");
+        assertPixels(normal, GpuMaterialMaps.packPixels(sculpt, GpuMaterialMaps.Layout.NORMAL_OCCLUSION), "normal and occlusion");
 
         var surface = image(16, 16, 7);
         for (int y = 0; y < 16; y++) {
@@ -293,21 +290,21 @@ class GpuBoardMaterialsTest {
         var opaqueNormal = BoardMaterialFiles.channels(image(16, 16, 9), 0, 1, 2, -1);
         BoardMaterialFiles.relief(textures, "roads/gravel", opaque, opaqueNormal, surface);
         var gravel = new GpuAssets().definition("roads/gravel");
-        assertPixels(opaque, GpuMaterialMaps.pack(gravel, GpuMaterialMaps.Layout.COLOR), "colour");
-        assertPixels(opaqueNormal, GpuMaterialMaps.pack(gravel, GpuMaterialMaps.Layout.NORMAL), "normal");
-        assertPixels(surface, GpuMaterialMaps.pack(gravel, GpuMaterialMaps.Layout.RELIEF), "relief surface");
+        assertPixels(opaque, GpuMaterialMaps.packPixels(gravel, GpuMaterialMaps.Layout.COLOR), "colour");
+        assertPixels(opaqueNormal, GpuMaterialMaps.packPixels(gravel, GpuMaterialMaps.Layout.NORMAL), "normal");
+        assertPixels(surface, GpuMaterialMaps.packPixels(gravel, GpuMaterialMaps.Layout.RELIEF), "relief surface");
 
         var heat = image(16, 16, 10);
         BoardMaterialFiles.relief(textures, "terrain/lava/lava-flow", opaque, opaqueNormal, surface);
         BoardMaterialFiles.heat(textures, "terrain/lava/lava-flow", heat, 5);
-        assertPixels(heat, GpuMaterialMaps.pack(new GpuAssets().definition("terrain/lava/lava-flow"),
+        assertPixels(heat, GpuMaterialMaps.packPixels(new GpuAssets().definition("terrain/lava/lava-flow"),
               GpuMaterialMaps.Layout.MOLTEN_HEAT), "molten heat");
 
         // Mud keeps roughness in its normal's blue channel; the file's normal is complete.
         BoardMaterialFiles.sculpt(textures, "biome-mud", color, normal, 64);
         Path mud = textures.resolve("terrain/surfaces");
         BoardMaterialFiles.write(mud, "biome-mud_orm.png", BoardMaterialFiles.channels(normal, 3, 2, -2, -3));
-        assertPixels(normal, GpuMaterialMaps.pack(new GpuAssets().definition("terrain/surfaces/biome-mud"),
+        assertPixels(normal, GpuMaterialMaps.packPixels(new GpuAssets().definition("terrain/surfaces/biome-mud"),
               GpuMaterialMaps.Layout.NORMAL_ROUGHNESS), "mud's packed roughness");
     }
 
@@ -327,7 +324,6 @@ class GpuBoardMaterialsTest {
 
     @Test
     void singleChannelFilesAreOpaqueLuminanceWhenPacked() throws Exception {
-        GdxNativesLoader.load();
         var gray = new BufferedImage(3, 1, BufferedImage.TYPE_BYTE_GRAY);
         gray.getRaster().setSamples(0, 0, 3, 1, 0, new int[] { 0, 91, 255 });
         BoardMaterialFiles.plain(textures, "sample/gray", gray);
@@ -335,21 +331,17 @@ class GpuBoardMaterialsTest {
         assertEquals(1, MaterialPixels.read(file, 0).channels());
         assertArrayEquals(new byte[] { 0, 0, 0, -1, 91, 91, 91, -1, -1, -1, -1, -1 },
               MaterialPixels.read(file, 4).bytes());
-        assertArrayEquals(new byte[] { 0, 91, -1 }, GpuMaterialMaps.channel(file, GodotMaterial.GRAYSCALE).values());
-        assertArrayEquals(new byte[] { -1, -1, -1 }, GpuMaterialMaps.channel(file, GodotMaterial.ALPHA).values());
-        Pixmap color = GpuMaterialMaps.color("sample/gray");
-        try {
-            assertEquals(0x000000ff, color.getPixel(0, 0));
-            assertEquals(0x5b5b5bff, color.getPixel(1, 0));
-            assertEquals(0xffffffff, color.getPixel(2, 0));
-        } finally {
-            color.dispose();
+        var source = MaterialPixels.read(file, 0);
+        for (int i = 0; i < 3; i++) {
+            assertEquals(source.bytes()[i] & 255, source.value(i, GodotMaterial.GRAYSCALE));
+            assertEquals(255, source.value(i, GodotMaterial.ALPHA));
         }
+        var color = GpuMaterialMaps.packPixels(GpuMaterialMaps.board("sample/gray"), GpuMaterialMaps.Layout.COLOR);
+        assertArrayEquals(MaterialPixels.read(file, 4).bytes(), color.bytes());
     }
 
     @Test
     void godotFactorsApplyWhilePacking() throws Exception {
-        GdxNativesLoader.load();
         Path folder = textures.resolve("terrain/surfaces");
         var flat = new BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB);
         flat.setRGB(0, 0, 0xff808080);
@@ -360,87 +352,68 @@ class GpuBoardMaterialsTest {
               .replace("normal_scale = 1.0", "normal_scale = 0.0")
               .replace("albedo_color = Color(1.0, 1.0, 1.0, 1.0)", "albedo_color = Color(1.0, 1.0, 1.0, 0.5)"));
         var material = new GpuAssets().definition("terrain/surfaces/test");
-        Pixmap normal = GpuMaterialMaps.pack(material, GpuMaterialMaps.Layout.NORMAL);
-        Pixmap surface = GpuMaterialMaps.pack(material, GpuMaterialMaps.Layout.METALLIC_ROUGHNESS);
-        Pixmap color = GpuMaterialMaps.pack(material, GpuMaterialMaps.Layout.COLOR);
-        try {
-            assertEquals(0x8080ffff, normal.getPixel(1, 0), "A zero normal scale flattens the map");
-            assertEquals(128, surface.getPixel(0, 0) >>> 16 & 255, "Roughness is the factor times the map");
-            assertEquals(128, color.getPixel(0, 0) & 255, "Albedo alpha takes the albedo colour's alpha");
-        } finally {
-            normal.dispose();
-            surface.dispose();
-            color.dispose();
-        }
+        var normal = GpuMaterialMaps.packPixels(material, GpuMaterialMaps.Layout.NORMAL);
+        var surface = GpuMaterialMaps.packPixels(material, GpuMaterialMaps.Layout.METALLIC_ROUGHNESS);
+        var color = GpuMaterialMaps.packPixels(material, GpuMaterialMaps.Layout.COLOR);
+        assertEquals(0x8080ffff, java.nio.ByteBuffer.wrap(normal.bytes()).getInt(4), "A zero normal scale flattens the map");
+        assertEquals(128, surface.value(0, 1), "Roughness is the factor times the map");
+        assertEquals(128, color.value(0, 3), "Albedo alpha takes the albedo colour's alpha");
         // Above 1, Godot's normalize(mix(N, mapped, scale)) steepens the texel without flattening it onto the surface.
         Files.writeString(folder.resolve("test.tres"), tres.replace("normal_scale = 1.0", "normal_scale = 2.0"));
-        Pixmap steep = GpuMaterialMaps.pack(new GpuAssets().definition("terrain/surfaces/test"),
+        var steep = GpuMaterialMaps.packPixels(new GpuAssets().definition("terrain/surfaces/test"),
               GpuMaterialMaps.Layout.NORMAL);
-        try {
-            int pixel = steep.getPixel(1, 0);
-            float x = (pixel >>> 24) / 255f * 2 - 1, y = (pixel >>> 16 & 255) / 255f * 2 - 1, z = (pixel >>> 8 & 255) / 255f * 2 - 1;
-            // The fixture's texel in the board's convention (+V down the image), as the packer writes it.
-            float mx = 200 / 255f * 2 - 1, my = 160 / 255f * 2 - 1;
-            float mz = (float) Math.sqrt(1 - mx * mx - my * my);
-            float[] godot = { 2 * mx, 2 * my, 1 + 2 * (mz - 1) };
-            float length = (float) Math.sqrt(godot[0] * godot[0] + godot[1] * godot[1] + godot[2] * godot[2]);
-            assertArrayEquals(new float[] { godot[0] / length, godot[1] / length, godot[2] / length },
-                  new float[] { x, y, z }, .01f, "normal_scale 2 takes Godot's mix of the flat and mapped normals");
-            assertTrue(z > .3f, "A steepened texel keeps its height");
-        } finally {
-            steep.dispose();
-        }
+        float x = steep.value(1, 0) / 255f * 2 - 1, y = steep.value(1, 1) / 255f * 2 - 1;
+        float z = steep.value(1, 2) / 255f * 2 - 1;
+        // The fixture's texel in the board's convention (+V down the image), as the packer writes it.
+        float mx = 200 / 255f * 2 - 1, my = 160 / 255f * 2 - 1;
+        float mz = (float) Math.sqrt(1 - mx * mx - my * my);
+        float[] godot = { 2 * mx, 2 * my, 1 + 2 * (mz - 1) };
+        float length = (float) Math.sqrt(godot[0] * godot[0] + godot[1] * godot[1] + godot[2] * godot[2]);
+        assertArrayEquals(new float[] { godot[0] / length, godot[1] / length, godot[2] / length },
+              new float[] { x, y, z }, .01f, "normal_scale 2 takes Godot's mix of the flat and mapped normals");
+        assertTrue(z > .3f, "A steepened texel keeps its height");
     }
 
     @Test
     void authoredRoughnessFollowsGodotsFactorAndMap() throws Exception {
-        GdxNativesLoader.load();
         Path folder = textures.resolve("terrain/surfaces");
         // As in Godot, a white channel at factor 1 is fully rough; nothing falls back to an estimate.
         var rough = finish(folder, new int[] { 255, 255 }, new int[] { 0, 0 });
-        assertArrayEquals(new float[] { 1, 0, 0 }, rough.surface());
-        assertNull(rough.map());
-        assertEquals(.92f, finish(folder, new int[] { 255, 255 }, new int[] { 0, 0 }, "roughness=0.92").surface()[0],
+        assertArrayEquals(new float[] { 1, 0, 0 }, rough);
+        assertEquals(.92f, finish(folder, new int[] { 255, 255 }, new int[] { 0, 0 }, "roughness=0.92")[0],
               1e-6, "A factor over a white map is a scalar");
-        assertEquals(128 / 255f, finish(folder, new int[] { 128, 128 }, new int[] { 0, 0 }).surface()[0], 1e-6,
+        assertEquals(128 / 255f, finish(folder, new int[] { 128, 128 }, new int[] { 0, 0 })[0], 1e-6,
               "A uniform map is a scalar");
         var map = finish(folder, new int[] { 40, 200 }, new int[] { 0, 0 });
-        assertEquals(120 / 255f, map.surface()[0], 1e-6, "A map carries its mean");
-        assertArrayEquals(new byte[] { 40, 0, 0, (byte) 255, (byte) 200, 0, 0, (byte) 255 }, map.map());
-        assertEquals(2, map.width());
+        assertEquals(120 / 255f, map[0], 1e-6, "A map carries its mean");
+        assertArrayEquals(new byte[] { 0, 40, 0, -1, 0, (byte) 200, 0, -1 },
+              GpuMaterialMaps.packPixels(material(folder, new int[] { 40, 200 }, new int[] { 0, 0 }),
+                    GpuMaterialMaps.Layout.METALLIC_ROUGHNESS).bytes());
         var scaled = finish(folder, new int[] { 40, 200 }, new int[] { 0, 0 }, "roughness=0.5");
-        assertEquals(20, scaled.map()[0], "The factor scales the map");
-        assertEquals(100, scaled.map()[4]);
-        assertEquals(60 / 255f, scaled.surface()[0], 1e-6);
+        assertEquals(60 / 255f, scaled[0], 1e-6);
     }
 
     @Test
     void authoredMetallicAndScatteringFollowGodotsFactorsAndMaps() throws Exception {
-        GdxNativesLoader.load();
         Path folder = textures.resolve("terrain/surfaces");
         int[] uniform = { 255, 255 }, metal = { 0, 200 };
-        assertEquals(.6f, finish(folder, uniform, metal, "metallic=0.6").surface()[1], 1e-6,
+        assertEquals(.6f, finish(folder, uniform, metal, "metallic=0.6")[1], 1e-6,
               "Without a map Godot multiplies white: the factor alone");
         var mapped = finish(folder, uniform, metal, "metallic=0.5", "metallic_texture=ExtResource( 2 )",
               "metallic_texture_channel=2");
-        assertEquals(0, mapped.map()[1], "The factor scales the ORM's blue channel");
-        assertEquals(100, mapped.map()[5]);
-        assertEquals(50 / 255f, mapped.surface()[1], 1e-6);
+        assertEquals(50 / 255f, mapped[1], 1e-6);
         var dielectric = finish(folder, uniform, metal, "metallic_texture=ExtResource( 2 )", "metallic_texture_channel=2");
-        assertNull(dielectric.map(), "A zero factor leaves no metal, whatever the map holds");
-        assertEquals(0, dielectric.surface()[1]);
+        assertEquals(0, dielectric[1]);
         var scattering = finish(folder, uniform, new int[] { 0, 0 }, "subsurf_scatter_enabled=true",
               "subsurf_scatter_strength=0.5", "subsurf_scatter_texture=ExtResource( 2 )");
         // The scattering map's red channel is the ORM's occlusion here: 255 everywhere, so only the strength remains.
-        assertNull(scattering.map());
-        assertEquals(.5f, scattering.surface()[2], 1e-6);
-        assertEquals(0, finish(folder, uniform, new int[] { 0, 0 }, "subsurf_scatter_strength=0.5").surface()[2],
+        assertEquals(.5f, scattering[2], 1e-6);
+        assertEquals(0, finish(folder, uniform, new int[] { 0, 0 }, "subsurf_scatter_strength=0.5")[2],
               "Scattering is off unless it is enabled");
     }
 
     @Test
     void authoredEmissionFollowsGodotsOperators() throws Exception {
-        GdxNativesLoader.load();
         Path folder = textures.resolve("terrain/surfaces");
         int[] uniform = { 255, 255 };
         var glowing = new BufferedImage(2, 1, BufferedImage.TYPE_INT_RGB);
@@ -450,43 +423,23 @@ class GpuBoardMaterialsTest {
         String[] enabled = { "emission_enabled=true", "emission=Color(1, 0.5, 0, 1)", "emission_energy_multiplier=2.0",
               "emission_texture=ExtResource( 5 )" };
         float half = GpuColor.linear(.5f);
-        var added = finish(folder, uniform, uniform, enabled);
+        var added = emission(folder, uniform, uniform, enabled);
         assertArrayEquals(new float[] { 2, 2 * half, 0 }, added.glow(), 1e-6f, "Add: the colour times the energy glows");
         assertArrayEquals(new float[] { 2, 2, 2 }, added.tint(), "Add: the map times the energy adds to it");
-        assertEquals(folder.resolve("test_emission.png").toFile(), added.emission());
-        var multiplied = finish(folder, uniform, uniform, append(enabled, "emission_operator=1"));
+        assertEquals(folder.resolve("test_emission.png").toFile(), added.map());
+        var multiplied = emission(folder, uniform, uniform, append(enabled, "emission_operator=1"));
         assertArrayEquals(new float[] { 0, 0, 0 }, multiplied.glow(), "Multiply: nothing glows without the map");
         assertArrayEquals(new float[] { 2, 2 * half, 0 }, multiplied.tint(), 1e-6f, "Multiply: the colour tints the map");
-        assertArrayEquals(new float[3], finish(folder, uniform, uniform, enabled[1], enabled[2], enabled[3]).glow(),
+        assertArrayEquals(new float[3], emission(folder, uniform, uniform, enabled[1], enabled[2], enabled[3]).glow(),
               "Emission is off unless it is enabled");
-        assertNull(finish(folder, uniform, uniform, enabled[1], enabled[2], enabled[3]).emission());
+        assertNull(emission(folder, uniform, uniform, enabled[1], enabled[2], enabled[3]).map());
         glowing.setRGB(1, 0, 0xff8000);
         BoardMaterialFiles.write(folder, "test_emission.png", glowing);
-        var flat = finish(folder, uniform, uniform, enabled);
-        assertNull(flat.emission(), "A uniform map is a constant glow");
+        var flat = emission(folder, uniform, uniform, enabled);
+        assertNull(flat.map(), "A uniform map is a constant glow");
         assertArrayEquals(new float[] { 4, 2 * half + 2 * GpuColor.linear(128 / 255f), 0 }, flat.glow(), 1e-5f);
     }
 
-    @Test
-    void finishMapsTakeTheLargestGrid() {
-        GdxNativesLoader.load();
-        var map = new GpuMaterialMaps.Channel(new byte[] { 90, 90, 90, 90 }, 2, 2);
-        assertSame(map.values(), GpuAssets.onGrid(map, 2, 2), "A map on the grid is used as it is");
-        byte[] resized = GpuAssets.onGrid(map, 4, 4);
-        assertEquals(16, resized.length);
-        for (byte value : resized) { assertEquals(90, value, "Resampling keeps a uniform map's value"); }
-        byte[] filled = GpuAssets.onGrid(new GpuMaterialMaps.Channel(new byte[] { 7 }, 1, 1), 3, 2);
-        assertArrayEquals(new byte[] { 7, 7, 7, 7, 7, 7 }, filled, "A uniform channel fills the grid");
-        // A ramp along X stays along X: rows agree, and each row rises from the dark texel to the bright one.
-        var ramp = new GpuMaterialMaps.Channel(new byte[] { 0, (byte) 255 }, 2, 1);
-        byte[] wide = GpuAssets.onGrid(ramp, 4, 2);
-        assertEquals(8, wide.length);
-        for (int x = 0; x < 4; x++) { assertEquals(wide[x], wide[4 + x], "Column " + x + " is the same in each row"); }
-        for (int x = 1; x < 4; x++) {
-            assertTrue((wide[x] & 255) >= (wide[x - 1] & 255), "The ramp rises along X at " + x);
-        }
-        assertTrue((wide[0] & 255) < 128 && (wide[3] & 255) > 128, "The ends keep their texels' sides");
-    }
 
     @Test
     void mipsAverageLevelZeroAndWidenRoughnessByTheNormalsSpread() {
@@ -551,8 +504,17 @@ class GpuBoardMaterialsTest {
         }
     }
 
+    private float[] finish(Path folder, int[] roughness, int[] metal, String... features) throws Exception {
+        return GpuMaterialMaps.meanSurface(material(folder, roughness, metal, features));
+    }
+
+    private GpuMaterialMaps.Emission emission(Path folder, int[] roughness, int[] metal, String... features)
+          throws Exception {
+        return GpuMaterialMaps.emission(material(folder, roughness, metal, features));
+    }
+
     /** A 2x1 sculpt material whose ORM holds the given roughness (G) and metal (B) texels; features are tres lines. */
-    private GpuAssets.AuthoredFinish finish(Path folder, int[] roughness, int[] metal, String... features)
+    private GodotMaterial material(Path folder, int[] roughness, int[] metal, String... features)
           throws Exception {
         var normal = new BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB);
         normal.setRGB(0, 0, 0xff8080ff);
@@ -566,7 +528,7 @@ class GpuBoardMaterialsTest {
         tres.insert(tres.indexOf("[resource]"), "[ext_resource path=\"test_emission.png\" type=\"Texture\" id=5]\n");
         for (String feature : features) { tres.append(feature.replaceFirst("=", " = ")).append('\n'); }
         Files.writeString(folder.resolve("test.tres"), tres);
-        return GpuAssets.authoredFinish(new GpuAssets().definition("terrain/surfaces/test"));
+        return new GpuAssets().definition("terrain/surfaces/test");
     }
 
     private static String[] append(String[] lines, String line) {
@@ -602,10 +564,10 @@ class GpuBoardMaterialsTest {
         File root = textures.toFile();
         var color = GpuMaterialMaps.modelMap(new File(folder, "test_albedo.png"), ModelTexture.USAGE_DIFFUSE, root);
         assertNotNull(color);
-        assertEquals("", color.suffix(), "Shared with the board's own draws of the material");
+        assertEquals(GpuMaterialMaps.Layout.COLOR_HEIGHT, color.layout());
         assertNotNull(GpuMaterialMaps.modelMap(new File(folder, "test_normal.png"), ModelTexture.USAGE_NORMAL, root));
-        assertEquals("#occlusion",
-              GpuMaterialMaps.modelMap(new File(folder, "test_orm.png"), ModelTexture.USAGE_AMBIENT, root).suffix());
+        assertEquals(GpuMaterialMaps.Layout.OCCLUSION,
+              GpuMaterialMaps.modelMap(new File(folder, "test_orm.png"), ModelTexture.USAGE_AMBIENT, root).layout());
         assertNull(GpuMaterialMaps.modelMap(new File(folder, "test_albedo.png"), ModelTexture.USAGE_NORMAL, root),
               "A map named in another role loads as it is");
         assertNull(GpuMaterialMaps.modelMap(directory.resolve("elsewhere_albedo.png").toFile(), ModelTexture.USAGE_DIFFUSE,
@@ -683,15 +645,15 @@ class GpuBoardMaterialsTest {
         return image;
     }
 
-    private static void assertPixels(BufferedImage expected, Pixmap actual, String what) {
-        try {
-            assertEquals(expected.getWidth(), actual.getWidth(), what);
-            for (int y = 0; y < expected.getHeight(); y++) {
-                for (int x = 0; x < expected.getWidth(); x++) {
-                    int argb = expected.getRGB(x, y);
-                    assertEquals(argb << 8 | argb >>> 24, actual.getPixel(x, y), what + " at " + x + "," + y);
-                }
+    private static void assertPixels(BufferedImage expected, MaterialPixels actual, String what) {
+        assertEquals(expected.getWidth(), actual.width(), what);
+        assertEquals(expected.getHeight(), actual.height(), what);
+        var pixels = java.nio.ByteBuffer.wrap(actual.bytes());
+        for (int y = 0; y < expected.getHeight(); y++) {
+            for (int x = 0; x < expected.getWidth(); x++) {
+                int argb = expected.getRGB(x, y);
+                assertEquals(argb << 8 | argb >>> 24, pixels.getInt(), what + " at " + x + "," + y);
             }
-        } finally { actual.dispose(); }
+        }
     }
 }

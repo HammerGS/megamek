@@ -14,8 +14,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
 import org.megamek.render.vulkan.VulkanGeometry;
 import org.megamek.render.vulkan.VulkanMaterials;
 
@@ -275,7 +275,7 @@ final class VulkanRoads {
                 var mask = GpuRoadMaskAtlas.encode(pixels);
                 byte[] digest = null;
                 if (retain) {
-                    var hash = GpuTextureCompression.sha256();
+                    var hash = BoardTextureCache.sha256();
                     hash.update(mask.blocks().duplicate());
                     digest = hash.digest();
                 }
@@ -320,7 +320,7 @@ final class VulkanRoads {
         byte[] digest = null;
         if (slots != null) {
             // A retained coat may move between or within pages. The geometry carries its tint separately.
-            var hash = GpuTextureCompression.sha256();
+            var hash = BoardTextureCache.sha256();
             var region = ByteBuffer.allocate(5 * Integer.BYTES);
             for (var cell : ordered) {
                 var place = cell.placement;

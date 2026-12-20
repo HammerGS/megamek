@@ -1,11 +1,30 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import megamek.client.ui.clientGUI.boardview.gpu.GpuTextureCompression.Kind;
+import java.io.File;
 
-/** Shared RGBA8 material filtering for texture arrays and compressed or uncompressed model textures. */
+/** RGBA8 material filtering for Vulkan texture arrays and model cutouts. */
 final class ColorMipmaps {
     private ColorMipmaps() { }
+
+    enum Kind {
+        COLOR, CANOPY, CONIFER, FROND, PAINT;
+
+        /** Materials with fine needles or fronds need their own coverage correction at small mip levels. */
+        static Kind albedo(String material, float cutoff, RigidGlb.Image image) {
+            boolean canopy = "canopy-cutout".equals(material);
+            if (canopy && cutoff == .30f) { return CANOPY; }
+            if (cutoff != .5f || image == null || image.file() == null
+                  || !BoardFeatures.canopyCard(material)) { return COLOR; }
+            return switch (new File(image.file()).getName()) {
+                case "conifer-cutout_albedo.png", "conifer-snow-cutout_albedo.png" -> CONIFER;
+                case "palm-frond-cutout_albedo.png", "date-palm-frond-cutout_albedo.png" -> canopy ? FROND : COLOR;
+                default -> COLOR;
+            };
+        }
+    }
+
+    static int levelCount(int width, int height) { return 32 - Integer.numberOfLeadingZeros(Math.max(width, height)); }
 
     private static final float[] DECODE = new float[256], ENCODE = new float[255];
     static {
@@ -20,7 +39,7 @@ final class ColorMipmaps {
      */
     static byte[][] levels(byte[] bytes, int width, int height, Kind kind) {
         boolean paint = kind == Kind.PAINT;
-        var levels = new byte[GpuTextureCompression.levelCount(width, height)][];
+        var levels = new byte[levelCount(width, height)][];
         levels[0] = bytes;
         float[] weighted = new float[width * height * 4], plain = new float[width * height * 3];
         for (int texel = 0; texel < width * height; texel++) {
@@ -86,9 +105,50 @@ final class ColorMipmaps {
             case CONIFER -> conifer(levels);
             case FROND -> frond(levels);
             case COLOR, PAINT -> { }
-            default -> throw new IllegalArgumentException("Expected a colour texture");
         }
         return levels;
+    }
+
+    /** Box-filter four independent channels. Shrinking a non-even extent still includes the last row or column. */
+    static byte[][] boxLevels(byte[] rgba, int width, int height, boolean srgb) {
+        byte[][] levels = new byte[levelCount(width, height)][];
+        levels[0] = rgba;
+        for (int i = 1; i < levels.length; i++) {
+            int w = Math.max(1, width / 2), h = Math.max(1, height / 2);
+            if ((width > 1 && (width & 1) != 0) || (height > 1 && (height & 1) != 0)) {
+                levels[i] = GpuLinearImage.resize(new MaterialPixels(width, height, levels[i - 1]), w, h, srgb, false);
+            } else {
+                levels[i] = halve(levels[i - 1], width, height, w, h, srgb);
+            }
+            width = w;
+            height = h;
+        }
+        return levels;
+    }
+
+    private static byte[] halve(byte[] from, int width, int height, int w, int h, boolean srgb) {
+        byte[] next = new byte[w * h * 4];
+        for (int y = 0; y < h; y++) {
+            int y0 = Math.min(2 * y, height - 1) * width, y1 = Math.min(2 * y + 1, height - 1) * width;
+            for (int x = 0; x < w; x++) {
+                int x0 = Math.min(2 * x, width - 1), x1 = Math.min(2 * x + 1, width - 1);
+                int a = (y0 + x0) * 4, b = (y0 + x1) * 4, c = (y1 + x0) * 4, d = (y1 + x1) * 4;
+                int at = (y * w + x) * 4;
+                for (int channel = 0; channel < 4; channel++) {
+                    if (srgb && channel < 3) {
+                        float sum = linearCode(from[a + channel])
+                              + linearCode(from[b + channel])
+                              + linearCode(from[c + channel])
+                              + linearCode(from[d + channel]);
+                        next[at + channel] = (byte) srgbCode(.25f * sum);
+                    } else {
+                        next[at + channel] = (byte) (((from[a + channel] & 255) + (from[b + channel] & 255)
+                              + (from[c + channel] & 255) + (from[d + channel] & 255) + 2) >> 2);
+                    }
+                }
+            }
+        }
+        return next;
     }
 
     /** The linear luminance of the colour at {@code at} in {@code values}. */
