@@ -158,13 +158,16 @@ final class FallForm {
         return (mix(seed + salt * 0x9e3779b9) & 0xffffff) / 16777216f;
     }
 
+    /** Contact time relative to the hex centre, at a given distance from the shock origin. */
+    static float arrival(float[] slot, float distance) { return slot[0] + distance * slot[11]; }
+
     /** A blast hinges living trees about the root. The whole crown shares one turn, even across mesh cuts. */
     void uproot(float[] slot, Matrix4 pose) {
         pose.getTranslation(centre);
         int seed = mix(Float.floatToRawIntBits(centre.x) ^ mix(Float.floatToRawIntBits(centre.y)));
         float x = centre.x - slot[9], y = centre.y - slot[10];
         float distance = (float) Math.hypot(x, y);
-        begins = slot[0] + distance * slot[11];
+        begins = arrival(slot, distance);
         if (distance < .01f) { x = slot[2]; y = slot[3]; }
         spin.set(-y, x, 0).nor().rotateRad(Vector3.Z, (noise(seed, 1) - .5f) * .7f);
         landing = .5f + .3f * noise(seed, 2);
@@ -235,7 +238,7 @@ final class FallForm {
         begins = slot[0];
         if ((flags & BLAST) != 0) {
             float fromX = centre.x - slot[9], fromY = centre.y - slot[10], far = (float) Math.hypot(fromX, fromY);
-            begins += slot[11] * far;
+            begins = arrival(slot, far);
             if (far * far > 1e-4f) {
                 pushX = fromX / far;
                 pushY = fromY / far;
