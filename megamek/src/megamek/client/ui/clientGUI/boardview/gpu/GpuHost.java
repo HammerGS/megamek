@@ -37,7 +37,9 @@ import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.GdxHost;
+import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.LauncherReadySignal;
 import megamek.client.ui.util.ScreenFit;
@@ -157,7 +159,7 @@ public final class GpuHost {
     static Host host() { return window != null ? window : GdxHost.INSTANCE; }
 
     /** Whether a window of either renderer hosts stages now: the Vulkan one, or a live libGDX application. */
-    static boolean hosted() { return window != null || Gdx.app != null || Gdx.gl != null; }
+    static boolean hosted() { return window != null || openGl != null; }
 
     /** Suite hosts can open a battle without invoking MegaMek's launcher. Discover the packaged
      * Vulkan renderer here so every desktop starts with the same provider. */
@@ -676,8 +678,10 @@ public final class GpuHost {
                 configuration.setBackBufferConfig(8, 8, 8, 8, 24, 8, 0);
                 OpenGlWindow window = new OpenGlWindow(root);
                 configuration.setWindowListener(window);
+                UiPixels.maker(GdxTexture::page);
                 new Lwjgl3Application(window, configuration);
             } finally {
+                UiPixels.maker(null);
                 releaseWindow();
             }
         }

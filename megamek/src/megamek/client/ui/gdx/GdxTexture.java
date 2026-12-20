@@ -84,7 +84,7 @@ public final class GdxTexture implements UiPixels.Page {
         this.texture = texture;
     }
 
-    static UiPixels.Page page(int width, int height, UiPixels.Format format, ByteBuffer pixels, Filter filter,
+    public static UiPixels.Page page(int width, int height, UiPixels.Format format, ByteBuffer pixels, Filter filter,
           int levels, int anisotropy, boolean kept) {
         var texture = new com.badlogic.gdx.graphics.Texture(new Pixels(width, height, format, pixels, levels, kept));
         switch (filter) {

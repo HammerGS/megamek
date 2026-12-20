@@ -7,7 +7,7 @@ import megamek.client.ui.widgets.Texture;
 
 /**
  * Where HUD pages come from: tightly packed pixels, first row at the top, become a texture of the window's
- * renderer. The OpenGL renderer makes them unless a window installs its own maker.
+ * renderer. The active window installs its own maker for the lifetime of its rendering context.
  */
 public final class UiPixels {
     /** Every smaller copy of a page, down to a single texel. */
@@ -44,18 +44,21 @@ public final class UiPixels {
               int anisotropy, boolean kept);
     }
 
-    private static Maker maker = GdxTexture::page;
+    private static Maker maker;
 
     private UiPixels() { }
 
-    /** The pages of the renderer whose window opens; {@code null} hands them back to the OpenGL renderer. */
-    public static void maker(Maker own) {
-        maker = own == null ? GdxTexture::page : own;
+    /** Opening a window selects its renderer. Closing it clears the selection. */
+    public static void maker(Maker own) { maker = own; }
+
+    private static Maker maker() {
+        if (maker == null) { throw new IllegalStateException("No window owns the UI textures"); }
+        return maker;
     }
 
     /** A single upload. A {@link Texture.Filter#MIPMAP} page gets every smaller copy. */
     public static Texture rgba(int width, int height, ByteBuffer pixels, Texture.Filter filter) {
-        return maker.page(width, height, Format.RGBA, pixels, filter, filter == Texture.Filter.MIPMAP ? ALL_LEVELS : 0,
+        return maker().page(width, height, Format.RGBA, pixels, filter, filter == Texture.Filter.MIPMAP ? ALL_LEVELS : 0,
               1, false);
     }
 
@@ -64,7 +67,7 @@ public final class UiPixels {
      * artwork has sRGB-encoded colour channels.
      */
     public static Page page(int width, int height, ByteBuffer pixels, int levels, boolean sceneColors) {
-        return maker.page(width, height, sceneColors ? Format.SCENE : Format.RGBA, pixels,
+        return maker().page(width, height, sceneColors ? Format.SCENE : Format.RGBA, pixels,
               levels > 0 ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR, levels, 1, true);
     }
 
@@ -73,7 +76,7 @@ public final class UiPixels {
      * smaller copies: deeper ones would average unrelated glyphs together across even their wider margins.
      */
     static Page coverage(int width, int height, ByteBuffer pixels, boolean boardText) {
-        return maker.page(width, height, Format.COVERAGE, pixels,
+        return maker().page(width, height, Format.COVERAGE, pixels,
               boardText ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR, boardText ? 3 : 0, boardText ? 8 : 1, true);
     }
 }
