@@ -126,7 +126,7 @@ final class BoardTacticalGeometry {
             int row(float at) { return Math.min(CELLS - 1, Math.max(0, (int) ((at - y) / height * CELLS))); }
         }
 
-        private Faces(Collection<BoardSurface.Face> faces) { this.faces = List.copyOf(faces); }
+        Faces(Collection<BoardSurface.Face> faces) { this.faces = List.copyOf(faces); }
 
         static List<BoardSurface.Face> copyOf(Collection<BoardSurface.Face> faces) {
             // A linear scan of a small fan is cheaper than allocating an 8x8 index on its first vertical pick.
