@@ -316,6 +316,7 @@ final class VulkanGameCheck {
         static void verify(VulkanUnitFixture fixture, String filter, VulkanWindow window, boolean offsets)
               throws IOException {
             var check = new MapWindows(fixture, filter, window, offsets);
+            GpuHost.desktopRenderer = check;
             try {
                 check.run();
             } finally {
@@ -379,7 +380,6 @@ final class VulkanGameCheck {
         /** Opens the first scene of a chain, plays its scenes and waits until the last has closed. */
         private void chain(Phase first, int firstPlay, int last, Runnable open) throws IOException {
             next(first, firstPlay);
-            GpuHost.desktopRenderer = this;
             VulkanUiCheck.onSwing(open);
             long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(3);
             while (plays < last || GpuHost.isOpen() || GpuBoardWindow.isActiveFor((ClientGUI) null)) {
@@ -416,7 +416,11 @@ final class VulkanGameCheck {
         public void render(GpuHost.Root root) { throw new AssertionError("Unexpected desktop"); }
 
         @Override
-        public void close() { }
+        public void close() {
+            // The host releases its renderer before Swing can open the next editor or game. Keep handing
+            // those scenes to the check's main-thread window even when they start a fresh host thread.
+            if (!finished) { GpuHost.desktopRenderer = this; }
+        }
 
         /** The window thread: waits while the main thread plays the scene, or returns once the check has ended. */
         @Override
