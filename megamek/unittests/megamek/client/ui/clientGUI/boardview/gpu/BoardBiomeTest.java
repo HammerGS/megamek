@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -60,7 +61,8 @@ class BoardBiomeTest {
         progressive.prepare(scene, tile, 1);
         var full = new GpuBiomeVegetation.Patch(scene, tile, surface, null);
         full.prepare(scene, tile, 1);
-        assertEquals(full.roots, planted, "LOD preparation order must keep one deterministic lattice");
+        assertArrayEquals(full.roots.toArray(), planted.toArray(),
+              "LOD preparation order must keep one deterministic lattice");
     }
     /** A hex of the fixture wholly within a wheat parcel. */
     static final Coords WHEAT = new Coords(1, 5);

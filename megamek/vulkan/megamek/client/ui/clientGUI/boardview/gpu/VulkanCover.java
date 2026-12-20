@@ -132,12 +132,12 @@ final class VulkanCover implements AutoCloseable {
             for (int lod = 0; lod < kind.templates.length; lod++) {
                 var ribbon = kind.templates[lod];
                 first[kind.ordinal() * 2 + lod] = indices;
-                vertices += candidates * (ribbon.points().length / 7);
+                vertices += candidates * ribbon.vertices();
                 indices += candidates * ribbon.indices().length;
             }
         }
         if (vertices > 65536) { throw new IllegalStateException("Cover exceeds 16-bit indices"); }
-        indexBytes = vertices * 4 * Float.BYTES;
+        indexBytes = vertices * GroundCoverPlan.Ribbon.STRIDE * Float.BYTES;
         templates = new VulkanBuffer(gpu, indexBytes + indices * Short.BYTES,
               VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true);
         var data = templates.mapped();
@@ -149,8 +149,8 @@ final class VulkanCover implements AutoCloseable {
                 float[] src = ribbon.points();
                 int count = candidates(layer.kind);
                 for (int rank = 0; rank < count; rank++) {
-                    int base = points.position() / 4;
-                    for (int i = 0; i < src.length; i += 7) {
+                    int base = points.position() / GroundCoverPlan.Ribbon.STRIDE;
+                    for (int i = 0; i < src.length; i += GroundCoverPlan.Ribbon.STRIDE) {
                         // All part numbers fit in four bits. Both fields are exact in a float (terrain-grass.glsl).
                         points.put(src[i]).put(src[i + 1]).put((rank << 4) + src[i + 2]).put(src[i + 3]);
                     }

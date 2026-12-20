@@ -8,7 +8,6 @@ import megamek.common.board.Coords;
 import org.megamek.render.FloatArray;
 import org.megamek.render.IntArray;
 import org.megamek.render.ShortArray;
-import org.megamek.render.math.Color;
 import org.megamek.render.math.Matrix4;
 import org.megamek.render.math.Vector3;
 
@@ -58,26 +57,27 @@ final class GroundCoverPlan {
           + "\n#define BLADE_FINE_START " + FINE_START + "\n#define BLADE_FINE_FULL " + FINE_FULL
           + "\n#define GRASS_MAX_HEIGHT " + MAX_HEIGHT_FRACTION + "\n";
 
-    /** Both renderers read (side, fraction, part, coarse fraction). GL also needs its normal and colour slots. */
-    record Ribbon(float[] points, short[] indices) { }
+    /** One vec4 per vertex, in the order consumed by terrain-grass.glsl. */
+    record Ribbon(float[] points, short[] indices) {
+        static final int STRIDE = 4;
+        int vertices() { return points.length / STRIDE; }
+    }
 
     private static Ribbon ribbon(float[][] strips, boolean fine) {
         var points = new FloatArray();
         var indices = new ShortArray();
         for (float[] strip : strips) {
-            int vertex = points.size / 7;
+            int vertex = points.size / Ribbon.STRIDE;
             for (int pair = 1; pair < strip.length; pair += 2) {
                 float coarse = strip[pair];
                 if (!fine && pair > 1 && coarse == strip[pair - 2]) { continue; }
                 float t = fine ? strip[pair + 1] : coarse;
                 for (int side = -1; side <= 1; side += 2) {
                     points.add(side, t, strip[0], coarse);
-                    points.add(0, 1, Color.WHITE.toFloatBits());
                 }
             }
             points.add(0, 1, strip[0], 1);
-            points.add(0, 1, Color.WHITE.toFloatBits());
-            int count = points.size / 7 - vertex;
+            int count = points.size / Ribbon.STRIDE - vertex;
             for (int i = 0; i < count - 2; i++) {
                 indices.add((short) (vertex + (i % 2 == 0 ? i : i + 1)),
                       (short) (vertex + (i % 2 == 0 ? i + 1 : i)), (short) (vertex + i + 2));
@@ -167,11 +167,8 @@ final class GroundCoverPlan {
     private final Vector3[] outline = new Vector3[11];
     { for (int point = 0; point < outline.length; point++) { outline[point] = new Vector3(); } }
     private int revision = -1, boardId = -1;
-    /** A board whose map has not been drawn yet. */
-    private boolean fresh;
     private boolean kept, keptGrass;
-    boolean mapped, every, fine;
-    boolean resurveyed, warm;
+    boolean mapped, fine, resurveyed;
     float minX, minY, maxX, maxY;
     private BoardSwitches keptSwitches;
     private final float[] view = new float[42], keptView = new float[42];
@@ -224,7 +221,7 @@ final class GroundCoverPlan {
      * which thin the meadow and the fields. Nothing is kept per tile or hex but where each kind can grow at all.
      */
     boolean prepare(BoardScene scene, Camera camera, boolean grass, BoardSwitches switches, float pixelScale) {
-        warm = resurveyed = false;
+        resurveyed = false;
         if (scene != null && sameView(scene, camera, grass, switches, pixelScale)) { return false; }
         kept = mapped = fine = false;
         for (Layer layer : layers) {
@@ -283,10 +280,6 @@ final class GroundCoverPlan {
         minX = Math.max(minX, left); maxX = Math.min(maxX, right);
         minY = Math.max(minY, tilesBottom * tile); maxY = Math.min(maxY, (tilesBottom + tilesUp) * tile);
         if (!(maxX > minX) || !(maxY > minY)) { return true; }
-        every = has(Kind.TUSSOCK) || fields();
-        // OpenGL warms the map programs on the first view of a board, even if that view draws no blades.
-        warm = fresh;
-        fresh = false;
         // A hex's pixels at one size everywhere, or falling with depth: a tile's nearest point is its centre's depth
         // less its half extent along the view.
         float flat = BoardGeometry.width() * (pixelScale / BoardCamera.worldUnitsPerPixel(camera, outline[0])), pixels = 0;
@@ -366,7 +359,6 @@ final class GroundCoverPlan {
      * no instance is drawn over ground that grows none of its kind; and the board's lowest and highest ground.
      */
     void survey(BoardScene scene) {
-        fresh |= boardId != scene.boardId();
         revision = BoardGeometry.revision();
         boardId = scene.boardId();
         tiles = scene.tiles();
