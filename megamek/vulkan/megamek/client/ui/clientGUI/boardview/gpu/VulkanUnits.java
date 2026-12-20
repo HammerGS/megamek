@@ -95,6 +95,7 @@ final class VulkanUnits implements AutoCloseable {
     private float[] transitions = new float[0];
     private boolean transitioning;
     private final GpuUnitModels library;
+    private final VulkanArtwork baseArtwork;
     final VulkanSearchlights searchlights = new VulkanSearchlights();
     private int modelsDrawn, culledDraws;
     private long poseView = -1;
@@ -301,7 +302,8 @@ final class VulkanUnits implements AutoCloseable {
         return dirty || playback.attacks().isEmpty() ? Map.of() : combatView;
     }
 
-    VulkanUnits(VulkanScene.Picking ground, UnitDisplayMode mode, GpuUnitModels library, boolean streaming) {
+    VulkanUnits(VulkanScene.Picking ground, UnitDisplayMode mode, GpuUnitModels library,
+          VulkanArtwork baseArtwork, boolean streaming) {
         this.mode = mode;
         this.ground = ground;
         for (var part : ground.buildings()) {
@@ -310,6 +312,7 @@ final class VulkanUnits implements AutoCloseable {
         }
         losses = new VulkanUnitLosses(ground);
         this.library = library;
+        this.baseArtwork = baseArtwork;
         streaming(streaming);
         landscape = ground::hit;
         segment = ground::segment;
@@ -340,7 +343,10 @@ final class VulkanUnits implements AutoCloseable {
             drawable++;
         }
         var needed = markerCounts(next);
-        if (drawable == 0 && needed.isEmpty()) { return; }
+        if (drawable == 0 && needed.isEmpty()) {
+            baseArtwork.clear();
+            return;
+        }
         // Any identified token may become an anonymous contact without a new artwork upload.
         if (drawable > 0) { counts.put(sensorImage(), streaming ? capacity : drawable); }
         try {
@@ -400,7 +406,8 @@ final class VulkanUnits implements AutoCloseable {
           List<BoardScene.Unit> roster) {
         var page = new VulkanUnitPage(new VulkanUnitParts(library, this::scene, surfaces, crowds));
         pages.add(page);
-        page.pack(counts, needed, symbols, contact, roster, scene.tiles().size() + 1, transitions.length / 4, pages);
+        page.pack(pages.size() == 1 ? baseArtwork : new VulkanArtwork(), counts, needed, symbols, contact, roster,
+              scene.tiles().size() + 1, transitions.length / 4, pages);
         runs.addAll(page.runs);
         groups.addAll(page.groups.values());
         if (sensors == null) { sensors = page.groups.get(contact); }

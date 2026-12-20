@@ -635,7 +635,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var from = center(enemy.location());
         var empty = new VulkanScene.Picking(initial.withUnits(List.of()), Map.of(), Map.of(), List.of(), 0,
               TerrainSettings.capture());
-        try (var vacant = new VulkanUnits(empty, UnitDisplayMode.DEFAULT, view.assets().models, false)) {
+        try (var vacant = new VulkanUnits(empty, UnitDisplayMode.DEFAULT, view.assets().models, new VulkanArtwork(), false)) {
             if (vacant.present(initial, playback)) { throw new AssertionError("Empty board accepted unknown artwork"); }
         }
         timeline.accept(fixture.start(), 0, false);

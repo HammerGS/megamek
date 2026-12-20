@@ -131,7 +131,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     /** Each session owns its cache entries. A print takes references to the last completed uploads only. */
     static final class Assets implements AutoCloseable {
-        final GpuUnitModels models = GpuUnitModels.cpu();
+        final GpuUnitModels models = new GpuUnitModels();
+        final VulkanArtwork artwork = new VulkanArtwork();
         // CPU foam survives terrain installs. A print or preview fork gets its own undisturbed field.
         final BoardWaterWake wake = new BoardWaterWake();
         final VulkanDevice gpu;
@@ -216,6 +217,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         @Override
         public void close() {
             models.dispose();
+            artwork.clear();
             geometry.close();
             textures.close();
             palette = VulkanScene.Palettes.EMPTY;
@@ -273,6 +275,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 target.releaseUnusedPipelines();
                 filters.shadows().clear();
                 assets.releaseSky();
+                assets.artwork.clear();
                 combat.clearTerrain();
                 damage.reset();
                 return frames.run(empty());
@@ -316,7 +319,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         3 + revision.batch().wire().pages() + (dynamic ? VulkanMaterials.EXTRA_UNIT_PAGES : 0),
                         shader("compact"), shader("cull"));
                   var wake = refractive && dynamic ? new VulkanWake(gpu, cache.handle(), revision, assets.wake) : null;
-                  var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models, window != null);
+                  var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models,
+                        assets.artwork, window != null);
                   var volcanic = lava == null ? null : new VulkanMaterials(gpu, lava.maps().layout(), shadow, sky,
                         anisotropy, retain ? assets.lavaTextures : null, lava.field(), null,
                         VulkanMaterials.Terrain.NONE);
