@@ -18,8 +18,8 @@ class GpuCloudsTest {
     @Test
     void coverScalesPatchOpacityBetweenTunableLimits() {
         var options = GpuAtmosphere.Options.DEFAULTS;
-        assertEquals(GpuClouds.MIN_SHADOW_STRENGTH, options.minCloudShadow());
-        assertEquals(GpuClouds.MAX_SHADOW_STRENGTH, options.maxCloudShadow());
+        assertEquals(0.45f, options.minCloudShadow());
+        assertEquals(0.75f, options.maxCloudShadow());
         assertEquals(0, options.cloudShadowStrength(0));
         float previous = options.minCloudShadow();
         for (int percent = 1; percent <= 100; percent++) {

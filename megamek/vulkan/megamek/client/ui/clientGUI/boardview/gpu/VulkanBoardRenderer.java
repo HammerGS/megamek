@@ -38,6 +38,11 @@ import org.megamek.render.vulkan.VulkanWaveField;
 
 /** Render-thread view of one installed revision. The owner retires the batch after its last submitted frame. */
 final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTarget>, AutoCloseable {
+    /** Screen-space occlusion covers the relief detail below one sky visibility cell. */
+    private static final float MAX_OCCLUSION_RADIUS_PIXELS = 160;
+    /** Maximum march distance and occluder thickness along a contact shadow ray. */
+    private static final float CONTACT_METRES = 2;
+    private static final float CONTACT_THICKNESS_METRES = 1;
     private static final float[] TACTICAL_SKY = palette(BoardAtmosphere.DEFAULTS, GpuAtmosphere.Options.DEFAULTS);
     private float[] tacticalLight;
     private static final Vector3 TACTICAL_SUN = new Vector3(BoardAtmosphere.TACTICAL.direction()).scl(-1);
@@ -376,11 +381,19 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (combat != null) { combat.atmosphere(atmosphere, light, worldLight[7]); }
     }
 
+    /** SMAA 1x reference bytes from AreaTex.h and SearchTex.h (Jimenez et al., MIT). */
+    private static byte[] smaaTable(String name) throws IOException {
+        try (var resource = VulkanBoardRenderer.class.getResourceAsStream(name)) {
+            if (resource == null) { throw new IOException("Missing " + name); }
+            return resource.readAllBytes();
+        }
+    }
+
     void antiAliasing(boolean enabled) throws IOException {
         var smaa = filters.smaa();
         if (enabled && !smaa.ready()) {
             smaa.prepare(shader("fov.vert"), shader("smaa-edges.frag"), shader("smaa-weights.frag"),
-                  shader("smaa-blend.frag"), GpuSmaa.tableBytes("smaa-area.bin"), GpuSmaa.tableBytes("smaa-search.bin"));
+                  shader("smaa-blend.frag"), smaaTable("smaa-area.bin"), smaaTable("smaa-search.bin"));
         }
         antiAliasing = enabled;
     }
@@ -1047,15 +1060,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         params[3] = view.perspective ? view.near / (view.far - view.near) : 0;
         params[4] = Math.abs(view.projection.val[0]);
         params[5] = Math.abs(view.projection.val[5]);
-        params[6] = BoardRelief.metres(GpuAmbientOcclusion.RADIUS_METRES);
-        params[7] = GpuAmbientOcclusion.MAX_RADIUS_PIXELS;
+        params[6] = BoardRelief.metres(BoardSkyVisibility.CELL_METRES);
+        params[7] = MAX_OCCLUSION_RADIUS_PIXELS;
         sunInView.set(worldSun).rot(view.view).nor();
         params[8] = sunInView.x;
         params[9] = -sunInView.y;
         params[10] = sunInView.z;
         boolean lit = worldLight[3] > 0 && worldLight[0] + worldLight[1] + worldLight[2] > 0;
-        params[11] = lit ? BoardRelief.metres(GpuAmbientOcclusion.CONTACT_METRES) : 0;
-        params[12] = BoardRelief.metres(GpuAmbientOcclusion.CONTACT_THICKNESS_METRES);
+        params[11] = lit ? BoardRelief.metres(CONTACT_METRES) : 0;
+        params[12] = BoardRelief.metres(CONTACT_THICKNESS_METRES);
         float pixel = 2 / (params[5] * height);
         params[14] = view.perspective ? 0 : pixel;
         params[15] = view.perspective ? pixel : 0;
