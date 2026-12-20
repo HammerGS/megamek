@@ -270,6 +270,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             weather.molten(gpu, filters.cache(), target, heat);
             if (!refractive && !frozen && !heat) { sceneTarget.releaseSnapshot(); }
             if (revision == null) {
+                target.releaseUnusedPipelines();
                 filters.shadows().clear();
                 assets.releaseSky();
                 combat.clearTerrain();
@@ -320,7 +321,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         anisotropy, retain ? assets.lavaTextures : null, lava.field(), null,
                         VulkanMaterials.Terrain.NONE);
                   var materials = materials(gpu, shadow, revision, units.artwork(), dynamic, anisotropy,
-                        crust ? volcanic : null, assets.ocean, sky, retain ? assets.textures : null);
+                        crust ? volcanic : null, assets.ocean, sky, retain ? assets.textures : null)
+                              .retainPipelines(retain ? target : null);
                   var ice = revision.ice() == null ? null : new VulkanIcePass(gpu, cache.handle(), sceneTarget,
                         revision, shadow, anisotropy, sky, retain ? assets.iceTextures : null);
                   var magma = waves == null ? null : VulkanMeshPass.coverage(gpu, cache.handle(), target.renderPass(),
@@ -371,6 +373,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         offsets, retain ? assets.geometry : null)) {
                 board.prepareOcclusion();
                 if (dynamic) { units.casualtyPass(gpu, cache.handle(), target, materials); }
+                target.releaseUnusedPipelines();
                 if (retain) {
                     assets.textures.commit();
                     if (ice != null) { assets.iceTextures.commit(); }

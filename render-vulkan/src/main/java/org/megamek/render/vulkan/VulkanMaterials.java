@@ -75,6 +75,8 @@ public final class VulkanMaterials implements AutoCloseable {
     private final boolean acceptsArtwork;
     private final VulkanImage[] images;
     private final TextureCache cache;
+    VulkanTarget pipelineTarget;
+    final int vertexBindings;
     private final boolean[] borrowed = new boolean[UNIT_METAL + 1];
     private final VulkanLayerUpdate[] updates = new VulkanLayerUpdate[UNIT_METAL + 1];
     private VulkanBuffer unitParameters;
@@ -537,6 +539,7 @@ public final class VulkanMaterials implements AutoCloseable {
             int extra = cover == null ? 0 : cover.parameters.length;
             parameterBytes = (COVER_OFFSET + extra) * Float.BYTES;
             var bindings = VkDescriptorSetLayoutBinding.calloc(ENVIRONMENT + 1, stack);
+            int vertexMask = 0;
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
                 // Water spray also reads the board scale on maps without vegetation.
@@ -545,9 +548,11 @@ public final class VulkanMaterials implements AutoCloseable {
                       || ocean != null && (i == ATLAS || i == SHAPE)
                       || cover != null && (i == NOISE || i == OVERLAY)) {
                     stages |= VK_SHADER_STAGE_VERTEX_BIT;
+                    vertexMask |= 1 << i;
                 }
                 bindings.get(i).binding(i).descriptorCount(1).descriptorType(type(i)).stageFlags(stages);
             }
+            vertexBindings = vertexMask;
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                   .pBindings(bindings), null, result), "Create material layout");
             layout = result.get(0);
@@ -589,6 +594,12 @@ public final class VulkanMaterials implements AutoCloseable {
             check(vkCreateSampler(device, info, null, result), "Create material sampler");
             return result.get(0);
         }
+    }
+
+    /** Reuse compatible programs on this target. Their shader bytes must remain immutable across revisions. */
+    public VulkanMaterials retainPipelines(VulkanTarget target) {
+        pipelineTarget = target;
+        return this;
     }
 
     long layout() { return layout; }

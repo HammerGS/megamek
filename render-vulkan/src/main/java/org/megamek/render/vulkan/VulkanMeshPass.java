@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 
 import org.lwjgl.system.MemoryStack;
@@ -30,6 +31,32 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final IdentityHashMap<VkCommandBuffer, VulkanBuffer.Vertices> fragments;
     private final boolean wireframe, template, overlay, units, receiver;
     private long layout, pipeline;
+    private final VulkanTarget pipelineTarget;
+    private Program reusable;
+
+    /** Only the native program survives a board swap. No descriptor sets, geometry or material images. */
+    record Program(long pass, Input input, int vertexBindings, int[] constants, ByteBuffer vertex, ByteBuffer fragment,
+          long layout, long pipeline) {
+        void destroy(VkDevice device) {
+            vkDestroyPipeline(device, pipeline, null);
+            vkDestroyPipelineLayout(device, layout, null);
+        }
+    }
+
+    // A handful of large shader binaries. Compare only matching variants, without hashing megabytes of SPIR-V.
+    private Program take(long pass, Input input, int[] constants, ByteBuffer vertex, ByteBuffer fragment) {
+        var idle = pipelineTarget.idlePrograms;
+        synchronized (idle) {
+            for (int i = 0; i < idle.size(); i++) {
+                var p = idle.get(i);
+                if (p.pass == pass && p.input == input && p.vertexBindings == materials.vertexBindings
+                      && Arrays.equals(p.constants, constants) && p.vertex.equals(vertex) && p.fragment.equals(fragment)) {
+                    return idle.remove(i);
+                }
+            }
+        }
+        return null;
+    }
 
     public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly) {
@@ -150,10 +177,22 @@ public final class VulkanMeshPass implements AutoCloseable {
         overlay = input == Input.OVERLAY;
         receiver = !depthOnly && set1Layout == 0
               && (input == Input.MESH || input == Input.COVERAGE || input == Input.RIGID || input == Input.FRINGE);
+        // Only target-owned passes and fixed material/receiver layouts. External sets can change independently.
+        pipelineTarget = !depthOnly && set1Layout == 0 && textures.pipelineTarget != null
+              && textures.pipelineTarget.ownsMeshPass(gpu, renderPass)
+              && vertex.isReadOnly() && fragment != null && fragment.isReadOnly() ? textures.pipelineTarget : null;
         if (receiver) { set1Layout = textures.occlusionLayout(); }
         materials = textures;
         device = gpu.handle();
         limit = gpu.indirectLimit();
+        if (pipelineTarget != null) {
+            reusable = take(renderPass, input, fragmentConstants, vertex, fragment);
+            if (reusable != null) {
+                layout = reusable.layout;
+                pipeline = reusable.pipeline;
+                return;
+            }
+        }
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
             var range = VkPushConstantRange.calloc(1, stack).stageFlags(PUSH_STAGES).size(CAMERA_BYTES);
@@ -239,6 +278,10 @@ public final class VulkanMeshPass implements AutoCloseable {
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, renderPass, layout, vertex, fragment, inputs,
                   VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth, outputs,
                   translucent ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE, fragmentConstants);
+            if (pipelineTarget != null) {
+                reusable = new Program(renderPass, input, textures.vertexBindings, fragmentConstants.clone(),
+                      vertex.asReadOnlyBuffer(), fragment.asReadOnlyBuffer(), layout, pipeline);
+            }
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
@@ -373,8 +416,14 @@ public final class VulkanMeshPass implements AutoCloseable {
     @Override
     public void close() {
         if (fragments != null) { fragments.values().forEach(VulkanBuffer.Vertices::close); }
-        vkDestroyPipeline(device, pipeline, null);
-        vkDestroyPipelineLayout(device, layout, null);
+        if (reusable == null) {
+            vkDestroyPipeline(device, pipeline, null);
+            vkDestroyPipelineLayout(device, layout, null);
+        } else {
+            var idle = pipelineTarget.idlePrograms;
+            synchronized (idle) { idle.add(reusable); }
+            reusable = null;
+        }
         pipeline = layout = 0;
     }
 }

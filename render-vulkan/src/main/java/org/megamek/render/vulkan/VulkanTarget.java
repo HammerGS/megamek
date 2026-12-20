@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
 import java.awt.Rectangle;
+import java.util.ArrayList;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -44,6 +45,7 @@ public final class VulkanTarget implements AutoCloseable {
     private boolean plumes;
     private Samples vertexSamples;
     private Snapshot snapshot;
+    final ArrayList<VulkanMeshPass.Program> idlePrograms = new ArrayList<>();
 
     public VulkanTarget(VulkanDevice gpu, int width, int height) {
         this(gpu, width, height, Mode.READBACK);
@@ -112,6 +114,18 @@ public final class VulkanTarget implements AutoCloseable {
     }
 
     public long renderPass() { return pass; }
+    boolean ownsMeshPass(VulkanDevice owner, long handle) {
+        return gpu == owner && handle != 0 && (handle == pass || handle == linePass || handle == uiPass);
+    }
+
+    /** After installing the next board, discard any programs it did not take from its predecessor. */
+    public void releaseUnusedPipelines() {
+        synchronized (idlePrograms) {
+            for (var program : idlePrograms) { program.destroy(device); }
+            idlePrograms.clear();
+        }
+    }
+
     public long uiPass() { requireDisplay(); return uiPass; }
     public long colorImage() { return images[0].handle(); }
     VulkanImage color() { requireDisplay(); return images[0]; }
@@ -603,6 +617,7 @@ public final class VulkanTarget implements AutoCloseable {
 
     @Override
     public void close() {
+        releaseUnusedPipelines();
         releaseAttachments();
         vkDestroyRenderPass(device, linePass, null);
         linePass = 0;
