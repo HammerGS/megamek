@@ -22,8 +22,7 @@ import org.megamek.render.vulkan.VulkanWindow;
 final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.Desktop {
     private final VulkanWindow window;
     private final VulkanTarget target;
-    private final Thread owner = Thread.currentThread();
-    private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
+    private final Events events = new Events();
     private final EnumMap<Cursor, Long> cursors = new EnumMap<>(Cursor.class);
     private Cursor current = Cursor.ARROW;
     private Cursor widget = Cursor.ARROW;
@@ -59,13 +58,22 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
         frame++;
         delta = elapsed;
         metrics = size();
-        for (Runnable task; (task = tasks.poll()) != null;) { task.run(); }
+        events.drain();
     }
 
-    /** On macOS glfw_async can call back on AppKit while the GPU thread is laying out the same HUD stage. */
-    void input(Runnable event) {
-        if (Thread.currentThread() == owner) { event.run(); }
-        else { tasks.add(event); }
+    /** On macOS glfw_async can call back on AppKit while the GPU thread is drawing the desktop or the board. */
+    static final class Events {
+        private final Thread owner = Thread.currentThread();
+        private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
+
+        void dispatch(Runnable event) {
+            if (Thread.currentThread() == owner && tasks.isEmpty()) { event.run(); }
+            else { tasks.add(event); }
+        }
+
+        void drain() {
+            for (Runnable task; (task = tasks.poll()) != null;) { task.run(); }
+        }
     }
 
     void pointer(int px, int py) { x = px; y = py; }
@@ -75,7 +83,7 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     /** Queue off-thread GLFW events for the same owner that installed this stage's input processor. */
     void desktopInput() {
         long handle = window.handle();
-        glfwSetCursorPosCallback(handle, (sender, sx, sy) -> input(() -> {
+        glfwSetCursorPosCallback(handle, (sender, sx, sy) -> events.dispatch(() -> {
             desktopPointer(sx, sy);
             if (processor == null) { return; }
             if (buttons.isEmpty()) { processor.mouseMoved(x, y); }
@@ -86,7 +94,7 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
             // Preserve the position at the event even when more clicks arrive before the next frame.
             glfwGetCursorPos(sender, cursorX, cursorY);
             double sx = cursorX[0], sy = cursorY[0];
-            input(() -> {
+            events.dispatch(() -> {
                 desktopPointer(sx, sy);
                 button(button, action == GLFW_PRESS);
                 if (processor == null) { return; }
@@ -94,19 +102,19 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
                 else { processor.touchUp(x, y, 0, button); }
             });
         });
-        glfwSetScrollCallback(handle, (sender, horizontal, vertical) -> input(() -> {
+        glfwSetScrollCallback(handle, (sender, horizontal, vertical) -> events.dispatch(() -> {
             if (processor != null) { processor.scrolled((float) -horizontal, (float) -vertical); }
         }));
         glfwSetKeyCallback(handle, (sender, key, scan, action, mods) ->
-              input(() -> key(null, key, action, 0, false)));
-        glfwSetCharCallback(handle, (sender, codepoint) -> input(() -> {
+              events.dispatch(() -> key(null, key, action, 0, false)));
+        glfwSetCharCallback(handle, (sender, codepoint) -> events.dispatch(() -> {
             var listener = processor;
             if (listener != null) {
                 for (char c : Character.toChars(codepoint)) { listener.keyTyped(c); }
             }
         }));
         glfwSetWindowFocusCallback(handle, (sender, focused) -> {
-            if (!focused) { input(this::reset); }
+            if (!focused) { events.dispatch(this::reset); }
         });
     }
 
@@ -278,7 +286,7 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     public InputProcessor input() { return processor; }
 
     @Override
-    public Executor tasks() { return tasks::add; }
+    public Executor tasks() { return events.tasks::add; }
 
     @Override
     public float delta() { return delta; }

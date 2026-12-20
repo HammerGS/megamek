@@ -20,6 +20,7 @@ import static org.lwjgl.glfw.GLFW.glfwGetWindowAttrib;
 import static org.lwjgl.glfw.GLFW.glfwIconifyWindow;
 import static org.lwjgl.glfw.GLFW.glfwSetCharCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback;
+import static org.lwjgl.glfw.GLFW.glfwSetKeyCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetScrollCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetWindowFocusCallback;
@@ -244,6 +245,28 @@ final class VulkanClientCheck {
         }
     }
 
+    /** Invoke the board's actual callbacks on a worker. The next event poll must switch to Tactical View. */
+    private static void boardInput(VulkanBoardSession session) {
+        long handle = session.window().handle();
+        var battle = session.input().battle();
+        int before = battle.services.pointerX();
+        var move = glfwSetCursorPosCallback(handle, null);
+        var key = glfwSetKeyCallback(handle, null);
+        try {
+            CompletableFuture.runAsync(() -> {
+                move.invoke(handle, before < 0 ? 12 : -12, 20);
+                key.invoke(handle, GLFW_KEY_T, 0, GLFW_PRESS, 0);
+                key.invoke(handle, GLFW_KEY_T, 0, GLFW_RELEASE, 0);
+            }).join();
+            if (before != battle.services.pointerX() || battle.camera.tactical()) {
+                throw new AssertionError("Off-thread input changed the HUD or camera mid-frame");
+            }
+        } finally {
+            glfwSetCursorPosCallback(handle, move);
+            glfwSetKeyCallback(handle, key);
+        }
+    }
+
     private void open(File input) throws Exception {
         var client = new Client("Local", "localhost", 0) {
             @Override
@@ -302,7 +325,7 @@ final class VulkanClientCheck {
                 if (session.units().modelsDrawn() != 0) { throw new AssertionError("HUD did not switch to tokens"); }
                 if (!session.board().eid()) { throw new AssertionError("HUD did not enter EID"); }
                 battle.tuning.setUnitDisplayMode(UnitDisplayMode.MODELS);
-                key(session, GLFW_KEY_T);
+                boardInput(session);
                 return;
             }
             if (frames == 3) {

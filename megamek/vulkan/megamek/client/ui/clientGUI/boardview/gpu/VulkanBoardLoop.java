@@ -123,6 +123,7 @@ final class VulkanBoardLoop {
             view.input().block(host.inputBlocked());
         }
         boolean open = window.pollEvents();
+        view.input().drainEvents();
         if (host != null) { GpuHost.standaloneEvents(); }
         if (open) { return true; }
         if (host == null && !openingGame && !(source instanceof GpuBoardSource)) { return false; }

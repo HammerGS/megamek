@@ -463,7 +463,11 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         fsr.resize(target, width, height);
     }
 
-    boolean poll() { return window.poll(target, chain); }
+    boolean poll() {
+        boolean open = window.poll(target, chain);
+        input.drainEvents();
+        return open;
+    }
 
     float update(float preference) { return update(preference, 1); }
 
