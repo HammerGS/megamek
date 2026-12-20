@@ -31,6 +31,7 @@ import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import org.megamek.render.math.Color;
+import org.megamek.render.math.Intersector;
 import org.megamek.render.math.Matrix4;
 import org.megamek.render.math.Vector2;
 import org.megamek.render.math.Vector3;
@@ -751,30 +752,46 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
               state);
         var pixels = draw();
         int w = view.target().width(), h = view.target().height(), bytes = w * h * 4;
-        // Place each changed pixel by the ground behind it. Picking IDs give a slope to the hex that owns its face.
-        var ground = new Matrix4(view.board().projection()).inv();
+        // Rings leave the picking depth untouched. On a cliff, the ground behind a raised edge can be
+        // several hexes away. Check each triangle's footprint in world space and its coverage on screen.
         var hex = attacker.location().coords();
+        var scene = frame.scene();
+        var surfaces = new BoardSurface.Cache();
+        surfaces.installed(view.board().picking().surfaces()::get);
+        record Face(int side, Vector3 a, Vector3 b, Vector3 c) {
+            boolean covers(float x, float y) {
+                return Intersector.isPointInTriangle(x, y, a.x, a.y, b.x, b.y, c.x, c.y);
+            }
+        }
+        var faces = new ArrayList<Face>();
+        GpuBoardMarks.Triangle check = (a, b, c, color, alpha) -> {
+            var tile = BoardGeometry.tile(scene, a.x, a.y);
+            if (tile == null || hex.distance(tile.coords()) != 1 || !BoardGeometry.contains(tile.coords(), b.x, b.y)
+                  || !BoardGeometry.contains(tile.coords(), c.x, c.y)) {
+                throw new AssertionError("Physical ring outside a single neighbour of " + hex);
+            }
+            faces.add(new Face(hex.direction(tile.coords()), pixel(a), pixel(b), pixel(c)));
+        };
+        BoardActionGeometry.draw(scene, surfaces, GpuFireOrders.Snapshot.EMPTY, options, false, check);
         var ringed = new int[6];
         int elsewhere = 0;
         for (int i = 0; i < bytes; i += 4) {
             if (pixels.getInt(i) == clean.getInt(i)) { continue; }
-            int x = i / 4 % w, y = i / 4 / w;
-            var at = new Vector3(2 * (x + .5f) / w - 1, 1 - 2 * (y + .5f) / h, clean.getFloat(2 * bytes + i)).prj(ground);
-            int side = 0;
-            while (side < 6 && !BoardGeometry.contains(hex.translated(side), at.x, at.y)) { side++; }
-            if (side < 6) { ringed[side]++; } else { elsewhere++; }
+            float x = i / 4 % w + .5f, y = i / 4 / w + .5f;
+            int face = 0;
+            while (face < faces.size() && !faces.get(face).covers(x, y)) { face++; }
+            if (face < faces.size()) { ringed[faces.get(face).side()]++; } else { elsewhere++; }
         }
-        var scene = frame.scene();
         int fewest = Integer.MAX_VALUE, around = 0;
         for (int side = 0; side < 6; side++) {
             if (scene.tile(hex.translated(side)) == null) { continue; }
             fewest = Math.min(fewest, ringed[side]);
             around += ringed[side];
         }
-        // An edge pixel blended across a hex border may land on the hex beyond.
+        // GPU subpixel rounding can admit a pixel just outside a projected edge.
         if (fewest < 16 || elsewhere * 100 > around) {
             throw new AssertionError("Physical rings: " + fewest + " pixels on the faintest neighbour, " + elsewhere
-                  + " on other hexes");
+                  + " outside the projected rings");
         }
         marks(frame, state);
         if (!clean.equals(draw())) { throw new AssertionError("Stale physical attack rings"); }
