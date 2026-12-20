@@ -45,6 +45,9 @@ public final class GpuHost {
         /** The optional loop must observe cancellation via {@link GpuHost#isShowing}. */
         default Runnable standalone() { return null; }
 
+        /** An automated capture can render into the hidden desktop without taking focus. */
+        default boolean hidden() { return false; }
+
         /** The window's title while the scene shows. */
         String title();
 
@@ -141,6 +144,9 @@ public final class GpuHost {
     /** Request timing for this frame and return the last completed draw in nanoseconds, or zero if unavailable. */
     public static long gpuNanos() { return desktop.gpuNanos(); }
 
+    /** Save the frame being drawn. The callback runs on the render thread after the request completes. */
+    public static void capture(File destination, Runnable then) { desktop.capture(destination, then); }
+
     /** Make a scene stage on the GPU thread using the window's batch and input services. */
     public static Stage stage(boolean focusScroll) {
         if (!focusScroll) { return new Stage(desktop.batch(), host()); }
@@ -200,7 +206,7 @@ public final class GpuHost {
      * Any time: stops saving the window's bounds for the rest of the run, so a developer probe that sizes the window
      * leaves the size saved for the next start as it was.
      */
-    static void keepSavedBounds() {
+    public static void keepSavedBounds() {
         boundsKept = true;
     }
 
@@ -587,6 +593,8 @@ public final class GpuHost {
     /** Hands each of the window's frames to the scene and switches scenes between frames. */
     static final class Root {
         private boolean handoff;
+
+        boolean hidden() { return current != null && current.hidden(); }
 
         boolean closeRequested() {
             if (current == null) { return !keepOpen; }

@@ -207,7 +207,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 glfwSetWindowShouldClose(window.handle(), false);
             }
             GpuHost.standaloneEvents();
-            var size = window.metrics();
+            var size = services.metrics();
             boolean drawable = window.updateTarget(target, chain);
             services.begin(Math.min(.1f, (now - previous) * 1e-9f));
             previous = now;
@@ -217,7 +217,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 continue;
             }
             batch.resize(target.width(), target.height());
-            if (size != window.metrics()) { root.resize(target.width(), target.height()); }
+            if (size != services.metrics()) { root.resize(target.width(), target.height()); }
             sprites.clear();
             batch.tooltips.begin();
             root.render();
@@ -232,7 +232,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             });
             if (presented) {
                 services.frameRate.presented(System.nanoTime());
-                if (!visible) {
+                if (!visible && !root.hidden()) {
                     window.show();
                     // Quit can exit the JVM directly from Swing without closing this long-lived desktop.
                     if (!GpuHost.everOpened() && !cache.loaded()) { cache.save(); }
