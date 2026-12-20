@@ -132,6 +132,46 @@ class GpuBoardLabelsTest {
     }
 
     @Test
+    void hexTagsUseTheSameSpacingAndAnchorsAtEveryDisplayScale() {
+        UiTestStage.run(ui -> {
+            var scene = UnitPlaybackFixture.scene();
+            var hex = new Coords(0, 0);
+            var roll = new GpuMovePlan.Roll(hex, scene.boardId(), "5+", "Piloting", List.of());
+            var move = GpuHudFixtures.with(GpuHudFixtures.move(true, List.of()), Map.of("rolls", List.of(roll)));
+            var frame = GpuHudFixtures.frame(GpuHudFixtures.status(),
+                  GpuHudFixtures.panels(move, GpuPhysicalOptions.Snapshot.EMPTY), scene);
+            var state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
+            var camera = new BoardCamera();
+            camera.setIsometric(false);
+            for (float scale : new float[] { .75f, 1, 1.5f, 2 }) {
+                int width = (int) (960 * scale), height = (int) (540 * scale);
+                ui.stage.resize(width, height, 1 / scale);
+                camera.resize(width, height, scene, scale);
+                camera.center(GpuBoardTagProjection.hexPoint(scene, hex));
+                for (int spacing : new int[] { 12, 18, 28, 36 }) {
+                    camera.camera.zoom = BoardGeometry.width() / (spacing * scale);
+                    camera.update();
+                    var damage = GpuBoardTagProjection.boardTags(scene, camera, ui.stage, scale, Map.of(hex, 32),
+                          List.of());
+                    var bots = GpuBoardTagProjection.boardTags(scene, camera, ui.stage, scale, Map.of(),
+                          List.of(new GpuBoardTagProjection.HexTag(hex, "Scout")));
+                    var rolls = GpuBoardTagProjection.routeRolls(scene, frame, state, camera, ui.stage, scale);
+                    String view = spacing + " HUD units per hex at scale " + scale;
+                    assertEquals(spacing >= 30 ? 1 : 0, damage.size(), view);
+                    assertEquals(spacing >= 14 ? 1 : 0, bots.size(), view);
+                    assertEquals(spacing >= 14 ? 1 : 0, rolls.size(), view);
+                    for (var tags : List.of(damage, rolls)) {
+                        if (!tags.isEmpty()) {
+                            assertEquals(480, tags.getFirst().at().x, .01f, view);
+                            assertEquals(270, tags.getFirst().at().y, .01f, view);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
     void waypointNumbersFollowThePlansPinsOnTheirFloorsInBothViews() {
         withLabels(labels -> {
             // Every column at its own level.

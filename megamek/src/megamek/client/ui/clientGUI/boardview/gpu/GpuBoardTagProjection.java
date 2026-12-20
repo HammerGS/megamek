@@ -45,7 +45,8 @@ record GpuBoardTagProjection(BoardScene scene, Camera camera, float stage) {
         }
         Camera camera = boardCamera.camera;
         float stage = view.getWidth() / camera.viewportWidth;
-        float hexPixels = UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale) * stage;
+        // hexPixels already uses HUD units. Only the projected framebuffer coordinates need the stage ratio.
+        float hexPixels = UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale);
         if ((numbers.isEmpty() || hexPixels < DAMAGE_NUMBER_SPACING)
               && (botTags.isEmpty() || hexPixels < BOT_TAG_SPACING)) { return List.of(); }
         List<GpuBoardTags.Tag> shown = new ArrayList<>();
@@ -82,7 +83,7 @@ record GpuBoardTagProjection(BoardScene scene, Camera camera, float stage) {
             return List.of();
         }
         float stage = view.getWidth() / board.camera.viewportWidth;
-        if (UnitScreenScale.hexPixels(board.camera.zoom, layoutScale) * stage < MIN_SPACING) {
+        if (UnitScreenScale.hexPixels(board.camera.zoom, layoutScale) < MIN_SPACING) {
             return List.of();
         }
         var projection = new GpuBoardTagProjection(scene, board.camera, stage);
