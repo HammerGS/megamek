@@ -1,91 +1,29 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
-import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Disposable;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
-import megamek.client.ui.widgets.Host;
-import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Vector3;
 
-/**
- * Clustered reeds in persistent per-chunk instanced batches, and a field's crops' sizes. Terrain workers plant the
- * reeds with each chunk's finished support ({@link BoardPlants}); this class shapes, batches and draws them. A
- * field's crops are plants among the grass blades, which place themselves ({@link GpuGroundCover}),
- * thinning out as they shrink while each survivor widens by as much, until the ground takes the stand's colour
- * (terrain-biome.glsl).
- */
-final class GpuBiomeVegetation implements Disposable {
+/** Plant marsh reeds on a chunk's finished terrain and set the crop and reed density transitions. */
+final class GpuBiomeVegetation {
+    private GpuBiomeVegetation() { }
+
     static final String SEDGE = "vegetation/marsh-sedge";
     record ReedFinish(float[] surface, float[] glow) { }
 
     /** Use the map means for the composited sedge cutout. Its glow includes the tinted emission map. */
     static ReedFinish reedFinish() {
-        var finish = GpuAssets.authoredFinish(GpuMaterialMaps.board(SEDGE));
-        float[] glow = finish.glow().clone();
-        if (finish.emission() != null) {
-            float[] mean = GpuMaterialMaps.meanColor(finish.emission());
-            for (int channel = 0; channel < 3; channel++) { glow[channel] += finish.tint()[channel] * mean[channel]; }
+        var material = GpuMaterialMaps.board(SEDGE);
+        var emission = GpuMaterialMaps.emission(material);
+        float[] glow = emission.glow().clone();
+        if (emission.map() != null) {
+            float[] mean = GpuMaterialMaps.meanColor(emission.map());
+            for (int channel = 0; channel < 3; channel++) { glow[channel] += emission.tint()[channel] * mean[channel]; }
         }
-        return new ReedFinish(finish.surface(), glow);
-    }
-
-    /** Sedge with its finish. The attribute value is the batch's level of detail. */
-    static final class Kind extends FloatAttribute {
-        static final long TYPE = GpuAttributeTypes.BOARD_BIOME_VEGETATION;
-        final float[] surface, glow;
-
-        Kind(int lod) {
-            super(TYPE, lod);
-            var finish = reedFinish();
-            surface = finish.surface();
-            glow = finish.glow();
-        }
-
-        private Kind(float lod, float[] surface, float[] glow) {
-            super(TYPE, lod);
-            this.surface = surface;
-            this.glow = glow;
-        }
-
-        @Override
-        public Kind copy() { return new Kind(value, surface, glow); }
-
-        @Override
-        public int hashCode() { return 31 * (31 * super.hashCode() + Arrays.hashCode(surface)) + Arrays.hashCode(glow); }
-
-        @Override
-        public int compareTo(com.badlogic.gdx.graphics.g3d.Attribute other) {
-            int order = super.compareTo(other);
-            if (order != 0 || type != other.type) { return order; }
-            order = Arrays.compare(surface, ((Kind) other).surface);
-            return order != 0 ? order : Arrays.compare(glow, ((Kind) other).glow);
-        }
+        return new ReedFinish(GpuMaterialMaps.meanSurface(material), glow);
     }
 
     static final float[] DENSITY = { 1, .35f, .08f };
@@ -118,18 +56,6 @@ final class GpuBiomeVegetation implements Disposable {
      * full terrain detail (BoardPlants), which a chunk keeps down to TerrainLod's 24, and on a late level's coarse.
      */
     static final float[] CROP_FADE = { 24, 40 };
-
-    /**
-     * The shared crop source (terrain-crops.glsl) with the plants' height and hand-overs: every stage drawing a crop (its
-     * plants and the ground beyond) includes it.
-     */
-    static String cropSource() {
-        return "#define CROP_HEIGHT " + CROP_HEIGHT + "\n#define CROP_HEX_METRES "
-              + BoardGeometry.width() / BoardRelief.metres(1) + "\n#define CROP_KEEP " + pair(CROP_KEEP)
-              + "\n#define CROP_FADE " + pair(CROP_FADE) + "\n" + GpuShaderSource.read("terrain-crops.glsl");
-    }
-
-    private static String pair(float[] values) { return "vec2(" + values[0] + ", " + values[1] + ")"; }
 
     /**
      * The share of a crop's plants by rank that stands at this projected size under these switches, as terrain-crops.glsl
@@ -168,7 +94,7 @@ final class GpuBiomeVegetation implements Disposable {
         final List<BoardRoad> roads;
         // The paint on this hex's ground, or null: no plant grows through it.
         final BoardDecals.Opacity paint;
-        // Structures, objects, piers and low decks, which no plant grows through (as blades: GpuGroundCover); null: none.
+        // Structures, objects, piers and low decks, which no plant grows through (as blades: GroundCoverPlan); null: none.
         final BoardObstacles obstacles;
         private final Vector3 root = new Vector3();
         final float across, along;
@@ -243,7 +169,7 @@ final class GpuBiomeVegetation implements Disposable {
                 if (obstructed(px, py, z, REED_RADIUS * metre)) { continue; }
                 float wet = BoardBiome.wetness(px / metre, py / metre);
                 if (wet < .48f || wet > .80f) { continue; }
-                roots.addAll(px, py, z - .018f * metre, seed);
+                roots.add(px, py, z - .018f * metre, seed);
             }
         }
 
@@ -263,7 +189,7 @@ final class GpuBiomeVegetation implements Disposable {
         private final float minX, minY, scaleX, scaleY, tolerance;
         /** Cell {@code c}'s entries are {@code start[c]} up to {@code start[c + 1]}, in the faces' order. */
         private final int[] start;
-        private final BoardSurface.Face[] entries;
+        private final List<BoardSurface.Face> entries;
         /** Each entry's face bounds widened by the tolerance: left, right, bottom, top. */
         private final float[] bounds;
 
@@ -293,14 +219,14 @@ final class GpuBiomeVegetation implements Disposable {
                 }
             }
             for (int cell = 0; cell < side * side; cell++) { start[cell + 1] += start[cell]; }
-            entries = new BoardSurface.Face[start[side * side]];
-            bounds = new float[entries.length * 4];
+            entries = Arrays.asList(new BoardSurface.Face[start[side * side]]);
+            bounds = new float[entries.size() * 4];
             int[] next = Arrays.copyOf(start, side * side);
             for (int i = 0; i < faces.size(); i++) {
                 for (int y = row(box[4 * i + 2]); y <= row(box[4 * i + 3]); y++) {
                     for (int x = column(box[4 * i]); x <= column(box[4 * i + 1]); x++) {
                         int entry = next[y * side + x]++;
-                        entries[entry] = faces.get(i);
+                        entries.set(entry, faces.get(i));
                         System.arraycopy(box, 4 * i, bounds, 4 * entry, 4);
                     }
                 }
@@ -313,19 +239,19 @@ final class GpuBiomeVegetation implements Disposable {
 
         float height(float x, float y) {
             int cell = cell(x, y);
-            return BoardSurface.sampleHeight(Arrays.asList(entries).subList(start[cell], start[cell + 1]), x, y, Float.NaN);
+            return BoardSurface.sampleHeight(entries, start[cell], start[cell + 1], x, y);
         }
 
         /** The highest indexed face holding (x, y), or null where none does. */
         BoardSurface.Face face(float x, float y) {
             int entry = highest(x, y);
-            return entry < 0 ? null : entries[entry];
+            return entry < 0 ? null : entries.get(entry);
         }
 
         /** {@link #face}'s height at (x, y), or NaN where no face holds it. */
         float top(float x, float y) {
             int entry = highest(x, y);
-            return entry < 0 ? Float.NaN : entries[entry].height(x, y, tolerance);
+            return entry < 0 ? Float.NaN : entries.get(entry).height(x, y, tolerance);
         }
 
         private int highest(float x, float y) {
@@ -334,7 +260,7 @@ final class GpuBiomeVegetation implements Disposable {
             for (int entry = start[cell]; entry < start[cell + 1]; entry++) {
                 int b = 4 * entry;
                 if (x < bounds[b] || x > bounds[b + 1] || y < bounds[b + 2] || y > bounds[b + 3]) { continue; }
-                float height = entries[entry].height(x, y, tolerance);
+                float height = entries.get(entry).height(x, y, tolerance);
                 if (height > top) { top = height; highest = entry; }
             }
             return highest;
@@ -346,326 +272,8 @@ final class GpuBiomeVegetation implements Disposable {
               || face.finish() == BoardSurface.Finish.SHORE || face.finish() == BoardSurface.Finish.BED).toList() : surface.top();
     }
 
-    private static final class Batch implements Disposable {
-        final int lod;
-        // Roots are replaced or extended, never edited in place: identity and size identify unchanged contents.
-        // A terrain chunk prepared again can replant identical reeds; equal contents need no upload either.
-        final List<FloatArray> current = new ArrayList<>(), previous = new ArrayList<>();
-        final IntArray sizes = new IntArray(), previousSizes = new IntArray();
-        final FloatArray data = new FloatArray();
-        GpuInstancedMesh mesh;
-        ModelInstance instance;
-        int capacity;
-        long uploads;
-
-        Batch(int lod) { this.lod = lod; }
-        void begin() { current.clear(); sizes.clear(); }
-        void add(FloatArray roots) {
-            if (roots.size > 0) { current.add(roots); sizes.add(roots.size); }
-        }
-
-        private boolean unchanged() {
-            if (current.size() != previous.size() || !sizes.equals(previousSizes)) { return false; }
-            boolean same = true;
-            for (int i = 0; i < current.size() && same; i++) {
-                if (current.get(i) != previous.get(i)) { same = current.get(i).equals(previous.get(i)); }
-            }
-            if (same) { remember(); }
-            return same;
-        }
-
-        private void remember() {
-            previous.clear(); previous.addAll(current);
-            previousSizes.clear(); previousSizes.addAll(sizes);
-        }
-
-        ModelInstance upload(Texture texture) {
-            if (current.isEmpty()) { previous.clear(); previousSizes.clear(); return null; }
-            if (unchanged()) { return data.size == 0 ? null : instance; }
-            data.clear();
-            for (FloatArray roots : current) {
-                for (int i = 0; i < roots.size; i += STRIDE) {
-                    if (roots.items[i + 3] < DENSITY[lod]) { data.addAll(roots.items, i, STRIDE); }
-                }
-            }
-            remember();
-            if (data.size == 0) { return null; }
-            if (mesh == null) {
-                Mesh template = template(lod);
-                try { mesh = new GpuInstancedMesh(template); } finally { template.dispose(); }
-                var builder = new ModelBuilder();
-                builder.begin();
-                builder.part("reeds", mesh, GL20.GL_TRIANGLES, material(lod, texture));
-                builder.manage(mesh);
-                instance = new ModelInstance(builder.end());
-            }
-            int count = data.size / STRIDE;
-            if (count > capacity) {
-                if (capacity > 0) { mesh.disableInstancedRendering(); }
-                capacity = Math.max(count, Math.max(256, capacity * 2));
-                mesh.enableInstancedRendering(false, capacity, instanceAttribute());
-            }
-            mesh.setInstanceData(data.items, 0, data.size);
-            uploads++;
-            return instance;
-        }
-
-        @Override
-        public void dispose() {
-            if (instance != null) { instance.model.dispose(); }
-            mesh = null; instance = null; capacity = 0;
-            begin(); previous.clear(); previousSizes.clear(); data.clear();
-        }
-    }
-
-    private static Material material(int lod, Texture texture) {
-        return new Material(ColorAttribute.createDiffuse(Color.WHITE), IntAttribute.createCullFace(GL20.GL_NONE),
-              new Kind(lod), TextureAttribute.createDiffuse(texture));
-    }
-
-    private static VertexAttribute instanceAttribute() {
-        return new VertexAttribute(VertexAttributes.Usage.Generic, 4, "a_coverRoot");
-    }
-
-    /**
-     * One terrain chunk's two nearer reed tiers. Its buffers persist, so panning selects chunks instead of rebuilding
-     * instance data. The coarsest reed tier shares a board-wide batch instead.
-     */
-    private static final class Chunk implements Disposable {
-        final Batch[] batches = { new Batch(0), new Batch(1) };
-        final List<FloatArray> reeds = new ArrayList<>();
-        // Projected hex widths of the chunk's plant hexes in view. No hex in view leaves the chunk undrawn.
-        float nearPixels, farPixels;
-        long frame;
-        // Plants place themselves from their roots. The batches' transforms only let the renderable sorter draw nearer
-        // chunks first, so their rows can reject the rows behind them before shading.
-        final Vector3 centre;
-
-        Chunk(Coords chunk) {
-            centre = BoardGeometry.center(new Coords(chunk.getX() * TerrainLod.CHUNK_SIZE + TerrainLod.CHUNK_SIZE / 2,
-                  chunk.getY() * TerrainLod.CHUNK_SIZE + TerrainLod.CHUNK_SIZE / 2), 0);
-        }
-
-        void begin(long next) {
-            frame = next;
-            reeds.clear();
-            nearPixels = 0; farPixels = Float.POSITIVE_INFINITY;
-        }
-
-        @Override
-        public void dispose() { for (Batch batch : batches) { batch.dispose(); } }
-    }
-
-    private final Map<Coords, Chunk> chunks = new HashMap<>();
-    // The coarsest reed tier in one board-wide draw: few enough to leave the view and detail band to the shader.
-    private final Batch distantReeds = new Batch(2);
-    private long frame, uploads;
-    private List<BoardScene.Tile> tiles;
-    // Derived once per immutable terrain snapshot, including marsh fringe hexes, in board order.
-    private final Set<Coords> marshes = new LinkedHashSet<>();
-    private int revision = -1, boardId = -1;
-    // The reeds share one mipmapped cutout across their batches.
-    private Texture sedge;
-    /** Render-owned submission snapshot; installed plants still invalidate a stationary view. */
-    private record View(float[] projectionView, float viewportPixels, List<BoardScene.Tile> candidates,
-          Map<Coords, BoardPlants> sources, List<ModelInstance> instances) { }
-    private View view;
-
     /** Each root cross-fades on the GPU. A chunk's projected range only selects contributing templates. */
     static boolean contributes(int lod, float nearPixels, float farPixels) {
         return nearPixels > START_PIXELS[lod] && (lod == 0 || farPixels < FULL_PIXELS[lod - 1]);
-    }
-
-    static String vertex(String source) {
-        String wind = GpuShaderSource.read("terrain-vegetation-wind.glsl");
-        String plant = REED_DEFINES + GpuShaderSource.read("terrain-biome-vegetation.glsl");
-        // A plant outside this template's band or the view leaves every vertex of its triangles outside the clip volume.
-        return GpuShaderSource.coverVertex(source.replace("void main() {",
-              wind + plant + "\nvoid main() {\nvec3 coverPosition, coverNormal; vec4 coverColor;\n"
-                    + "if (!biomePlant(a_position, a_normal, a_color, coverPosition, coverNormal, coverColor)) {\n"
-                    + "gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }\n"));
-    }
-
-    /** Orthographic detail has one scale everywhere: below the coarsest tier's start no hex shows reeds. */
-    static boolean visibleAtScale(Camera camera) {
-        return camera.projection.val[Matrix4.M33] == 0
-              || BoardGeometry.width() * BoardCamera.pixelsPerUnit(camera, camera.position) > START_PIXELS[2];
-    }
-
-    /**
-     * The candidate tiles' installed reeds, as persistent per-chunk batches plus one board-wide batch for the coarsest
-     * tier. Reeds appear and change together with their terrain chunk.
-     */
-    List<ModelInstance> visible(BoardScene scene, Camera camera, List<BoardScene.Tile> candidates,
-          Function<Coords, BoardPlants> plants) {
-        if (revision != BoardGeometry.revision() || boardId != scene.boardId()) {
-            forgetBoard(); revision = BoardGeometry.revision(); boardId = scene.boardId();
-        }
-        if (tiles != scene.tiles()) {
-            tiles = scene.tiles(); view = null;
-            marshes.clear();
-            for (var tile : tiles) {
-                if (BoardBiome.plantKind(scene, tile) == BoardScene.Biome.MARSH) { marshes.add(tile.coords()); }
-            }
-        }
-        Host window = GpuHost.host();
-        float viewportPixels = window.height() == 0 ? camera.viewportHeight : camera.viewportHeight
-              * window.pixelHeight() * BoardCamera.renderScale / window.height();
-        if (view != null && view.viewportPixels() == viewportPixels
-              && Arrays.equals(view.projectionView(), camera.combined.val) && view.candidates().equals(candidates)) {
-            boolean current = true;
-            for (var entry : view.sources().entrySet()) {
-                if (plants.apply(entry.getKey()) != entry.getValue()) { current = false; break; }
-            }
-            if (current) { return view.instances(); }
-        }
-        frame++;
-        // The installed plants each drawn hex used; a stationary view reuses them while unchanged.
-        Map<Coords, BoardPlants> sources = new HashMap<>();
-        boolean distantMarsh = false;
-        for (var tile : candidates) {
-            if (!marshes.contains(tile.coords())) { continue; }
-            Vector3 center = BoardGeometry.center(tile.coords(), tile.elevation());
-            float radius = BoardGeometry.width() * .8f;
-            float nearPixels = BoardGeometry.width() * BoardCamera.pixelsPerUnit(camera,
-                  new Vector3(center).mulAdd(camera.direction, -radius));
-            if (nearPixels <= START_PIXELS[2]) { continue; }
-            Chunk chunk = chunks.computeIfAbsent(new Coords(tile.coords().getX() / TerrainLod.CHUNK_SIZE,
-                  tile.coords().getY() / TerrainLod.CHUNK_SIZE), Chunk::new);
-            if (chunk.frame != frame) { chunk.begin(frame); }
-            // Every candidate stays in its chunk's buffers, including hexes without installed plants: their chunk's
-            // installation must refresh a stationary view. Hexes in view choose whether and how the chunk draws.
-            BoardPlants planted = plants.apply(tile.coords());
-            if (planted != null && planted.reeds() != null) { chunk.reeds.add(planted.reeds()); }
-            if (!camera.frustum.sphereInFrustum(center, radius)) { continue; }
-            sources.put(tile.coords(), planted);
-            float farPixels = BoardGeometry.width() * BoardCamera.pixelsPerUnit(camera,
-                  new Vector3(center).mulAdd(camera.direction, radius));
-            chunk.nearPixels = Math.max(chunk.nearPixels, nearPixels);
-            chunk.farPixels = Math.min(chunk.farPixels, farPixels);
-            distantMarsh |= farPixels < FULL_PIXELS[1];
-        }
-        List<ModelInstance> result = new ArrayList<>();
-        for (var iterator = chunks.values().iterator(); iterator.hasNext(); ) {
-            Chunk chunk = iterator.next();
-            if (chunk.frame != frame) {
-                chunk.dispose();
-                iterator.remove();
-                continue;
-            }
-            for (Batch batch : chunk.batches) {
-                // An idle template keeps its uploaded roots for a return to its scale or into view.
-                batch.begin();
-                if (!contributes(batch.lod, chunk.nearPixels, chunk.farPixels)) { continue; }
-                for (FloatArray reeds : chunk.reeds) { batch.add(reeds); }
-                submit(batch, result, chunk.centre);
-            }
-        }
-        // Chunk replacements, not panning, change these; board order keeps an unchanged membership recognizable.
-        distantReeds.begin();
-        if (distantMarsh) {
-            for (Coords marsh : marshes) {
-                BoardPlants planted = plants.apply(marsh);
-                if (planted != null && planted.reeds() != null) { distantReeds.add(planted.reeds()); }
-            }
-            submit(distantReeds, result, BoardGeometry.center(new Coords(scene.width() / 2, scene.height() / 2), 0));
-        }
-        view = new View(camera.combined.val.clone(), viewportPixels, List.copyOf(candidates), sources, result);
-        return result;
-    }
-
-    private void submit(Batch batch, List<ModelInstance> result, Vector3 centre) {
-        Texture texture = batch.current.isEmpty() ? null : sedge();
-        long before = batch.uploads;
-        ModelInstance instance = batch.upload(texture);
-        uploads += batch.uploads - before;
-        if (instance != null) {
-            instance.transform.setToTranslation(centre);
-            result.add(instance);
-        }
-    }
-
-    private Texture sedge() {
-        if (sedge == null) { sedge = plantTexture(); }
-        return sedge;
-    }
-
-    long uploads() { return uploads; }
-
-    private static Texture filteredTexture(GpuLinearImage pixels) {
-        var texture = pixels.texture(true);
-        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
-        texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
-        return texture;
-    }
-
-    /** One shared 512px reed cutout; keep the full-resolution source as the editable asset. */
-    private static Texture plantTexture() {
-        var source = GpuMaterialMaps.color(SEDGE);
-        try {
-            var pixels = new GpuLinearImage(512, 512);
-            pixels.drawCutout(new GpuLinearImage(source), 0, 0, source.getWidth(), source.getHeight(), 0, 0, 512, 512);
-            return filteredTexture(pixels);
-        } finally { source.dispose(); }
-    }
-
-    /** A reed clump at its tier's detail. */
-    private static Mesh template(int lod) {
-        var mesh = reedCards(true);
-        addReedCards(mesh, lod);
-        return mesh.end();
-    }
-
-    /** The OpenGL material reads packed white. Vulkan supplies it in the shader. */
-    static MeshBuilder reedCards(boolean color) {
-        var mesh = new MeshBuilder();
-        mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal | VertexAttributes.Usage.TextureCoordinates
-              | (color ? VertexAttributes.Usage.ColorPacked : 0), GL20.GL_TRIANGLES);
-        return mesh;
-    }
-
-    static void addReedCards(MeshBuilder mesh, int lod) {
-        int cards = lod == 2 ? 1 : 2;
-        int segments = lod == 0 ? 2 : 1;
-        float height = 1.1f, width = .58f;
-        for (int card = 0; card < cards; card++) {
-            float angle = card * (float) Math.PI / cards;
-            Vector3 side = new Vector3((float) Math.cos(angle), (float) Math.sin(angle), 0);
-            Vector3 outward = new Vector3(-side.y, side.x, 0);
-            for (int row = 0; row < segments; row++) {
-                float low = row / (float) segments, high = (row + 1) / (float) segments;
-                // Keep the near clump's spread at the middle tier. A vertical quad vanishes in calm overhead views.
-                float start = segments == 2 && row == 1 ? .28f : 0;
-                float end = lod == 1 || (segments == 2 && row == 0) ? .28f : 0;
-                Vector3 a = new Vector3(outward).scl(start).add(0, 0, low * height);
-                Vector3 b = new Vector3(outward).scl(end).add(0, 0, high * height);
-                Vector3 normal = new Vector3(side).crs(new Vector3(b).sub(a)).nor();
-                float bottom = .98f - low * .98f, top = .98f - high * .98f;
-                mesh.rect(vertex(new Vector3(a).mulAdd(side, -width), normal, Color.WHITE).setUV(0, bottom),
-                      vertex(new Vector3(a).mulAdd(side, width), normal, Color.WHITE).setUV(1, bottom),
-                      vertex(new Vector3(b).mulAdd(side, width), normal, Color.WHITE).setUV(1, top),
-                      vertex(new Vector3(b).mulAdd(side, -width), normal, Color.WHITE).setUV(0, top));
-            }
-        }
-    }
-
-    private static MeshPartBuilder.VertexInfo vertex(Vector3 point, Vector3 normal, Color color) {
-        return new MeshPartBuilder.VertexInfo().setPos(point).setNor(normal).setCol(color);
-    }
-
-    /**
-     * Drops one board's reeds. The sedge cutout is the same on every board and stays.
-     */
-    private void forgetBoard() {
-        for (Chunk chunk : chunks.values()) { chunk.dispose(); }
-        chunks.clear();
-        distantReeds.dispose();
-        marshes.clear(); tiles = null; view = null;
-    }
-
-    @Override
-    public void dispose() {
-        forgetBoard();
-        if (sedge != null) { sedge.dispose(); sedge = null; }
     }
 }

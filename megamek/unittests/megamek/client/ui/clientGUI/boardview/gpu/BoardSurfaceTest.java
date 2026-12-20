@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardSurfaceTest {
     @Test
@@ -33,6 +33,20 @@ class BoardSurfaceTest {
                 assertEquals(-7, BoardSurface.sampleHeight(List.of(ice, dressing), .5f * scale, .5f * scale, -7));
             }
         }
+    }
+
+    @Test
+    void vegetationCellsIgnoreHigherFacesOutsideTheirRange() {
+        var high = new BoardSurface.Face(new Vector3(0, 0, 8), new Vector3(2, 0, 8),
+              new Vector3(0, 2, 8), BoardSurface.Finish.BANK);
+        var ground = new BoardSurface.Face(new Vector3(0, 0, 3), new Vector3(2, 0, 3),
+              new Vector3(0, 2, 3), BoardSurface.Finish.BANK);
+        var ice = new BoardSurface.Face(high.a(), high.b(), high.c(), BoardSurface.Finish.ICE);
+        var faces = List.of(high, ground, ice, high);
+        assertEquals(3, BoardSurface.sampleHeight(faces, 1, 3, .5f, .5f));
+        assertEquals(3, BoardSurface.sampleHeight(faces, 1, 3, -.0005f * BoardGeometry.hexScale(), .5f));
+        assertTrue(Float.isNaN(BoardSurface.sampleHeight(faces, 2, 3, .5f, .5f)));
+        assertTrue(Float.isNaN(BoardSurface.sampleHeight(faces, 0, 0, .5f, .5f)));
     }
 
     @Test

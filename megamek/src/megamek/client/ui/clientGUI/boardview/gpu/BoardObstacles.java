@@ -11,14 +11,15 @@ import java.util.Map;
 import java.util.RandomAccess;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Configuration;
 import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
 import megamek.common.board.TilesetScenery;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Authored structure footprints used by cosmetic placement; no GPU resources or game occupancy state. */
 final class BoardObstacles {
@@ -227,8 +228,8 @@ final class BoardObstacles {
             x = box.min.x; y = box.min.y;
             width = Math.max(.0001f, box.getWidth()); height = Math.max(.0001f, box.getHeight());
             bounds = new float[triangles.size() / 3 * 4];
-            var bins = new com.badlogic.gdx.utils.IntArray[size * size];
-            for (int i = 0; i < bins.length; i++) { bins[i] = new com.badlogic.gdx.utils.IntArray(); }
+            var bins = new IntArray[size * size];
+            for (int i = 0; i < bins.length; i++) { bins[i] = new IntArray(); }
             for (int i = 0; i < triangles.size(); i += 3) {
                 var a = triangles.get(i); var b = triangles.get(i + 1); var c = triangles.get(i + 2);
                 int at = i / 3 * 4;
@@ -545,10 +546,7 @@ final class BoardObstacles {
         float scale = BoardGeometry.hexScale();
         float x = BoardGeometry.centerX(tile.coords()), y = BoardGeometry.centerY(tile.coords());
         List<Vector3> points = new ArrayList<>();
-        var meshes = prepared.levels().getFirst().meshes;
-        // LibGDX Array reuses its iterator; these immutable meshes are read by several workers at once.
-        for (int m = 0; m < meshes.size; m++) {
-            var mesh = meshes.get(m);
+        for (var mesh : prepared.levels().getFirst().meshes) {
             for (var part : mesh.parts) {
                 for (short index : part.indices) {
                     int at = Short.toUnsignedInt(index) * RigidGlb.STRIDE;

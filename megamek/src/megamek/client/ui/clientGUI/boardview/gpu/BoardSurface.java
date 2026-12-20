@@ -20,15 +20,15 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiPredicate;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import org.megamek.render.math.Triangulation;
 import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.HexTile;
 import megamek.common.board.RailRoute;
 import megamek.common.board.SingleLane;
+import org.megamek.render.math.Triangulation;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** The actual topography of one hex. Rendering, road continuity, banks and picking share it. */
 final class BoardSurface {
@@ -4104,17 +4104,24 @@ final class BoardSurface {
 
     // Scatter queries this once per rock. Filter in place instead of copying the mesh for each sample.
     static float topHeight(List<Face> geometry, float x, float y, float fallback, boolean liquid) {
-        return sampleHeight(geometry, x, y, fallback, liquid ? WET_TOP : LAND_TOP);
+        return sampleHeight(geometry, 0, geometry.size(), x, y, fallback, liquid ? WET_TOP : LAND_TOP);
     }
 
     /** Solid contact may include ice; placement's existing ground-only queries retain their original behavior. */
     static float sampleHeight(List<Face> geometry, float x, float y, float fallback, boolean includeIce) {
-        return sampleHeight(geometry, x, y, fallback, includeIce ? SOLID : GROUND);
+        return sampleHeight(geometry, 0, geometry.size(), x, y, fallback, includeIce ? SOLID : GROUND);
     }
 
-    private static float sampleHeight(List<Face> geometry, float x, float y, float fallback, EnumSet<Finish> support) {
+    /** Sample one cell of the vegetation index without constructing a sublist per plant. */
+    static float sampleHeight(List<Face> geometry, int start, int end, float x, float y) {
+        return start == end ? Float.NaN : sampleHeight(geometry, start, end, x, y, Float.NaN, GROUND);
+    }
+
+    private static float sampleHeight(List<Face> geometry, int start, int end, float x, float y, float fallback,
+          EnumSet<Finish> support) {
         float height = Float.NEGATIVE_INFINITY;
-        for (Face face : geometry) {
+        for (int i = start; i < end; i++) {
+            Face face = geometry.get(i);
             if (support.contains(face.finish())) {
                 float exact = face.height(x, y, 0);
                 if (Float.isFinite(exact)) { height = Math.max(height, exact); }
@@ -4125,7 +4132,8 @@ final class BoardSurface {
         // the tolerant pass, rather than testing every rejected triangle a second time on every query.
         if (Float.isFinite(height)) { return height; }
         float tolerance = .001f * BoardGeometry.hexScale();
-        for (Face face : geometry) {
+        for (int i = start; i < end; i++) {
+            Face face = geometry.get(i);
             if (support.contains(face.finish())) {
                 height = Math.max(height, face.height(x, y, tolerance));
             }
