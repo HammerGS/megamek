@@ -124,29 +124,33 @@ final class GpuLightingEnvironment {
         double[] lx = new double[SAMPLES], ly = new double[SAMPLES], lz = new double[SAMPLES];
         for (int level = 0; level < LEVELS; level++) {
             int startX = level % 3 * (WIDTH + 2), startY = level / 3 * (HEIGHT + 2);
-            int samples = level == 0 ? 1 : SAMPLES;
+            int sampleCount = level == 0 ? 1 : SAMPLES;
             double a2 = Math.pow((double) level / (LEVELS - 1), 4);
             double weight = 0;
-            for (int i = 0; i < samples; i++) {
-                double u = (i + .5) / samples, phi = 2 * Math.PI * (Integer.reverse(i) & 0xffffffffL) / 4294967296.0;
+            int samples = 0;
+            for (int i = 0; i < sampleCount; i++) {
+                double u = (i + .5) / sampleCount, phi = 2 * Math.PI * (Integer.reverse(i) & 0xffffffffL) / 4294967296.0;
                 double hz = Math.sqrt((1 - u) / (1 + (a2 - 1) * u));
                 double radial = Math.sqrt(Math.max(0, 1 - hz * hz));
                 lx[i] = 2 * hz * radial * Math.cos(phi); ly[i] = 2 * hz * radial * Math.sin(phi);
                 lz[i] = 2 * hz * hz - 1;
-                if (lz[i] > 0) { weight += lz[i]; }
+                // The sample cosine decreases monotonically. Stop once the lobe is below the horizon.
+                if (lz[i] <= 0) { break; }
+                weight += lz[i];
+                samples++;
             }
             for (int y = 0; y < HEIGHT; y++) {
                 double theta = Math.PI * (y + .5) / HEIGHT, nz = Math.cos(theta), radial = Math.sin(theta);
                 int row = ((startY + y + 1) * FILTER_WIDTH + startX) * 4;
+                // Each sample rotates around the pole with the output longitude. Its latitude and relative
+                // longitude are constant across a row, so only the horizontal texture coordinate changes.
+                for (int i = 0; i < samples; i++) {
+                    double bearing = Math.atan2(lx[i], radial * lz[i] - nz * ly[i]) / (2 * Math.PI);
+                    double z = nz * lz[i] + radial * ly[i];
+                    sampleRow(source, width, height, bearing, z, (float) lz[i], result, row);
+                }
                 for (int x = 0; x < WIDTH; x++) {
-                    double phi = 2 * Math.PI * ((x + .5) / WIDTH - .5), cp = Math.cos(phi), sp = Math.sin(phi);
                     int at = row + (x + 1) * 4;
-                    for (int i = 0; i < samples; i++) {
-                        if (lz[i] <= 0) { continue; }
-                        sample(source, width, height, radial * cp * lz[i] - sp * lx[i] - nz * cp * ly[i],
-                              radial * sp * lz[i] + cp * lx[i] - nz * sp * ly[i], nz * lz[i] + radial * ly[i],
-                              (float) lz[i], result, at);
-                    }
                     for (int c = 0; c < 3; c++) { result[at + c] /= (float) weight; }
                     result[at + 3] = 1;
                 }
@@ -161,17 +165,26 @@ final class GpuLightingEnvironment {
         return result;
     }
 
-    private static void sample(float[] source, int width, int height, double x, double y, double z,
-          float weight, float[] result, int at) {
-        double u = (Math.atan2(y, x) / (2 * Math.PI) + .5) * width - .5;
+    private static void sampleRow(float[] source, int width, int height, double bearing, double z, float weight,
+          float[] result, int row) {
         double v = Math.acos(Math.clamp(z, -1, 1)) / Math.PI * height - .5;
-        int left = (int) Math.floor(u), top = (int) Math.floor(v);
-        float fx = (float) (u - left), fy = (float) (v - top);
-        for (int dy = 0; dy < 2; dy++) {
-            for (int dx = 0; dx < 2; dx++) {
-                int offset = (Math.clamp(top + dy, 0, height - 1) * width + Math.floorMod(left + dx, width)) * 3;
-                float w = weight * (dx == 0 ? 1 - fx : fx) * (dy == 0 ? 1 - fy : fy);
-                for (int c = 0; c < 3; c++) { result[at + c] += source[offset + c] * w; }
+        int top = (int) Math.floor(v);
+        float fy = (float) (v - top);
+        int upper = Math.clamp(top, 0, height - 1) * width * 3;
+        int lower = Math.clamp(top + 1, 0, height - 1) * width * 3;
+        for (int x = 0; x < WIDTH; x++) {
+            double u = (bearing + (x + .5) / WIDTH) * width - .5;
+            int left = (int) Math.floor(u);
+            float fx = (float) (u - left);
+            left = Math.floorMod(left, width);
+            int right = left + 1 == width ? 0 : left + 1;
+            float lo = weight * (1 - fx), hi = weight * fx;
+            int at = row + (x + 1) * 4;
+            for (int c = 0; c < 3; c++) {
+                result[at + c] += source[upper + left * 3 + c] * (lo * (1 - fy));
+                result[at + c] += source[upper + right * 3 + c] * (hi * (1 - fy));
+                result[at + c] += source[lower + left * 3 + c] * (lo * fy);
+                result[at + c] += source[lower + right * 3 + c] * (hi * fy);
             }
         }
     }

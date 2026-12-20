@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
 import java.nio.FloatBuffer;
@@ -81,6 +82,10 @@ class GpuLightingControlsTest {
                 int top = (y * stride + x) * 4;
                 int bottom = top + (height + 1) * stride * 4;
                 int row = (width + 2) * 4;
+                // Filtering blurs the gradient without rotating the source or flipping its poles.
+                int middle = top + (height / 2 + 1) * stride * 4;
+                assertTrue(pixels.get(middle + width) < pixels.get(middle + 3 * width));
+                assertTrue(pixels.get(top + stride * 4 + 5) < pixels.get(bottom - stride * 4 + 5));
                 assertEquals(pixels.slice(top, row), pixels.slice(top + stride * 4, row));
                 assertEquals(pixels.slice(bottom, row), pixels.slice(bottom - stride * 4, row));
                 for (int at = top; at <= bottom; at += stride * 4) {
