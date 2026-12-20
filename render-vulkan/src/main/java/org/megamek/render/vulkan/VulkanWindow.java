@@ -70,7 +70,9 @@ public final class VulkanWindow implements AutoCloseable {
     public VulkanDevice openDevice(String filter, IntPredicate preferredVendor) {
         requireOpen();
         var required = glfwGetRequiredInstanceExtensions();
-        if (required == null) { throw failure("Query Vulkan surface extensions"); }
+        if (required == null) {
+            throw failure("No Vulkan driver with window support was found for this display");
+        }
         String[] names = new String[required.remaining()];
         for (int i = 0; i < names.length; i++) {
             names[i] = required.getStringUTF8(required.position() + i);

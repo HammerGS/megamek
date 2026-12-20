@@ -451,6 +451,10 @@ public final class VulkanDevice implements AutoCloseable {
             throw new MemoryFull(operation, status);
         }
         if (status == VK_ERROR_SURFACE_LOST_KHR) { throw new SurfaceLost(operation); }
+        if (status == VK_ERROR_INCOMPATIBLE_DRIVER) {
+            throw new IllegalStateException("No compatible Vulkan driver was found (" + operation
+                  + " returned VK_ERROR_INCOMPATIBLE_DRIVER, VkResult " + status + ")");
+        }
         if (status != VK_SUCCESS) { throw new IllegalStateException(operation + " returned VkResult " + status); }
     }
 

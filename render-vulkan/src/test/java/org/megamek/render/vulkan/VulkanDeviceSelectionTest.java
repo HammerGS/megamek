@@ -13,6 +13,15 @@ import org.lwjgl.vulkan.VkSurfaceFormatKHR;
 
 class VulkanDeviceSelectionTest {
     @Test
+    void missingDriverReportsTheProblemAndKeepsTheNativeDiagnostic() {
+        var error = assertThrows(IllegalStateException.class,
+              () -> VulkanDevice.check(VK_ERROR_INCOMPATIBLE_DRIVER, "vkCreateInstance"));
+        assertTrue(error.getMessage().contains("Vulkan driver"));
+        assertTrue(error.getMessage().contains("vkCreateInstance"));
+        assertTrue(error.getMessage().contains("VkResult " + VK_ERROR_INCOMPATIBLE_DRIVER));
+    }
+
+    @Test
     void softwareNeverDisplacesHardwareOnHybridSystems() {
         int intel = 0x8086, nvidia = 0x10DE;
         int integrated = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, discrete = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
