@@ -27,7 +27,7 @@ final class BoardBiome {
             return BoardScene.Biome.NONE;
         }
         for (int direction = 0; direction < 6; direction++) {
-            var next = scene.tile(tile.coords().translated(direction));
+            var next = scene.neighbor(tile, direction);
             if (kind(next) == BoardScene.Biome.MARSH && next.elevation() == tile.elevation()) {
                 return BoardScene.Biome.MARSH;
             }

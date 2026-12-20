@@ -53,7 +53,7 @@ final class GpuBiomeVegetation {
     static final float[] CROP_KEEP = { 550, 160 };
     /**
      * Projected pixels per hex over which a field's plants fade into the ground's crop colour: they stand on medium and
-     * full terrain detail (BoardPlants), which a chunk keeps down to TerrainLod's 24, and on a late level's coarse.
+     * full terrain detail, which a chunk keeps down to TerrainLod's 24, and on a late level's coarse.
      */
     static final float[] CROP_FADE = { 24, 40 };
 
@@ -69,86 +69,36 @@ final class GpuBiomeVegetation {
               * fade * fade * (3 - 2 * fade);
     }
 
-    /** Plant a marsh hex's reeds up to the share of the lattice its chunk's detail draws, as (x, y, z, seed). */
-    static FloatArray plantReeds(BoardScene scene, BoardScene.Tile tile, BoardTacticalGeometry.Surface surface, float density,
+    // The reed lattice is rotated 20 degrees from the x axis.
+    private static final float REED_X = .9396926f, REED_Y = .3420201f;
+
+    /**
+     * Plant one marsh hex in lattice order. Vulkan groups the resulting (x, y, z, seed) instances by density
+     * across the whole chunk, so each candidate is visited only once here.
+     */
+    static FloatArray plantReeds(BoardScene scene, BoardScene.Tile tile, BoardTacticalGeometry.Surface surface,
           BoardDecals.Opacity paint) {
-        var patch = new Patch(scene, tile, surface, paint);
-        patch.prepare(scene, tile, density);
-        patch.roots.shrink();
-        return patch.roots;
-    }
-
-    /** CPU-only reed roots are also useful for verifying ground contact and pool/road exclusion. */
-    static final class Patch {
-        // Obstacle clearance in metres: a reed clump's reach.
-        private static final float REED_RADIUS = .3f;
-        // The reed lattice's fixed direction, 20 degrees from the x axis.
-        private static final float REED_X = .9396926f, REED_Y = .3420201f;
-        final BoardVegetation.Key key;
-        final List<BoardSurface.Face> ground;
-        final Support support, water;
-        final BoardScene.Biome kind;
-        final boolean uniform;
-        final float levelZ;
-        final FloatArray roots = new FloatArray();
-        final List<BoardRoad> roads;
-        // The paint on this hex's ground, or null: no plant grows through it.
-        final BoardDecals.Opacity paint;
-        // Structures, objects, piers and low decks, which no plant grows through (as blades: GroundCoverPlan); null: none.
-        final BoardObstacles obstacles;
-        private final Vector3 root = new Vector3();
-        final float across, along;
-        // The reed lattice: its index ranges and the next root to consider.
-        final int minX, minY, maxX, maxY;
-        int x, y;
-        int tier = 2;
-        float prepared;
-
-        Patch(BoardScene scene, BoardScene.Tile tile, BoardTacticalGeometry.Surface surface, BoardDecals.Opacity paint) {
-            this.paint = paint;
-            key = BoardVegetation.key(scene, tile);
-            ground = support(tile, surface);
-            kind = BoardBiome.plantKind(scene, tile);
-            support = new Support(ground);
-            water = tile.liquid().present() ? new Support(surface.water()) : null;
-            levelZ = BoardGeometry.groundZ(tile);
-            uniform = key.sites().stream().allMatch(site -> site != null && site.biome() == kind
-                  && site.elevation() == tile.elevation());
-            roads = BoardRoad.nearbyRoads(scene, tile);
-            var nearby = new BoardObstacles(scene, tile, true);
-            obstacles = nearby.isEmpty() ? null : nearby;
-            across = BoardBiome.ROW_METRES;
-            along = 1.15f;
-            float cx = BoardGeometry.centerX(tile.coords()) / BoardRelief.metres(1);
-            float cy = BoardGeometry.centerY(tile.coords()) / BoardRelief.metres(1);
-            float u = cx * REED_X + cy * REED_Y;
-            float v = -cx * REED_Y + cy * REED_X;
-            minX = (int) Math.floor((u - 21) / across);
-            maxX = (int) Math.ceil((u + 21) / across);
-            x = minX;
-            minY = (int) Math.floor((v - 21) / along);
-            y = minY;
-            maxY = (int) Math.ceil((v + 21) / along);
-        }
-
-        /** Roots up to this share of the reed lattice, extending an earlier call's distant subset without moving it. */
-        void prepare(BoardScene scene, BoardScene.Tile tile, float density) {
-            float metre = BoardRelief.metres(1);
-            // The distant subset first: a chunk at coarser terrain detail plants only the tiers it can draw, and a
-            // finer replacement extends the same lattice.
-            while (prepared < density) {
-                if (y > maxY) {
-                    prepared = DENSITY[tier--];
-                    x = minX; y = minY;
-                    continue;
-                }
-                int ix = x++, iy = y;
-                if (x > maxX) { x = minX; y++; }
-                // Thin the same world-space lattice at every LOD, independently of wetland coverage and plant height.
-                // Reject before sampling support geometry, so omitted roots also avoid preparation and buffer cost.
+        var support = new Support(support(tile, surface));
+        var water = tile.liquid().present() ? new Support(surface.water()) : null;
+        float levelZ = BoardGeometry.groundZ(tile);
+        boolean uniform = uniformMarsh(scene, tile);
+        BoardBiome.Coverage coverage = null;
+        var roads = BoardRoad.nearbyRoads(scene, tile);
+        var obstacles = new BoardObstacles(scene, tile, true);
+        var root = obstacles.isEmpty() ? null : new Vector3();
+        float across = BoardBiome.ROW_METRES, along = 1.15f;
+        float metre = BoardRelief.metres(1);
+        float cx = BoardGeometry.centerX(tile.coords()) / metre;
+        float cy = BoardGeometry.centerY(tile.coords()) / metre;
+        float centerU = cx * REED_X + cy * REED_Y;
+        float centerV = -cx * REED_Y + cy * REED_X;
+        int minX = (int) Math.floor((centerU - 21) / across), maxX = (int) Math.ceil((centerU + 21) / across);
+        int minY = (int) Math.floor((centerV - 21) / along), maxY = (int) Math.ceil((centerV + 21) / along);
+        var roots = new FloatArray();
+        for (int iy = minY; iy <= maxY; iy++) {
+            for (int ix = minX; ix <= maxX; ix++) {
                 if (BoardRelief.hash(ix + 379, iy - 827) >= .46f) { continue; }
                 float seed = BoardRelief.hash(ix, iy);
-                if (seed >= DENSITY[tier] || (tier < 2 && seed < DENSITY[tier + 1])) { continue; }
                 float u = (ix + (BoardRelief.hash(ix + 37, iy) - .5f) * .7f) * across;
                 float v = (iy + (BoardRelief.hash(ix, iy + 17) - .5f) * .55f) * along;
                 float px = (u * REED_X - v * REED_Y) * metre;
@@ -157,26 +107,36 @@ final class GpuBiomeVegetation {
                 // Water's tactical top includes the water plane. Roots instead follow the actual bank/bar mesh.
                 float z = support.height(px, py);
                 if (!Float.isFinite(z)) { continue; }
-                // An interior plateau has unit coverage. Boundary and sloping samples still use the shared field.
-                float cover = uniform && Math.abs(z - levelZ) <= .15f * metre ? 1
-                      : BoardBiome.coverage(scene, kind, px, py, z);
+                float cover = 1;
+                if (!uniform || Math.abs(z - levelZ) > .15f * metre) {
+                    if (coverage == null) { coverage = new BoardBiome.Coverage(scene, tile.coords()); }
+                    cover = coverage.of(BoardScene.Biome.MARSH, px, py, z);
+                }
                 if (paint != null && cover > 0) { cover *= 1 - paint.at(px, py); }
                 if (seed > .88f * BoardRelief.smooth(cover)) { continue; }
-                if (water != null) {
-                    if (z <= water.height(px, py) + .015f * metre) { continue; }
-                }
+                if (water != null && z <= water.height(px, py) + .015f * metre) { continue; }
                 if (BoardRoad.distance(roads, px, py) < BoardRoad.SHOULDER + 1) { continue; }
-                if (obstructed(px, py, z, REED_RADIUS * metre)) { continue; }
+                if (root != null && obstacles.obstructs(root.set(px, py, z), .3f * metre, PLANT_HEIGHT * metre)) { continue; }
                 float wet = BoardBiome.wetness(px / metre, py / metre);
                 if (wet < .48f || wet > .80f) { continue; }
                 roots.add(px, py, z - .018f * metre, seed);
             }
         }
+        roots.shrink();
+        return roots;
+    }
 
-        /** Whether a plant rooted at (x, y, z), {@code radius} wide and {@link #PLANT_HEIGHT} tall, meets an obstacle. */
-        private boolean obstructed(float x, float y, float z, float radius) {
-            return obstacles != null && obstacles.obstructs(root.set(x, y, z), radius, PLANT_HEIGHT * BoardRelief.metres(1));
+    /** A root on a shared slope can sample a neighbour's neighbours. A flat marsh throughout has unit coverage. */
+    private static boolean uniformMarsh(BoardScene scene, BoardScene.Tile owner) {
+        var at = owner.coords();
+        for (int x = at.getX() - 2; x <= at.getX() + 2; x++) {
+            for (int y = at.getY() - 2; y <= at.getY() + 2; y++) {
+                if (at.distance(x, y) > 2) { continue; }
+                var tile = scene.tile(x, y);
+                if (BoardBiome.kind(tile) != BoardScene.Biome.MARSH || tile.elevation() != owner.elevation()) { return false; }
+            }
         }
+        return true;
     }
 
     /**

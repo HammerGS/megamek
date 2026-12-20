@@ -17,7 +17,6 @@ record BoardPlants(FloatArray reeds) {
         // A Solaris elevator's steel platform covers its whole hex (BoardElevator).
         if (tile.ultraSublevel() || tile.backdrop().present() || BoardFeatures.shaft(tile)
               || BoardBiome.plantKind(scene, tile) != BoardScene.Biome.MARSH) { return null; }
-        return new BoardPlants(GpuBiomeVegetation.plantReeds(scene, tile, support, 1,
-              BoardDecals.Opacity.of(stamps)));
+        return new BoardPlants(GpuBiomeVegetation.plantReeds(scene, tile, support, BoardDecals.Opacity.of(stamps)));
     }
 }
