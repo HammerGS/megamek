@@ -4,8 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.DelaunayTriangulator;
 import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Delaunay;
 
 /** Impacts cut into regolith. The board level, unit anchor and the entire shared outline stay fixed. */
 record BoardLunar(TerrainLod detail, Vector3 centre, List<BoardSurface.Face> top, Lighting lighting) {
@@ -13,9 +13,6 @@ record BoardLunar(TerrainLod detail, Vector3 centre, List<BoardSurface.Face> top
     interface Lighting {
         void apply(Vector3 p, Vector3 normal, float light);
     }
-
-    // The triangulator owns reusable index and sort buffers. It cannot be shared by mesh workers.
-    private static final ThreadLocal<DelaunayTriangulator> MESH = ThreadLocal.withInitial(DelaunayTriangulator::new);
 
     // Radius, height and radial slope in units of crater radius. The last ring is back at ground level.
     private record Ring(float radius, float height, float slope, float light) { }
@@ -187,7 +184,7 @@ record BoardLunar(TerrainLod detail, Vector3 centre, List<BoardSurface.Face> top
             xy[2 * i] = (points[i].x - centre.x) / metre;
             xy[2 * i + 1] = (points[i].y - centre.y) / metre;
         }
-        var cells = MESH.get().computeTriangles(xy, false);
+        var cells = Delaunay.triangulate(xy, xy.length);
         for (int i = 0; i < cells.size; i += 3) {
             int a = cells.get(i), b = cells.get(i + 1), c = cells.get(i + 2);
             if (owner[a] != 0 && owner[a] == owner[b] && owner[a] == owner[c]) { continue; }

@@ -7,7 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 
 import org.megamek.render.math.ConvexHull;
-import com.badlogic.gdx.math.DelaunayTriangulator;
+import org.megamek.render.math.Delaunay;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import org.megamek.render.FloatArray;
@@ -87,7 +87,7 @@ final class GpuWaterWaves {
                 default -> level ? 12 : 6;
             }));
         }
-        var indices = new DelaunayTriangulator().computeTriangles(points, false);
+        var indices = Delaunay.triangulate(points.items, points.size);
         var vertices = new Vector3[points.size / 2];
         for (int i = 0; i < vertices.length; i++) {
             float x = points.get(i * 2), y = points.get(i * 2 + 1);
@@ -127,7 +127,7 @@ final class GpuWaterWaves {
                 if (!inside(source, x, y)) { continue; }
                 boolean clear = true;
                 for (Segment edge : outline) {
-                    if (Intersector.distanceSegmentPoint(edge.ax, edge.ay, edge.bx, edge.by, x, y) < clearance) {
+                    if (BoardRelief.distance(x, y, edge.ax, edge.ay, edge.bx, edge.by) < clearance) {
                         clear = false;
                         break;
                     }
@@ -162,10 +162,4 @@ final class GpuWaterWaves {
     }
 
     private static float cross(Vector3 a, Vector3 b, Vector3 c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
-
-    static String vertex(String source) {
-        String waves = GpuShaderSource.read("water-waves.vert");
-        return source.replace("void main() {", waves + "\nvoid main() {")
-              .replace("gl_Position = u_projViewTrans * pos;", "waterDisplace(pos);\ngl_Position = u_projViewTrans * pos;");
-    }
 }

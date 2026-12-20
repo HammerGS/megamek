@@ -20,9 +20,9 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiPredicate;
 
-import com.badlogic.gdx.math.EarClippingTriangulator;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Triangulation;
 import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
@@ -3543,11 +3543,11 @@ final class BoardSurface {
             xy[i * 2] = contour[i].x - contour[0].x;
             xy[i * 2 + 1] = contour[i].y - contour[0].y;
         }
-        var indices = new EarClippingTriangulator().computeTriangles(xy);
+        int[] indices = Triangulation.polygon(xy);
         int start = destination.size();
-        for (int i = 0; i < indices.size; i += 3) {
-            destination.add(new Face(contour[indices.get(i)], contour[indices.get(i + 2)],
-                  contour[indices.get(i + 1)], finish));
+        for (int i = 0; i < indices.length; i += 3) {
+            destination.add(new Face(contour[indices[i]], contour[indices[i + 2]],
+                  contour[indices[i + 1]], finish));
         }
         // Ear clipping can leave a collinear boundary sample in a zero-area ear. Dropping that ear loses
         // the shared rim segmentation. Flip its internal diagonal into the adjacent triangle instead;
