@@ -12,11 +12,11 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.ProneCause;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -291,7 +291,7 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         // Keep the swell's wind and clock, so the calm-sea reflection that follows settles exactly as before.
         present(scene, new UnitPlayback());
         frame(0);
-        var pose = view.units().posed(unit.id()).pose();
+        var pose = view.units().posed(unit.id());
         float surface = BoardGeometry.waterZ(scene.tile(START)) - BoardRelief.metres(.5f);
         var geometry = new UnitPicking();
         var point = new Vector3();

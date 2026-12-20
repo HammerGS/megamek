@@ -5,11 +5,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.units.EntityMovementType;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** Small rigid support-plane adjustment after world placement; the board's existing surfaces remain authoritative. */
 final class UnitGroundContact {

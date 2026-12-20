@@ -34,35 +34,22 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BiConsumer;
 
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g3d.Attribute;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.graphics.g3d.model.NodePart;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.common.Configuration;
 import megamek.common.units.Entity;
-import megamek.logging.MMLogger;
+import org.megamek.render.math.MathUtils;
 
 /**
  * Shows a unit's lost locations on its model. Each location is its own part of the model, named after the game's
  * abbreviation for it. Detached parts are hidden; destroyed attached locations receive burnt armor artwork.
  * Presentation only; works on one unit's own instance and never on the shared model.
  */
-final class UnitDamageDisplay implements Disposable {
+final class UnitDamageDisplay {
+    private UnitDamageDisplay() { }
+
     /** Authored location node IDs, shared by the preview selector and location-aware models. */
     enum Location {
         ALL("*", "All locations"), HEAD("HD", "Head"), CENTER_TORSO("CT", "Center torso"),
@@ -163,103 +150,13 @@ final class UnitDamageDisplay implements Disposable {
         return new File(Configuration.dataDir(), "models/units/textures/" + name + ".png");
     }
 
-    /** Alpha is a paint mask, never mesh transparency. Instances borrow these view-owned textures. */
-    static final class Overlay extends Attribute {
-        static final long TYPE = GpuAttributeTypes.UNIT_DAMAGE_OVERLAY;
-        final Texture texture;
-        final int seed;
-        final float opacity;
-        final Transform transform;
-
-        Overlay(Texture texture) { this(texture, 0); }
-
-        Overlay(Texture texture, int seed) {
-            this(texture, seed, 1);
-        }
-
-        Overlay(Texture texture, int seed, float opacity) {
-            super(TYPE);
-            this.texture = texture;
-            this.seed = seed;
-            this.opacity = opacity;
-            transform = transform(seed);
-        }
-
-        @Override public Attribute copy() { return new Overlay(texture, seed, opacity); }
-        @Override public int compareTo(Attribute other) {
-            if (type != other.type) { return Long.compare(type, other.type); }
-            Overlay overlay = (Overlay) other;
-            int comparison = Integer.compare(texture.getTextureObjectHandle(), overlay.texture.getTextureObjectHandle());
-            if (comparison == 0) { comparison = Integer.compare(seed, overlay.seed); }
-            return comparison == 0 ? Float.compare(opacity, overlay.opacity) : comparison;
-        }
-    }
-    /** The flat color of a burnt-out location. Dark, but not so dark that its shape is lost against a shadow. */
-    static final Color WRECKED = new Color(0.22f, 0.22f, 0.22f, 1);
     static final String WRECKED_SUFFIX = "-wrecked";
-    private static final MMLogger LOGGER = MMLogger.create(UnitDamageDisplay.class);
-    private Texture texture;
-    private boolean attempted;
-    private final EnumMap<Stage, Texture> overlays = new EnumMap<>(Stage.class);
-    private final EnumSet<Stage> attemptedOverlays = EnumSet.noneOf(Stage.class);
-
-    void applyTexture(ModelInstance instance, BoardScene.LocationDamage damage, int unitId) {
-        applyTexture(instance, unitId);
-        damage.stages().forEach((location, stage) -> {
-            Texture overlay = overlay(stage);
-            if (overlay == null) { return; }
-            paint(instance, location, overlay, unitId);
-        });
-    }
-
-    private static void paint(ModelInstance instance, String location, Texture texture, int unitId) {
-        forParts(instance, location, (node, part) -> {
-            // Destroyed artwork already occupies the single damage slot and wins over all other stages.
-            if (!part.material.id.endsWith(WRECKED_SUFFIX)) {
-                setOverlay(part, texture, seed(unitId, node.id));
-            }
-        });
-    }
-
-    private static void setOverlay(NodePart part, Texture texture, int seed) {
-        if (!part.enabled) { return; }
-        var current = part.material.get(Overlay.class, Overlay.TYPE);
-        if (current != null && current.texture == texture && current.seed == seed) { return; }
-        part.material = part.material.copy();
-        part.material.set(new Overlay(texture, seed));
-    }
-
     /** Stable across instance rebuilds, damage stages, camera changes and animation; distinct for each named part. */
     static int seed(int unitId, String node) {
         int seed = 31 * unitId + node.hashCode();
         seed = (seed ^ (seed >>> 16)) * 0x7FEB352D;
         seed = (seed ^ (seed >>> 15)) * 0x846CA68B;
         return seed ^ (seed >>> 16);
-    }
-
-    Texture overlay(Stage stage) {
-        if (attemptedOverlays.add(stage)) {
-            try {
-                Texture loaded = GpuColorTexture.create(new FileHandle(artwork(stage)), true);
-                loaded.setWrap(Texture.TextureWrap.MirroredRepeat, Texture.TextureWrap.MirroredRepeat);
-                loaded.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
-                overlays.put(stage, loaded);
-            } catch (RuntimeException error) {
-                LOGGER.warn("Cannot load unit damage overlay {}: {}", stage.file, error.getMessage());
-            }
-        }
-        return overlays.get(stage);
-    }
-
-    /** GL-thread only. One view owns the shared damage texture; model instances merely borrow it. */
-    void applyTexture(ModelInstance instance) {
-        applyTexture(instance, 0);
-    }
-
-    private void applyTexture(ModelInstance instance, int unitId) {
-        for (Node node : instance.nodes) {
-            applyTexture(node, unitId);
-        }
     }
 
     enum Wreck { NONE, BODY, PARTS }
@@ -270,61 +167,6 @@ final class UnitDamageDisplay implements Disposable {
         if (model.rigs().stream().noneMatch(UnitRig::mek)) { return Wreck.BODY; }
         pose.forParts("*", (joint, part) -> part.wreck());
         return Wreck.PARTS;
-    }
-
-    void wreck(ModelInstance instance, GpuUnitModel model, int unitId) {
-        var wreck = prepareWreck(GpuUnitInstance.pose(instance), model);
-        if (wreck == Wreck.BODY) {
-            Texture overlay = overlay(Stage.BODY_100);
-            if (overlay != null) { paint(instance, "*", overlay, unitId); }
-        } else if (wreck == Wreck.PARTS) {
-            applyTexture(instance, unitId);
-        }
-    }
-
-    static void wreck(Node node) {
-        for (var part : node.parts) { part.material = wrecked(part.material); }
-        node.getChildren().forEach(UnitDamageDisplay::wreck);
-    }
-
-    /** A dying infantry figure borrows the same burnt armor artwork, without changing its living formation. */
-    void carbonize(Node node, int unitId) {
-        wreck(node);
-        applyTexture(node, unitId);
-    }
-
-    private void applyTexture(Node node, int unitId) {
-        for (NodePart part : node.parts) {
-            if (part.enabled && part.material.id.endsWith(WRECKED_SUFFIX)) {
-                if (!attempted) {
-                    attempted = true;
-                    try {
-                        texture = GpuColorTexture.create(new FileHandle(artwork(null)), true);
-                        texture.setWrap(Texture.TextureWrap.MirroredRepeat, Texture.TextureWrap.MirroredRepeat);
-                        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
-                    } catch (RuntimeException error) {
-                        LOGGER.warn("Cannot load destroyed armor texture; using dark gray: {}", error.getMessage());
-                    }
-                }
-                if (texture != null) {
-                    // Apply after baked vertex color, exactly like the other damage stages; do not tint it black.
-                    setOverlay(part, texture, seed(unitId, node.id));
-                }
-            }
-        }
-        node.getChildren().forEach(child -> applyTexture(child, unitId));
-    }
-
-    @Override
-    public void dispose() {
-        if (texture != null) {
-            texture.dispose();
-            texture = null;
-        }
-        attempted = false;
-        overlays.values().forEach(Texture::dispose);
-        overlays.clear();
-        attemptedOverlays.clear();
     }
 
     /**
@@ -351,45 +193,13 @@ final class UnitDamageDisplay implements Disposable {
      *
      * @return the pieces, empty if the model has no part of that name
      */
-    static List<NodePart> locationParts(ModelInstance instance, String location) {
-        List<NodePart> parts = new ArrayList<>();
-        forParts(instance, location, (node, part) -> parts.add(part));
+    static List<UnitPose.Part> locationParts(UnitPose instance, String location) {
+        List<UnitPose.Part> parts = new ArrayList<>();
+        instance.forParts(location, (node, part) -> parts.add(part));
         return parts;
-    }
-
-    private static void forParts(ModelInstance instance, String location, BiConsumer<Node, NodePart> action) {
-        if ("*".equals(location)) {
-            for (Node root : instance.nodes) { collect(root, null, action); }
-            return;
-        }
-        Node node = instance.getNode(location);
-        if (node != null) {
-            collect(node, location, action);
-        }
-    }
-
-    private static void collect(Node node, String location, BiConsumer<Node, NodePart> action) {
-        for (NodePart part : node.parts) {
-            action.accept(node, part);
-        }
-        for (Node child : node.getChildren()) {
-            if (location == null || subPart(location, child.id)) {
-                collect(child, location, action);
-            }
-        }
     }
 
     static boolean subPart(String location, String child) {
         return child.startsWith(location + "-") || child.startsWith(location + "@");
-    }
-
-    /** A copy, so that neither the shared model nor the unit's player tint on the other parts is touched. */
-    static Material wrecked(Material material) {
-        if (material.id.endsWith(WRECKED_SUFFIX)) { return material; }
-        Material copy = material.copy();
-        copy.id += WRECKED_SUFFIX;
-        copy.remove(TextureAttribute.Diffuse | ColorAttribute.Emissive | TextureAttribute.Emissive | Overlay.TYPE);
-        copy.set(ColorAttribute.createDiffuse(GpuLinearColors.authored(copy, WRECKED)));
-        return copy;
     }
 }

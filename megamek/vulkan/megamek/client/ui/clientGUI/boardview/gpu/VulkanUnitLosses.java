@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -13,12 +12,11 @@ import java.util.function.Function;
 final class VulkanUnitLosses implements AutoCloseable {
     private BoardScene scene;
     private final MeepleDebris.Ground ground;
-    private final MeepleCasualties fallen = new MeepleCasualties(null);
+    private final MeepleCasualties fallen = new MeepleCasualties();
     private final Map<String, GpuUnitInstance> standing = new HashMap<>();
     private final Function<BoardScene.Unit, UnitPose> previousPose = unit -> GpuUnitInstance.pose(standing, unit);
     private final Map<String, UnitFootprint.Pose> footprints = new HashMap<>();
     private final Map<Integer, UnitHit> hits = new HashMap<>();
-    private final List<GpuUnitModel> retired = new ArrayList<>();
     private final Set<String> dead = new HashSet<>();
     private float gravity = 1;
 
@@ -32,32 +30,11 @@ final class VulkanUnitLosses implements AutoCloseable {
 
     void advance(float elapsed, boolean skip) {
         if (skip) {
-            fallen.dispose();
+            fallen.clear();
             hits.clear();
         } else if (!casualties().isEmpty()) {
             fallen.advance(elapsed, ground, gravity);
         }
-        retired.removeIf(model -> {
-            if (used(model)) { return false; }
-            model.dispose();
-            return true;
-        });
-    }
-
-    /** A token can outlive a roster upload by the length of its fall. */
-    void release(GpuUnitModel model) {
-        if (used(model)) { retired.add(model); }
-        else { model.dispose(); }
-    }
-
-    private boolean used(GpuUnitModel model) {
-        for (var pose : standing.values()) {
-            if (pose.visual() == model) { return true; }
-        }
-        for (var casualty : casualties()) {
-            if (casualty.instance.visual() == model) { return true; }
-        }
-        return false;
     }
 
     /** A disappearance alone is never a death. Hidden contacts must not leave fragments of a known unit. */
@@ -108,11 +85,9 @@ final class VulkanUnitLosses implements AutoCloseable {
 
     @Override
     public void close() {
-        fallen.dispose();
+        fallen.clear();
         standing.clear();
         footprints.clear();
-        retired.forEach(GpuUnitModel::dispose);
-        retired.clear();
         hits.clear();
         dead.clear();
     }

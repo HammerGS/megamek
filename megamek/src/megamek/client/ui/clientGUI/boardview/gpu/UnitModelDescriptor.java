@@ -1,8 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static de.javagl.jgltf.model.GltfConstants.GL_TRIANGLES;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -11,18 +9,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
 import com.fasterxml.jackson.core.json.JsonReadFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import jakarta.annotation.Nullable;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
-/** Schema 2: independent rigid assets, +Y forward / +Z up, with no legacy Z compression. No GL resources. */
+/** Schema 2: independent rigid assets, +Y forward / +Z up, with no legacy Z compression. */
 record UnitModelDescriptor(int schema, String kind, String family, String mesh, Bounds bounds, String rig,
           Map<String, String> joints, Map<String, String> locations, List<Hardpoint> hardpoints, List<Emitter> emitters,
           List<LandingSupport> landingSupports, Map<String, String> legBends, @Nullable String detail) {
@@ -133,13 +129,12 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
             }
         }
         for (var meshData : data.meshes) {
-            int stride = RigidGlb.modularStride(meshData);
+            int stride = RigidGlb.STRIDE;
             require(meshData.vertices.length % stride == 0, "Incomplete vertex");
             for (float vertex : meshData.vertices) {
                 require(Float.isFinite(vertex), "Non-finite mesh vertex");
             }
             for (var part : meshData.parts) {
-                require(part.primitiveType == GL_TRIANGLES, "Expected triangle mesh parts");
                 require(part.indices.length % 3 == 0, "Incomplete triangle");
                 for (short index : part.indices) {
                     require(Short.toUnsignedInt(index) < meshData.vertices.length / stride, "Invalid vertex index");
@@ -156,17 +151,13 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
             require(authored || Set.of("paint", "detail", "bark").contains(material.id),
                   "Unknown material role: " + material.id);
             // Authored diffuse maps may be embedded or shared. Runtime camouflage still owns the paint role; a paint role
-            // on a board material is a painted plate, whose maps stay under the camouflage (GpuUnitCamouflage).
-            if (material.textures != null) {
-                for (var texture : material.textures) {
-                    var usages = !"detail".equals(material.id) ? Set.of(
-                          com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_DIFFUSE,
-                          com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_NORMAL,
-                          com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_AMBIENT,
-                          com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_EMISSIVE)
-                          : Set.of(com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_DIFFUSE);
-                    require(usages.contains(texture.usage), "Unsupported texture for material role: " + material.id);
-                }
+            // on a board material is a painted plate, whose maps stay under the camouflage.
+            for (var texture : material.textures) {
+                boolean diffuse = texture.usage == ModelTexture.USAGE_DIFFUSE;
+                boolean surface = texture.usage == ModelTexture.USAGE_NORMAL || texture.usage == ModelTexture.USAGE_AMBIENT
+                      || texture.usage == ModelTexture.USAGE_EMISSIVE;
+                require(diffuse || surface && !"detail".equals(material.id),
+                      "Unsupported texture for material role: " + material.id);
             }
         }
         return triangles;

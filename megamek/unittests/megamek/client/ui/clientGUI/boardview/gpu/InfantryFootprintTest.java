@@ -13,19 +13,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Polygon;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.ProneCause;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Polygon;
+import org.megamek.render.math.Vector3;
 
 class InfantryFootprintTest {
     @Test
@@ -47,7 +45,6 @@ class InfantryFootprintTest {
 
     @Test
     void fitsDifferentHeadingsAtBothBoardScalesWithoutChangingHeightOrMesh() {
-        GdxNativesLoader.load();
         var bounds = new BoundingBox(new Vector3(-6, -5, 0), new Vector3(6, 8, 32));
         for (float scale : new float[] { .7f, 1 }) {
             for (int heading = 0; heading < 360; heading += 15) {
@@ -62,7 +59,6 @@ class InfantryFootprintTest {
 
     @Test
     void aTroopWatchingAboutStaysInsideAtEveryHeading() {
-        GdxNativesLoader.load();
         // Arm and weapon reach forward: fitted at one heading, a turn to watch outward would carry them past the edge.
         var bounds = new BoundingBox(new Vector3(-3, -2, 0), new Vector3(3, 9, 20));
         var position = new Vector3(40, 20, 0);
@@ -96,7 +92,6 @@ class InfantryFootprintTest {
 
     @Test
     void mechanizedFormationDrawsInToFitItsHexAndOverflowsOnlyWhenItCannot() {
-        GdxNativesLoader.load();
         var formation = Formation.tracked();
         var original = BoardGeometry.tuning();
         float previous = 1;
@@ -126,7 +121,6 @@ class InfantryFootprintTest {
 
     @Test
     void formationKeepsOffTheStepsAroundItsHex() {
-        GdxNativesLoader.load();
         var formation = Formation.tracked();
         // A plateau with hex transitions: the slopes down take room on this hex's side of all its edges but one.
         float[] room = { 12, 12, 12, 0, 12, 12 };
@@ -146,7 +140,6 @@ class InfantryFootprintTest {
 
     @Test
     void formationStaysOnTheRenderedPlateauBesideRivers() {
-        GdxNativesLoader.load();
         var formation = Formation.tracked();
         var original = BoardGeometry.tuning();
         try {
@@ -223,7 +216,6 @@ class InfantryFootprintTest {
      */
     @Test
     void troopersRestingOnRoughStepOffItsRocksWhileTheirTransportsStay() {
-        GdxNativesLoader.load();
         Coords at = new Coords(2, 2);
         BoardScene plain = BoardScenes.replace(BoardScenes.isolatedRough(BoardScene.Surface.SAND, 0),
               BoardScenes.detailTile(at, BoardScene.Surface.SAND, 0, -1, 0, List.of()));
@@ -237,7 +229,7 @@ class InfantryFootprintTest {
                     new UnitModelState.Pose(ProneCause.NONE, 0, 0)));
         var unit = new BoardScene.Unit(1, -1, "Platoon", new BoardScene.Waypoint(at, 0, 0), null, false, null, 1, false,
               selection, 0);
-        var models = GpuUnitModels.cpu();
+        var models = new GpuUnitModels();
         try {
             var model = models.get(selection, unit.id());
             var placed = new GpuUnitInstance(model);
@@ -271,13 +263,13 @@ class InfantryFootprintTest {
     /** The members' places once the animator has posed and placed the unit on the scene's ground. */
     private static Map<String, Vector3> stand(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance placed,
           BoardScene.Unit unit, BoardScene scene) {
-        animator.apply(model, placed.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
-        model.place(placed.pose(), Vector3.Z, BoardGeometry.center(unit.location().coords(), 0), 0, unit);
+        animator.apply(model, placed, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+        model.place(placed, Vector3.Z, BoardGeometry.center(unit.location().coords(), 0), 0, unit);
         animator.groundSupports(scene, unit, UnitMotion.Sample.STILL);
         Map<String, Vector3> places = new LinkedHashMap<>();
         for (var rig : model.rigs()) {
-            places.put(rig.container(), new Vector3(placed.pose().joint(rig.container()).translation)
-                  .mul(placed.pose().transform));
+            places.put(rig.container(), new Vector3(placed.joint(rig.container()).translation)
+                  .mul(placed.transform));
         }
         return places;
     }
@@ -306,7 +298,7 @@ class InfantryFootprintTest {
                 positions.add(new Vector3(part.x(), part.y(), 0));
                 var bounds = assertDoesNotThrow(() -> UnitModelDescriptor.read(root.resolve(part.asset()))).bounds();
                 var box = new BoundingBox(UnitModelDescriptor.vector(bounds.min()), UnitModelDescriptor.vector(bounds.max()));
-                footprints.add(box.mul(new Matrix4().scl(part.scale())));
+                footprints.add(box.mul(new Matrix4().scale(part.scale(), part.scale(), part.scale())));
             }
             return new Formation(positions, footprints, headings, troops);
         }
@@ -327,7 +319,7 @@ class InfantryFootprintTest {
             var family = UnitFamilyScale.INFANTRY;
             BoardGeometry.tune(new BoardGeometry.Tuning(tuning.hexScale(), size / family.unitScale(),
                   tuning.unitHeightScale(), tuning.levelHeight(), tuning.gridShade()));
-            var model = new GpuUnitModel(new Model(), null, true, List.of(), null, List.of(), family);
+            var model = new GpuUnitModel(new UnitPose(), null, true, List.of(), null, List.of(), family);
             var unit = new BoardScene.Unit(1, -1, "Formation fit", new BoardScene.Waypoint(new Coords(2, 2), 0, 0),
                   null, false, null, 1, false, null, 0);
             return model.horizontalScale(unit);

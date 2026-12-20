@@ -13,32 +13,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.model.MeshPart;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.graphics.g3d.model.NodePart;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.common.units.EntityMovementMode;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.megamek.render.math.Vector3;
 
 /** Exercises socket selection, node ownership and damage together without allocating GPU buffers. */
 class UnitEquipmentAssemblyTest {
     private static JsonNode recipe(String json) {
         return assertDoesNotThrow(() -> UnitModelDescriptor.RECIPES.readTree(json));
     }
-
-    @BeforeAll
-    static void loadMathNatives() { GdxNativesLoader.load(); }
 
     @Test
     void weaponsSharingAHardPointKeepTheStandardGapUnlessTheChassisSetsItsOwn() {
@@ -84,34 +73,30 @@ class UnitEquipmentAssemblyTest {
               form.equals("elbow") ? List.of() : List.of(arm));
         var gun = mount(7, torso, arm);
         var model = assemble(anatomy, List.of(gun, gun, mount(8, torso, "")));
-        try {
-            assertEquals(2, model.equipment().size(), "One physical weapon per equipment index, including split criticals");
-            var binding = model.equipment().stream().filter(item -> item.index() == 7).findFirst().orElseThrow();
-            var torsoBinding = model.equipment().stream().filter(item -> item.index() == 8).findFirst().orElseThrow();
-            assertEquals(arm + "@" + form, model.instance.getNode(binding.node()).getParent().id);
-            assertEquals(torso, model.instance.getNode(torsoBinding.node()).getParent().id);
-            assertEquals(torso, binding.location(), "Firing/damage identity still describes the authoritative mount");
-            assertEquals(torso, gun.location());
-            assertEquals(arm, gun.secondLocation());
-            assertFalse(binding.embedded());
-            assertEquals(1, binding.emitters().size());
-            assertTrue(binding.emitters().getFirst().node().startsWith(arm + "-equipment-7-"));
+        assertEquals(2, model.equipment().size(), "One physical weapon per equipment index, including split criticals");
+        var binding = model.equipment().stream().filter(item -> item.index() == 7).findFirst().orElseThrow();
+        var torsoBinding = model.equipment().stream().filter(item -> item.index() == 8).findFirst().orElseThrow();
+        assertEquals(arm + "@" + form, model.restPose().joint(binding.node()).parent.id);
+        assertEquals(torso, model.restPose().joint(torsoBinding.node()).parent.id);
+        assertEquals(torso, binding.location(), "Firing/damage identity still describes the authoritative mount");
+        assertEquals(torso, gun.location());
+        assertEquals(arm, gun.secondLocation());
+        assertFalse(binding.embedded());
+        assertEquals(1, binding.emitters().size());
+        assertTrue(binding.emitters().getFirst().node().startsWith(arm + "-equipment-7-"));
 
-            var damaged = new GpuUnitInstance(model.instance.model);
-            model.showEquipment(damaged.pose(), new UnitModelState.Appearance(Set.of(7), false, null));
-            assertTrue(damaged.getNode(binding.emitters().getFirst().node()).parts.first().material.id
-                  .endsWith(UnitDamageDisplay.WRECKED_SUFFIX), "A critical hit still finds the gun by its original index");
-            assertFalse(damaged.getNode(torsoBinding.emitters().getFirst().node()).parts.first().material.id
-                  .endsWith(UnitDamageDisplay.WRECKED_SUFFIX));
-            UnitDamageDisplay.show(damaged.pose(), new BoardScene.LocationDamage(Set.of(arm), Set.of()));
-            assertFalse(damaged.getNode(binding.emitters().getFirst().node()).parts.first().enabled,
-                  "A blown-off arm cannot leave its split gun floating behind");
-            assertTrue(damaged.getNode(torsoBinding.emitters().getFirst().node()).parts.first().enabled);
-            assertTrue(model.instance.getNode(binding.emitters().getFirst().node()).parts.first().enabled,
-                  "Damage cannot mutate the reusable assembly");
-        } finally {
-            model.dispose();
-        }
+        var damaged = new GpuUnitInstance(model);
+        model.showEquipment(damaged, new UnitModelState.Appearance(Set.of(7), false, null));
+        assertTrue(damaged.joint(binding.emitters().getFirst().node()).parts.getFirst().material()
+              .endsWith(UnitDamageDisplay.WRECKED_SUFFIX), "A critical hit still finds the gun by its original index");
+        assertFalse(damaged.joint(torsoBinding.emitters().getFirst().node()).parts.getFirst().material()
+              .endsWith(UnitDamageDisplay.WRECKED_SUFFIX));
+        UnitDamageDisplay.show(damaged, new BoardScene.LocationDamage(Set.of(arm), Set.of()));
+        assertFalse(damaged.joint(binding.emitters().getFirst().node()).parts.getFirst().enabled(),
+              "A blown-off arm cannot leave its split gun floating behind");
+        assertTrue(damaged.joint(torsoBinding.emitters().getFirst().node()).parts.getFirst().enabled());
+        assertTrue(model.restPose().joint(binding.emitters().getFirst().node()).parts.getFirst().enabled(),
+              "Damage cannot mutate the reusable assembly");
     }
 
     @ParameterizedTest
@@ -119,13 +104,9 @@ class UnitEquipmentAssemblyTest {
     void unsplitTorsoGunsAndOtherLocationPairsKeepTheirPrimarySocket(String primary, String secondary, boolean mek) {
         var anatomy = mek ? new UnitModelState.MekAnatomy("biped", List.of("LA", "RA"), List.of("LA", "RA")) : null;
         var model = assemble(anatomy, List.of(mount(7, primary, secondary)));
-        try {
-            var binding = model.equipment().getFirst();
-            assertEquals(primary, model.instance.getNode(binding.node()).getParent().id);
-            assertEquals(primary, binding.location());
-        } finally {
-            model.dispose();
-        }
+        var binding = model.equipment().getFirst();
+        assertEquals(primary, model.restPose().joint(binding.node()).parent.id);
+        assertEquals(primary, binding.location());
     }
 
     @Test
@@ -135,11 +116,7 @@ class UnitEquipmentAssemblyTest {
         assertTrue(3 * perGun > UnitModelDescriptor.UNIT_TRIANGLE_BUDGETS.getFirst());
         var anatomy = new UnitModelState.MekAnatomy("biped", List.of("LA", "RA"), List.of("LA", "RA"));
         var model = assemble(anatomy, List.of(mount(1, "LT", ""), mount(2, "RT", ""), mount(3, "CT", "")), perGun);
-        try {
-            assertEquals(3, model.equipment().size());
-        } finally {
-            model.dispose();
-        }
+        assertEquals(3, model.equipment().size());
     }
 
     @Test
@@ -151,17 +128,13 @@ class UnitEquipmentAssemblyTest {
         var launcher = new UnitModelEquipment.Mount(8, "Box", "RA", "", false, false, 0, EquipmentModelPolicy.WEAPON,
               "missile", List.of());
         var model = assembleHeld(anatomy, List.of(gun, launcher));
-        try {
-            var held = model.equipment().stream().filter(item -> item.index() == 7).findFirst().orElseThrow();
-            var crowding = model.equipment().stream().filter(item -> item.index() == 8).findFirst().orElseThrow();
-            assertFalse(held.embedded());
-            assertFalse(crowding.embedded(), "The launcher still finds room of its own");
-            Vector3 barrel = model.instance.getNode(held.node(), true).globalTransform.getTranslation(new Vector3());
-            assertEquals(0f, barrel.x, 1e-4, "The barrel stays on the gun body's face, not beside it");
-            assertEquals(0f, barrel.z, 1e-4, "The barrel stays on the gun body's face, not above or below it");
-        } finally {
-            model.dispose();
-        }
+        var held = model.equipment().stream().filter(item -> item.index() == 7).findFirst().orElseThrow();
+        var crowding = model.equipment().stream().filter(item -> item.index() == 8).findFirst().orElseThrow();
+        assertFalse(held.embedded());
+        assertFalse(crowding.embedded(), "The launcher still finds room of its own");
+        Vector3 barrel = model.restPose().joint(held.node()).globalTransform.getTranslation(new Vector3());
+        assertEquals(0f, barrel.x, 1e-4, "The barrel stays on the gun body's face, not beside it");
+        assertEquals(0f, barrel.z, 1e-4, "The barrel stays on the gun body's face, not above or below it");
     }
 
     /** One right arm with a hand whose spot draws a gun held in the fist, and a launcher spot on the same face. */
@@ -176,9 +149,9 @@ class UnitEquipmentAssemblyTest {
               List.of(.5f, 2f, .5f)));
         registerModule(library, "box.json", "missile", new UnitModelDescriptor.Bounds(List.of(-3f, 0f, -3f),
               List.of(3f, 2f, 3f)));
-        Model assembled = new Model();
-        Node arm = node("RA");
-        assembled.nodes.add(arm);
+        UnitPose assembled = new UnitPose();
+        UnitPose.Joint arm = node("RA");
+        assembled.roots.add(arm);
         arm.addChild(node("RA@hand"));
         List<UnitModelDescriptor.Hardpoint> points = List.of(
               new UnitModelDescriptor.Hardpoint("RA-hand", "RA", "front", "RA", List.of(0f, 0f, 0f),
@@ -203,13 +176,10 @@ class UnitEquipmentAssemblyTest {
 
     private static void registerModule(GpuUnitModels library, String asset, String family,
           UnitModelDescriptor.Bounds bounds) {
-        Model shape = new Model();
-        Node root = node("barrel");
-        MeshPart mesh = new MeshPart();
-        mesh.mesh = mock(Mesh.class);
-        mesh.size = 3;
-        root.parts.add(new NodePart(mesh, new Material("paint")));
-        shape.nodes.add(root);
+        UnitPose shape = new UnitPose();
+        UnitPose.Joint root = node("barrel");
+        root.parts.add(UnitTestGeometry.triangle());
+        shape.roots.add(root);
         var emitter = new UnitModelDescriptor.Emitter("muzzle", "barrel", List.of(0f, 2f, 0f), List.of(0f, 1f, 0f),
               "muzzle", "bullet");
         var descriptor = new UnitModelDescriptor(2, "equipment", family, asset.replace(".json", ".glb"), bounds,
@@ -237,13 +207,10 @@ class UnitEquipmentAssemblyTest {
               {"schema":2,"equipment":{"Gun":{"model":"gun.json"}},"fallbacks":{"weapon":"gun.json"}}
               """));
         var bounds = new UnitModelDescriptor.Bounds(List.of(-1f, 0f, -1f), List.of(1f, 2f, 1f));
-        Model gun = new Model();
-        Node barrel = node("barrel");
-        MeshPart mesh = new MeshPart();
-        mesh.mesh = mock(Mesh.class);
-        mesh.size = 3 * gunTriangles;
-        barrel.parts.add(new NodePart(mesh, new Material("paint")));
-        gun.nodes.add(barrel);
+        UnitPose gun = new UnitPose();
+        UnitPose.Joint barrel = node("barrel");
+        barrel.parts.add(UnitTestGeometry.triangle());
+        gun.roots.add(barrel);
         var emitter = new UnitModelDescriptor.Emitter("muzzle", "barrel", List.of(0f, 2f, 0f), List.of(0f, 1f, 0f),
               "muzzle", "bullet");
         var weapon = new UnitModelDescriptor(2, "equipment", "ballistic", "gun.glb", bounds, "rigid-v1",
@@ -251,13 +218,13 @@ class UnitEquipmentAssemblyTest {
         when(library.modular("gun.json")).thenReturn(new GpuUnitModels.ModularAsset(weapon, List.of(gun, gun, gun),
               List.of(gunTriangles, gunTriangles, gunTriangles)));
 
-        Model assembled = new Model();
+        UnitPose assembled = new UnitPose();
         List<UnitModelDescriptor.Hardpoint> points = new ArrayList<>();
         var recipe = JsonNodeFactory.instance.objectNode().put("equipment", "equipment.json");
         var mounts = recipe.putArray("mounts");
         for (String location : List.of("CT", "LT", "RT", "LA", "RA")) {
-            Node part = node(location);
-            assembled.nodes.add(part);
+            UnitPose.Joint part = node(location);
+            assembled.roots.add(part);
             for (String form : location.endsWith("A") ? List.of("hand", "wrist", "elbow") : List.of("")) {
                 String id = location + (form.isEmpty() ? "" : "@" + form);
                 if (!form.isEmpty()) { part.addChild(node(id)); }
@@ -276,9 +243,8 @@ class UnitEquipmentAssemblyTest {
         return new GpuUnitModel(assembled, "CT", true, bindings);
     }
 
-    private static Node node(String id) {
-        Node node = new Node();
-        node.id = id;
+    private static UnitPose.Joint node(String id) {
+        UnitPose.Joint node = new UnitPose.Joint(id);
         return node;
     }
 }

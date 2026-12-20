@@ -8,10 +8,10 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** One frame's pose before visual effects. The caller owns the position and borrows the playback's motion. */
 record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, UnitMotion motion,
@@ -25,6 +25,7 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
 
     /** The share of a hex's width between a hex's centre and each unit sharing it ({@link #stackOffsets}). */
     private static final float STACK_SPREAD = 0.22f;
+    private static final float[][] SEAM_ASIDE = { { 0, 0 }, { .6f, .8f }, { -.8f, .6f }, { -.6f, -.8f }, { .8f, -.6f } };
 
     record StackOffset(float x, float y) { }
 
@@ -75,9 +76,9 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
         float near = 1 - Math.abs(position.z - z) / (.25f * level);
         if (near <= 0) { return 0; }
         float aside = .3f * BoardGeometry.hexScale();
-        for (float[] offset : GpuTerrain.SEAM_ASIDE) {
+        for (float[] offset : SEAM_ASIDE) {
             float height = roof.deck(tile.coords(), position.x + offset[0] * aside, position.y + offset[1] * aside);
-            if (Float.isFinite(height)) { return near * MathUtils.clamp(height - z, 0, level / 2); }
+            if (Float.isFinite(height)) { return near * Math.clamp(height - z, 0, level / 2); }
         }
         return 0;
     }

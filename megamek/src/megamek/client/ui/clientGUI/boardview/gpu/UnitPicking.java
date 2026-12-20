@@ -5,15 +5,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
-/** Picks the rendered rigid parts, including their current pose. Only uploaded GL meshes need a local copy. */
+/** Picks the rendered rigid parts, including their current pose. */
 final class UnitPicking {
-    private final UnitGeometry.Readback meshes = new UnitGeometry.Readback();
     private Probe probe;
 
     record SurfacePoint(UnitPose.Joint node, Vector3 local) {
@@ -23,14 +22,14 @@ final class UnitPicking {
     }
 
     /** Unique vertices of a posed rigid subtree, in world space, for a casualty's captured contact shape. */
-    List<Vector3> vertices(UnitPose instance) {
+    List<Vector3> vertices(UnitPose.Joint root) {
         Set<Vector3> points = new LinkedHashSet<>();
         var world = new Matrix4();
-        for (var node : instance.joints()) {
+        for (var node : root.subtree()) {
             node.world(world);
             for (var part : node.parts) {
                 if (!part.enabled()) { continue; }
-                var geometry = part.geometry(meshes);
+                var geometry = part.geometry();
                 int end = part.first() + part.count();
                 for (int index = part.first(); index < end; index++) {
                     var point = new Vector3();
@@ -63,7 +62,7 @@ final class UnitPicking {
         instance.forParts(location, (node, part) -> {
             if (!part.enabled()) { return; }
             node.world(world);
-            var geometry = part.geometry(meshes);
+            var geometry = part.geometry();
             int end = part.first() + part.count();
             for (int index = part.first(); index + 2 < end; index += 3) {
                 vertex(geometry, index, a); a.mul(world);
@@ -119,7 +118,7 @@ final class UnitPicking {
         instance.forParts(location, (node, part) -> {
             if (!part.enabled()) { return; }
             node.world(world);
-            var geometry = part.geometry(meshes);
+            var geometry = part.geometry();
             int end = part.first() + part.count();
             for (int index = part.first(); index + 2 < end; index += 3) {
                 for (int corner = 0; corner < 3; corner++) { vertex(geometry, index + corner, vertices[corner]); vertices[corner].mul(world); }
@@ -158,7 +157,7 @@ final class UnitPicking {
             for (int p = 0; p < node.parts.size(); p++) {
                 var part = node.parts.get(p);
                 if (!part.drawn()) { continue; }
-                var geometry = part.geometry(meshes);
+                var geometry = part.geometry();
                 int end = part.first() + part.count();
                 for (int index = part.first(); index + 2 < end; index += 3) {
                     vertex(geometry, index, a);
@@ -176,9 +175,5 @@ final class UnitPicking {
     private static void vertex(UnitGeometry geometry, int index, Vector3 point) {
         int at = geometry.offset(index) + geometry.position();
         point.set(geometry.vertices()[at], geometry.vertices()[at + 1], geometry.vertices()[at + 2]);
-    }
-
-    void clear() {
-        meshes.clear();
     }
 }

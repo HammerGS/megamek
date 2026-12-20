@@ -10,18 +10,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.UnitModelEquipment;
+import org.megamek.render.math.Vector3;
 
 /** Authored turret art uses the same equipment identity, socket fitting and emitters as Meks and vehicles. */
 final class BuildingTurretVisual {
@@ -92,28 +87,23 @@ final class BuildingTurretVisual {
             else { walls.computeIfAbsent(wall, ignored -> new ArrayList<>()).add(mount); }
         }
         List<Piece> pieces = new ArrayList<>();
-        try {
-            if (roof.stream().anyMatch(mount -> mount.policy() == EquipmentModelPolicy.WEAPON)) {
-                pieces.add(new Piece("roof", head(library, recipe, structure.withEquipment(roof)), null, null));
-            }
-            for (var entry : walls.entrySet()) {
-                var wall = entry.getKey();
-                // Alike weapons pair up in one casemate; a wall with more than two holds several side by side.
-                var weapons = entry.getValue().stream().filter(mount -> mount.policy() == EquipmentModelPolicy.WEAPON)
-                      .sorted(Comparator.comparing(UnitModelEquipment.Mount::internalName)).toList();
-                int slots = (weapons.size() + 1) / 2;
-                var seats = mounts.seats(wall, slots);
-                for (int slot = 0; slot < slots; slot++) {
-                    var pair = weapons.subList(2 * slot, Math.min(weapons.size(), 2 * slot + 2));
-                    pieces.add(new Piece("wall-" + wall.face() + "-" + wall.floor() + "-" + slot,
-                          casemate(library, recipe, structure.withEquipment(pair)), wall, seats.get(slot)));
-                }
-            }
-            return merge(pieces, building, spot);
-        } catch (RuntimeException error) {
-            pieces.forEach(piece -> piece.model().dispose());
-            throw error;
+        if (roof.stream().anyMatch(mount -> mount.policy() == EquipmentModelPolicy.WEAPON)) {
+            pieces.add(new Piece("roof", head(library, recipe, structure.withEquipment(roof)), null, null));
         }
+        for (var entry : walls.entrySet()) {
+            var wall = entry.getKey();
+            // Alike weapons pair up in one casemate; a wall with more than two holds several side by side.
+            var weapons = entry.getValue().stream().filter(mount -> mount.policy() == EquipmentModelPolicy.WEAPON)
+                  .sorted(Comparator.comparing(UnitModelEquipment.Mount::internalName)).toList();
+            int slots = (weapons.size() + 1) / 2;
+            var seats = mounts.seats(wall, slots);
+            for (int slot = 0; slot < slots; slot++) {
+                var pair = weapons.subList(2 * slot, Math.min(weapons.size(), 2 * slot + 2));
+                pieces.add(new Piece("wall-" + wall.face() + "-" + wall.floor() + "-" + slot,
+                      casemate(library, recipe, structure.withEquipment(pair)), wall, seats.get(slot)));
+            }
+        }
+        return merge(pieces, building, spot);
     }
 
     /** A wall casemate: one gun, or a pair side by side, in a gun shield that yaws within the weapons' arc. */
@@ -270,43 +260,36 @@ final class BuildingTurretVisual {
     /** Attaches the planned equipment to the body; a weapon the body cannot fit throws, for the unit fallback. */
     private static GpuUnitModel build(GpuUnitModels library, JsonNode planned, GpuUnitModels.ModularAsset body,
           UnitModelState.Structure structure) {
-        Model assembled = new Model();
-        try {
-            for (Node node : new ModelInstance(body.model()).nodes) { assembled.nodes.add(node); }
-            var meshes = GpuUnitModels.attachDetailLevels(body.levels(), id -> assembled.getNode(id, true),
-                  node -> { }, planned.required("body").asText());
-            assembled.calculateTransforms();
-            var bindings = UnitEquipmentAssembly.attachAll(library, planned, body, structure, assembled);
-            for (var binding : bindings) {
-                if (binding.embedded()) {
-                    throw new IllegalArgumentException("Turret carrier cannot fit " + binding.index()
-                          + "; use the existing unit fallback rather than hide its weapon");
-                }
-                var module = library.modular(binding.asset());
-                var levels = GpuUnitModels.attachDetailLevels(module.levels(),
-                      id -> assembled.getNode(binding.node() + "-" + id, true), node -> { }, binding.asset());
-                for (int level = 0; level < 3; level++) { meshes.get(level).addAll(levels.get(level)); }
+        UnitPose assembled = new UnitPose();
+        assembled.roots.addAll(body.model().copyRoots());
+        var meshes = GpuUnitModels.attachDetailLevels(body.levels(), assembled::joint,
+              node -> { }, planned.required("body").asText());
+        assembled.calculateTransforms();
+        var bindings = UnitEquipmentAssembly.attachAll(library, planned, body, structure, assembled);
+        for (var binding : bindings) {
+            if (binding.embedded()) {
+                throw new IllegalArgumentException("Turret carrier cannot fit " + binding.index()
+                      + "; use the existing unit fallback rather than hide its weapon");
             }
-            // The shared mounts the external weapons ride, beside or under them; a weapon on a pedestal pitches about
-            // the hinge pin under it rather than its own trunnion.
-            for (var mount : planned.get("mounts")) {
-                if (mount.has("fixtures")) { attachFixtures(library, body, assembled, mount, meshes); }
-            }
-            bindings = bindings.stream().map(binding -> pivoted(assembled, planned, binding)).toList();
-            for (var mount : planned.get("mounts")) {
-                if (mount.has("omit")) { leaveOut(assembled, bindings, mount); }
-            }
-            assembled.calculateTransforms();
-            var size = new ModelInstance(assembled).calculateBoundingBox(new BoundingBox())
-                  .getDimensions(new Vector3());
-            return new GpuUnitModel(assembled, null, true, bindings, size,
-                  List.of(new UnitRig(body.descriptor())), UnitFamilyScale.STATIC)
-                  .detailLevels(new GpuUnitModel.DetailLevels(meshes.get(0), meshes.get(1), meshes.get(2),
-                        FormationLod.MEK_LOD1_PIXELS, FormationLod.MEK_LOD2_PIXELS));
-        } catch (RuntimeException error) {
-            assembled.dispose();
-            throw error;
+            var module = library.modular(binding.asset());
+            var levels = GpuUnitModels.attachDetailLevels(module.levels(),
+                  id -> assembled.joint(binding.node() + "-" + id), node -> { }, binding.asset());
+            for (int level = 0; level < 3; level++) { meshes.get(level).addAll(levels.get(level)); }
         }
+        // The shared mounts the external weapons ride, beside or under them; a weapon on a pedestal pitches about
+        // the hinge pin under it rather than its own trunnion.
+        for (var mount : planned.get("mounts")) {
+            if (mount.has("fixtures")) { attachFixtures(library, body, assembled, mount, meshes); }
+        }
+        bindings = bindings.stream().map(binding -> pivoted(assembled, planned, binding)).toList();
+        for (var mount : planned.get("mounts")) {
+            if (mount.has("omit")) { leaveOut(assembled, bindings, mount); }
+        }
+        assembled.calculateTransforms();
+        return new GpuUnitModel(assembled, null, true, bindings, null,
+              List.of(new UnitRig(body.descriptor())), UnitFamilyScale.STATIC)
+              .detailLevels(new GpuUnitModel.DetailLevels(meshes.get(0), meshes.get(1), meshes.get(2),
+                    FormationLod.MEK_LOD1_PIXELS, FormationLod.MEK_LOD2_PIXELS));
     }
 
     /** How many times larger a roof turret carrying capital or sub-capital weapons stands (UnitModelState.Building). */
@@ -320,28 +303,27 @@ final class BuildingTurretVisual {
     private static GpuUnitModel merge(List<Piece> pieces, UnitModelState.Building building, float[] spot) {
         int height = building.height();
         boolean capital = building.capital();
-        Model assembled = new Model();
+        UnitPose assembled = new UnitPose();
         List<UnitEquipmentAssembly.Binding> bindings = new ArrayList<>();
         List<UnitRig> rigs = new ArrayList<>();
-        List<Set<Mesh>> meshes = List.of(new HashSet<>(), new HashSet<>(), new HashSet<>());
+        List<Set<UnitGeometry>> meshes = List.of(new HashSet<>(), new HashSet<>(), new HashSet<>());
         List<GpuUnitModel.WallAnchor> walls = new ArrayList<>();
         // Rest proportions come from the roof turret, or the first casemate: wall placement never changes them.
-        var size = pieces.getFirst().model().instance.calculateBoundingBox(new BoundingBox())
+        var size = pieces.getFirst().model().restPose().meshBounds()
               .getDimensions(new Vector3());
         for (var piece : pieces) {
             var model = piece.model();
             if (piece.wall() != null) {
                 walls.add(new GpuUnitModel.WallAnchor(piece.prefix(), piece.seat(), piece.wall().floor() - height,
-                      model.instance.calculateBoundingBox(new BoundingBox()).getDimensions(new Vector3())));
+                      model.restPose().meshBounds().getDimensions(new Vector3())));
             }
             var nested = UnitEquipmentAssembly.nest(model, piece.prefix(), -1, rigs, bindings);
             if (capital && piece.wall() == null) { nested.scale.scl(CAPITAL_SCALE); }
-            assembled.nodes.add(nested);
+            assembled.roots.add(nested);
             var levels = model.detailLevels();
             meshes.get(0).addAll(levels.lod0());
             meshes.get(1).addAll(levels.lod1());
             meshes.get(2).addAll(levels.lod2());
-            model.dispose();
         }
         assembled.calculateTransforms();
         return new GpuUnitModel(assembled, null, true, bindings, size, rigs, UnitFamilyScale.STATIC)
@@ -440,12 +422,12 @@ final class BuildingTurretVisual {
     }
 
     /** Places a planned mount's shared mounts at its socket, as parts of the turret that never move with the weapon. */
-    private static void attachFixtures(GpuUnitModels library, GpuUnitModels.ModularAsset body, Model assembled,
-          JsonNode mount, List<Set<Mesh>> meshes) {
+    private static void attachFixtures(GpuUnitModels library, GpuUnitModels.ModularAsset body, UnitPose assembled,
+          JsonNode mount, List<Set<UnitGeometry>> meshes) {
         String hardpoint = mount.required("hardpoint").asText();
         var point = body.descriptor().hardpoints().stream().filter(entry -> hardpoint.equals(entry.id()))
               .findFirst().orElseThrow();
-        Node parent = assembled.getNode(point.node(), true);
+        UnitPose.Joint parent = assembled.joint(point.node());
         int index = 0;
         for (var fixture : mount.get("fixtures")) {
             String asset = fixture.required("asset").asText(), id = point.id() + "-mount-" + index++;
@@ -454,46 +436,44 @@ final class BuildingTurretVisual {
             var transform = point.transform()
                   .translate(fixture.get("x").floatValue(), fixture.get("y").floatValue(), 0)
                   .rotate(Vector3.Z, fixture.get("yaw").floatValue()).rotate(Vector3.Y, fixture.get("roll").floatValue());
-            Node placement = new Node();
-            placement.id = id;
+            UnitPose.Joint placement = new UnitPose.Joint(id);
             transform.getTranslation(placement.translation);
             transform.getRotation(placement.rotation, true);
-            for (Node node : new ModelInstance(shape.model()).nodes) {
+            for (UnitPose.Joint node : shape.model().copyRoots()) {
                 UnitEquipmentAssembly.rename(node, id);
                 placement.addChild(node);
             }
             parent.addChild(placement);
-            var levels = GpuUnitModels.attachDetailLevels(shape.levels(), lod -> assembled.getNode(id + "-" + lod, true),
+            var levels = GpuUnitModels.attachDetailLevels(shape.levels(), lod -> assembled.joint(id + "-" + lod),
                   node -> { }, asset);
             for (int level = 0; level < 3; level++) { meshes.get(level).addAll(levels.get(level)); }
         }
     }
 
     /** Removes the module parts a planned mount's installation leaves out ({@link UnitEquipmentAssembly#restBounds}). */
-    private static void leaveOut(Model assembled, List<UnitEquipmentAssembly.Binding> bindings, JsonNode mount) {
+    private static void leaveOut(UnitPose assembled, List<UnitEquipmentAssembly.Binding> bindings, JsonNode mount) {
         for (var binding : bindings) {
             if (binding.index() != mount.required("equipmentIndex").asInt()) { continue; }
             for (var id : mount.get("omit")) {
-                Node node = assembled.getNode(binding.node() + "-" + id.asText(), true);
+                UnitPose.Joint node = assembled.joint(binding.node() + "-" + id.asText());
                 if (node != null) { node.detach(); }
             }
         }
     }
 
     /** A weapon on a pedestal pitches about the hinge pin under it: a hinge joint carries its trunnion joint. */
-    private static UnitEquipmentAssembly.Binding pivoted(Model assembled, JsonNode planned,
+    private static UnitEquipmentAssembly.Binding pivoted(UnitPose assembled, JsonNode planned,
           UnitEquipmentAssembly.Binding binding) {
         for (var mount : planned.get("mounts")) {
             if (mount.required("equipmentIndex").asInt() != binding.index() || !mount.has("pivotZ")
                   || binding.aimNode() == null) {
                 continue;
             }
-            Node aim = assembled.getNode(binding.aimNode(), true);
-            Node hinge = new Node();
-            hinge.id = binding.node() + "-hinge";
+            UnitPose.Joint aim = assembled.joint(binding.aimNode());
+            UnitPose.Joint hinge = new UnitPose.Joint(binding.node() + "-hinge");
             float below = mount.get("pivotZ").floatValue();
             hinge.translation.set(aim.translation).add(0, 0, below);
-            Node parent = aim.getParent();
+            UnitPose.Joint parent = aim.parent;
             aim.detach();
             parent.addChild(hinge);
             hinge.addChild(aim);

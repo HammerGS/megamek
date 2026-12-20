@@ -11,16 +11,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.NuclearDetonation;
 import megamek.common.ResolvedAttack;
 import megamek.common.units.ProneCause;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 
 /** Compare the same identified Atlas units as tokens and articulated models on the same board and camera. */
@@ -179,13 +179,13 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         var roster = new ArrayList<>(scene.units());
         roster.set(roster.indexOf(mover), wide);
         try (var ignored = TerrainSettings.use(installed)) {
-            var before = UnitBounds.world(view.units().posed(mover.id()));
+            var before = view.units().posed(mover.id()).world();
             BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale() * .8f, g.unitHeightScale(),
                   g.levelHeight(), g.gridShade(), g.multiHexUnitScale(), g.transitions(), g.padding()));
             resized(mover, before, .8f, .8f);
             view.display(UnitDisplayMode.ALL_MEEPLES);
             draw();
-            var token = UnitBounds.world(view.units().posed(mover.id()));
+            var token = view.units().posed(mover.id()).world();
             BoardGeometry.tune(g);
             resized(mover, token, 1 / .8f, 1);
             view.display(UnitDisplayMode.MODELS);
@@ -199,7 +199,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             family.tune(original);
             if (!board.units(scene.withUnits(roster), playback)) { throw new AssertionError("Lost the wide rig"); }
             draw();
-            var occupied = UnitBounds.world(view.units().posed(wide.id()));
+            var occupied = view.units().posed(wide.id()).world();
             BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale(), g.unitHeightScale(),
                   g.levelHeight(), g.gridShade(), g.multiHexUnitScale() * .8f, g.transitions(), g.padding()));
             resized(wide, occupied, .8f, .8f);
@@ -227,10 +227,10 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             camera.update();
             float growth = camera.unitGrowth();
             var grown = copy();
-            var large = UnitBounds.world(units.posed(mover.id()));
+            var large = units.posed(mover.id()).world();
             UnitScreenScale.enabled = false;
             var plain = copy();
-            var own = UnitBounds.world(units.posed(mover.id()));
+            var own = units.posed(mover.id()).world();
             if (Math.abs(growth - 1.5f) > .001f
                   || Math.abs(large.getWidth() - own.getWidth() * growth) > .001f * large.getWidth()
                   || Math.abs(large.getDepth() - own.getDepth() * growth) > .001f * large.getDepth()
@@ -264,7 +264,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
     private void resized(BoardScene.Unit unit, BoundingBox before, float width, float height) {
         var frame = draw();
         var units = view.units();
-        var bounds = UnitBounds.world(units.posed(unit.id()));
+        var bounds = units.posed(unit.id()).world();
         if (Math.abs(bounds.getWidth() - before.getWidth() * width) > .01f
               || Math.abs(bounds.getDepth() - before.getDepth() * height) > .01f
               || Math.abs(bounds.min.z - before.min.z) > .01f) {
@@ -349,8 +349,8 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
               unit.image(), false, unit.annotations(), unit.height(), unit.airborne(), next, unit.outlineRgb(),
               unit.footprint(), unit.attachment(), unit.heat()));
         var rest = units.posed(unit.id());
-        var torso = rest.getNode("CT").rotation.cpy();
-        var arm = rest.getNode("LA").rotation.cpy();
+        var torso = rest.joint("CT").rotation.cpy();
+        var arm = rest.joint("LA").rotation.cpy();
         var playback = new UnitPlayback();
         try {
             if (!view.board().units(scene.withUnits(roster), playback)) { throw new AssertionError("Turn lost its rig"); }
@@ -359,8 +359,8 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
                 draw();
                 var instance = units.posed(unit.id());
                 boolean settled = step > .25f;
-                checkAngle(torso, instance.getNode("CT").rotation, settled ? 60 : 30);
-                checkAngle(arm, instance.getNode("LA").rotation, settled ? 180 : 45);
+                checkAngle(torso, instance.joint("CT").rotation, settled ? 60 : 30);
+                checkAngle(arm, instance.joint("LA").rotation, settled ? 180 : 45);
             }
         } finally {
             if (!view.board().units(scene, playback)) { throw new AssertionError("Turn lost its roster"); }
@@ -375,7 +375,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
     private void postures(BoardScene scene, BoardScene.Unit unit, ByteBuffer models) {
         var units = view.units();
         draw();
-        float standing = UnitBounds.world(units.posed(unit.id())).getDepth();
+        float standing = units.posed(unit.id()).world().getDepth();
         var at = unit.location();
         var playback = new UnitPlayback();
         var heights = new ArrayList<Float>();
@@ -385,7 +385,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
                 roster.set(roster.indexOf(unit), unit.at(pose));
                 if (!view.board().units(scene.withUnits(roster), playback)) { throw new AssertionError("Lost the rig"); }
                 var frame = draw();
-                float height = UnitBounds.world(units.posed(unit.id())).getDepth();
+                float height = units.posed(unit.id()).world().getDepth();
                 if (height > (pose.proneCause() == ProneCause.FORCED ? .85f : .9f) * standing) {
                     throw new AssertionError(pose + " stood " + height + " of " + standing);
                 }
@@ -431,7 +431,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             // A paused attack must retain its timing, ghost and aim while its real participant changes size.
             var family = UnitFamilyScale.MEK_ASSAULT;
             float scale = family.UNIT_SCALE;
-            var before = UnitBounds.world(view.units().posed(actor.id()));
+            var before = view.units().posed(actor.id()).world();
             try {
                 family.tune(scale * .9f);
                 resized(actor, before, .9f, .9f);
@@ -487,7 +487,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             var model = units.combatInstances().get(wreck.id() + ":" + wreck.part());
             if (model == null || units.posed(wreck.id()) != null || !units.casualties().isEmpty()
                   || UnitDamageDisplay.locationParts(model, "*").stream()
-                  .noneMatch(part -> part.material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX))) {
+                  .noneMatch(part -> part.material().endsWith(UnitDamageDisplay.WRECKED_SUFFIX))) {
                 throw new AssertionError("The later shot lost its wreck or revived a casualty");
             }
             int count = view.target().width() * view.target().height();

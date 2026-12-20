@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.equipment.EquipmentType;
@@ -20,6 +19,7 @@ import megamek.common.equipment.Mounted;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Tank;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class UnitAttackTest {
     @Test
@@ -102,7 +102,7 @@ class UnitAttackTest {
         assertEquals(attack(mg).contactSeconds, mixed.contactSeconds);
         mixed.seconds = single.contactSeconds + UnitAttack.RECOVERY_SECONDS;
         assertTrue(mixed.aimWeight() > .99f, "The group must finish the longer MG burst before recovering");
-        var launch = GpuMissileEffects.capture(mixed, new com.badlogic.gdx.math.Vector3[] { new com.badlogic.gdx.math.Vector3() },
+        var launch = GpuMissileEffects.capture(mixed, new org.megamek.render.math.Vector3[] { new org.megamek.render.math.Vector3() },
               null, 1, 1, false, 42, cannon);
         assertEquals(1, GpuMissileEffects.progress(launch, 0, single.contactSeconds), .0001f,
               "A mixed bay's missiles cannot be slowed down by its MG burst");
@@ -120,10 +120,10 @@ class UnitAttackTest {
         var attacker = UnitPlaybackFixture.unit(1, 5);
         var victim = new BoardScene.Unit(2, -1, "Target", new BoardScene.Waypoint(new Coords(0, 1), 0, 3), null, false,
               null, 2, false, selection, 0);
-        var models = GpuUnitModels.cpu();
+        var models = new GpuUnitModels();
         try {
             var model = models.get(selection, victim.id());
-            var target = new GpuUnitInstance(model).pose();
+            var target = new GpuUnitInstance(model);
             model.place(target, Vector3.Z, BoardGeometry.center(victim.location().coords(), 0), 180, victim);
             var placed = target.transform.cpy();
             var origin = BoardGeometry.center(attacker.location().coords(), 0).add(0, 0, 2 * BoardGeometry.level());

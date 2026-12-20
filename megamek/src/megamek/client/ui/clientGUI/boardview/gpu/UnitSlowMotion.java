@@ -3,7 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.math.MathUtils;
+import org.megamek.render.math.MathUtils;
 
 /** Presentation-only battle-clock scale, approaching a ranged death's scheduled start. */
 final class UnitSlowMotion {

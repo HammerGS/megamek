@@ -4,16 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 /** The caller retains the placement and picking model, and releases the packed arrays after upload. */
 record VulkanToken(GpuUnitModel visual, float[] vertices, int[] indices, float radius) {
     static VulkanToken create(BoardScene.Pixels pixels) {
-        var visual = GpuUnitModel.meeple(pixels, null);
-        try {
-            return pack(visual);
-        } catch (RuntimeException | Error failure) {
-            visual.dispose();
-            throw failure;
-        }
-    }
-
-    private static VulkanToken pack(GpuUnitModel visual) {
+        var visual = GpuUnitModel.meeple(pixels);
         var parts = visual.restPose().joint(MeepleVisual.ROOT).parts;
         int vertexCount = 0, indexCount = 0;
         for (var part : parts) {

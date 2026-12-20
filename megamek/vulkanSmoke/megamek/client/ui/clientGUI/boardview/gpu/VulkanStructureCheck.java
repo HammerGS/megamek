@@ -14,9 +14,6 @@ import java.util.Map;
 import java.util.Set;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Board;
@@ -24,6 +21,9 @@ import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -172,7 +172,7 @@ final class VulkanStructureCheck {
     /** Another floor's surface never takes the unit inside, yet a ray through the shell to the unit does. */
     private static int floors(VulkanBoardSession view, BoardCamera camera, BoardScene.Unit unit) {
         var board = view.board();
-        var pose = view.units().posed(unit.id()).pose();
+        var pose = view.units().posed(unit.id());
         var geometry = new UnitPicking();
         int floor = Math.round(unit.location().elevation()), through = 0;
         var levels = new BitSet();

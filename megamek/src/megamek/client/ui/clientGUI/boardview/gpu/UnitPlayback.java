@@ -15,8 +15,6 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.common.units.EntityMovementType;
 
 /** One render-thread event queue for both cameras. The game remains free to receive updates while it plays. */
@@ -35,7 +33,7 @@ final class UnitPlayback {
     final Map<Integer, UnitMotion> motions = new HashMap<>();
     /** A mine laid in play lands after the replay of its move. */
     final BoardMinefields minefields = new BoardMinefields();
-    /** GL-owned visual preview; NaN keeps each event's captured game gravity. Read only when a jump starts. */
+    /** Render-thread visual preview; NaN keeps each event's captured game gravity. Read only when a jump starts. */
     float gravityOverride = Float.NaN;
     private final ArrayDeque<BoardScene.Animation> pending = new ArrayDeque<>();
     /** The chain of explosions playing: when each went off after the first started, and when the next starts (#chained). */
@@ -96,7 +94,7 @@ final class UnitPlayback {
     private Predicate<BoardScene.Unit> transports = ignored -> false;
     private final Consumer<BoardScene.Movement> completeMovement;
     private final java.util.function.BiConsumer<UnitAttack, Boolean> soundCue;
-    // GL-owned presentation history only. The game and current selection continue to update on Swing.
+    // Render-thread presentation history only. The game and current selection continue to update on Swing.
     private BoardScene settledScene;
     private BoardScene overlayInput;
     private BoardScene overlayState;
@@ -228,7 +226,7 @@ final class UnitPlayback {
             if (cameraReady.test(this)) {
                 float previous = review.seconds;
                 reviewClock += (float) (Math.max(0, seconds) * speed.rate);
-                review.seconds = MathUtils.clamp(reviewClock - reviewLead, 0, review.duration);
+                review.seconds = Math.clamp(reviewClock - reviewLead, 0, review.duration);
                 cue(review, previous);
                 if (reviewClock >= review.duration + 2 * reviewLead) {
                     review(null);
@@ -543,8 +541,8 @@ final class UnitPlayback {
             // Nothing at all, hologram included, before it builds up and once it has built down.
             if (whole) { return built() > 0 ? 1 : 0; }
             float since = death == null ? attack.seconds : Math.min(attack.seconds, death.seconds);
-            shown = Math.max(shown, MathUtils.clamp(since / GHOST_FADE_SECONDS, 0, 1)
-                  * MathUtils.clamp((attack.duration - attack.seconds) / GHOST_FADE_SECONDS, 0, 1));
+            shown = Math.max(shown, Math.clamp(since / GHOST_FADE_SECONDS, 0, 1)
+                  * Math.clamp((attack.duration - attack.seconds) / GHOST_FADE_SECONDS, 0, 1));
         }
         return shown;
     }
@@ -575,12 +573,12 @@ final class UnitPlayback {
         }
         float left = review != null ? Math.min(reviewClock, review.duration + 2 * reviewLead - reviewClock)
               : actionBuild <= actionLead ? actionBuild : 2 * actionLead - actionBuild;
-        return eased(MathUtils.clamp(left / BUILD_SECONDS, 0, 1));
+        return eased(Math.clamp(left / BUILD_SECONDS, 0, 1));
     }
 
     /** How far a deployment has built up, or one when whole or never started. */
     static float materialized(long start) {
-        return start == 0 ? 1 : eased(Math.min(1, TimeUtils.timeSinceMillis(start) / (float) MATERIALIZE_MILLIS));
+        return start == 0 ? 1 : eased(Math.min(1, (System.currentTimeMillis() - start) / (float) MATERIALIZE_MILLIS));
     }
 
     private static float eased(float t) { return 1 - (1 - t) * (1 - t); }
@@ -635,7 +633,7 @@ final class UnitPlayback {
      * Interpolate only a displacement actually present in the post-resolution checkpoint, or for a reviewed shove in
      * the live scene.
      */
-    void placeDisplacement(BoardScene.Unit unit, com.badlogic.gdx.math.Vector3 position) {
+    void placeDisplacement(BoardScene.Unit unit, org.megamek.render.math.Vector3 position) {
         if (reactions.stream().anyMatch(reaction -> reaction.movement().entityId() == unit.id())) { return; }
         var shove = attack();
         if (shove == null || !shove.shoves() || !shove.event.result().hit() || shove.seconds + 1e-7 < shove.contactSeconds) {
@@ -644,7 +642,7 @@ final class UnitPlayback {
         var before = unit.id() == shove.event.entityId() ? shove.event.attacker()
               : shove.event.target() != null && unit.id() == shove.event.target().id() ? shove.event.target() : null;
         if (before == null || before.location().coords().equals(unit.location().coords())) { return; }
-        float progress = com.badlogic.gdx.math.MathUtils.clamp((shove.seconds - shove.contactSeconds)
+        float progress = Math.clamp((shove.seconds - shove.contactSeconds)
               / shove.recoverySeconds, 0, 1);
         progress *= progress * (3 - 2 * progress);
         var origin = BoardGeometry.center(before.location().coords(), before.location().elevation());
@@ -979,7 +977,7 @@ final class UnitPlayback {
         float radius = GpuArtilleryBlast.nuclearRadius(cause.stats());
         var from = BoardGeometry.center(cause.coords(), 0);
         var to = BoardGeometry.center(at, 0);
-        float distance = com.badlogic.gdx.math.Vector2.dst(from.x, from.y, to.x, to.y);
+        float distance = org.megamek.render.math.Vector2.dst(from.x, from.y, to.x, to.y);
         return distance > radius ? duration(cause)
               : GpuArtilleryBlast.shockArrival(distance, radius) / GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
     }

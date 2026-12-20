@@ -1,15 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.board.Coords;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
 
 /**
  * Units standing partly in open water, as the water sees them each frame (BoardWaterWake marks the water with them):
@@ -36,8 +33,6 @@ final class GpuWaders {
 
     /** Per unit: centre x and y, its footprint's mean radius and the drawn water's height, in world units. */
     final float[] bodies = new float[MAX * 4];
-    /** Per unit: its model, whose cut at the water GpuWaterCut draws. */
-    final ModelInstance[] instances = new ModelInstance[MAX];
     /**
      * Per unit: the direction the water runs past it (the current less its own motion), x and y, how hard it piles
      * on the face it presses on (by its dynamic head) and how hard it sheds from the sides and stern, 0 to 1.
@@ -57,17 +52,6 @@ final class GpuWaders {
     private final Map<Object, Motion> movement = new HashMap<>();
     private int frame, tracked;
 
-    /** OpenGL instances keep their identities. The Vulkan renderer can reassign a pose to another unit. */
-    void update(BoardScene scene, Map<Coords, BoardFlow.Current> currents, List<? extends ModelInstance> units,
-          List<BoundingBox> bounds, float delta) {
-        begin();
-        for (int i = 0; i < units.size() && scene != null; i++) {
-            var instance = units.get(i);
-            add(scene, currents, instance, instance, bounds.get(i), delta);
-        }
-        end();
-    }
-
     void begin() {
         frame++;
         tracked = 0;
@@ -76,7 +60,7 @@ final class GpuWaders {
     }
 
     /** Follow a posed unit by its stable key, including on land. Return its cut tile or -1 outside the surface. */
-    int add(BoardScene scene, Map<Coords, BoardFlow.Current> currents, Object key, ModelInstance instance,
+    int add(BoardScene scene, Map<Coords, BoardFlow.Current> currents, Object key, UnitPose instance,
           BoundingBox box, float delta) {
         float x = box.getCenterX(), y = box.getCenterY();
         BoardScene.Tile tile = BoardGeometry.tile(scene, x, y);
@@ -109,7 +93,6 @@ final class GpuWaders {
         bodies[at + 1] = y;
         bodies[at + 2] = (float) Math.sqrt(shapes[at] * shapes[at + 1]);
         bodies[at + 3] = surface;
-        instances[count] = instance;
         // Playback is time-compressed. Cap the speed through the water before applying the current.
         float speed = (float) Math.hypot(state.vx, state.vy), cap = BoardRelief.metres(MAX_WADE_METRES);
         float ux = state.cx - (speed > cap ? state.vx * cap / speed : state.vx);
@@ -123,7 +106,6 @@ final class GpuWaders {
     }
 
     void end() {
-        Arrays.fill(instances, count, MAX, null);
         if (tracked < movement.size()) { movement.values().removeIf(state -> state.frame != frame); }
     }
 
@@ -153,8 +135,8 @@ final class GpuWaders {
     }
 
     /** Project the two most nearly horizontal model axes onto the water plane. */
-    private void footprint(ModelInstance instance, int at) {
-        var local = UnitBounds.local(instance);
+    private void footprint(UnitPose instance, int at) {
+        var local = instance.local();
         float[] m = instance.transform.val;
         int up = Matrix4.M00;
         if (vertical(m, Matrix4.M01) > vertical(m, up)) { up = Matrix4.M01; }

@@ -14,11 +14,11 @@ import java.util.BitSet;
 import java.util.List;
 import java.util.UUID;
 
-import com.badlogic.gdx.math.Matrix4;
 import megamek.common.ResolvedAttack;
 import megamek.common.units.Entity;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanBuffer;
 
 /** Force a visible fatal transition and verify the falling pieces, pick removal and final clear on the device. */
@@ -139,7 +139,7 @@ final class VulkanLossCheck {
             if (textured < 32 || textured * 3 < pixels.cardinality()) {
                 throw new AssertionError("Missing destroyed armor detail on the burnt squad: " + textured);
             }
-            if (burnt.opacity() != 1 || remaining > 0 || burnt.instance.nodes.size != 4) {
+            if (burnt.opacity() != 1 || remaining > 0 || burnt.instance.roots.size() != 4) {
                 throw new AssertionError("Burnt suits lost their pose, faded early or remained pickable");
             }
             history.togglePaused();
@@ -177,7 +177,7 @@ final class VulkanLossCheck {
             var standing = units.posed(victim.id());
             var pose = standing.transform.cpy();
             var joints = new ArrayList<Matrix4>();
-            standing.nodes.forEach(node -> joints.add(node.localTransform.cpy()));
+            standing.roots.forEach(node -> joints.add(node.localTransform.cpy()));
             var death = new BoardScene.Combat(fatal, victim, victim, victim.location());
             present(view, readback, timeline, gone.withTimeline(List.of(death)), 0);
             double rate = timeline.history.speed().rate;
@@ -188,9 +188,9 @@ final class VulkanLossCheck {
             }
             var casualty = units.casualties().getFirst();
             boolean still = Arrays.equals(pose.val, casualty.instance.transform.val)
-                  && casualty.instance.nodes.size == joints.size();
+                  && casualty.instance.roots.size() == joints.size();
             for (int i = 0; still && i < joints.size(); i++) {
-                still = Arrays.equals(joints.get(i).val, casualty.instance.nodes.get(i).localTransform.val);
+                still = Arrays.equals(joints.get(i).val, casualty.instance.roots.get(i).localTransform.val);
             }
             if (!still || casualty.revision() != 0 || view.board().combat().drawnVolumes != 0) {
                 throw new AssertionError("A crew loss moved, broke up or exploded the body");

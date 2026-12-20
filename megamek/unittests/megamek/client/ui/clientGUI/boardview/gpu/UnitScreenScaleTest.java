@@ -7,14 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.ProneCause;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /**
  * Zoom-out unit scaling: a unit keeps its size until a hex is narrower on screen than the threshold,
@@ -25,11 +22,6 @@ class UnitScreenScaleTest {
     private static final float NEAR = .00001f;
     /** The walk's sampling: 256 frames a hex, as UnitLegBendTest walks its fixture. */
     private static final int FRAMES_PER_HEX = 256;
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
 
     @Test
     void unitsKeepTheirSizeUntilTheThresholdThenKeepTheirSizeOnScreenUpToTheMaximum() {
@@ -65,7 +57,7 @@ class UnitScreenScaleTest {
         var family = UnitFamilyScale.INFANTRY;
         float size = family.UNIT_SCALE;
         float height = family.HEIGHT_SCALE;
-        var model = new GpuUnitModel(new Model(), null, true, List.of(), new Vector3(100, 100, 54), List.of(), family);
+        var model = new GpuUnitModel(new UnitPose(), null, true, List.of(), new Vector3(100, 100, 54), List.of(), family);
         var camera = Camera.orthographic();
         var coords = new Coords(2, 2);
         try {
@@ -75,31 +67,30 @@ class UnitScreenScaleTest {
             var unit = unit(coords, -1, false, List.of(coords));
             // An empty model's anchor is its origin; a real body's top is above it.
             Vector3 anchor = place(model, unit, camera).add(0, 0, 10);
-            Vector3 feet = model.instance.transform.getTranslation(new Vector3());
-            Vector3 placed = model.instance.transform.getScale(new Vector3());
-            Vector3 head = UnitScreenScale.grow(unit, model.instance.transform, anchor, 1.5f);
+            Vector3 feet = model.restPose().transform.getTranslation(new Vector3());
+            Vector3 placed = model.restPose().transform.getScale(new Vector3());
+            Vector3 head = UnitScreenScale.grow(unit, model.restPose().transform, anchor, 1.5f);
             assertEquals(15, head.z - feet.z, .001f, "An anchor 10 above the feet rises with the unit");
             assertEquals(feet.x, head.x, .001f);
             assertEquals(feet.y, head.y, .001f);
-            Vector3 grown = model.instance.transform.getScale(new Vector3());
+            Vector3 grown = model.restPose().transform.getScale(new Vector3());
             assertEquals(1.5f * placed.x, grown.x, NEAR);
             assertEquals(1.5f * placed.y, grown.y, NEAR);
             assertEquals(1.5f * placed.z, grown.z, NEAR);
             assertEquals(placed.z / placed.x, grown.z / grown.x, NEAR, "Height keeps its ratio to width");
-            assertEquals(feet, model.instance.transform.getTranslation(new Vector3()), "The unit stays on its feet");
+            assertEquals(feet, model.restPose().transform.getTranslation(new Vector3()), "The unit stays on its feet");
 
             // Neither a sensor contact, nor one part of a large unit, nor a unit across several hexes grows.
             for (var kept : List.of(unit(coords, -1, true, List.of(coords)), unit(coords, 0, false, List.of(coords)),
                   unit(coords, -1, false, List.of(coords, coords.translated(0))))) {
                 Vector3 own = place(model, kept, camera);
-                Vector3 keptSize = model.instance.transform.getScale(new Vector3());
-                assertSame(own, UnitScreenScale.grow(kept, model.instance.transform, own, 1.5f));
-                assertEquals(keptSize, model.instance.transform.getScale(new Vector3()));
+                Vector3 keptSize = model.restPose().transform.getScale(new Vector3());
+                assertSame(own, UnitScreenScale.grow(kept, model.restPose().transform, own, 1.5f));
+                assertEquals(keptSize, model.restPose().transform.getScale(new Vector3()));
             }
         } finally {
             family.UNIT_SCALE = size;
             family.HEIGHT_SCALE = height;
-            model.dispose();
         }
     }
 
@@ -125,28 +116,27 @@ class UnitScreenScaleTest {
      * four hexes north with the gait for {@code gaitGrowth} and its body grown by {@code growth}.
      */
     private static float slip(float gaitGrowth, float growth) throws Exception {
-        try (var fixture = new UnitLegBendTest.Fixture(false)) {
-            float largest = 0;
-            Vector3[] previous = null;
-            for (int frame = 0; frame <= 4 * FRAMES_PER_HEX; frame++) {
-                float steps = frame / (float) FRAMES_PER_HEX;
-                UnitMotion.Sample walk = UnitLegBendTest.sample(EntityMovementType.MOVE_WALK, steps, 1, 0,
-                      ProneCause.NONE);
-                fixture.animator.apply(fixture.model, fixture.instance.pose(), fixture.unit, walk, steps, 0, true, 0,
-                      gaitGrowth);
-                Vector3 anchor = fixture.model.place(fixture.instance.pose(), fixture.camera.up,
-                      new Vector3(0, steps * BoardGeometry.HEIGHT, 0), 0, fixture.unit);
-                UnitScreenScale.grow(fixture.unit, fixture.instance.transform, anchor, growth);
-                Vector3[] soles = { fixture.sole("L"), fixture.sole("R") };
-                for (int leg = 0; previous != null && leg < soles.length; leg++) {
-                    if (grounded(soles[leg], growth) && grounded(previous[leg], growth)) {
-                        largest = Math.max(largest, soles[leg].dst(previous[leg]));
-                    }
+        var fixture = new UnitLegBendTest.Fixture(false);
+        float largest = 0;
+        Vector3[] previous = null;
+        for (int frame = 0; frame <= 4 * FRAMES_PER_HEX; frame++) {
+            float steps = frame / (float) FRAMES_PER_HEX;
+            UnitMotion.Sample walk = UnitLegBendTest.sample(EntityMovementType.MOVE_WALK, steps, 1, 0,
+                  ProneCause.NONE);
+            fixture.animator.apply(fixture.model, fixture.instance, fixture.unit, walk, steps, 0, true, 0,
+                  gaitGrowth);
+            Vector3 anchor = fixture.model.place(fixture.instance, fixture.camera.up,
+                  new Vector3(0, steps * BoardGeometry.HEIGHT, 0), 0, fixture.unit);
+            UnitScreenScale.grow(fixture.unit, fixture.instance.transform, anchor, growth);
+            Vector3[] soles = { fixture.sole("L"), fixture.sole("R") };
+            for (int leg = 0; previous != null && leg < soles.length; leg++) {
+                if (grounded(soles[leg], growth) && grounded(previous[leg], growth)) {
+                    largest = Math.max(largest, soles[leg].dst(previous[leg]));
                 }
-                previous = soles;
             }
-            return largest;
+            previous = soles;
         }
+        return largest;
     }
 
     /** The sole stands on the ground, half a world unit under the placed feet, as the fixture's floor. */

@@ -6,12 +6,9 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.MeshPart;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Shared posed bounds from the imported part bounds, without walking every vertex each frame. */
 final class UnitBounds {
@@ -36,65 +33,30 @@ final class UnitBounds {
             if (point.y >= box.max.y) { box.max.y = point.y; }
             if (point.z >= box.max.z) { box.max.z = point.z; }
         }
-        box.update();
         return box;
-    }
-
-    static BoundingBox local(ModelInstance instance) {
-        return local(instance, new BoundingBox(), new Vector3());
-    }
-
-    private static BoundingBox local(ModelInstance instance, BoundingBox result, Vector3 corner) {
-        result.inf();
-        for (var node : instance.nodes) { extend(result, node, corner); }
-        if (!result.isValid()) {
-            result.set(Vector3.Zero, Vector3.Zero);
-        }
-        return result;
-    }
-
-    static BoundingBox world(ModelInstance instance) {
-        return local(instance).mul(instance.transform);
     }
 
     /** Render-thread snapshot. Begin after all poses/part visibility settle; returned boxes are borrowed until next begin. */
     static final class Frame {
-        private final Map<ModelInstance, BoundingBox> bounds = new IdentityHashMap<>();
+        private final Map<UnitPose, BoundingBox> bounds = new IdentityHashMap<>();
         private final List<BoundingBox> pool = new ArrayList<>();
         private final Vector3 corner = new Vector3();
 
         void begin() { bounds.clear(); }
 
-        BoundingBox get(ModelInstance instance) {
+        BoundingBox get(UnitPose instance) {
             BoundingBox result = bounds.get(instance);
             if (result == null) {
                 int index = bounds.size();
                 if (index == pool.size()) { pool.add(new BoundingBox()); }
-                result = local(instance, pool.get(index), corner).mul(instance.transform);
+                result = instance.local(pool.get(index), corner).mul(instance.transform);
                 bounds.put(instance, result);
             }
             return result;
         }
     }
 
-    static BoundingBox subtree(Node node) {
-        var bounds = new BoundingBox().inf();
-        extend(bounds, node, new Vector3());
-        return bounds;
-    }
-
-    private static void extend(BoundingBox result, Node node, Vector3 corner) {
-        for (var part : node.parts) {
-            if (part.enabled && part.meshPart.size > 0) { extendPart(result, corner, node.globalTransform, part.meshPart); }
-        }
-        for (var child : node.getChildren()) { extend(result, child, corner); }
-    }
-
-    static void extendPart(BoundingBox result, Vector3 corner, Matrix4 frame, MeshPart mesh) {
-        // Model import supplies these bounds. Procedural/sprite fallback parts initialize them once on demand.
-        if (mesh.radius < 0) {
-            mesh.update();
-        }
+    static void extendPart(BoundingBox result, Vector3 corner, Matrix4 frame, UnitGeometry.Range mesh) {
         // An affine box transform is its transformed center plus the absolute basis times its half extents.
         // This produces the same eight-corner bounds with one point transform per rigid part.
         corner.set(mesh.center).mul(frame);

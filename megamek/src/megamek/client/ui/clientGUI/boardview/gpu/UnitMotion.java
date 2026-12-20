@@ -6,11 +6,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.ProneCause;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** A render-only timeline; advancing it never writes to Entity or MovePath. */
 final class UnitMotion {
@@ -299,14 +299,14 @@ final class UnitMotion {
          */
         static Quaternion rising(megamek.common.units.FallSide side, float progress) {
             float turned = lyingTurn(side);
-            float roll = turned == lead(side) ? MathUtils.clamp(progress / .25f, 0, 1) : 0;
+            float roll = turned == lead(side) ? Math.clamp(progress / .25f, 0, 1) : 0;
             return new Quaternion(Vector3.Z, turned).mul(tip(side, 90))
                   .slerp(tip(megamek.common.units.FallSide.FRONT, 90), roll).slerp(new Quaternion(), rise(progress));
         }
 
         /** How far up a body getting up {@code progress} of the way stands: it starts after its roll. */
         static float rise(float progress) {
-            float rise = MathUtils.clamp((progress - .2f) / .8f, 0, 1);
+            float rise = Math.clamp((progress - .2f) / .8f, 0, 1);
             return rise * rise * (3 - 2 * rise);
         }
 
@@ -336,13 +336,13 @@ final class UnitMotion {
     record Boarding(long sequence, Stage stage, float progress, int origin, int destination, float arrivalHeading,
           List<BoardScene.Waypoint> path) {
         Vector3 position(float progress) {
-            float step = MathUtils.clamp(progress, 0, 1) * (path.size() - 1);
+            float step = Math.clamp(progress, 0, 1) * (path.size() - 1);
             int index = Math.min((int) step, path.size() - 2);
             return curve(path, index, step - index, false);
         }
 
         float heading(float progress) {
-            float step = MathUtils.clamp(progress, 0, 1) * (path.size() - 1);
+            float step = Math.clamp(progress, 0, 1) * (path.size() - 1);
             int index = Math.min((int) step, path.size() - 2);
             var tangent = curve(path, index, step - index, true);
             return MathUtils.atan2(tangent.x, tangent.y) * MathUtils.radiansToDegrees;
@@ -810,7 +810,7 @@ final class UnitMotion {
 
     /** How far down a fall is at {@code t} of its time: it topples, gathering speed until it hits the ground. */
     static float fall(float t) {
-        t = MathUtils.clamp(t, 0, 1);
+        t = Math.clamp(t, 0, 1);
         return t * t * (.4f + .6f * t);
     }
 
@@ -1145,7 +1145,7 @@ final class UnitMotion {
             case DRIVE -> progress(playback, seconds);
             case UNLOAD -> (float) ((seconds - playback.duration() + UNLOAD_SECONDS) / UNLOAD_SECONDS);
         };
-        return new Boarding(playback.sequence(), stage, MathUtils.clamp(fraction, 0, 1),
+        return new Boarding(playback.sequence(), stage, Math.clamp(fraction, 0, 1),
               playback.path().getFirst().coords().hashCode(), playback.path().getLast().coords().hashCode(),
               arrivalHeading(playback.path()), playback.path());
     }
@@ -1256,7 +1256,7 @@ final class UnitMotion {
     }
 
     private static float distanceAt(double[] distances, float progress) {
-        float step = MathUtils.clamp(progress, 0, 1) * (distances.length - 1);
+        float step = Math.clamp(progress, 0, 1) * (distances.length - 1);
         int index = Math.min((int) step, distances.length - 2);
         return (float) (distances[index] + (distances[index + 1] - distances[index]) * (step - index));
     }

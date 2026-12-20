@@ -10,17 +10,17 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.ProneCause;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** Per-unit rigid pose state, evaluated from authored rest transforms and the shared movement/playback clock. */
 final class UnitAnimator {
     /** Floating units are tied to their hex with this faint solid stem; solid, so it needs no blending state. */
-    static final com.badlogic.gdx.graphics.Color TETHER_COLOR = com.badlogic.gdx.graphics.Color.valueOf("A9B8B8");
+    static final org.megamek.render.math.Color TETHER_COLOR = org.megamek.render.math.Color.valueOf("A9B8B8");
     static final float HOVER_PERIOD_SECONDS = 2.6f;
     /** A wall casemate's gun shield: yaws like a building turret, within its three-hexside arc. */
     static final String CASEMATE_RIG = "building-casemate-v1";
@@ -400,7 +400,7 @@ final class UnitAnimator {
             }
             if ("aircraft-v1".equals(body.rig.type())) {
                 body.rotate("rotor", Vector3.Z, clock * 900 * airborne);
-                body.rotate("hull", Vector3.Y, -MathUtils.clamp(motion.turn(), -12, 12) * envelope * (flying ? airborne : 0));
+                body.rotate("hull", Vector3.Y, -Math.clamp(motion.turn(), -12, 12) * envelope * (flying ? airborne : 0));
                 if (body.rig.landingSupports().isEmpty()) {
                     switch (unit.model().state().structure().movement()) {
                         case AERODYNE, SPHEROID, AEROSPACE -> body.joints.keySet().stream().filter(role -> role.startsWith("gear"))
@@ -477,7 +477,7 @@ final class UnitAnimator {
         float grip = transition == null ? 1 : transition.grip();
         float travel = transition == null ? 0 : MathUtils.sin(transition.progress() * MathUtils.PI);
         float landing = transition == null || transition.boarding() || transition.event.release() == BoardScene.Release.WATER ? 0
-              : MathUtils.sin(MathUtils.clamp((transition.progress() - .65f) / .35f, 0, 1) * MathUtils.PI) * .7f;
+              : MathUtils.sin(Math.clamp((transition.progress() - .65f) / .35f, 0, 1) * MathUtils.PI) * .7f;
         var startTurn = new Quaternion();
         var startPosition = new Vector3();
         for (Body body : bodies) {
@@ -535,7 +535,7 @@ final class UnitAnimator {
             if (shin == null || foot == null) { continue; }
             float bend = weight * body.rig.kneeDirection(leg[0]);
             // Match the supporting foot's reach to the other thigh, keeping the knee at ground level.
-            float hip = index == 0 ? (float) Math.acos(MathUtils.clamp(1 - Body.pitchLength(foot.translation)
+            float hip = index == 0 ? (float) Math.acos(Math.clamp(1 - Body.pitchLength(foot.translation)
                   / Math.max(.001f, Body.pitchLength(shin.translation)), -1, 1)) * MathUtils.radiansToDegrees : 0;
             float knee = index == 0 ? -hip : -90;
             body.rotate(leg[0], Vector3.X, hip * bend);
@@ -545,7 +545,7 @@ final class UnitAnimator {
     }
 
     private static float smooth(float value) {
-        float t = MathUtils.clamp(value, 0, 1);
+        float t = Math.clamp(value, 0, 1);
         return t * t * (3 - 2 * t);
     }
 
@@ -602,9 +602,9 @@ final class UnitAnimator {
             // then stand.
             body.joints.get("root").node().rotation.mul(UnitMotion.Posture.rising(side, progress));
             float rise = UnitMotion.Posture.rise(progress);
-            float brace = MathUtils.clamp(progress / .25f, 0, 1);
+            float brace = Math.clamp(progress / .25f, 0, 1);
             brace = brace * brace * (3 - 2 * brace);
-            float release = MathUtils.clamp((progress - .5f) / .5f, 0, 1);
+            float release = Math.clamp((progress - .5f) / .5f, 0, 1);
             float kneel = brace * (1 - release * release * (3 - 2 * release));
             if ("quad-v1".equals(body.rig.type())) { legs(body, 0, 0, kneel * .85f, 0, 0); }
             else {
@@ -632,8 +632,8 @@ final class UnitAnimator {
             // It loses its balance before it goes down: the knees give, the torso leans back against the fall and the
             // arms flail. Going down, the arms reach for the ground on the side it falls to; lying, they rest.
             float buckle = smooth(fallen / .12f);
-            float struggle = MathUtils.sin(MathUtils.PI * MathUtils.clamp(fallen / .5f, 0, 1));
-            float brace = MathUtils.sin(MathUtils.PI * MathUtils.clamp((fallen - .45f) / .55f, 0, 1));
+            float struggle = MathUtils.sin(MathUtils.PI * Math.clamp(fallen / .5f, 0, 1));
+            float brace = MathUtils.sin(MathUtils.PI * Math.clamp((fallen - .45f) / .55f, 0, 1));
             legs(body, 0, 0, .3f * buckle * (1 - .5f * fallen), 0, 0);
             body.rotate("torso", new Vector3(-MathUtils.cosDeg(lead), MathUtils.sinDeg(lead), 0), -14 * struggle);
             float forward = MathUtils.cosDeg(lead) * 60 * brace, out = MathUtils.sinDeg(lead) * 70 * brace;
@@ -1057,7 +1057,7 @@ final class UnitAnimator {
     /** A cosmetic casualty ratio, rounded to representative figures; the next apply restores their live poses. */
     void previewCasualties(float loss) {
         if (loss <= 0 || dying) { return; }
-        int casualties = Math.round(bodies.size() * MathUtils.clamp(loss, 0, 1));
+        int casualties = Math.round(bodies.size() * Math.clamp(loss, 0, 1));
         if (casualties == 0) { return; }
         for (int index = bodies.size() - casualties; index < bodies.size(); index++) {
             deathPose(bodies.get(index), 1);
@@ -1143,7 +1143,7 @@ final class UnitAnimator {
             pose.transform.rotate(Vector3.Z, -attack.approachTurn * attack.approachFacingWeight());
             float travel = attack.approachWeight();
             float t = attack.travelProgress();
-            float gait = MathUtils.clamp(Math.min(t, 1 - t) * 10, 0, 1);
+            float gait = Math.clamp(Math.min(t, 1 - t) * 10, 0, 1);
             var local = attack.approach.cpy().rot(pose.transform.cpy().inv());
             float distance = local.len() * travel / body.memberScale;
             float yaw = MathUtils.atan2(local.x, local.y) * MathUtils.radiansToDegrees;
@@ -1269,7 +1269,7 @@ final class UnitAnimator {
                   forward.y * target.y + forward.z * target.z) * MathUtils.radiansToDegrees;
             // The weapon clears the hull down to its binding's stop (-20 degrees unless front bays sit below the
             // barrel). This is a visual mechanical stop; it does not alter legal firing arcs.
-            return new Quaternion(Vector3.X, MathUtils.clamp(angle, Math.max(-limit, -depression), limit));
+            return new Quaternion(Vector3.X, Math.clamp(angle, Math.max(-limit, -depression), limit));
         }
         if (buildingTurret(joint)) {
             // The bearing can yaw; barrel elevation belongs to the weapon's aim joint. A wall casemate's shield turns
@@ -1279,7 +1279,7 @@ final class UnitAnimator {
             if (casemate(joint)) {
                 float current = joint.rotation.getAngleAround(Vector3.Z);
                 current = current > 180 ? current - 360 : current;
-                angle = MathUtils.clamp(current + angle, -CASEMATE_ARC, CASEMATE_ARC) - current;
+                angle = Math.clamp(current + angle, -CASEMATE_ARC, CASEMATE_ARC) - current;
             }
             return new Quaternion(Vector3.Z, angle);
         }
@@ -1335,8 +1335,8 @@ final class UnitAnimator {
         // Asymmetric authored poses must still put both supporting feet on the same ground plane.
         float z = body.groundReach - lift;
         float reach = (float) Math.hypot(y, z);
-        float kneeCos = MathUtils.clamp((upper * upper + lower * lower - reach * reach) / (2 * upper * lower), -1, 1);
-        float hipCos = MathUtils.clamp((upper * upper + reach * reach - lower * lower) / (2 * upper * reach), -1, 1);
+        float kneeCos = Math.clamp((upper * upper + lower * lower - reach * reach) / (2 * upper * lower), -1, 1);
+        float hipCos = Math.clamp((upper * upper + reach * reach - lower * lower) / (2 * upper * reach), -1, 1);
         float bend = body.rig.kneeDirection(roles[0]);
         float hip = (MathUtils.atan2(y, z) + bend * (float) Math.acos(hipCos)) * MathUtils.radiansToDegrees;
         float knee = bend * ((float) Math.acos(kneeCos) - MathUtils.PI) * MathUtils.radiansToDegrees;

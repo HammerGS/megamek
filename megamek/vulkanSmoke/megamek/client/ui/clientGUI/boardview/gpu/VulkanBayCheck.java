@@ -11,9 +11,6 @@ import java.util.List;
 import java.util.Map;
 import javax.swing.JPanel;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.common.Player;
 import megamek.common.battleArmor.BattleArmor;
@@ -25,6 +22,9 @@ import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.Tank;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 
 /** A squad boards, disembarks, rides and swarms the same carrier with each choice of models. */
@@ -112,7 +112,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         var passenger = unit(scene).withAttachment(new BoardScene.Attachment(tank.id(), false));
         var release = new UnitAttachmentMotion(
               new BoardScene.AttachmentChange(0, passenger, null, tank, BoardScene.Release.WATER));
-        var pose = new GpuUnitInstance(view.units().posed(squad)).pose();
+        var pose = new GpuUnitInstance(view.units().posed(squad));
         int level = scene.tile(passenger.location().coords()).elevation();
         var water = BoardScene.Tile.Ground.plain(level, 1, BoardScene.Surface.SAND);
         var wet = scene.withTiles(scene.tiles().stream().map(tile -> new BoardScene.Tile(tile.coords(), water,
@@ -144,13 +144,13 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         var survivors = view.units().posed(squad);
         var losses = view.units().casualties();
         if (shown(view, image) == null || survivors.visual().rigs().size() != 3 || losses.size() != 1
-              || losses.getFirst().pose != null || losses.getFirst().instance.nodes.size != 1) {
+              || losses.getFirst().pose != null || losses.getFirst().instance.roots.size() != 1) {
             throw new AssertionError("A single loss should leave three survivors and one fallen figure");
         }
-        var previous = losses.getFirst().instance.nodes.first().globalTransform.cpy();
+        var previous = losses.getFirst().instance.roots.getFirst().globalTransform.cpy();
         view.units().advance(.65f, false, null);
         render(view.board(), view.target(), view.commands(), readback, 0);
-        if (java.util.Arrays.equals(previous.val, losses.getFirst().instance.nodes.first().globalTransform.val)) {
+        if (java.util.Arrays.equals(previous.val, losses.getFirst().instance.roots.getFirst().globalTransform.val)) {
             throw new AssertionError("The lost suit did not fall");
         }
         view.units().advance(4, false, null);
@@ -202,7 +202,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
     private void verifyHead(VulkanBoardSession view, BoardCamera camera) {
         var units = view.units();
         var shown = units.posed(squad);
-        var projected = GpuNameplates.project(camera.camera, shown.visual().anchor(shown.pose(), camera.camera.up));
+        var projected = GpuNameplates.project(camera.camera, shown.visual().anchor(shown, camera.camera.up));
         var hud = units.hudView(camera, camera.camera.viewportWidth, 1, true, GpuBoardClicks.Pick.NONE,
               Entity.NONE, GpuFireOrders.Snapshot.EMPTY);
         var anchor = hud.unitHeads().get(squad);
@@ -303,7 +303,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
     private Vector3[] grip(VulkanBoardSession view, int carrier) {
         var suit = view.units().posed(squad);
         var hull = view.units().posed(carrier);
-        var world = suit.getNode(suit.visual().rigs().getFirst().container()).globalTransform.getTranslation(new Vector3())
+        var world = suit.joint(suit.visual().rigs().getFirst().container()).globalTransform.getTranslation(new Vector3())
               .mul(suit.transform);
         return new Vector3[] { world.cpy().mul(hull.transform.cpy().inv()), world };
     }
@@ -311,7 +311,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
     /** Each suit's posed world bounds. */
     private static List<BoundingBox> troopers(GpuUnitInstance squad) {
         return squad.visual().rigs().stream()
-              .map(rig -> UnitBounds.subtree(squad.getNode(rig.container())).mul(squad.transform)).toList();
+              .map(rig -> squad.joint(rig.container()).bounds().mul(squad.transform)).toList();
     }
 
     private static void verifyHalfway(Shown rest, Shown now, Vector2 way) {

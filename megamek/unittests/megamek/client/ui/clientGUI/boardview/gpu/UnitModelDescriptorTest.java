@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -38,7 +37,7 @@ class UnitModelDescriptorTest {
                 if (levels.get(level) != levels.get(level - 1)) { descriptor.validate(levels.get(level), level); }
             }
             int triangles = 0;
-            for (var part : data.meshes.first().parts) {
+            for (var part : data.meshes.getFirst().parts) {
                 triangles += part.indices.length / 3;
             }
             assertEquals(manifest.get(key).get("triangles").asInt(), triangles, key);
@@ -97,7 +96,7 @@ class UnitModelDescriptorTest {
         var data = meshData(assets.resolve("bodies/warhammer.glb"));
         assertThrows(IllegalArgumentException.class, () -> descriptor.validate(data));
         var valid = UnitModelDescriptor.read(file);
-        data.meshes.first().vertices[0] = Float.NaN;
+        data.meshes.getFirst().vertices[0] = Float.NaN;
         assertThrows(IllegalArgumentException.class, () -> valid.validate(data));
     }
 
@@ -130,12 +129,12 @@ class UnitModelDescriptorTest {
         json.writeValue(broken.toFile(), document);
         assertThrows(JsonMappingException.class, () -> UnitModelDescriptor.read(broken), "A support must withdraw into the hull");
         var support = descriptor.landingSupports().getFirst();
-        var parent = java.util.Arrays.stream(data.nodes.first().children[0].children)
+        var parent = java.util.Arrays.stream(data.nodes.getFirst().children[0].children)
               .filter(node -> node.id.equals(support.node())).findFirst().orElseThrow();
         var shaft = java.util.Arrays.stream(parent.children).filter(node -> node.id.equals(support.shaft())).findFirst().orElseThrow();
         var foot = java.util.Arrays.stream(parent.children).filter(node -> node.id.equals(support.foot())).findFirst().orElseThrow();
-        shaft.children = new com.badlogic.gdx.graphics.g3d.model.data.ModelNode[] { foot };
-        parent.children = new com.badlogic.gdx.graphics.g3d.model.data.ModelNode[] { shaft };
+        shaft.children = new ModelNode[] { foot };
+        parent.children = new ModelNode[] { shaft };
         assertThrows(IllegalArgumentException.class, () -> descriptor.validate(data), "Foot cannot inherit length scaling");
     }
 
@@ -155,13 +154,14 @@ class UnitModelDescriptorTest {
 
     /** Pads the first mesh part with copies of its first triangle, so the asset holds exactly {@code total}. */
     private static void resizeTo(ModelData data, int total) {
-        var part = data.meshes.first().parts[0];
+        var part = data.meshes.getFirst().parts[0];
         int otherTriangles = UnitModelDescriptor.triangleCount(data) - part.indices.length / 3;
         short[] original = part.indices;
-        part.indices = new short[(total - otherTriangles) * 3];
-        for (int index = 0; index < part.indices.length; index++) {
-            part.indices[index] = original[index % 3];
+        var padded = new short[(total - otherTriangles) * 3];
+        for (int index = 0; index < padded.length; index++) {
+            padded[index] = original[index % 3];
         }
+        data.meshes.getFirst().parts[0] = new ModelMeshPart(part.id, padded);
     }
 
     private void assertValidatesAt(String asset, int triangles) throws Exception {

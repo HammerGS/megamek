@@ -12,11 +12,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Rigid parts share geometry across units. A moving joint changes an instance transform, never its mesh. */
@@ -32,6 +32,11 @@ final class VulkanUnitParts {
             return UnitDamageDisplay.preview(model.damage(), model.state().structure().anatomy() != null,
                   loss, visual.damageLocation(location));
         }
+    }
+
+    /** Units without a heat scale have a steady warm signature. */
+    static float intensity(int heat) {
+        return heat < 0 ? .58f : .12f + .88f * Math.clamp(heat / 30f, 0, 1);
     }
 
     private record Key(int id, int part) { }
@@ -201,7 +206,7 @@ final class VulkanUnitParts {
             if (rig == null) { rig = new VulkanRig(surfaces, current, crowds); }
             var shown = preview.damage(visual, unit.model());
             rig.dress(visual, unit, shown);
-            var pose = rig.instance.pose();
+            var pose = rig.instance;
             if (unit.dead() && UnitDamageDisplay.prepareWreck(pose, visual) == UnitDamageDisplay.Wreck.BODY) {
                 shown = UnitDamageDisplay.body(UnitDamageDisplay.Stage.BODY_100);
             }
@@ -290,7 +295,7 @@ final class VulkanUnitParts {
     /** Copy joint transforms only after the last aiming correction. */
     void write(Assembly assembly, BoardScene.Unit unit, int id, boolean thermal) {
         var rig = assembly.rig();
-        float heat = GpuThermalUnits.intensity(unit.heat());
+        float heat = intensity(unit.heat());
         int index = assembly.first + 1;
         for (var joint : assembly.joints()) {
             // unit.vert decodes the joint, the damage layer and the kind of paint from one negative mode.

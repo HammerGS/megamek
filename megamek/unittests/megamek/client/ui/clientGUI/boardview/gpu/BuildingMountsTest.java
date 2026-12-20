@@ -10,10 +10,6 @@ import java.util.List;
 import java.util.Map;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.CubeCoords;
@@ -25,15 +21,14 @@ import megamek.common.units.BuildingEntity;
 import megamek.common.units.IBuilding;
 import megamek.common.weapons.lasers.innerSphere.medium.ISLaserMedium;
 import megamek.server.totalWarfare.TWGameManager;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BuildingMountsTest {
     private static final String CASTLE = "buildings/standard/building-castle-brian";
     private static final String MOBILE = BoardFeatures.MOBILE_STRUCTURE;
-
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     @Test
     void deployedCastleUsesItsArmouredKitWithoutAWeightOverride() {
@@ -76,10 +71,10 @@ class BuildingMountsTest {
             assertEquals(2, hull.height());
             assertEquals(GeneratedKit.turretDeck(CASTLE), hull.asset());
             assertEquals(hull.asset(), KitDoors.building(scene.tile(at)).asset());
-            var models = GpuUnitModels.cpu();
+            var models = new GpuUnitModels();
             try {
                 var model = models.get(unit.model(), unit.id());
-                var pose = new GpuUnitInstance(model).pose();
+                var pose = new GpuUnitInstance(model);
                 model.place(pose, Vector3.Z, Vector3.Zero, 0, unit);
                 pose.calculateTransforms();
                 var frame = pose.joint("wall-0-1-0").world(new Matrix4()).getTranslation(new Vector3());

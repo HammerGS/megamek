@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.common.battlefieldSupport.OverlayStyle;
@@ -21,6 +20,7 @@ import megamek.common.battlefieldSupport.StripeDirection;
 import megamek.common.loaders.EntityLoadingException;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Mek;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 
 /** Detach the near arm of just one Atlas while the other two share its meshes. */

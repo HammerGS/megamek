@@ -4,12 +4,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Polygon;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.board.Coords;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Polygon;
+import org.megamek.render.math.Vector3;
 
 /** Fits cosmetic member positions against the board's hex edges, leaving mesh size and heading intact. */
 final class InfantryFootprint {

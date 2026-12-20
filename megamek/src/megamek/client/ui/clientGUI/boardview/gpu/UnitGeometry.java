@@ -1,30 +1,33 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.util.IdentityHashMap;
-import java.util.function.Function;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 
 /**
  * A rigid part's shared triangle data for picking, cutting and upload. Attribute offsets and the stride count floats.
  * A missing optional attribute has offset -1. Indices are unsigned shorts, or empty for unindexed cut faces.
  */
 record UnitGeometry(float[] vertices, short[] indices, int stride, int position, int normal, int uv, int color) {
-    /** Per-picker or per-cut snapshots of renderer-owned buffers. CPU model parts never need a copy. */
-    static final class Readback {
-        private IdentityHashMap<Object, UnitGeometry> copies;
+    /** A material range and its local bounds, computed once at decode and shared by every instance. */
+    static final class Range {
+        final UnitGeometry geometry;
+        final int first;
+        final int count;
+        final Vector3 center = new Vector3();
+        final Vector3 halfExtents = new Vector3();
 
-        <T> UnitGeometry get(T buffer, Function<T, UnitGeometry> download) {
-            if (copies == null) { copies = new IdentityHashMap<>(); }
-            var geometry = copies.get(buffer);
-            if (geometry == null) {
-                geometry = download.apply(buffer);
-                copies.put(buffer, geometry);
-            }
-            return geometry;
+        Range(UnitGeometry geometry, int first, int count) {
+            this.geometry = geometry;
+            this.first = first;
+            this.count = count;
+            var box = UnitBounds.extend(new BoundingBox().inf(), geometry, first, count, null);
+            box.getCenter(center);
+            box.getDimensions(halfExtents).scl(.5f);
         }
-
-        void clear() { copies = null; }
     }
+
+    record Material(String id, Finish finish) { }
 
     /** Unquantized linear tint for tokens and fragments, with the finish used by the rigid mesh pass. */
     record Finish(float red, float green, float blue, float alpha, int emission, float roughness, float metal, String board) {
@@ -38,6 +41,7 @@ record UnitGeometry(float[] vertices, short[] indices, int stride, int position,
 
     /** Material ranges in one vertex stream use the same index order for picking, cuts and drawing. */
     static short[] pack(short[][] groups) {
+        if (groups.length == 1) { return groups[0]; }
         int count = 0;
         for (var group : groups) { count = Math.addExact(count, group.length); }
         var indices = new short[count];

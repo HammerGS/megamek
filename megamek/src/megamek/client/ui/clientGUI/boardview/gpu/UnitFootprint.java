@@ -6,17 +6,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Polygon;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.tileset.HexTileset;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Polygon;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Actual game occupancy projected into the model's local axes. Shared by every camera and unit family. */
 final class UnitFootprint {
@@ -64,7 +64,7 @@ final class UnitFootprint {
         }
     }
 
-    /** The same GL-frame pose used to place a model, never a replacement for game occupancy. */
+    /** The same frame pose used to place a model, never a replacement for game occupancy. */
     record Pose(BoardScene.Unit unit, Vector3 position, float facing) {
         Pose {
             position = position.cpy();

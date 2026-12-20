@@ -7,12 +7,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Polygon;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Polygon;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Cosmetic formation placement. UnitMotion alone owns route/time; these are children, never transported Entities. */
 final class InfantryMotion {
@@ -522,7 +522,7 @@ final class InfantryMotion {
         var a = new Vector3(start).mulAdd(direction(from), distance);
         var b = new Vector3(end).mulAdd(direction(to), -distance);
         // The shared route already accelerates/brakes. Easing each parking sub-curve would cause extra stops.
-        float t = MathUtils.clamp(progress, 0, 1), u = 1 - t;
+        float t = Math.clamp(progress, 0, 1), u = 1 - t;
         var tangent = new Vector3(a).sub(start).scl(u * u).mulAdd(new Vector3(b).sub(a), 2 * u * t)
               .mulAdd(new Vector3(end).sub(b), t * t);
         member.orient((tangent.isZero(.0001f) ? to : MathUtils.atan2(tangent.x, tangent.y) * MathUtils.radiansToDegrees)
@@ -555,7 +555,7 @@ final class InfantryMotion {
             entrance.z = spot.z;
             boolean first = Float.isNaN(member.bayHeading);
             if (first) { member.bayHeading = member.heading; }
-            float through = MathUtils.clamp((progress - order++ * spacing) / window, 0, 1);
+            float through = Math.clamp((progress - order++ * spacing) / window, 0, 1);
             float walk = embarking ? Math.min(1, through / .9f) : Math.min(1, through / .8f);
             var from = embarking ? spot : entrance;
             var to = embarking ? entrance : spot;
@@ -586,7 +586,7 @@ final class InfantryMotion {
             return;
         }
         boolean boarding = travel.stage() == UnitMotion.Stage.BOARD;
-        float progress = MathUtils.clamp((travel.progress() - offset) / (1 - offset), 0, 1);
+        float progress = Math.clamp((travel.progress() - offset) / (1 - offset), 0, 1);
         float walk = boarding ? Math.min(1, progress / .9f) : Math.min(1, progress / .8f);
         var from = boarding ? member.start : door;
         var to = boarding ? door : member.goal;
@@ -608,7 +608,7 @@ final class InfantryMotion {
     }
 
     private static float smooth(float value) {
-        float t = MathUtils.clamp(value, 0, 1);
+        float t = Math.clamp(value, 0, 1);
         return t * t * (3 - 2 * t);
     }
 

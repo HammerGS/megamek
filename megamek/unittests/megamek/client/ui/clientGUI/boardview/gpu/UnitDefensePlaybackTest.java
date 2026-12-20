@@ -7,12 +7,12 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.ProneCause;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class UnitDefensePlaybackTest {
     @Test

@@ -5,9 +5,9 @@ import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
 
 import java.util.Arrays;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** One indexed indirect command. Only changed prefixes of its instance records cross the device boundary. */
 final class VulkanUnitRun {

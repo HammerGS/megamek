@@ -13,8 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
@@ -25,6 +23,8 @@ import megamek.common.units.EntityMovementType;
 import megamek.common.units.Mek;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -519,7 +519,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             var posed = units.combatInstances().get(source.id() + ":" + source.part());
             if (!(posed instanceof GpuUnitInstance model) || model.visual().equipment().stream()
                   .filter(attack::fires).flatMap(binding -> binding.emitters().stream())
-                  .noneMatch(e -> effect.equals(e.effect()) && model.getNode(e.node()) != null)) {
+                  .noneMatch(e -> effect.equals(e.effect()) && model.joint(e.node()) != null)) {
                 throw new AssertionError("Missing model emitter for " + effect);
             }
             save(image, output);
@@ -740,35 +740,33 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var picking = new UnitPicking();
         for (var unit : scene.units()) {
             id++;
-            var icon = GpuUnitModel.icon(unit.image(), null);
-            try {
-                var center = center(unit.location());
-                var tile = scene.tile(unit.location().coords());
-                UnitPlacement.ground(scene, tile, tile, center, false, board.picking().bridges()::get);
-                MeepleAnimator.place(icon, icon.restPose(), unit, UnitMotion.Sample.STILL, camera.camera.up,
-                      center, 60 * unit.location().facing(), null, true);
-                var oval = GpuUnitBases.oval(scene, unit);
-                for (int angle = 0; angle < 360; angle += 15) {
-                    var rim = oval.rim(angle);
-                    for (float radius : new float[]{.25f, .5f, .75f, .95f}) {
-                        var p = center.cpy().add(rim.x * radius, rim.y * radius, 0).prj(camera.camera.combined);
-                        int x = (int) ((1 + p.x) * .5f * w), y = (int) ((1 - p.y) * .5f * h);
-                        if (x < 0 || y < 0 || x >= w || y >= h) { continue; }
-                        var ray = VulkanCamera.ray(camera, x, y, w, h);
-                        boolean cap = Float.isFinite(picking.distance(icon.restPose(), ray));
-                        boolean drawn = frame.getInt(4 * (w * h + x + y * w)) == id;
-                        boolean picked = unit.equals(board.pickUnit(x, y, w, h));
-                        var resolved = board.selection(x, y, w, h);
-                        if (cap != picked || drawn != cap || resolved.entityId() != unit.id()) {
-                            throw new AssertionError("Tactical " + unit.id() + " at " + x + "," + y + " cap " + cap
-                                  + " drawn " + drawn + " picked " + picked + " resolved " + resolved);
-                        }
-                        if (cap) { ink++; }
-                        else { base++; }
+            var icon = GpuUnitModel.meeple(unit.image());
+            var capNode = icon.restPose().joint(MeepleVisual.ROOT);
+            capNode.parts.removeIf(part -> !MeepleVisual.ARTWORK.equals(part.material()));
+            var center = center(unit.location());
+            var tile = scene.tile(unit.location().coords());
+            UnitPlacement.ground(scene, tile, tile, center, false, board.picking().bridges()::get);
+            MeepleAnimator.place(icon, icon.restPose(), unit, UnitMotion.Sample.STILL, camera.camera.up,
+                  center, 60 * unit.location().facing(), null, true);
+            var oval = GpuUnitBases.oval(scene, unit);
+            for (int angle = 0; angle < 360; angle += 15) {
+                var rim = oval.rim(angle);
+                for (float radius : new float[]{.25f, .5f, .75f, .95f}) {
+                    var p = center.cpy().add(rim.x * radius, rim.y * radius, 0).prj(camera.camera.combined);
+                    int x = (int) ((1 + p.x) * .5f * w), y = (int) ((1 - p.y) * .5f * h);
+                    if (x < 0 || y < 0 || x >= w || y >= h) { continue; }
+                    var ray = VulkanCamera.ray(camera, x, y, w, h);
+                    boolean cap = Float.isFinite(picking.distance(icon.restPose(), ray));
+                    boolean drawn = frame.getInt(4 * (w * h + x + y * w)) == id;
+                    boolean picked = unit.equals(board.pickUnit(x, y, w, h));
+                    var resolved = board.selection(x, y, w, h);
+                    if (cap != picked || drawn != cap || resolved.entityId() != unit.id()) {
+                        throw new AssertionError("Tactical " + unit.id() + " at " + x + "," + y + " cap " + cap
+                              + " drawn " + drawn + " picked " + picked + " resolved " + resolved);
                     }
+                    if (cap) { ink++; }
+                    else { base++; }
                 }
-            } finally {
-                icon.dispose();
             }
         }
         if (ink < 8 || base < 8) { throw new AssertionError("Missing tactical icon or free base samples"); }
@@ -1076,7 +1074,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
               s.ground());
         var plain = copyFrame();
         var roof = BoardGeometry.center(hex, 0);
-        roof.z = UnitBounds.world(view.units().posed(unit.id())).max.z;
+        roof.z = view.units().posed(unit.id()).world().max.z;
         roof.prj(camera.camera.combined);
         if (!board.units(marked, playback)) {
             view.replaceUnits(marked);

@@ -14,9 +14,6 @@ import java.io.File;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.ResolvedAttack;
 import megamek.common.equipment.EquipmentType;
@@ -27,11 +24,14 @@ import megamek.common.units.EntityMovementMode;
 import megamek.common.units.Mek;
 import megamek.common.units.ProneCause;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 class GpuUnitModelsCpuTest {
     @Test
     void uprootedTreeKeepsItsBoardMaterialsAndSitsInEitherPalmWithoutGl() throws Exception {
-        var models = GpuUnitModels.cpu();
+        var models = new GpuUnitModels();
         try {
             String asset = "units/modular/equipment/uprooted-tree.json";
             for (String chassis : List.of("atlas", "marauder")) {
@@ -45,12 +45,12 @@ class GpuUnitModelsCpuTest {
                     assertNotNull(visual);
                     var binding = visual.equipment().getFirst();
                     assertFalse(binding.embedded());
-                    var prop = visual.instance.getNode(binding.node());
+                    var prop = visual.restPose().joint(binding.node());
                     String arm = location == Mek.LOC_LEFT_ARM ? "LA" : "RA";
-                    assertSame(visual.instance.getNode(arm + "@hand"), prop.getParent());
-                    var palm = UnitBounds.subtree(body.model().getNode(arm + "@hand")).getCenter(new Vector3());
+                    assertSame(visual.restPose().joint(arm + "@hand"), prop.parent);
+                    var palm = body.model().joint(arm + "@hand").bounds().getCenter(new Vector3());
                     assertTrue(palm.epsilonEquals(prop.globalTransform.getTranslation(new Vector3()), .01f));
-                    var elbow = body.model().getNode(arm + "-forearm").globalTransform.getTranslation(new Vector3());
+                    var elbow = body.model().joint(arm + "-forearm").globalTransform.getTranslation(new Vector3());
                     var trunk = new Vector3(Vector3.Y).rot(prop.globalTransform).nor();
                     assertTrue(Math.abs(trunk.dot(palm.sub(elbow).nor())) < .05f, chassis + " " + arm);
                     assertEquals(asset, binding.asset());
@@ -59,10 +59,8 @@ class GpuUnitModelsCpuTest {
             var tree = models.modular(asset);
             assertTrue(tree.triangles(0) > tree.triangles(1) && tree.triangles(1) > tree.triangles(2));
             for (var level : tree.levels()) {
-                var bark = level.getMaterial("bark").get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
-                var wood = level.getMaterial("authored/timber-endgrain");
-                assertEquals("vegetation/forest-bark", bark.board);
-                assertEquals("scenery/timber-endgrain", wood.get(GpuModelMaterial.class, GpuModelMaterial.TYPE).board);
+                assertEquals("vegetation/forest-bark", finish(level, "bark").board());
+                assertEquals("scenery/timber-endgrain", finish(level, "authored/timber-endgrain").board());
             }
         } finally {
             models.dispose();
@@ -71,18 +69,16 @@ class GpuUnitModelsCpuTest {
 
     @Test
     void paintedMaraudersKeepTheirArmAnatomyAcrossLevelsWithoutGl() throws Exception {
-        var models = GpuUnitModels.cpu();
+        var models = new GpuUnitModels();
         try {
             var body = models.modular("units/modular/bodies/marauder.json");
             assertNotNull(body);
             assertTrue(body.triangles(0) > body.triangles(1) && body.triangles(1) > body.triangles(2));
             for (var level : body.levels()) {
-                var paint = level.getMaterial("paint");
-                assertNotNull(paint);
-                var finish = paint.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
-                assertEquals("units/armour-primer", finish.board);
-                assertEquals(1f, finish.roughness);
-                assertEquals(1f, finish.metallic);
+                var finish = finish(level, "paint");
+                assertEquals("units/armour-primer", finish.board());
+                assertEquals(1f, finish.roughness());
+                assertEquals(1f, finish.metal());
             }
             checkMarauder(models, "3039u/Marauder MAD-3R.mtf", "wrist", "wrist");
             checkMarauder(models, "Gothic/Marauder MAD-3H.mtf", "hand", "wrist");
@@ -90,6 +86,11 @@ class GpuUnitModelsCpuTest {
         } finally {
             models.dispose();
         }
+    }
+
+    private static UnitGeometry.Finish finish(UnitPose level, String material) {
+        return level.joints().stream().flatMap(node -> node.parts.stream())
+              .filter(part -> material.equals(part.material())).findFirst().orElseThrow().finish();
     }
 
     private static void checkMarauder(GpuUnitModels models, String file, String left, String right) throws Exception {
@@ -105,17 +106,17 @@ class GpuUnitModelsCpuTest {
             String form = arm.equals("LA") ? left : right;
             for (String part : List.of("hand", "wrist", "elbow", "forearm")) {
                 boolean active = part.equals(form) || part.equals("forearm") && !form.equals("elbow");
-                assertEquals(active, instance.getNode(arm + "@" + part) != null, file + " " + arm + " " + part);
+                assertEquals(active, instance.joint(arm + "@" + part) != null, file + " " + arm + " " + part);
             }
         }
-        var pose = instance.pose();
+        var pose = instance;
         var arm = pose.joint("RA");
         assertTrue(arm.visible());
         assertTrue(UnitDamageDisplay.show(pose, new BoardScene.LocationDamage(Set.of("RA"), Set.of())).isEmpty());
         instance.bodyDetail(.01f, false);
         assertEquals(2, instance.detailLevel());
         assertFalse(arm.visible(), "A removed arm cannot return on the distant mesh");
-        assertTrue(UnitBounds.local(instance).isValid());
+        assertTrue(instance.local().isValid());
         instance.bodyDetail(.01f, true);
         assertEquals(0, instance.detailLevel());
         assertFalse(arm.visible(), "Focusing cannot restore the removed near mesh");
@@ -133,7 +134,7 @@ class GpuUnitModelsCpuTest {
         var unit = new BoardScene.Unit(1, -1, "Twin", source.location(), null, false, null, 2, false, selection, 0);
         var event = UnitPlaybackFixture.attack(unit, UnitPlaybackFixture.unit(2, 1), ResolvedAttack.Kind.SHOT, true);
         var result = event.result();
-        var models = GpuUnitModels.cpu();
+        var models = new GpuUnitModels();
         try {
             var model = models.get(selection, unit.id());
             assertNotNull(model);
@@ -147,16 +148,16 @@ class GpuUnitModelsCpuTest {
                       List.of(new ResolvedAttack.Mount(unit.id(), firing.index(), shot)), shot);
                 var attack = new UnitAttack(new BoardScene.Combat(resolved, unit, event.target(), event.destination()));
                 attack.seconds = UnitAttack.ANTICIPATION_SECONDS + UnitAttack.RECOIL_KICK_SECONDS;
-                animator.apply(model, drawn.pose(), unit, UnitMotion.Sample.STILL, 0, 0, false, 0);
+                animator.apply(model, drawn, unit, UnitMotion.Sample.STILL, 0, 0, false, 0);
                 animator.attack(model, unit, attack);
                 for (var mount : model.equipment()) {
-                    var barrel = drawn.getNode(mount.recoilNode());
-                    var spin = drawn.getNode(mount.spinNode());
+                    var barrel = drawn.joint(mount.recoilNode());
+                    var spin = drawn.joint(mount.spinNode());
                     boolean resting = mount != firing;
-                    assertEquals(resting, barrel.translation.equals(model.instance.getNode(mount.recoilNode()).translation));
-                    assertEquals(resting, spin.rotation.equals(model.instance.getNode(mount.spinNode()).rotation));
+                    assertEquals(resting, barrel.translation.equals(model.restPose().joint(mount.recoilNode()).translation));
+                    assertEquals(resting, spin.rotation.equals(model.restPose().joint(mount.spinNode()).rotation));
                 }
-                var tip = drawn.getNode(firing.spinNode());
+                var tip = drawn.joint(firing.spinNode());
                 float[] published = tip.globalTransform.val.clone();
                 drawn.calculateTransforms();
                 assertArrayEquals(published, tip.globalTransform.val);
@@ -174,12 +175,12 @@ class GpuUnitModelsCpuTest {
               new UnitModelState.Pose(ProneCause.NONE, 0, 0));
         var selection = new BoardScene.UnitModel("units/modular/infantry.json", null, "platoon", 3, 0,
               BoardScene.LocationDamage.NONE, state);
-        var models = GpuUnitModels.cpu();
+        var models = new GpuUnitModels();
         try {
             var model = models.get(selection, 1);
             assertNotNull(model);
             var drawn = new GpuUnitInstance(model);
-            var pose = drawn.pose();
+            var pose = drawn;
             var first = model.rigs().getFirst();
             var second = model.rigs().get(1);
             String shin = first.joints().get("leftShin");
@@ -237,7 +238,7 @@ class GpuUnitModelsCpuTest {
         var atlas = new MekFileParser(new File("testresources/megamek/common/units/Atlas AS7-D.mtf")).getEntity();
         var selection = new BoardScene.UnitModel("units/modular/meks/atlas.json", null, "Atlas AS7-D", 1, 0,
               BoardScene.LocationDamage.NONE, UnitModelState.capture(atlas));
-        var models = GpuUnitModels.cpu();
+        var models = new GpuUnitModels();
         try {
             var first = models.get(selection, 1);
             assertNotNull(first);
@@ -246,14 +247,16 @@ class GpuUnitModelsCpuTest {
             assertFalse(first.equipment().isEmpty());
             var a = new GpuUnitInstance(first);
             var b = new GpuUnitInstance(models.get(selection, 2));
-            var torso = a.getNode("CT");
-            var other = b.getNode("CT");
+            var torso = a.joint("CT");
+            var other = b.joint("CT");
             assertNotSame(torso, other);
-            var part = torso.parts.first().meshPart;
-            assertSame(part.mesh, other.parts.first().meshPart.mesh);
-            assertEquals(RigidGlb.STRIDE * Float.BYTES, part.mesh.getVertexSize());
-            assertTrue(part.size > 0 && part.offset + part.size <= part.mesh.getNumIndices());
-            assertTrue(part.radius > 0);
+            var part = torso.parts.getFirst();
+            assertNotSame(part, other.parts.getFirst());
+            assertSame(part.range, other.parts.getFirst().range);
+            assertSame(part.geometry(), other.parts.getFirst().geometry());
+            assertEquals(RigidGlb.STRIDE, part.geometry().stride());
+            assertTrue(part.count() > 0 && part.first() + part.count() <= part.geometry().indices().length);
+            assertTrue(part.range.halfExtents.len2() > 0);
             float x = other.globalTransform.val[Matrix4.M03];
             torso.translation.x += 1;
             torso.rotation.set(Vector3.Z, 32);
@@ -261,27 +264,28 @@ class GpuUnitModelsCpuTest {
             a.calculateTransforms();
             assertNotEquals(x, torso.globalTransform.val[Matrix4.M03]);
             // Fit the resting torso and attachments in the moving torso's frame without moving the second Atlas.
-            var projected = b.pose().joint("CT").bounds(torso.globalTransform);
-            var posed = UnitBounds.subtree(torso);
+            var projected = b.joint("CT").bounds(torso.globalTransform);
+            var posed = torso.bounds();
             assertEquals(posed.min, projected.min);
             assertEquals(posed.max, projected.max);
             assertEquals(x, other.globalTransform.val[Matrix4.M03]);
             models.retainAssemblies(Set.of(2));
-            assertTrue(UnitBounds.local(b).isValid());
+            assertTrue(b.local().isValid());
 
             // Damage to one torso section follows its fitted parts, without hiding the adjacent arm.
             var mount = first.equipment().stream().filter(item -> "RT".equals(item.location())).findFirst().orElseThrow();
-            var right = b.pose().joint(mount.node());
+            var right = b.joint(mount.node());
             assertTrue(right.visible());
             var removed = new BoardScene.LocationDamage(Set.of("RT"), Set.of());
-            assertTrue(UnitDamageDisplay.show(b.pose(), removed).isEmpty());
+            assertTrue(UnitDamageDisplay.show(b, removed).isEmpty());
             assertFalse(right.visible());
-            assertTrue(b.pose().joint("RA").visible());
-            var shown = UnitBounds.world(b);
-            var posedBounds = b.pose().world();
+            assertTrue(b.joint("RA").visible());
+            var frame = new UnitBounds.Frame();
+            var shown = frame.get(b);
+            var posedBounds = b.world();
             assertEquals(shown.min, posedBounds.min);
             assertEquals(shown.max, posedBounds.max);
-            assertTrue(a.pose().joint(mount.node()).visible());
+            assertTrue(a.joint(mount.node()).visible());
         } finally {
             models.dispose();
         }

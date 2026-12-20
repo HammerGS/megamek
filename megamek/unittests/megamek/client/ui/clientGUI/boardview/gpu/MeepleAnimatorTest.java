@@ -9,9 +9,6 @@ import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.game.Game;
@@ -20,11 +17,10 @@ import megamek.common.rules.totalwarfare.TWRulesManager;
 import megamek.common.units.BipedMek;
 import megamek.common.units.FallSide;
 import megamek.common.units.ProneCause;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Vector3;
 
 /** A token's posture as both board views draw it: the shared placement of meeples. */
 class MeepleAnimatorTest {
@@ -32,19 +28,9 @@ class MeepleAnimatorTest {
     private static final Vector3 UP = new Vector3(Vector3.Y);
 
     private final GpuUnitModel token = GpuUnitModel.meeple(new BoardScene.Pixels(
-          new BufferedImage(32, 48, BufferedImage.TYPE_INT_RGB)), null);
+          new BufferedImage(32, 48, BufferedImage.TYPE_INT_RGB)));
     private final GpuUnitInstance instance = new GpuUnitInstance(token);
     private final BoardScene.Unit atlas = atlas(1, new BoardScene.Waypoint(HEX, 0, 0));
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
-
-    @AfterEach
-    void dispose() {
-        token.dispose();
-    }
 
     /**
      * Total Warfare turns a fallen unit's facing to where it fell, so the token's top points along it; Core keeps the
@@ -58,7 +44,7 @@ class MeepleAnimatorTest {
             Game.rulesManager = totalWarfare ? new TWRulesManager() : new CoreRulesManager();
             var ground = BoardGeometry.center(HEX, 0);
             place(atlas, ground, 0, false);
-            float standing = UnitBounds.world(instance).getDepth(), volume = instance.transform.det();
+            float standing = instance.world().getDepth(), volume = instance.transform.det();
             for (var side : FallSide.values()) {
                 float fell = totalWarfare ? 0 : switch (side) {
                     case FRONT -> 0;
@@ -73,13 +59,13 @@ class MeepleAnimatorTest {
                     assertEquals(volume, instance.transform.det(), .001f, "A fall turns the token without squashing it");
                     assertEquals(1, new Vector3(Vector3.Z).rot(instance.transform).nor()
                           .dot(new Vector3(Vector3.Y).rotate(Vector3.Z, -facing * 60 - fell)), .001f, fall);
-                    assertEquals(ground.z + .5f, UnitBounds.world(instance).min.z, .001f, "It lies on its support");
+                    assertEquals(ground.z + .5f, instance.world().min.z, .001f, "It lies on its support");
                     var lying = instance.transform.cpy();
                     place(down, ground, facing * 60, true);
                     assertEquals(1, new Vector3(Vector3.Z).rot(instance.transform).nor().z, .001f, fall);
                     assertEquals(1, new Vector3(Vector3.Y).rot(instance.transform).nor()
                           .dot(new Vector3(Vector3.Y).rotate(Vector3.Z, -facing * 60)), .001f, fall);
-                    assertEquals(standing / 2, UnitBounds.world(instance).getDepth(), .001f, fall);
+                    assertEquals(standing / 2, instance.world().getDepth(), .001f, fall);
                     place(down, ground, facing * 60, false);
                     assertArrayEquals(lying.val, instance.transform.val, .001f, "Leaving the top view restores the fall");
                 }
@@ -93,15 +79,15 @@ class MeepleAnimatorTest {
     @Test
     void proneAndHullDownTokensKneelUprightOnTheirSupport() {
         place(atlas, BoardGeometry.center(HEX, 0), 0, false);
-        float standing = UnitBounds.world(instance).getDepth();
+        float standing = instance.world().getDepth();
         for (float elevation : new float[] { 0, 2, 5 }) {
             var plane = BoardGeometry.center(HEX, elevation);
             for (var cause : List.of(ProneCause.NONE, ProneCause.VOLUNTARY, ProneCause.FORCED)) {
                 place(atlas.at(new BoardScene.Waypoint(HEX, elevation, 0, cause)), plane, 0, false);
-                assertEquals(plane.z + .5f, UnitBounds.world(instance).min.z, .001f, cause + " at " + elevation);
+                assertEquals(plane.z + .5f, instance.world().min.z, .001f, cause + " at " + elevation);
                 if (cause == ProneCause.FORCED) { continue; }
                 assertEquals(1, new Vector3(Vector3.Z).rot(instance.transform).nor().z, .001f);
-                assertEquals(cause == ProneCause.NONE ? standing : standing / 2, UnitBounds.world(instance).getDepth(),
+                assertEquals(cause == ProneCause.NONE ? standing : standing / 2, instance.world().getDepth(),
                       .001f, cause.name());
             }
             place(atlas.at(new BoardScene.Waypoint(HEX, elevation, 0, ProneCause.VOLUNTARY)), plane, 0, false);
@@ -116,9 +102,9 @@ class MeepleAnimatorTest {
     void onlyAStandingTokenClosesInForAPhysicalAttack() {
         var victim = atlas(2, new BoardScene.Waypoint(HEX.translated(0, 2), 0, 3));
         var target = new GpuUnitInstance(token);
-        MeepleAnimator.place(token, target.pose(), victim, UnitMotion.Sample.STILL, UP,
+        MeepleAnimator.place(token, target, victim, UnitMotion.Sample.STILL, UP,
               BoardGeometry.center(victim.location().coords(), 0), 180);
-        Map<String, ModelInstance> instances = Map.of("1:-1", instance, "2:-1", target);
+        Map<String, UnitPose> instances = Map.of("1:-1", instance, "2:-1", target);
         var ground = BoardGeometry.center(HEX, 0);
         var prone = atlas.at(atlas.location().withProneCause(ProneCause.VOLUNTARY));
         for (var attacker : List.of(atlas, prone)) {
@@ -127,7 +113,7 @@ class MeepleAnimatorTest {
                 punch.seconds = seconds;
                 place(attacker, ground, 0, false);
                 var rest = instance.transform.cpy();
-                MeepleAnimator.attacks(attacker, instance.pose(), List.of(punch),
+                MeepleAnimator.attacks(attacker, instance, List.of(punch),
                       unit -> GpuUnitInstance.pose(instances, unit), false);
                 float moved = instance.transform.getTranslation(new Vector3()).dst(rest.getTranslation(new Vector3()));
                 if (attacker == atlas && seconds > 0 && seconds < punch.duration) {
@@ -140,7 +126,7 @@ class MeepleAnimatorTest {
     }
 
     private void place(BoardScene.Unit unit, Vector3 ground, float facing, boolean topView) {
-        MeepleAnimator.place(token, instance.pose(), unit, UnitMotion.Sample.STILL, UP, ground, facing, null, topView);
+        MeepleAnimator.place(token, instance, unit, UnitMotion.Sample.STILL, UP, ground, facing, null, topView);
     }
 
     private static BoardScene.Unit atlas(int id, BoardScene.Waypoint at) {

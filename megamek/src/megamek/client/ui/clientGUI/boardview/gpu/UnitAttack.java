@@ -7,15 +7,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.ResolvedAttack;
 import megamek.common.equipment.AmmoType;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.WeaponType;
 import megamek.common.units.UnitLocation;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** A resolved attack's presentation clock. Outcomes and damage are never calculated here. */
 final class UnitAttack {
@@ -111,9 +111,9 @@ final class UnitAttack {
               .dst(BoardGeometry.center(event.destination().coords(), event.destination().elevation())) / BoardGeometry.height();
         approachSeconds = dfa() ? DFA_LEAP_SECONDS : shoves() || ram() ? MELEE_RUN_SECONDS : MELEE_WALK_SECONDS;
         flightSeconds = firesArrowIV(event.result())
-              ? MathUtils.clamp(distance * ARROW_IV_SECONDS_PER_HEX, ARROW_IV_MIN_FLIGHT_SECONDS,
+              ? Math.clamp(distance * ARROW_IV_SECONDS_PER_HEX, ARROW_IV_MIN_FLIGHT_SECONDS,
                     ARROW_IV_MAX_FLIGHT_SECONDS)
-              : MathUtils.clamp(distance * .05f, interception() == null ? .18f : .45f, .7f);
+              : Math.clamp(distance * .05f, interception() == null ? .18f : .45f, .7f);
         float firingSeconds = machineGunFireSeconds(event.result().shot());
         for (var profile : profiles.values()) { firingSeconds = Math.max(firingSeconds, machineGunFireSeconds(profile)); }
         contactSeconds = removal() ? .85f : death() ? DEATH_SECONDS : shot() ? ANTICIPATION_SECONDS + flightSeconds + firingSeconds
@@ -209,7 +209,7 @@ final class UnitAttack {
     float leap(float landing) {
         if (!dfa()) { return 0; }
         if (seconds > contactSeconds) { return landing * (1 - smooth((seconds - contactSeconds) / recoverySeconds)); }
-        float flight = MathUtils.clamp(seconds / contactSeconds, 0, 1);
+        float flight = Math.clamp(seconds / contactSeconds, 0, 1);
         return landing * flight * flight + DFA_LEAP_LEVELS * BoardGeometry.level() * 4 * flight * (1 - flight);
     }
 
@@ -263,7 +263,7 @@ final class UnitAttack {
         var bounds = instance.world();
         var foot = bounds.getCenter(new Vector3()).mulAdd(away, Math.min(bounds.getWidth(), bounds.getHeight()) * .5f);
         foot.z = bounds.min.z;
-        instance.transform.mulLeft(new com.badlogic.gdx.math.Matrix4()
+        instance.transform.mulLeft(new org.megamek.render.math.Matrix4()
               .setToTranslation(foot.x + away.x * slide, foot.y + away.y * slide, foot.z - drop)
               .rotate(new Vector3(-away.y, away.x, 0), topple).translate(-foot.x, -foot.y, -foot.z));
         return 1 - smooth((falling - PUSHED_OFF_FALL_SECONDS + FADE_SECONDS) / FADE_SECONDS);
@@ -623,7 +623,7 @@ final class UnitAttack {
         var result = event.result();
         var individual = profiles.get(mountKey(owner, index));
         if (individual != null && individual.missileHits() != null) {
-            return MathUtils.clamp(individual.missileHits(), 0, missiles);
+            return Math.clamp(individual.missileHits(), 0, missiles);
         }
         if (result.shot() == null || result.shot().missileHits() == null) {
             return missiles - interceptedMissiles(owner, index, missiles);
@@ -645,8 +645,8 @@ final class UnitAttack {
             if (mount.entityId() == owner && mount.equipmentIndex() == index) { before = total; found = true; }
             total += rack;
         }
-        if (!found || total == 0) { return MathUtils.clamp(count, 0, missiles); }
-        int hits = MathUtils.clamp(count, 0, total);
+        if (!found || total == 0) { return Math.clamp(count, 0, missiles); }
+        int hits = Math.clamp(count, 0, total);
         return (int) ((long) hits * (before + missiles) / total - (long) hits * before / total);
     }
 
@@ -672,11 +672,11 @@ final class UnitAttack {
     }
 
     float flight() {
-        return MathUtils.clamp((seconds - ANTICIPATION_SECONDS) / flightSeconds, 0, 1);
+        return Math.clamp((seconds - ANTICIPATION_SECONDS) / flightSeconds, 0, 1);
     }
 
     static Vector3 projectile(Vector3 origin, Vector3 target, float progress, boolean arcing, Vector3 result) {
-        float t = MathUtils.clamp(progress, 0, 1);
+        float t = Math.clamp(progress, 0, 1);
         float arc = arcing ? arcHeight(origin, target) : 0;
         return result.set(origin).lerp(target, t).add(0, 0, MathUtils.sin(t * MathUtils.PI) * arc);
     }
@@ -740,7 +740,7 @@ final class UnitAttack {
     /** One bounded calibre response for kick and muzzle blast; missile rack size never becomes cannon recoil. */
     static float cannonScale(ResolvedAttack.Shot profile) {
         if (profile == null) { return 1; }
-        return profile.ballistic() ? (float) Math.sqrt(MathUtils.clamp(profile.rackSize(), 1, 30) / 5f) : 0;
+        return profile.ballistic() ? (float) Math.sqrt(Math.clamp(profile.rackSize(), 1, 30) / 5f) : 0;
     }
 
     /** The projectile, recoil and flash of each round share the same firing time. */
@@ -752,7 +752,7 @@ final class UnitAttack {
 
     static int roundCount(ResolvedAttack.Shot profile) {
         return profile == null ? 1 : profile.machineGun() ? MACHINE_GUN_ROUNDS * (profile.rapidFire() ? 3 : 1)
-              : MathUtils.clamp(profile.shots(), 1, 16);
+              : Math.clamp(profile.shots(), 1, 16);
     }
 
     private static float machineGunFireSeconds(ResolvedAttack.Shot profile) {
@@ -822,7 +822,7 @@ final class UnitAttack {
     }
 
     static float smooth(float value) {
-        float t = MathUtils.clamp(value, 0, 1);
+        float t = Math.clamp(value, 0, 1);
         return t * t * (3 - 2 * t);
     }
 }

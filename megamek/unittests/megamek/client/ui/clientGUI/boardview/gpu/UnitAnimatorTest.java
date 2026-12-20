@@ -12,11 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.equipment.EquipmentType;
@@ -25,19 +20,17 @@ import megamek.common.units.BipedMek;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.ProneCause;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class UnitAnimatorTest {
     @Test
     void jumpingTiltsTheBodyAndItsExhaustTowardTravelThenReturnsUpright() {
-        GdxNativesLoader.load();
         for (float heightScale : new float[] { .6f, 1.8f }) {
-            var raw = new Model();
-            var root = new Node();
-            root.id = "root";
-            var pack = new Node();
-            pack.id = "pack";
+            var raw = new UnitPose();
+            var root = new UnitPose.Joint("root");
+            var pack = new UnitPose.Joint("pack");
             root.addChild(pack);
-            raw.nodes.add(root);
+            raw.roots.add(root);
             raw.calculateTransforms();
             var emitter = new UnitModelDescriptor.Emitter("jet", "pack", List.of(0f, 0f, 0f), List.of(0f, 0f, -1f), "exhaust", "exhaust");
             var model = new GpuUnitModel(raw, null, true, List.of(), new Vector3(1, 1, 1),
@@ -56,8 +49,8 @@ class UnitAnimatorTest {
                     motion.append(List.of(start, end), EntityMovementType.MOVE_JUMP, 6);
                     double duration = motion.remainingSeconds();
                     motion.advance(duration * .25, 1);
-                    var instance = new ModelInstance(raw);
-                    var joints = GpuUnitInstance.pose(instance);
+                    var instance = new UnitPose(raw);
+                    var joints = instance;
                     var animator = new UnitAnimator();
                     var camera = Camera.orthographic();
                     animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
@@ -68,9 +61,9 @@ class UnitAnimatorTest {
                     assertTrue(exhaust.dot(travel) < -.1f, "Thrust points along travel even during a sideways or backward jump");
                     assertEquals(motion.sample().jets().tilt(), Math.toDegrees(Math.acos(-exhaust.z)), .001,
                           "Display height scaling must preserve the intended world-space angle");
-                    var rotation = instance.getNode("root").rotation.cpy();
+                    var rotation = instance.joint("root").rotation.cpy();
                     animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
-                    assertTrue(rotation.equals(instance.getNode("root").rotation), "Paused frames cannot accumulate lean");
+                    assertTrue(rotation.equals(instance.joint("root").rotation), "Paused frames cannot accumulate lean");
                     motion.advance(duration * .6, 1);
                     animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
                     model.place(joints, camera.up, motion.position(), motion.facing(), unit);
@@ -78,18 +71,16 @@ class UnitAnimatorTest {
                     assertTrue(exhaust.epsilonEquals(new Vector3(0, 0, -1), .001f), "The pack is upright for landing");
                     motion.finish();
                     animator.apply(model, joints, unit, motion.sample(), 0, 0, true, 0);
-                    assertTrue(instance.getNode("root").rotation.isIdentity(.001f), "Skip removes the flight pose");
+                    assertTrue(instance.joint("root").rotation.isIdentity(.001f), "Skip removes the flight pose");
                 }
             } finally {
                 BoardGeometry.tune(tuning);
-                model.dispose();
             }
         }
     }
 
     @Test
     void terminalFallFinishesBeforeTheFullCompletionBufferAtEveryPlaybackSpeed() {
-        GdxNativesLoader.load();
         for (var speed : List.of(UnitMotion.Speed.HALF, UnitMotion.Speed.NORMAL, UnitMotion.Speed.DOUBLE, UnitMotion.Speed.QUADRUPLE)) {
             var entity = new BipedMek();
             entity.setProne(ProneCause.FORCED);
@@ -103,43 +94,38 @@ class UnitAnimatorTest {
                   UnitPlaybackFixture.attack(fallen, target, ResolvedAttack.Kind.SHOT, true)), UnitPlaybackFixture.scene(fallen, target), ignored -> false);
             playback.togglePaused();
             playback.advance(100, speed);
-            var raw = new Model();
-            var root = new Node();
-            root.id = "root";
-            raw.nodes.add(root);
+            var raw = new UnitPose();
+            var root = new UnitPose.Joint("root");
+            raw.roots.add(root);
             raw.calculateTransforms();
             var model = new GpuUnitModel(raw, null, true, List.of(), new Vector3(1, 1, 1),
                   List.of(new UnitRig("mek", "biped-v1", null, Map.of("root", "root"), List.of(), List.of())));
-            try {
-                var placed = new ModelInstance(raw);
-                var joints = GpuUnitInstance.pose(placed);
-                var animator = new UnitAnimator();
-                var waiting = playback.present(UnitPlaybackFixture.scene(fallen, target)).units().getFirst();
-                animator.apply(model, joints, waiting, UnitMotion.Sample.STILL, 0, 0, false, 0);
-                assertEquals(0, placed.getNode("root").rotation.getAngleAround(Vector3.X), .001,
-                      "A paused/queued fall must keep the captured starting pose instead of showing its future result");
-                playback.togglePaused();
-                playback.advance(0, speed);
-                var motion = playback.motions.get(1);
-                animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
-                assertEquals(0, placed.getNode("root").rotation.getAngleAround(Vector3.X), .001);
-                playback.advance((motion.remainingSeconds() - UnitMotion.POSTURE_SECONDS / 2) / speed.rate, speed);
-                animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
-                var halfway = new Vector3(Vector3.Z).mul(placed.getNode("root").rotation);
-                assertTrue(halfway.y > 0 && halfway.z > .8f, "The forward fall accelerates from its standing pose");
-                assertEquals(0, playback.holdSeconds());
-                playback.advance(motion.remainingSeconds() / speed.rate, speed);
-                animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
-                assertTrue(new Vector3(Vector3.Z).mul(placed.getNode("root").rotation).epsilonEquals(Vector3.Y, .001f),
-                      "The full forward fall must finish before the completion hold");
-                assertEquals(1, playback.holdSeconds(), 1e-6);
-                playback.advance(.999, speed);
-                assertNull(playback.attack());
-                playback.advance(.002, speed);
-                assertNotNull(playback.attack());
-            } finally {
-                model.dispose();
-            }
+            var placed = new UnitPose(raw);
+            var joints = placed;
+            var animator = new UnitAnimator();
+            var waiting = playback.present(UnitPlaybackFixture.scene(fallen, target)).units().getFirst();
+            animator.apply(model, joints, waiting, UnitMotion.Sample.STILL, 0, 0, false, 0);
+            assertEquals(0, placed.joint("root").rotation.getAngleAround(Vector3.X), .001,
+                  "A paused/queued fall must keep the captured starting pose instead of showing its future result");
+            playback.togglePaused();
+            playback.advance(0, speed);
+            var motion = playback.motions.get(1);
+            animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
+            assertEquals(0, placed.joint("root").rotation.getAngleAround(Vector3.X), .001);
+            playback.advance((motion.remainingSeconds() - UnitMotion.POSTURE_SECONDS / 2) / speed.rate, speed);
+            animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
+            var halfway = new Vector3(Vector3.Z).mul(placed.joint("root").rotation);
+            assertTrue(halfway.y > 0 && halfway.z > .8f, "The forward fall accelerates from its standing pose");
+            assertEquals(0, playback.holdSeconds());
+            playback.advance(motion.remainingSeconds() / speed.rate, speed);
+            animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
+            assertTrue(new Vector3(Vector3.Z).mul(placed.joint("root").rotation).epsilonEquals(Vector3.Y, .001f),
+                  "The full forward fall must finish before the completion hold");
+            assertEquals(1, playback.holdSeconds(), 1e-6);
+            playback.advance(.999, speed);
+            assertNull(playback.attack());
+            playback.advance(.002, speed);
+            assertNotNull(playback.attack());
         }
     }
 
@@ -162,51 +148,43 @@ class UnitAnimatorTest {
 
     @Test
     void recoilMovesOppositeTheAuthoredBarrelThroughRotatedScaledParents() {
-        GdxNativesLoader.load();
         for (float angle : new float[] { 0, 90, 180, 247 }) {
-            var raw = new Model();
-            var torso = new Node();
-            torso.id = "torso";
+            var raw = new UnitPose();
+            var torso = new UnitPose.Joint("torso");
             torso.rotation.set(Vector3.Z, 60);
             torso.scale.set(2, 3, 1);
-            var mount = new Node();
-            mount.id = "gun";
+            var mount = new UnitPose.Joint("gun");
             mount.rotation.set(Vector3.Z, angle);
             torso.addChild(mount);
-            var muzzle = new Node();
-            muzzle.id = "muzzle";
+            var muzzle = new UnitPose.Joint("muzzle");
             muzzle.rotation.set(Vector3.X, 15);
             mount.addChild(muzzle);
-            raw.nodes.add(torso);
+            raw.roots.add(torso);
             raw.calculateTransforms();
             var emitter = new UnitModelDescriptor.Emitter("muzzle", muzzle.id, List.of(0f, 2f, 0f),
                   List.of(0f, 1f, 0f), "muzzle", "laser");
             var binding = new UnitEquipmentAssembly.Binding(0, "RT", mount.id, "test-gun", false, List.of(emitter));
             var model = new GpuUnitModel(raw, null, true, List.of(binding));
-            try {
-                var source = UnitPlaybackFixture.unit(1, 1);
-                var appearance = new BoardScene.UnitModel("", "", "", 1, 0, BoardScene.LocationDamage.NONE,
-                      UnitModelState.capture(new BipedMek()));
-                var unit = new BoardScene.Unit(1, -1, "Mek", source.location(), null, false, null, 2, false, appearance, 0);
-                var placed = new ModelInstance(raw);
-                var joints = GpuUnitInstance.pose(placed);
-                var animator = new UnitAnimator();
-                animator.apply(model, joints, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
-                var attack = new UnitAttack(UnitPlaybackFixture.attack(unit, UnitPlaybackFixture.unit(2, 2), ResolvedAttack.Kind.SHOT, true));
-                attack.seconds = UnitAttack.ANTICIPATION_SECONDS + UnitAttack.RECOIL_KICK_SECONDS;
-                var original = placed.getNode("gun").globalTransform.getTranslation(new Vector3());
-                var forward = new Vector3(0, 1, 0).rot(placed.getNode("muzzle").globalTransform).nor();
-                animator.attack(model, unit, attack);
-                var displacement = placed.getNode("gun").globalTransform.getTranslation(new Vector3()).sub(original);
-                assertTrue(displacement.len() > .8f);
-                assertEquals(-1, displacement.nor().dot(forward), .0001, "Wrong recoil axis at mount angle " + angle);
-                attack.seconds = attack.duration;
-                animator.apply(model, joints, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
-                animator.attack(model, unit, attack);
-                assertTrue(placed.getNode("gun").globalTransform.getTranslation(new Vector3()).epsilonEquals(original, .0001f));
-            } finally {
-                model.dispose();
-            }
+            var source = UnitPlaybackFixture.unit(1, 1);
+            var appearance = new BoardScene.UnitModel("", "", "", 1, 0, BoardScene.LocationDamage.NONE,
+                  UnitModelState.capture(new BipedMek()));
+            var unit = new BoardScene.Unit(1, -1, "Mek", source.location(), null, false, null, 2, false, appearance, 0);
+            var placed = new UnitPose(raw);
+            var joints = placed;
+            var animator = new UnitAnimator();
+            animator.apply(model, joints, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
+            var attack = new UnitAttack(UnitPlaybackFixture.attack(unit, UnitPlaybackFixture.unit(2, 2), ResolvedAttack.Kind.SHOT, true));
+            attack.seconds = UnitAttack.ANTICIPATION_SECONDS + UnitAttack.RECOIL_KICK_SECONDS;
+            var original = placed.joint("gun").globalTransform.getTranslation(new Vector3());
+            var forward = new Vector3(0, 1, 0).rot(placed.joint("muzzle").globalTransform).nor();
+            animator.attack(model, unit, attack);
+            var displacement = placed.joint("gun").globalTransform.getTranslation(new Vector3()).sub(original);
+            assertTrue(displacement.len() > .8f);
+            assertEquals(-1, displacement.nor().dot(forward), .0001, "Wrong recoil axis at mount angle " + angle);
+            attack.seconds = attack.duration;
+            animator.apply(model, joints, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
+            animator.attack(model, unit, attack);
+            assertTrue(placed.joint("gun").globalTransform.getTranslation(new Vector3()).epsilonEquals(original, .0001f));
         }
     }
 

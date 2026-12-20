@@ -4,21 +4,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.model.MeshPart;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.graphics.g3d.model.NodePart;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -27,11 +17,12 @@ import megamek.common.units.EntityMovementMode;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.FallSide;
 import megamek.common.units.ProneCause;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Observable joint/contact behavior on a synthetic articulated body; no renderer or GPU allocation. */
 class UnitLegBendTest {
@@ -39,9 +30,6 @@ class UnitLegBendTest {
     private static final float FLOOR = .5f;
     private static final float PATH_TOLERANCE = .025f;
     private static final float CONTACT_TOLERANCE = .001f;
-
-    @BeforeAll
-    static void loadMathNatives() { GdxNativesLoader.load(); }
 
     @ParameterizedTest
     @CsvSource({
@@ -52,51 +40,51 @@ class UnitLegBendTest {
     void bendChoicePreservesTravelAndGroundContact(EntityMovementType mode, float forward, float lateral) throws Exception {
         var travel = new Vector3(lateral, forward, 0).nor();
         var bendPlane = travel.cpy().scl(forward < 0 ? -1 : 1);
-        try (var conventional = new Fixture(false); var reverse = new Fixture(true)) {
-            Vector3[] previous = null;
-            int[] planted = new int[2];
-            for (int frame = 0; frame <= 1024; frame++) {
-                // Hold the movement envelope at full weight while sampling four hexes of actual travel.
-                float steps = frame / 256f;
-                var motion = sample(mode, steps, travel.y, travel.x, ProneCause.NONE);
-                var ground = travel.cpy().scl(steps * BoardGeometry.HEIGHT);
-                conventional.apply(motion, ground);
-                reverse.apply(motion, ground);
-                var soles = new Vector3[2];
-                for (int leg = 0; leg < 2; leg++) {
-                    String side = leg == 0 ? "L" : "R";
-                    Vector3 expected = conventional.sole(side);
-                    soles[leg] = reverse.sole(side);
-                    assertTrue(expected.epsilonEquals(soles[leg], PATH_TOLERANCE),
-                          mode + " " + travel + " " + side + " frame " + frame + ": changing knee bend must preserve the foot path");
-                    assertTrue(soles[leg].z >= FLOOR - PATH_TOLERANCE, "The foot cannot penetrate the ground");
-                    conventional.assertKneeSide(side, bendPlane, 1);
-                    reverse.assertKneeSide(side, bendPlane, -1);
-                    if (previous != null) {
-                        assertTrue(soles[leg].dst(previous[leg]) < BoardGeometry.HEIGHT / 256f * 8 + PATH_TOLERANCE,
-                              "A knee branch change cannot teleport the foot between consecutive samples");
-                        // Near-floor swing frames still travel; only a contacting sole must remain planted.
-                        if (Math.abs(soles[leg].z - FLOOR) < CONTACT_TOLERANCE
-                              && Math.abs(previous[leg].z - FLOOR) < CONTACT_TOLERANCE) {
-                            float slip = soles[leg].dst(previous[leg]);
-                            assertTrue(slip < .04f, mode + " " + travel + " " + side + " supporting foot drift at frame "
-                                  + frame + ": from " + previous[leg] + " to " + soles[leg] + ", delta " + slip
-                                  + ", heights above ground " + (previous[leg].z - FLOOR) + "/" + (soles[leg].z - FLOOR));
-                            planted[leg]++;
-                        }
+        var conventional = new Fixture(false);
+        var reverse = new Fixture(true);
+        Vector3[] previous = null;
+        int[] planted = new int[2];
+        for (int frame = 0; frame <= 1024; frame++) {
+            // Hold the movement envelope at full weight while sampling four hexes of actual travel.
+            float steps = frame / 256f;
+            var motion = sample(mode, steps, travel.y, travel.x, ProneCause.NONE);
+            var ground = travel.cpy().scl(steps * BoardGeometry.HEIGHT);
+            conventional.apply(motion, ground);
+            reverse.apply(motion, ground);
+            var soles = new Vector3[2];
+            for (int leg = 0; leg < 2; leg++) {
+                String side = leg == 0 ? "L" : "R";
+                Vector3 expected = conventional.sole(side);
+                soles[leg] = reverse.sole(side);
+                assertTrue(expected.epsilonEquals(soles[leg], PATH_TOLERANCE),
+                      mode + " " + travel + " " + side + " frame " + frame + ": changing knee bend must preserve the foot path");
+                assertTrue(soles[leg].z >= FLOOR - PATH_TOLERANCE, "The foot cannot penetrate the ground");
+                conventional.assertKneeSide(side, bendPlane, 1);
+                reverse.assertKneeSide(side, bendPlane, -1);
+                if (previous != null) {
+                    assertTrue(soles[leg].dst(previous[leg]) < BoardGeometry.HEIGHT / 256f * 8 + PATH_TOLERANCE,
+                          "A knee branch change cannot teleport the foot between consecutive samples");
+                    // Near-floor swing frames still travel; only a contacting sole must remain planted.
+                    if (Math.abs(soles[leg].z - FLOOR) < CONTACT_TOLERANCE
+                          && Math.abs(previous[leg].z - FLOOR) < CONTACT_TOLERANCE) {
+                        float slip = soles[leg].dst(previous[leg]);
+                        assertTrue(slip < .04f, mode + " " + travel + " " + side + " supporting foot drift at frame "
+                              + frame + ": from " + previous[leg] + " to " + soles[leg] + ", delta " + slip
+                              + ", heights above ground " + (previous[leg].z - FLOOR) + "/" + (soles[leg].z - FLOOR));
+                        planted[leg]++;
                     }
                 }
-                previous = soles;
             }
-            assertTrue(planted[0] > 100 && planted[1] > 100, "Both legs must spend meaningful time supporting the body");
-            var last = reverse.sole("L");
-            reverse.apply(sample(mode, 4, travel.y, travel.x, ProneCause.NONE), travel.cpy().scl(4 * BoardGeometry.HEIGHT));
-            assertTrue(last.epsilonEquals(reverse.sole("L"), .0001f), "A paused/repeated pose cannot accumulate joint rotation");
-            reverse.apply(UnitMotion.Sample.STILL, Vector3.Zero);
-            for (String id : List.of("LL", "LL-shin", "LL-foot", "RL", "RL-shin", "RL-foot")) {
-                assertTrue(reverse.instance.getNode(id).rotation.isIdentity(.0001f), "Stopping restores the authored reverse rest pose");
-                assertTrue(reverse.model.instance.getNode(id).rotation.isIdentity(.0001f), "Posing cannot mutate the shared rest model");
-            }
+            previous = soles;
+        }
+        assertTrue(planted[0] > 100 && planted[1] > 100, "Both legs must spend meaningful time supporting the body");
+        var last = reverse.sole("L");
+        reverse.apply(sample(mode, 4, travel.y, travel.x, ProneCause.NONE), travel.cpy().scl(4 * BoardGeometry.HEIGHT));
+        assertTrue(last.epsilonEquals(reverse.sole("L"), .0001f), "A paused/repeated pose cannot accumulate joint rotation");
+        reverse.apply(UnitMotion.Sample.STILL, Vector3.Zero);
+        for (String id : List.of("LL", "LL-shin", "LL-foot", "RL", "RL-shin", "RL-foot")) {
+            assertTrue(reverse.instance.joint(id).rotation.isIdentity(.0001f), "Stopping restores the authored reverse rest pose");
+            assertTrue(reverse.model.restPose().joint(id).rotation.isIdentity(.0001f), "Posing cannot mutate the shared rest model");
         }
     }
 
@@ -104,13 +92,12 @@ class UnitLegBendTest {
     @CsvSource({ "MOVE_JUMP, NONE", "MOVE_WALK, VOLUNTARY" })
     void jumpAndCrouchKeepTheAuthoredBendAndLevelFeet(EntityMovementType mode, ProneCause posture) throws Exception {
         for (boolean reverse : List.of(false, true)) {
-            try (var fixture = new Fixture(reverse)) {
-                fixture.apply(sample(mode, 0, 1, 0, posture), Vector3.Zero);
-                for (String side : List.of("L", "R")) {
-                    fixture.assertKneeSide(side, Vector3.Y, reverse ? -1 : 1);
-                    var up = new Vector3(Vector3.Z).rot(fixture.instance.getNode(side + "L-foot").globalTransform).nor();
-                    assertTrue(up.epsilonEquals(Vector3.Z, .001f), "The foot counter-rotation must follow the selected knee branch");
-                }
+            var fixture = new Fixture(reverse);
+            fixture.apply(sample(mode, 0, 1, 0, posture), Vector3.Zero);
+            for (String side : List.of("L", "R")) {
+                fixture.assertKneeSide(side, Vector3.Y, reverse ? -1 : 1);
+                var up = new Vector3(Vector3.Z).rot(fixture.instance.joint(side + "L-foot").globalTransform).nor();
+                assertTrue(up.epsilonEquals(Vector3.Z, .001f), "The foot counter-rotation must follow the selected knee branch");
             }
         }
     }
@@ -119,27 +106,26 @@ class UnitLegBendTest {
     @EnumSource(FallSide.class)
     void forcedProneRecoveryDoesNotInvertTheKnees(FallSide side) throws Exception {
         for (boolean reverse : List.of(false, true)) {
-            try (var fixture = new Fixture(reverse)) {
-                var standing = fixture.unit.location().withProneCause(ProneCause.NONE);
-                var fallen = standing.withProneCause(ProneCause.FORCED).withFallSide(side);
-                var motion = new UnitMotion(fallen);
-                motion.append(List.of(fallen, standing), EntityMovementType.MOVE_WALK, 0);
-                int risingSamples = 0;
-                for (int frame = 0; frame <= 128; frame++) {
-                    if (frame > 0) { motion.advance(UnitMotion.POSTURE_SECONDS / 128, 1); }
-                    var sample = motion.sample();
-                    if (sample.posture() != null && sample.posture().rising()) { risingSamples++; }
-                    fixture.apply(sample, motion.position());
-                    // Ignore the fall/roll orientation and placement; inspect the articulated body's own bend plane.
-                    var rootCoordinates = fixture.instance.getNode("root").globalTransform.cpy().inv();
-                    for (String leg : List.of("L", "R")) {
-                        fixture.assertKneeSide(leg, Vector3.Y, reverse ? -1 : 1, rootCoordinates,
-                              side + " recovery frame " + frame + " reverse=" + reverse);
-                    }
+            var fixture = new Fixture(reverse);
+            var standing = fixture.unit.location().withProneCause(ProneCause.NONE);
+            var fallen = standing.withProneCause(ProneCause.FORCED).withFallSide(side);
+            var motion = new UnitMotion(fallen);
+            motion.append(List.of(fallen, standing), EntityMovementType.MOVE_WALK, 0);
+            int risingSamples = 0;
+            for (int frame = 0; frame <= 128; frame++) {
+                if (frame > 0) { motion.advance(UnitMotion.POSTURE_SECONDS / 128, 1); }
+                var sample = motion.sample();
+                if (sample.posture() != null && sample.posture().rising()) { risingSamples++; }
+                fixture.apply(sample, motion.position());
+                // Ignore the fall/roll orientation and placement; inspect the articulated body's own bend plane.
+                var rootCoordinates = fixture.instance.joint("root").globalTransform.cpy().inv();
+                for (String leg : List.of("L", "R")) {
+                    fixture.assertKneeSide(leg, Vector3.Y, reverse ? -1 : 1, rootCoordinates,
+                          side + " recovery frame " + frame + " reverse=" + reverse);
                 }
-                assertTrue(risingSamples > 100, "The test must exercise the transition through its deep supported bend");
-                assertTrue(!motion.isMoving(), "The final sample must reach the standing pose");
             }
+            assertTrue(risingSamples > 100, "The test must exercise the transition through its deep supported bend");
+            assertTrue(!motion.isMoving(), "The final sample must reach the standing pose");
         }
     }
 
@@ -182,7 +168,7 @@ class UnitLegBendTest {
     }
 
     /** A synthetic biped on the leg rig, also UnitScreenScaleTest's walker. */
-    static final class Fixture implements AutoCloseable {
+    static final class Fixture {
         final GpuUnitModel model;
         final GpuUnitInstance instance;
         final UnitAnimator animator = new UnitAnimator();
@@ -190,30 +176,30 @@ class UnitLegBendTest {
         final BoardScene.Unit unit;
 
         Fixture(boolean reverse) throws Exception {
-            Model raw = new Model();
-            Node root = node("root", 0, 0, 0);
-            Node hips = node("pelvis", 0, 0, 29);
+            UnitPose raw = new UnitPose();
+            UnitPose.Joint root = node("root", 0, 0, 0);
+            UnitPose.Joint hips = node("pelvis", 0, 0, 29);
             root.addChild(hips);
-            Node torso = node("CT", 0, 0, 10);
+            UnitPose.Joint torso = node("CT", 0, 0, 10);
             bounds(torso, new Vector3(), new Vector3(8, 6, 8));
             hips.addChild(torso);
             for (int side : new int[] { -1, 1 }) {
                 String leg = side < 0 ? "LL" : "RL";
                 // Unequal segments and a lateral splay, matching the important King Crab joint proportions.
-                Node hip = node(leg, side * 10.5f, 0, 0);
-                Node knee = node(leg + "-shin", side * 3.5f, reverse ? -8 : 8, -10.5f);
-                Node ankle = node(leg + "-foot", side, reverse ? 9 : -9, -13.5f);
+                UnitPose.Joint hip = node(leg, side * 10.5f, 0, 0);
+                UnitPose.Joint knee = node(leg + "-shin", side * 3.5f, reverse ? -8 : 8, -10.5f);
+                UnitPose.Joint ankle = node(leg + "-foot", side, reverse ? 9 : -9, -13.5f);
                 bounds(ankle, new Vector3(0, 0, -2.5f), new Vector3(3, 5, 2.5f));
                 knee.addChild(ankle);
                 hip.addChild(knee);
                 hips.addChild(hip);
             }
-            raw.nodes.add(root);
+            raw.roots.add(root);
             raw.calculateTransforms();
             String bend = reverse ? "reverse" : "forward";
             var rig = new UnitRig(descriptor(Map.of("leftLeg", bend, "rightLeg", bend)));
             model = new GpuUnitModel(raw, "CT", true, List.of(), new Vector3(40, 30, 48), List.of(rig));
-            instance = new GpuUnitInstance(raw);
+            instance = new GpuUnitInstance(model);
             var structure = new UnitModelState.Structure(EntityMovementMode.BIPED, List.of(), List.of(), 0, false,
                   new UnitModelState.MekAnatomy("biped", List.of(), List.of()));
             var state = new UnitModelState(structure, new UnitModelState.Appearance(Set.of(), false, null),
@@ -224,16 +210,16 @@ class UnitLegBendTest {
         }
 
         void apply(UnitMotion.Sample motion, Vector3 ground) {
-            animator.apply(model, instance.pose(), unit, motion, motion.steps(), 0, true, 0);
-            model.place(instance.pose(), camera.up, ground, 0, unit);
+            animator.apply(model, instance, unit, motion, motion.steps(), 0, true, 0);
+            model.place(instance, camera.up, ground, 0, unit);
         }
 
         Vector3 sole(String side) {
-            return new Vector3(0, 0, -5).mul(instance.getNode(side + "L-foot").globalTransform).mul(instance.transform);
+            return new Vector3(0, 0, -5).mul(instance.joint(side + "L-foot").globalTransform).mul(instance.transform);
         }
 
         private Vector3 joint(String id, Matrix4 coordinates) {
-            return instance.getNode(id).globalTransform.getTranslation(new Vector3()).mul(coordinates);
+            return instance.joint(id).globalTransform.getTranslation(new Vector3()).mul(coordinates);
         }
 
         void assertKneeSide(String side, Vector3 bendPlane, int direction) {
@@ -248,24 +234,14 @@ class UnitLegBendTest {
             assertTrue(knee.sub(projection).dot(bendPlane) * direction > .05f,
                   context + ": the " + side + " knee must remain on its authored side of the hip-to-ankle line");
         }
-
-        @Override public void close() { model.dispose(); }
     }
 
-    /** Imported-part bounds are sufficient for the real contact/settling code; the mesh never reaches a GPU. */
-    private static void bounds(Node node, Vector3 center, Vector3 halfExtents) {
-        MeshPart part = new MeshPart();
-        part.mesh = mock(Mesh.class);
-        part.size = 3;
-        part.center.set(center);
-        part.halfExtents.set(halfExtents);
-        part.radius = halfExtents.len();
-        node.parts.add(new NodePart(part, new Material("paint")));
+    private static void bounds(UnitPose.Joint node, Vector3 center, Vector3 halfExtents) {
+        node.parts.add(UnitTestGeometry.bounded(center, halfExtents));
     }
 
-    private static Node node(String id, float x, float y, float z) {
-        Node node = new Node();
-        node.id = id;
+    private static UnitPose.Joint node(String id, float x, float y, float z) {
+        UnitPose.Joint node = new UnitPose.Joint(id);
         node.translation.set(x, y, z);
         return node;
     }

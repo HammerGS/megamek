@@ -45,7 +45,7 @@ class UnitDisplayModeTest {
         assertNotNull(atlas.fallback());
         var missing = new BoardScene.UnitModel("missing-primary.json", atlas.fallback(), atlas.variant(),
               atlas.figures(), atlas.twist(), atlas.damage(), atlas.state());
-        var library = GpuUnitModels.cpu();
+        var library = new GpuUnitModels();
         try {
             library.setDisplayMode(UnitDisplayMode.MODELS, false);
             var generic = library.get(missing, 1);

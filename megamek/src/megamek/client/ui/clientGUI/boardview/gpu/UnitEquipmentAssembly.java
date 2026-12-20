@@ -10,19 +10,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** One attachment/fitting implementation for every family, using the actual immutable loadout. */
 final class UnitEquipmentAssembly {
@@ -131,7 +128,7 @@ final class UnitEquipmentAssembly {
     private UnitEquipmentAssembly() { }
 
     static List<Binding> attachAll(GpuUnitModels library, JsonNode descriptor, GpuUnitModels.ModularAsset body,
-          UnitModelState.Structure structure, Model assembled) {
+          UnitModelState.Structure structure, UnitPose assembled) {
         var catalog = new UnitEquipmentModels(library.descriptor(descriptor.required("equipment").asText()));
         // House rule: one jump jet graphic shows that a location has jump jets, however many its unit file lists.
         // The first jet in each location is drawn; the others share its nozzle (see shareJumpJets).
@@ -168,7 +165,7 @@ final class UnitEquipmentAssembly {
         shareJumpJets(assembled, sharedJets, drawnJets, bindings);
         // An arm holding a gun shows the chassis's gun body in place of its hand; any other arm keeps its hand.
         for (String arm : new String[] { "LA", "RA" }) {
-            Node unused = assembled.getNode(arm + (holding.contains(arm) ? "@hand" : "@held"), true);
+            UnitPose.Joint unused = assembled.joint(arm + (holding.contains(arm) ? "@hand" : "@held"));
             if (unused != null) {
                 unused.detach();
             }
@@ -218,7 +215,7 @@ final class UnitEquipmentAssembly {
      * no other vent has taken. A vent with no free spot is left off, and every unused spot is removed. An arm holding
      * heat sinks keeps every uncovered vent spot the body offers on it, outside that count (see ARMS).
      */
-    private static void chooseVents(JsonNode descriptor, UnitModelState.Structure structure, Model assembled,
+    private static void chooseVents(JsonNode descriptor, UnitModelState.Structure structure, UnitPose assembled,
           List<Binding> bindings) {
         JsonNode vents = descriptor.get("vents");
         if (vents == null) {
@@ -227,10 +224,9 @@ final class UnitEquipmentAssembly {
         assembled.calculateTransforms();
         List<BoundingBox> weapons = new ArrayList<>();
         for (Binding binding : bindings) {
-            Node node = binding.embedded() ? null : assembled.getNode(binding.node(), true);
+            UnitPose.Joint node = binding.embedded() ? null : assembled.joint(binding.node());
             if (node != null) {
-                BoundingBox box = new BoundingBox().inf();
-                node.extendBoundingBox(box, true);
+                var box = node.bounds();
                 if (box.isValid()) {
                     weapons.add(box);
                 }
@@ -301,7 +297,7 @@ final class UnitEquipmentAssembly {
         }
         for (JsonNode vent : vents) {
             String name = vent.required("node").asText();
-            Node node = assembled.getNode(name, true);
+            UnitPose.Joint node = assembled.joint(name);
             if (node != null && !kept.contains(name)) {
                 node.detach();
             }
@@ -356,7 +352,7 @@ final class UnitEquipmentAssembly {
      * inside the drawn jet, so a destroyed extra jet never wrecks the shared graphic, and it keeps its own exhaust
      * emitters at the drawn jet's nozzle, so every working jet still shows its exhaust when the unit jumps.
      */
-    private static void shareJumpJets(Model assembled, List<Pending> sharedJets, Map<String, Integer> drawnJets,
+    private static void shareJumpJets(UnitPose assembled, List<Pending> sharedJets, Map<String, Integer> drawnJets,
           List<Binding> bindings) {
         for (Pending extra : sharedJets) {
             int drawnIndex = drawnJets.get(extra.mount().location());
@@ -367,14 +363,13 @@ final class UnitEquipmentAssembly {
                     break;
                 }
             }
-            Node parent = shown == null ? null : assembled.getNode(shown.node(), true);
+            UnitPose.Joint parent = shown == null ? null : assembled.joint(shown.node());
             if (parent == null) {
                 LOGGER.warn("Jump jet {} has no drawn jet in {} to share", extra.mount().index(),
                       extra.mount().location());
                 continue;
             }
-            Node placement = new Node();
-            placement.id = extra.point().location() + "-equipment-" + extra.mount().index();
+            UnitPose.Joint placement = new UnitPose.Joint(extra.point().location() + "-equipment-" + extra.mount().index());
             parent.addChild(placement);
             bindings.add(new Binding(extra.mount().index(), extra.mount().location(), placement.id, shown.asset(),
                   true, shown.emitters()));
@@ -390,8 +385,8 @@ final class UnitEquipmentAssembly {
         return false;
     }
 
-    private static BoundingBox ventBox(Model assembled, JsonNode vent) {
-        Node node = assembled.getNode(vent.required("node").asText(), true);
+    private static BoundingBox ventBox(UnitPose assembled, JsonNode vent) {
+        UnitPose.Joint node = assembled.joint(vent.required("node").asText());
         if (node == null) {
             return null;
         }
@@ -412,7 +407,6 @@ final class UnitEquipmentAssembly {
         }
         return false;
     }
-
 
     private static List<Pending> prepare(GpuUnitModels library, JsonNode descriptor, GpuUnitModels.ModularAsset body,
           UnitEquipmentModels catalog, UnitModelState.Structure structure) {
@@ -576,7 +570,7 @@ final class UnitEquipmentAssembly {
     private static Pending partialWing(GpuUnitModels.ModularAsset body, UnitModelEquipment.Mount mount,
           UnitEquipmentModels.Visual visual, GpuUnitModels.ModularAsset module) {
         String torso = body.descriptor().joints().get("torso");
-        var torsoTransform = body.model().getNode(torso).globalTransform;
+        var torsoTransform = body.model().joint(torso).globalTransform;
         var bodyBounds = body.descriptor().bounds();
         var position = torsoTransform.getTranslation(new Vector3());
         position.set(position.x, bodyBounds.min().get(1) - 1,
@@ -584,8 +578,8 @@ final class UnitEquipmentAssembly {
         // Reuse the torso mount's height, then find the actual back surface (also for tapered/air-Mek bodies).
         body.descriptor().hardpoints().stream().filter(point -> point.location().equals("CT") && point.side().equals("rear"))
               .findFirst().ifPresent(point -> position.z = UnitModelDescriptor.vector(point.position())
-                    .mul(body.model().getNode(point.node()).globalTransform).z);
-        float distance = new UnitPicking().distance(GpuUnitInstance.pose(new ModelInstance(body.model())),
+                    .mul(body.model().joint(point.node()).globalTransform).z);
+        float distance = new UnitPicking().distance(body.model(),
               new Ray(position, Vector3.Y));
         position.y += Float.isFinite(distance) ? (float) Math.sqrt(distance) : 1;
         position.mul(new Matrix4(torsoTransform).inv());
@@ -602,12 +596,12 @@ final class UnitEquipmentAssembly {
     /**
      * @param holdingGun {@code true} when this arm holds a gun, so the chassis's gun body stands where the fist was
      */
-    private static void attach(GpuUnitModels library, Model assembled, Pending item,
+    private static void attach(GpuUnitModels library, UnitPose assembled, Pending item,
           Map<String, MountFrame> areas, List<Binding> bindings, boolean holdingGun) {
         var point = item.point();
-        Node hand = !holdingGun && "hand-prop-v1".equals(item.module().descriptor().rig())
-              ? assembled.getNode(point.location() + "@hand") : null;
-        Node parent = hand == null ? assembled.getNode(point.node()) : hand;
+        UnitPose.Joint hand = !holdingGun && "hand-prop-v1".equals(item.module().descriptor().rig())
+              ? assembled.joint(point.location() + "@hand") : null;
+        UnitPose.Joint parent = hand == null ? assembled.joint(point.node()) : hand;
         Matrix4 socket = new Matrix4(parent.globalTransform);
         if (holdingGun) {
             // Every weapon in a hand that holds a gun leaves from the front face of the gun body, not the centre of
@@ -622,11 +616,11 @@ final class UnitEquipmentAssembly {
         if (hand != null) {
             // Meshes can share their elbow's pivot. A lowered arm and a forward arm hold the same prop
             // across the palm, perpendicular to the visible forearm in the hand's local YZ plane.
-            var palm = UnitBounds.subtree(hand).getCenter(new Vector3());
+            var palm = hand.bounds().getCenter(new Vector3());
             socket.setTranslation(palm);
-            var forearm = assembled.getNode(point.location() + "@forearm");
+            var forearm = assembled.joint(point.location() + "@forearm");
             if (forearm != null) {
-                var reach = palm.sub(UnitBounds.subtree(forearm).getCenter(new Vector3())).unrotate(socket);
+                var reach = palm.sub(forearm.bounds().getCenter(new Vector3())).unrotate(socket);
                 socket.rotateRad(Vector3.X, (float) Math.atan2(reach.y, -reach.z));
             }
         } else {
@@ -667,8 +661,7 @@ final class UnitEquipmentAssembly {
             }
         }
         String prefix = point.location() + "-equipment-" + item.mount().index();
-        Node placement = new Node();
-        placement.id = prefix;
+        UnitPose.Joint placement = new UnitPose.Joint(prefix);
         boolean embedded = fit == null;
         if (embedded) {
             LOGGER.warn("No mesh space for {} at {}; retaining its embedded emitter binding",
@@ -698,8 +691,7 @@ final class UnitEquipmentAssembly {
                       emitter.direction(), emitter.role(), emitter.effect()));
             }
         } else {
-            var instance = new ModelInstance(module.model());
-            for (Node node : instance.nodes) {
+            for (var node : module.model().copyRoots()) {
                 rename(node, prefix);
                 placement.addChild(node);
             }
@@ -1005,33 +997,33 @@ final class UnitEquipmentAssembly {
             var bounds = module.descriptor().bounds();
             return new BoundingBox(UnitModelDescriptor.vector(bounds.min()), UnitModelDescriptor.vector(bounds.max()));
         }
-        var instance = new ModelInstance(module.model());
+        var instance = new UnitPose(module.model());
         for (var id : omit) {
-            var node = instance.getNode(id.asText(), true);
+            var node = instance.joint(id.asText());
             if (node != null) { node.detach(); }
         }
+        instance.index();
         instance.calculateTransforms();
-        return instance.calculateBoundingBox(new BoundingBox());
+        return instance.meshBounds();
     }
 
     private static double area(UnitModelDescriptor.Bounds bounds) {
         return (bounds.max().get(0) - bounds.min().get(0)) * (bounds.max().get(2) - bounds.min().get(2));
     }
 
-    static void rename(Node node, String prefix) {
+    static void rename(UnitPose.Joint node, String prefix) {
         node.id = prefix + "-" + node.id;
-        node.getChildren().forEach(child -> rename(child, prefix));
+        node.children.forEach(child -> rename(child, prefix));
     }
 
     /**
      * Moves an assembled model into a merged one, as a squadron's fighters or a building hex's turret and casemates: its
      * nodes, renamed with {@code prefix}, under a new node {@code prefix}, which this returns; its rigs and bindings,
-     * renamed alike, into {@code rigs} and {@code bindings}. The caller disposes {@code model}.
+     * renamed alike, into {@code rigs} and {@code bindings}.
      */
-    static Node nest(GpuUnitModel model, String prefix, int member, List<UnitRig> rigs, List<Binding> bindings) {
-        Node placement = new Node();
-        placement.id = prefix;
-        for (Node node : model.instance.nodes) {
+    static UnitPose.Joint nest(GpuUnitModel model, String prefix, int member, List<UnitRig> rigs, List<Binding> bindings) {
+        UnitPose.Joint placement = new UnitPose.Joint(prefix);
+        for (UnitPose.Joint node : model.restPose().roots) {
             rename(node, prefix);
             placement.addChild(node);
         }

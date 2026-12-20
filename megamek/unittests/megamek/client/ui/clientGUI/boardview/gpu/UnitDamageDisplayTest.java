@@ -36,35 +36,23 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.model.MeshPart;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /** Works on the part tree alone, which needs no graphics context. */
 class UnitDamageDisplayTest {
-    private final Material paint = new Material("paint");
+    private final UnitPose.Part paint = UnitTestGeometry.triangle();
 
-    private Node part(String id, Node... children) {
-        Node node = new Node();
-        node.id = id;
-        var triangle = new MeshPart();
-        triangle.size = 3;
-        node.parts.add(new NodePart(triangle, paint));
-        for (Node child : children) {
+    private UnitPose.Joint part(String id, UnitPose.Joint... children) {
+        UnitPose.Joint node = new UnitPose.Joint(id);
+        node.parts.add(paint.copy());
+        for (UnitPose.Joint child : children) {
             node.addChild(child);
         }
         return node;
@@ -72,47 +60,44 @@ class UnitDamageDisplayTest {
 
     /** The shape every Mek body has: legs under the hips, everything else under the center torso. */
     private GpuUnitInstance biped() {
-        Model model = new Model();
-        model.materials.add(paint);
-        model.nodes.add(part("pelvis",
+        UnitPose model = new UnitPose();
+        model.roots.add(part("pelvis",
               part("CT", part("LT"), part("RT"), part("HD"), part("LA"), part("RA")),
               part("LL", part("LL-shin")),
               part("RL", part("RL-shin"))));
-        return new GpuUnitInstance(model);
+        return new GpuUnitInstance(new GpuUnitModel(model));
     }
 
-    private static boolean isWrecked(ModelInstance instance, String id) {
-        return instance.getNode(id).parts.first().material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX);
+    private static boolean isWrecked(UnitPose instance, String id) {
+        return instance.joint(id).parts.getFirst().material().endsWith(UnitDamageDisplay.WRECKED_SUFFIX);
     }
 
     @Test
     void aLostArmIsNotDrawnAndNothingElseChanges() {
         var instance = biped();
-        List<String> missing = UnitDamageDisplay.show(instance.pose(),
+        List<String> missing = UnitDamageDisplay.show(instance,
               new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
         assertTrue(missing.isEmpty());
-        assertFalse(instance.getNode("RA").parts.first().enabled);
-        assertTrue(instance.getNode("LA").parts.first().enabled);
+        assertFalse(instance.joint("RA").parts.getFirst().enabled());
+        assertTrue(instance.joint("LA").parts.getFirst().enabled());
         assertFalse(isWrecked(instance, "RT"));
     }
 
     @Test
     void aLostLegIsBurntOutWithItsShinButStillDrawn() {
         var instance = biped();
-        UnitDamageDisplay.show(instance.pose(), new BoardScene.LocationDamage(Set.of(), Set.of("LL")));
+        UnitDamageDisplay.show(instance, new BoardScene.LocationDamage(Set.of(), Set.of("LL")));
         assertTrue(isWrecked(instance, "LL"));
         assertTrue(isWrecked(instance, "LL-shin"));
-        assertTrue(instance.getNode("LL").parts.first().enabled);
+        assertTrue(instance.joint("LL").parts.getFirst().enabled());
         assertFalse(isWrecked(instance, "RL"));
-        ColorAttribute diffuse = (ColorAttribute) instance.getNode("LL").parts.first().material
-              .get(ColorAttribute.Diffuse);
-        assertEquals(UnitDamageDisplay.WRECKED, diffuse.color);
+        assertEquals(GpuColor.linear(.22f), instance.joint("LL").parts.getFirst().finish().red());
     }
 
     @Test
     void aLostCenterTorsoDoesNotBurnOutTheLocationsHangingFromIt() {
         var instance = biped();
-        UnitDamageDisplay.show(instance.pose(), new BoardScene.LocationDamage(Set.of(), Set.of("CT")));
+        UnitDamageDisplay.show(instance, new BoardScene.LocationDamage(Set.of(), Set.of("CT")));
         assertTrue(isWrecked(instance, "CT"));
         assertFalse(isWrecked(instance, "LA"));
         assertFalse(isWrecked(instance, "HD"));
@@ -121,16 +106,19 @@ class UnitDamageDisplayTest {
     @Test
     void theSharedModelAndOtherUnitsAreLeftAlone() {
         var damaged = biped();
-        Material before = damaged.model.nodes.first().getChild("LL", true, false).parts.first().material;
-        UnitDamageDisplay.show(damaged.pose(), new BoardScene.LocationDamage(Set.of(), Set.of("LL")));
-        assertEquals("paint", before.id);
-        assertFalse(before.has(ColorAttribute.Diffuse));
+        var model = damaged.visual();
+        var shared = model.restPose().joint("LL").parts.getFirst().surface();
+        UnitDamageDisplay.show(damaged, new BoardScene.LocationDamage(Set.of(), Set.of("LL")));
+        assertTrue(isWrecked(damaged, "LL"));
+        assertSame(shared, model.restPose().joint("LL").parts.getFirst().surface());
+        assertSame(shared, new GpuUnitInstance(model).joint("LL").parts.getFirst().surface());
+        assertEquals("paint", shared.id());
     }
 
     @Test
     void aLocationTheModelHasNoPartForIsReported() {
         var instance = biped();
-        List<String> missing = UnitDamageDisplay.show(instance.pose(),
+        List<String> missing = UnitDamageDisplay.show(instance,
               new BoardScene.LocationDamage(Set.of("CL"), Set.of("FLL")));
         assertEquals(Set.of("CL", "FLL"), Set.copyOf(missing));
     }
@@ -169,12 +157,12 @@ class UnitDamageDisplayTest {
         var instance = biped();
         var damage = UnitDamageDisplay.preview(new BoardScene.LocationDamage(Set.of("LA"), Set.of()), true, 1);
         assertTrue(damage.stages().isEmpty(), "Destroyed damage has no armor or structure overlay");
-        assertTrue(UnitDamageDisplay.show(instance.pose(), damage).isEmpty());
+        assertTrue(UnitDamageDisplay.show(instance, damage).isEmpty());
         assertTrue(UnitDamageDisplay.locationParts(instance, "*").stream()
-              .allMatch(part -> part.material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX)));
-        assertFalse(instance.getNode("LA").parts.first().enabled);
-        assertTrue(instance.getNode("RA").parts.first().enabled);
-        assertTrue(instance.getNode("LL-shin").parts.first().enabled);
+              .allMatch(part -> part.material().endsWith(UnitDamageDisplay.WRECKED_SUFFIX)));
+        assertFalse(instance.joint("LA").parts.getFirst().enabled());
+        assertTrue(instance.joint("RA").parts.getFirst().enabled());
+        assertTrue(instance.joint("LL-shin").parts.getFirst().enabled());
     }
 
     @Test
@@ -194,32 +182,35 @@ class UnitDamageDisplayTest {
         assertEquals(Set.of("RL", "RA"), destroyed.wrecked());
         assertEquals(repaired.stages(), destroyed.stages());
         var instance = biped();
-        UnitDamageDisplay.show(instance.pose(), destroyed);
+        UnitDamageDisplay.show(instance, destroyed);
         assertTrue(isWrecked(instance, "RA"));
         assertFalse(isWrecked(instance, "CT"));
-        assertFalse(instance.getNode("LA").parts.first().enabled);
+        assertFalse(instance.joint("LA").parts.getFirst().enabled());
         assertEquals(UnitDamageDisplay.Stage.ARMOR_WORN, actual.stages().get("RA"));
     }
 
     @Test
-    void structureWinsOverArmorAndDestroyedRemovesTheOverlay() {
+    void structureWinsOverArmor() {
         assertEquals(UnitDamageDisplay.Stage.STRUCTURE_BATTERED, UnitDamageDisplay.locationStage(1, .5f));
-        Material material = new Material("paint", new UnitDamageDisplay.Overlay(mock(Texture.class)));
-        Material wrecked = UnitDamageDisplay.wrecked(material);
-        assertFalse(wrecked.has(UnitDamageDisplay.Overlay.TYPE));
-        assertTrue(material.has(UnitDamageDisplay.Overlay.TYPE), "Shared artwork remains untouched");
     }
 
     @Test
-    void wreckedImportedMaterialsKeepTheirLinearColorContract() {
-        Material material = new Material("paint", new GpuLinearColors());
-        Material wrecked = UnitDamageDisplay.wrecked(material);
-        var color = wrecked.get(ColorAttribute.class, ColorAttribute.Diffuse).color;
-        assertEquals(.03968191f, color.r, .000001f, "The authored .22 wreck palette is decoded once");
-        assertEquals(color.r, color.g);
-        assertEquals(color.r, color.b);
-        assertEquals(1, color.a);
-        assertTrue(wrecked.has(GpuLinearColors.TYPE));
-        assertFalse(material.has(ColorAttribute.Diffuse), "The shared original remains untouched");
+    void wreckedMaterialsStayDarkAndKeepTheirLinearColorContract() {
+        var finish = new UnitGeometry.Finish(1, 1, 1, 1, 0, .64f, .4f, null);
+        var part = new UnitPose.Part(paint.range, new UnitGeometry.Material("detail", finish));
+        part.lamp(true);
+        assertTrue(part.finish().emission() != 0);
+        part.wreck();
+        var burnt = part.finish();
+        assertEquals(.03968191f, burnt.red(), .000001f, "The authored .22 wreck palette is decoded once");
+        assertEquals(burnt.red(), burnt.green());
+        assertEquals(burnt.red(), burnt.blue());
+        assertEquals(1, burnt.alpha());
+        assertEquals(0, burnt.emission());
+        assertEquals(finish.roughness(), burnt.roughness());
+        assertEquals(finish.metal(), burnt.metal());
+        part.wreck();
+        part.lamp(true);
+        assertSame(burnt, part.finish());
     }
 }

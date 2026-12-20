@@ -10,9 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Matrix4;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanMeshPass;
@@ -51,7 +51,7 @@ final class VulkanCasualtyPass implements AutoCloseable {
             for (var casualty : casualties) {
                 sources.add(new Source(casualty, casualty.revision()));
                 // The set of nodes can change when a falling figure breaks into its component meshes.
-                var current = GpuUnitInstance.snapshot(casualty.instance, null);
+                var current = casualty.instance;
                 for (var node : current.joints()) { pack(casualty, node); }
             }
         }

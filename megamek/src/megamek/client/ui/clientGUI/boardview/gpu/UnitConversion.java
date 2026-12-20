@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.common.units.UnitLocation;
 
 /** A bounded fold -> form switch -> deploy interval on UnitPlayback's clock. No game conversion rules live here. */
@@ -28,7 +27,7 @@ final class UnitConversion {
     }
 
     float fold() {
-        float t = 1 - Math.abs(MathUtils.clamp(seconds / DURATION_SECONDS, 0, 1) * 2 - 1);
+        float t = 1 - Math.abs(Math.clamp(seconds / DURATION_SECONDS, 0, 1) * 2 - 1);
         return t * t * (3 - 2 * t);
     }
 
@@ -38,7 +37,7 @@ final class UnitConversion {
     }
 
     float progress() {
-        float t = MathUtils.clamp(seconds / DURATION_SECONDS, 0, 1);
+        float t = Math.clamp(seconds / DURATION_SECONDS, 0, 1);
         return t * t * (3 - 2 * t);
     }
 
