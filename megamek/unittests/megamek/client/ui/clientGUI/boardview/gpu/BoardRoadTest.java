@@ -617,7 +617,7 @@ class BoardRoadTest {
         var patches = GpuRoads.patches(tile, road).stream().map(p -> new TerrainRoutes.RoadPatch(
               p, GpuRoads.mask(road, p), GpuRoads.drape(tile, surface, p), false, tile, surface)).toList();
         var terrain = new PreparedTerrain(Map.of(at, surface), null, null, Map.of(), Map.of(), Map.of(),
-              Map.of(), Map.of(at, patches), Map.of(), Map.of(), Map.of(), Set.of(), Map.of(), false, Map.of(), Map.of());
+              Map.of(), Map.of(at, patches), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
         var assets = new GpuAssets();
         var roads = new VulkanRoads(assets, scene, null, null);
         var run = roads.queueMasks(terrain, List.of(at), ForkJoinPool.commonPool()).getFirst();

@@ -121,7 +121,7 @@ final class VulkanGround {
         for (Coords owner : owners) {
             var tile = scene.tile(owner);
             var surface = prepared.surfaces().get(owner);
-            if (prepared.reused().contains(owner) || surface == null) { continue; }
+            if (surface == null) { continue; }
             if (tile.backdrop().present() || tile.ultraSublevel()) {
                 sink.plane(tile, surface);
             } else if (BoardFeatures.shaft(tile)) {

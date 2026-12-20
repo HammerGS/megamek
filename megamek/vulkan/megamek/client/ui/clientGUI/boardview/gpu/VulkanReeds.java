@@ -122,7 +122,7 @@ final class VulkanReeds implements AutoCloseable {
                 float upper = GpuBiomeVegetation.DENSITY[lod];
                 for (Coords owner : owners) {
                     var plants = prepared.plants().get(owner);
-                    if (plants == null || plants.reeds() == null || prepared.reused().contains(owner)) { continue; }
+                    if (plants == null) { continue; }
                     var reeds = plants.reeds();
                     int id = VulkanScene.id(scene, owner);
                     for (int i = 0; i < reeds.size; i += GpuBiomeVegetation.STRIDE) {

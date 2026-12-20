@@ -12,7 +12,6 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
@@ -833,8 +832,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                         snapshot.reused++;
                     } else {
                         next = workers.submit(() -> settings.call(() -> load.classic
-                              ? PreparedTerrain.prepareColumns(scene, column, row, floor, TerrainLod.FULL, currents, settings,
-                                    Set.of(), Map.of(), paint, load::check, section, masks, roads::roadbed)
+                              ? PreparedTerrain.prepareColumns(scene, column, row, floor, currents, settings, load::check,
+                                    section, masks, roads::roadbed)
                               : PreparedTerrain.preparePersistent(scene, column, row, endX, endY, floor, load.lod,
                                     currents, settings, paint, load::check, section, masks, load.roots, kept, roads::roadbed)));
                     }

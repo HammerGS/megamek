@@ -159,7 +159,7 @@ final class BoardPlanting {
             check.run();
             var support = medium != null ? medium.get(tile.coords())
                   : BoardTacticalGeometry.Surface.of(surfaces.get(tile.coords()), scene, floor, surfaces);
-            BoardPlants planted = BoardPlants.plant(scene, tile, support, TerrainLod.FULL,
+            BoardPlants planted = BoardPlants.plant(scene, tile, support,
                   paint.getOrDefault(tile.coords(), List.of()));
             if (planted != null) { result.put(tile.coords(), planted); }
         })));

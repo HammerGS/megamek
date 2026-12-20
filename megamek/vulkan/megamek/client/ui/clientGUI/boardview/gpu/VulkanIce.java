@@ -29,7 +29,7 @@ final class VulkanIce {
         int first = patches.size();
         for (var at : owners) {
             var surface = prepared.surfaces().get(at);
-            if (surface == null || !surface.tile.frozen() || !surface.tile.water() || prepared.reused().contains(at)) {
+            if (surface == null || !surface.tile.frozen() || !surface.tile.water()) {
                 continue;
             }
             patches.add(new Sheet().build(surface));

@@ -6,7 +6,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.IntStream;
@@ -270,8 +269,8 @@ final class TerrainRoutes {
     record RouteSide(BoardScene scene, Map<Coords, BoardSurface> surfaces, Infrastructure infrastructure) {
         PreparedTerrain prepared() {
             return new PreparedTerrain(surfaces, null, null, Map.of(), Map.of(), Map.of(), Map.of(),
-                  infrastructure.roads(), infrastructure.bridges(), infrastructure.bridgeShapes(), Map.of(), Set.of(), Map.of(), false, infrastructure.authored(),
-                  Map.of());
+                  infrastructure.roads(), infrastructure.bridges(), infrastructure.bridgeShapes(), Map.of(),
+                  infrastructure.authored(), Map.of());
         }
 
         static RouteSide of(BoardScene scene, List<Coords> coords, TerrainLod lod, TerrainSettings settings, boolean columns) {

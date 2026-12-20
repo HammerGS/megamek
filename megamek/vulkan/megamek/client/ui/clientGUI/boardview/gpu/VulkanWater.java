@@ -108,7 +108,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         }
         for (var owner : owners) {
             var tile = scene.tile(owner);
-            if (prepared.reused().contains(owner) || !tile.liquid().present() || tile.liquid().molten() != molten) { continue; }
+            if (!tile.liquid().present() || tile.liquid().molten() != molten) { continue; }
             var surface = prepared.surfaces().get(owner);
             if (surface == null || (surface.water.isEmpty() && surface.waterFaces.isEmpty())) { continue; }
             impacts = molten ? List.of() : WaterField.impacts(scene, tile, field.pools());

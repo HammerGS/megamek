@@ -32,8 +32,8 @@ class BoardInfrastructureModeTest {
         var scene = scene(hexes, 5, 5);
         var tile = scene.tile(at);
         float floor = BoardGeometry.floor(scene), height = BoardGeometry.surfaceZ(tile);
-        var classic = PreparedTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), Set.of(), Map.of(), Map.of(),
-              () -> { }, new TerrainLoadProgress());
+        var classic = PreparedTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), TerrainSettings.capture(),
+              () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks(), null);
         var column = classic.topography().get(at);
         assertFalse(column.walls().isEmpty(), "The rail sits beside an actual one-level drop");
         for (var wall : column.walls()) {
@@ -157,10 +157,12 @@ class BoardInfrastructureModeTest {
     void bothModesRetainTheAuthoredBuiltDecksAndRailConnections() {
         var scene = scene();
         float floor = BoardGeometry.floor(scene);
-        var enhanced = PreparedTerrain.prepare(scene, 0, 0, floor, TerrainLod.FULL, Map.of(), TerrainSettings.capture(),
-              BoardDecals.index(scene), () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks());
-        var classic = PreparedTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), Set.of(), Map.of(), Map.of(),
-              () -> { }, new TerrainLoadProgress());
+        var settings = TerrainSettings.capture();
+        var enhanced = PreparedTerrain.preparePersistent(scene, 0, 0, TerrainLod.CHUNK_SIZE, TerrainLod.CHUNK_SIZE,
+              floor, TerrainLod.FULL, Map.of(), settings, BoardDecals.index(scene), () -> { }, new TerrainLoadProgress(),
+              new GpuRoads.Masks(), null, Set.of(), null);
+        var classic = PreparedTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), settings,
+              () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks(), null);
         assertEquals(3, enhanced.bridges().size());
         assertEquals(enhanced.bridges(), classic.bridges(), "Modes share the authored bridge connectivity and elevations");
         int routes = 0;

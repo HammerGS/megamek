@@ -36,10 +36,11 @@ class GpuRoadModeTest {
         TerrainSettings settings = TerrainSettings.capture();
         settings.run(() -> {
             float floor = BoardGeometry.floor(scene);
-            var classic = PreparedTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), Set.of(), Map.of(), Map.of(),
-                  () -> { }, new TerrainLoadProgress());
-            var enhanced = PreparedTerrain.prepare(scene, 0, 0, floor, TerrainLod.FULL, Map.of(), settings, BoardDecals.index(scene),
-                  () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks());
+            var classic = PreparedTerrain.prepareColumns(scene, 0, 0, floor, Map.of(), settings, () -> { },
+                  new TerrainLoadProgress(), new GpuRoads.Masks(), null);
+            var enhanced = PreparedTerrain.preparePersistent(scene, 0, 0, TerrainLod.CHUNK_SIZE, TerrainLod.CHUNK_SIZE,
+                  floor, TerrainLod.FULL, Map.of(), settings, BoardDecals.index(scene), () -> { }, new TerrainLoadProgress(),
+                  new GpuRoads.Masks(), null, Set.of(), null);
             assertFalse(classic.roads().isEmpty(), "Classic installs generated roads rather than only tileset art");
             assertEquals(enhanced.roads().keySet(), classic.roads().keySet(), "Spill receivers belong to both views");
             boolean graded = false;

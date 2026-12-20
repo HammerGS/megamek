@@ -16,57 +16,31 @@ import java.util.function.Function;
 import megamek.common.board.Coords;
 
 /** A terrain chunk assembled on CPU workers for rendering, picking and draped overlays. */
-record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
-      WaterField lava,
+record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water, WaterField lava,
       Map<Coords, BoardTacticalGeometry.Surface> topography, Map<Coords, BoardPlants> plants,
       Map<Coords, TerrainSculpt.Plan> sculpts,
       Map<Coords, BoardFlow.Current> currents, Map<Coords, List<TerrainRoutes.RoadPatch>> roads,
       Map<Coords, BoardBridge.Deck> bridges, Map<Coords, BoardBridge.Shape> bridgeShapes,
-      Map<Coords, Map<BoardSurface.Side, List<BoardSurface.Face>>> walls, Set<Coords> reused,
-      Map<Coords, List<BoardDecals.Stamp>> paint, boolean paintOnly,
+      Map<Coords, Map<BoardSurface.Side, List<BoardSurface.Face>>> walls,
       Map<GpuAuthoredBuilding.Layout, GpuAuthoredBuilding.Prepared> authored,
-      Map<Coords, BoardSurface> plantSupports, boolean objectsOnly) {
-
-    PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
-          WaterField lava,
-          Map<Coords, BoardTacticalGeometry.Surface> topography, Map<Coords, BoardPlants> plants,
-          Map<Coords, TerrainSculpt.Plan> sculpts, Map<Coords, BoardFlow.Current> currents,
-          Map<Coords, List<TerrainRoutes.RoadPatch>> roads,
-          Map<Coords, BoardBridge.Deck> bridges, Map<Coords, BoardBridge.Shape> bridgeShapes,
-          Map<Coords, Map<BoardSurface.Side, List<BoardSurface.Face>>> walls, Set<Coords> reused,
-          Map<Coords, List<BoardDecals.Stamp>> paint, boolean paintOnly,
-          Map<GpuAuthoredBuilding.Layout, GpuAuthoredBuilding.Prepared> authored, Map<Coords, BoardSurface> plantSupports) {
-        this(surfaces, water, lava, topography, plants, sculpts, currents, roads, bridges, bridgeShapes, walls, reused, paint,
-              paintOnly, authored, plantSupports, false);
-    }
+      Map<Coords, BoardSurface> plantSupports) {
 
     /**
-     * One Classic chunk contains each rebuilt hex's tileset column, which its meshes, picking
-     * and draped overlays share, with the board's {@code currents} for its liquid and its {@code paint}. Connected routes
-     * reuse the shared grade profiles inside nominal hex columns. Surrounding terrain stays flat.
+     * A Classic chunk shares each column between its meshes, picking and draped overlays. Connected routes reuse
+     * the shared grade profiles inside nominal hex columns. Surrounding terrain stays flat.
      */
     static PreparedTerrain prepareColumns(BoardScene scene, int startX, int startY, float floor,
-          Map<Coords, BoardFlow.Current> currents, Set<Coords> reused, Map<Coords, BoardTacticalGeometry.Surface> retained,
-          Map<Coords, List<BoardDecals.Stamp>> paint, Runnable check, TerrainLoadProgress progress) {
-        TerrainSettings settings = TerrainSettings.current() == null ? TerrainSettings.capture() : TerrainSettings.current();
-        return prepareColumns(scene, startX, startY, floor, TerrainLod.FULL, currents, settings, reused, retained,
-              paint, check, progress, new GpuRoads.Masks(), null);
-    }
-
-    static PreparedTerrain prepareColumns(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,
-          Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Set<Coords> reused,
-          Map<Coords, BoardTacticalGeometry.Surface> retained, Map<Coords, List<BoardDecals.Stamp>> paint,
-          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks,
-          Function<BoardSurface, BoardScene> keptRoads) {
-        Map<Coords, BoardTacticalGeometry.Surface> columns = new HashMap<>(retained);
+          Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Runnable check,
+          TerrainLoadProgress progress, GpuRoads.Masks masks, Function<BoardSurface, BoardScene> keptRoads) {
+        Map<Coords, BoardTacticalGeometry.Surface> columns = new HashMap<>();
         Map<Coords, BoardSurface> surfaces = new ConcurrentHashMap<>();
         check.run();
-        var chunkTiles = chunkTiles(scene, startX, startY, startX + CHUNK_SIZE, startY + CHUNK_SIZE, reused);
+        var chunkTiles = chunkTiles(scene, startX, startY, startX + CHUNK_SIZE, startY + CHUNK_SIZE, Set.of());
         progress.begin("route supports", chunkTiles.size());
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> {
             check.run();
             if (GpuTilesetTerrain.infrastructure(scene, tile)) {
-                surfaces.put(tile.coords(), BoardSurface.columns(scene, tile, lod));
+                surfaces.put(tile.coords(), BoardSurface.columns(scene, tile, TerrainLod.FULL));
             }
             progress.advance();
         }));
@@ -76,41 +50,23 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
             columns.put(tile.coords(), GpuTilesetTerrain.column(scene, tile, floor, surfaces.get(tile.coords()), surfaces));
             progress.advance();
         }
-        var infrastructure = TerrainRoutes.prepare(scene, chunkTiles, lod, settings, surfaces, check,
+        var infrastructure = TerrainRoutes.prepare(scene, chunkTiles, TerrainLod.FULL, settings, surfaces, check,
               progress, masks, true, null, keptRoads);
         return new PreparedTerrain(surfaces, null, null, columns, Map.of(), Map.of(), currents, infrastructure.roads(),
-              infrastructure.bridges(), infrastructure.bridgeShapes(), Map.of(), reused, paint, false, infrastructure.authored(),
-              Map.of());
+              infrastructure.bridges(), infrastructure.bridgeShapes(), Map.of(), infrastructure.authored(), Map.of());
     }
 
-    /** Initial CPU build of one chunk. All chunks of a revision share its decal index and road masks. */
-    static PreparedTerrain prepare(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,
+    /** One installation serves all zoom levels. Keep the full reed lattice for camera-selected density prefixes. */
+    static PreparedTerrain preparePersistent(BoardScene scene, int startX, int startY, int endX, int endY, float floor, TerrainLod lod,
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
-          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks) {
-        return prepare(scene, chunkTiles(scene, startX, startY, startX + CHUNK_SIZE, startY + CHUNK_SIZE, Set.of()),
-              floor, lod, currents, settings, Set.of(), Map.of(), check, progress, masks, paint, Map.of(), null,
-              lod, null);
-    }
-
-    static PreparedTerrain prepare(BoardScene scene, List<BoardScene.Tile> chunkTiles, float floor, TerrainLod lod,
-          Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Set<Coords> reused,
-          Map<Coords, BoardSurface.WaterGeometry> waterShapes, Runnable check, TerrainLoadProgress progress,
-          GpuRoads.Masks masks, Map<Coords, List<BoardDecals.Stamp>> paint,
-          Map<Coords, BoardTacticalGeometry.Surface> paintSurfaces, BoardPlanting planting,
-          TerrainLod reedLod, Function<BoardSurface, BoardScene> keptRoads) {
+          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting, Set<Coords> retained,
+          Function<BoardSurface, BoardScene> keptRoads) {
+        var chunkTiles = chunkTiles(scene, startX, startY, endX, endY, retained);
         var obstacles = new BoardObstacles.Cache(scene.groundScene());
         check.run();
         // Sculpting is pure CPU work per hex: prepare the chunk's surfaces and cliffs in parallel, then build meshes.
         Map<Coords, BoardSurface> surfaces = new ConcurrentHashMap<>();
-        progress.begin("surfaces", chunkTiles.size() + reused.size());
-        waterShapes.forEach((coords, shape) -> surfaces.put(coords, shape.surface(scene)));
-        // An evicted query snapshot is reconstructed only for an edit that actually needs that water again.
-        for (Coords coords : reused) {
-            if (scene.tile(coords).liquid().present()) {
-                surfaces.computeIfAbsent(coords, key -> new BoardSurface(scene, scene.tile(key), lod));
-            }
-            progress.advance();
-        }
+        progress.begin("surfaces", chunkTiles.size());
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
             check.run();
             surfaces.put(tile.coords(), new BoardSurface(scene, tile, lod));
@@ -127,7 +83,6 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
             progress.advance();
         })));
         Map<Coords, BoardTacticalGeometry.Surface> topography = new ConcurrentHashMap<>();
-        topography.putAll(paintSurfaces);
         Map<Coords, TerrainSculpt.Plan> sculpts = new ConcurrentHashMap<>();
         Map<Coords, Map<BoardSurface.Side, List<BoardSurface.Face>>> walls = new ConcurrentHashMap<>();
         progress.begin("topography", chunkTiles.size());
@@ -143,22 +98,19 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
             }
             progress.advance();
         })));
-        // A reused hex whose paint changed grows again on its retained support: no plant grows through paint.
-        List<BoardScene.Tile> plantingTiles = paintSurfaces.isEmpty() ? chunkTiles : new ArrayList<>(chunkTiles);
-        paintSurfaces.keySet().forEach(at -> plantingTiles.add(scene.tile(at)));
         Map<Coords, BoardPlants> plants;
-        progress.begin("vegetation", planting == null ? plantingTiles.size() : 1);
+        progress.begin("vegetation", planting == null ? chunkTiles.size() : 1);
         if (planting != null) {
             // The support depends on neighbouring ground too, even when the marsh itself is unchanged.
             var medium = lod == TerrainLod.MEDIUM && scene.ground() == planting.scene.ground() ? topography : null;
-            plants = planting.roots(plantingTiles, medium, settings, check);
+            plants = planting.roots(chunkTiles, medium, settings, check);
             progress.advance();
         } else {
             plants = new ConcurrentHashMap<>();
-            plantingTiles.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
+            chunkTiles.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
                 check.run();
-                // Ground cover stands on this finished support and installs with it: it never trails or outlives its ground.
-                BoardPlants planted = BoardPlants.plant(scene, tile, topography.get(tile.coords()), reedLod,
+                // Editor reeds stand on the freshly built terrain.
+                BoardPlants planted = BoardPlants.plant(scene, tile, topography.get(tile.coords()),
                       paint.getOrDefault(tile.coords(), List.of()));
                 if (planted != null) { plants.put(tile.coords(), planted); }
                 progress.advance();
@@ -173,26 +125,17 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
         progress.advance();
         progress.begin("masks", 3);
         return new PreparedTerrain(surfaces, water, lava, topography, plants, sculpts, currents, infrastructure.roads(),
-              infrastructure.bridges(), infrastructure.bridgeShapes(), walls, reused, paint, false, infrastructure.authored(),
-              plantSupports(scene, chunkTiles, lod, surfaces, reused, settings, check, planting));
+              infrastructure.bridges(), infrastructure.bridgeShapes(), walls, infrastructure.authored(),
+              plantSupports(scene, chunkTiles, lod, surfaces, settings, check, planting));
     }
 
-    /** One installation serves all zoom levels. Keep the full reed lattice for camera-selected density prefixes. */
-    static PreparedTerrain preparePersistent(BoardScene scene, int startX, int startY, int endX, int endY, float floor, TerrainLod lod,
-          Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
-          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting, Set<Coords> retained,
-          Function<BoardSurface, BoardScene> keptRoads) {
-        return prepare(scene, chunkTiles(scene, startX, startY, endX, endY, retained), floor, lod, currents, settings,
-              Set.of(), Map.of(), check, progress, masks, paint, Map.of(), planting, TerrainLod.FULL, keptRoads);
-    }
-
-    static List<BoardScene.Tile> chunkTiles(BoardScene scene, int startX, int startY, int endX, int endY,
-          Set<Coords> reused) {
+    private static List<BoardScene.Tile> chunkTiles(BoardScene scene, int startX, int startY, int endX, int endY,
+          Set<Coords> retained) {
         List<BoardScene.Tile> tiles = new ArrayList<>();
         for (int x = startX; x < Math.min(scene.width(), endX); x++) {
             for (int y = startY; y < Math.min(scene.height(), endY); y++) {
                 var tile = scene.tile(x, y);
-                if (!reused.contains(tile.coords())) { tiles.add(tile); }
+                if (!retained.contains(tile.coords())) { tiles.add(tile); }
             }
         }
         return tiles;
@@ -203,9 +146,8 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
      * no colony's collision retries. Made here so that the render thread's collection only reads it. A full-detail
      * chunk's finished surfaces answer those queries identically and are shared.
      */
-    static Map<Coords, BoardSurface> plantSupports(BoardScene scene, List<BoardScene.Tile> chunkTiles, TerrainLod lod,
-          Map<Coords, BoardSurface> surfaces, Set<Coords> reused, TerrainSettings settings, Runnable check,
-          BoardPlanting planting) {
+    private static Map<Coords, BoardSurface> plantSupports(BoardScene scene, List<BoardScene.Tile> chunkTiles,
+          TerrainLod lod, Map<Coords, BoardSurface> surfaces, TerrainSettings settings, Runnable check, BoardPlanting planting) {
         boolean original = planting == null || scene.ground() == planting.scene.ground();
         Map<Coords, BoardScene.Tile> needed = new HashMap<>();
         for (var tile : chunkTiles) {
@@ -231,7 +173,7 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
         Map<Coords, BoardSurface> result = new ConcurrentHashMap<>();
         needed.values().parallelStream().forEach(tile -> settings.run(() -> {
             check.run();
-            var own = lod == TerrainLod.FULL && !reused.contains(tile.coords()) ? surfaces.get(tile.coords()) : null;
+            var own = lod == TerrainLod.FULL ? surfaces.get(tile.coords()) : null;
             // A game's plants stand on the original ground: this chunk's own surface while no ground has changed.
             result.put(tile.coords(), own != null && original ? own
                   : planting != null ? planting.support(tile.coords())

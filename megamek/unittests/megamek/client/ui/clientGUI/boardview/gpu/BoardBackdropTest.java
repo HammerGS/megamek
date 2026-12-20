@@ -51,7 +51,7 @@ class BoardBackdropTest {
                         }
                     }
                     var support = BoardTacticalGeometry.Surface.of(surface, scene, BoardGeometry.floor(scene));
-                    assertNull(BoardPlants.plant(scene, tile, support, lod, List.of()));
+                    assertNull(BoardPlants.plant(scene, tile, support, List.of()));
                 }
                 Vector3 center = BoardGeometry.center(CENTER, 0);
                 assertEquals(CENTER, BoardGeometry.pick(scene, new Ray(center.add(0, 0, 500), new Vector3(0, 0, -1))));

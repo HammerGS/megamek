@@ -86,13 +86,13 @@ class GpuTerrainLoadBenchmarkTest {
         ForkJoinPool pool = TerrainSettings.workers(workers);
         try {
             List<CompletableFuture<PreparedTerrain>> results = new ArrayList<>();
+            var masks = new GpuRoads.Masks();
             long start = System.nanoTime();
             for (int x = region[0]; x < Math.min(scene.width(), region[0] + region[2]); x += TerrainLod.CHUNK_SIZE) {
                 for (int y = region[1]; y < Math.min(scene.height(), region[1] + region[3]); y += TerrainLod.CHUNK_SIZE) {
                     int chunkX = x, chunkY = y;
                     results.add(CompletableFuture.supplyAsync(() -> settings.call(() -> PreparedTerrain.prepareColumns(scene,
-                          chunkX, chunkY, floor, currents, Set.of(), Map.of(), Map.of(), () -> { },
-                          new TerrainLoadProgress())), pool));
+                          chunkX, chunkY, floor, currents, settings, () -> { }, new TerrainLoadProgress(), masks, null)), pool));
                 }
             }
             Map<Coords, BoardTacticalGeometry.Surface> columns = new HashMap<>();
@@ -159,9 +159,10 @@ class GpuTerrainLoadBenchmarkTest {
             for (int next = 0, done = 0; done < chunks.size(); ) {
                 if (next < chunks.size() && next - done < 4) {
                     int[] chunk = chunks.get(next++);
-                    var result = CompletableFuture.supplyAsync(() -> settings.call(() -> PreparedTerrain.prepare(scene,
-                          chunk[0], chunk[1], floor, lod, currents, settings, paint, () -> { },
-                          new TerrainLoadProgress(), masks)), pool);
+                    var result = CompletableFuture.supplyAsync(() -> settings.call(() -> PreparedTerrain.preparePersistent(
+                          scene, chunk[0], chunk[1], chunk[0] + TerrainLod.CHUNK_SIZE, chunk[1] + TerrainLod.CHUNK_SIZE,
+                          floor, lod, currents, settings, paint, () -> { }, new TerrainLoadProgress(), masks, null, Set.of(),
+                          null)), pool);
                     result.thenRun(() -> lastPrepared.accumulateAndGet(System.nanoTime(), Math::max));
                     results.add(result);
                     continue;

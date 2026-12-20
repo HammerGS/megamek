@@ -607,7 +607,7 @@ final class VulkanProps {
         List<Pending> pending = null;
         for (Coords owner : owners) {
             var surface = prepared.surfaces().get(owner);
-            if (surface == null || prepared.reused().contains(owner)) { continue; }
+            if (surface == null) { continue; }
             var tile = scene.tile(owner);
             // Match the wall cut exactly, including raised bridge decks and widened road/rail corridors.
             if (tile.roadExits() != 0 || tile.deckRoadExits() != 0) {

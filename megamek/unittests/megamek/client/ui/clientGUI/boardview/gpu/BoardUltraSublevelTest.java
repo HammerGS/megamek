@@ -53,7 +53,7 @@ class BoardUltraSublevelTest {
                         }
                     }
                     var support = BoardTacticalGeometry.Surface.of(surface, scene, BoardGeometry.floor(scene));
-                    assertNull(BoardPlants.plant(scene, tile, support, lod, java.util.List.of()));
+                    assertNull(BoardPlants.plant(scene, tile, support, java.util.List.of()));
                 }
                 Vector3 center = BoardGeometry.center(PIT, 0);
                 assertEquals(PIT, BoardGeometry.pick(scene, new Ray(center.add(0, 0, 500), new Vector3(0, 0, -1))));
