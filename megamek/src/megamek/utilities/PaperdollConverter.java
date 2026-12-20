@@ -61,12 +61,12 @@ import org.apache.batik.gvt.FillShapePainter;
 import org.apache.batik.gvt.GraphicsNode;
 import org.apache.batik.gvt.ShapeNode;
 import org.apache.batik.gvt.ShapePainter;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
 import org.megamek.render.FloatArray;
 import org.megamek.render.ShortArray;
 import org.megamek.render.math.Triangulation;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 
 /**
  * Offline converter of the paperdoll art (unit panel design 6.2; user corrections 9-18). It reads the editable SVG
