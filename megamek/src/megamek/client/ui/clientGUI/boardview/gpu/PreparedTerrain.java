@@ -152,7 +152,7 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water, Wat
         Map<Coords, BoardScene.Tile> needed = new HashMap<>();
         for (var tile : chunkTiles) {
             if (tile.features().isEmpty()) { continue; }
-            for (var feature : BoardMultiHexBuilding.withTrees(scene, tile, tile.features())) {
+            for (var feature : tile.features()) {
                 if (feature.kind() == BoardScene.FeatureKind.SCATTER) {
                     if (!BoardScatter.plantable(tile, surfaces.get(tile.coords()), feature)) { continue; }
                 } else if (!BoardPlanting.naturalPlant(feature)) { continue; }

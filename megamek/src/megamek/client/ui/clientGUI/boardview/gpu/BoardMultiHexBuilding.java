@@ -1295,19 +1295,14 @@ final class BoardMultiHexBuilding {
     /** A garden tree's height in levels from the garden's floor, and the room it keeps from the glass above it. */
     private static final float TREE_HEIGHT = 1.7f, TREE_CLEARANCE = 6;
 
-    /**
-     * {@code features} with a biodome's garden trees on {@code tile}: on a ring of spots round the hex centre and the
-     * centre itself, those under the dome where a tree clears the glass; chosen and turned per spot, stable for it.
-     * They are drawn like any woods' trees; the game has no woods there.
-     */
-    static List<BoardScene.Feature> withTrees(BoardScene scene, BoardScene.Tile tile, List<BoardScene.Feature> features) {
-        var building = features.stream().filter(feature -> supports(feature.asset())
-              && design(feature.asset()) == Design.BIODOME).findFirst().orElse(null);
-        if (building == null) { return features; }
-        List<Dome> domes = layout(scene, tile, building).domes();
-        if (domes.isEmpty()) { return features; }
-        List<BoardScene.Feature> result = new ArrayList<>(features);
-        var random = new SplittableRandom(tile.coords().getX() * 19_349_663L ^ tile.coords().getY() * 83_492_791L);
+    /** A tree rooted on the garden deck, in the same local model coordinates as the glass. */
+    record GardenTree(String species, float x, float y, float z, float rotation, float scale, float height) { }
+
+    /** A ring of trees and one at the centre. Only grow where their crowns fit beneath the glass. */
+    static List<GardenTree> gardenTrees(Coords at, Layout layout) {
+        if (layout.design() != Design.BIODOME || layout.annex() || layout.domes().isEmpty()) { return List.of(); }
+        List<GardenTree> result = new ArrayList<>(7);
+        var random = new SplittableRandom(at.getX() * 19_349_663L ^ at.getY() * 83_492_791L);
         for (int spot = 0; spot < 7; spot++) {
             double angle = Math.PI / 3 * spot + random.nextDouble() * .6;
             float reach = spot == 6 ? 0 : 19 + random.nextFloat() * 6;
@@ -1315,13 +1310,13 @@ final class BoardMultiHexBuilding {
             float scale = .85f + random.nextFloat() * .3f;
             String species = GARDEN_TREES.get(random.nextInt(GARDEN_TREES.size()));
             float height = TREE_HEIGHT * scale * LEVEL;
-            var dome = domes.stream().filter(near -> {
-                float from = (float) Math.hypot(x - near.x(), y - near.y());
-                return from <= near.radius() - 8 && near.glass(from) >= floor(near) + height + TREE_CLEARANCE;
-            }).findFirst().orElse(null);
-            if (dome == null) { continue; }
-            result.add(new BoardScene.Feature(species, x, y, random.nextFloat() * 360, scale, TREE_HEIGHT * scale,
-                  floor(dome) / LEVEL, BoardScene.FeatureKind.TREE));
+            for (var dome : layout.domes()) {
+                float from = (float) Math.hypot(x - dome.x(), y - dome.y());
+                if (from <= dome.radius() - 8 && dome.glass(from) >= floor(dome) + height + TREE_CLEARANCE) {
+                    result.add(new GardenTree(species, x, y, floor(dome), random.nextFloat() * 360, scale, height));
+                    break;
+                }
+            }
         }
         return result;
     }

@@ -68,21 +68,17 @@ final class BoardPlanting {
                 uprooted.add(tile.coords());
             }
             if (tile != previous.get(scene.index(tile.coords()))) {
-                remaining.computeIfAbsent(tile.coords(), key -> new HashSet<>(features(scene, original)))
-                      .retainAll(features(current, tile));
+                remaining.computeIfAbsent(tile.coords(), key -> new HashSet<>(original.features()))
+                      .retainAll(tile.features());
             }
         }
         previous = current.tiles();
     }
 
-    private static List<BoardScene.Feature> features(BoardScene scene, BoardScene.Tile tile) {
-        return BoardMultiHexBuilding.withTrees(scene, tile, BoardFeatures.fittedControls(scene, tile));
-    }
-
     boolean allows(Coords at, BoardScene.Feature feature) {
         // Scorched grass is cosmetic; standing woods remain until the game's feature snapshot removes them.
         return !uprooted.contains(at) && remaining.computeIfAbsent(at,
-              key -> new HashSet<>(features(scene, scene.tile(key)))).contains(feature);
+              key -> new HashSet<>(scene.tile(key).features())).contains(feature);
     }
 
     static boolean naturalPlant(BoardScene.Feature feature) {
@@ -90,7 +86,7 @@ final class BoardPlanting {
               || feature.kind() == BoardScene.FeatureKind.SCATTER && BoardFungus.asset(feature.asset());
     }
 
-    /** Window-thread filter for captured trees and scatter. Generated garden trees require a dome receiver. */
+    /** Window-thread filter for captured trees and scatter. A biodome owns its garden independently. */
     List<BoardScene.Feature> retainedFeatures(BoardScene.Tile tile) {
         var at = tile.coords();
         // remove() records changed hexes even if they reverted. A replay can also show an unvisited revision.

@@ -2,6 +2,9 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,11 +19,56 @@ import megamek.common.board.HexTile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.BoundingBox;
 import org.megamek.render.math.Vector3;
 
 class BoardMultiHexBuildingTest {
     private static final Coords CENTRE = new Coords(4, 4);
     private static final String DOME = BoardMultiHexBuilding.Design.DOME.asset;
+
+    @Test
+    void vulkanPlantsGardensOnIntactBiodomeDecksOnly() {
+        String asset = BoardMultiHexBuilding.Design.BIODOME.asset;
+        var heights = flower(5, 3);
+        var intact = scene(heights, asset, Map.of(), Set.of());
+        var tile = intact.tile(CENTRE);
+        var feature = tile.features().getFirst();
+        var damaged = new BoardScene.Feature(asset, 0, 0, 0, 1, feature.height(), 0, BoardScene.FeatureKind.BUILDING,
+              0, false, null, feature.stretch(), feature.colours(), 0, BoardScene.Ruin.CONCRETE);
+        var layout = layout(intact, CENTRE);
+        var expected = BoardMultiHexBuilding.gardenTrees(CENTRE, layout);
+        assertFalse(expected.isEmpty());
+        var dome = layout.domes().getFirst();
+        for (var tree : expected) {
+            float distance = (float) Math.hypot(tree.x() - dome.x(), tree.y() - dome.y());
+            assertTrue(distance < dome.radius() && tree.z() + tree.height() < dome.glass(distance));
+        }
+        var planting = new BoardPlanting(intact);
+        for (var board : List.of(intact, BoardScenes.replace(intact, tile.withStanding(List.of(damaged))),
+              scene(heights, asset, Map.of(), Set.of(CENTRE)), scene(heights, DOME, Map.of(), Set.of()))) {
+            planting.remove(board);
+            var terrain = PreparedTerrain.preparePersistent(board, 4, 4, 5, 5, BoardGeometry.floor(board),
+                  TerrainLod.MEDIUM, Map.of(), TerrainSettings.capture(), Map.of(), () -> { }, new TerrainLoadProgress(),
+                  new GpuRoads.Masks(), planting, Set.of(), null);
+            assertTrue(terrain.plantSupports().isEmpty(), "A dome garden has no outdoor roots");
+            var sink = mock(VulkanProps.Sink.class);
+            var trees = new ArrayList<BoundingBox>();
+            doAnswer(call -> {
+                trees.add(new BoundingBox(call.getArgument(4, BoundingBox.class)));
+                return null;
+            }).when(sink).tree(any(), any(), any(), any(), any());
+            var props = new VulkanProps(sink, null);
+            props.collect(board, terrain, List.of(CENTRE), new VulkanProps.Planting(board, planting), new GpuAssets(), null);
+            assertEquals(board == intact ? expected.size() : 0, trees.size(), () -> props.missing().toString());
+            if (board != intact) { continue; }
+            float base = terrain.surfaces().get(CENTRE).height(BoardGeometry.centerX(CENTRE), BoardGeometry.centerY(CENTRE));
+            float unit = BoardGeometry.level() / GpuBuilding.LEVEL_HEIGHT;
+            for (int i = 0; i < expected.size(); i++) {
+                assertEquals(base + expected.get(i).z() * unit, trees.get(i).min.z, .001f);
+                assertEquals(expected.get(i).height() * unit, trees.get(i).getDepth(), .001f);
+            }
+        }
+    }
 
     @Test
     void volcanicRockSupportsDomeFoundationsAcrossHexes() throws Exception {

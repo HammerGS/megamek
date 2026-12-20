@@ -693,7 +693,8 @@ final class VulkanProps {
                     complete = false;
                     sink.beginStructure(feature);
                     place(owner, feature, surface, 1, true);
-                    multiHex(owner, BoardMultiHexBuilding.layout(scene, tile, feature));
+                    var layout = BoardMultiHexBuilding.layout(scene, tile, feature);
+                    multiHex(owner, layout, !surface.columns() && !feature.ruined());
                     sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && GpuBuilding.kitAsset(feature.asset())
                       && TilesetScenery.customBuildingFile(feature.asset()).isFile()) {
@@ -877,7 +878,7 @@ final class VulkanProps {
         return mask;
     }
 
-    private void multiHex(Coords owner, BoardMultiHexBuilding.Layout layout) {
+    private void multiHex(Coords owner, BoardMultiHexBuilding.Layout layout, boolean garden) {
         int last = BoardMultiHexBuilding.LODS - 1;
         var near = BoardMultiHexBuilding.near(layout);
         var glass = near.glass();
@@ -885,7 +886,18 @@ final class VulkanProps {
         for (int lod = 1; lod <= last; lod++) {
             sink.unique(owner, BoardMultiHexBuilding.model(layout, lod), world, levelMask(lod, lod, last));
         }
-        if (glass != null) { sink.glass(owner, glass, world); }
+        if (glass == null) { return; }
+        sink.glass(owner, glass, world);
+        if (!garden) { return; }
+        // The dome owns these trees. Anchor them to its deck so the outdoor terrain cannot move them.
+        for (var tree : BoardMultiHexBuilding.gardenTrees(owner, layout)) {
+            var plant = trees.computeIfAbsent(tree.species(), this::tree);
+            if (plant == null) { continue; }
+            module.set(world).translate(tree.x(), tree.y(), tree.z()).rotate(Vector3.Z, tree.rotation())
+                  .scale(tree.scale(), tree.scale(), tree.height() / plant.bounds().getDepth())
+                  .translate(0, 0, -plant.bounds().min.z);
+            sink.tree(owner, tree.species(), plant.levels(), module, placed.set(plant.bounds()).mul(module));
+        }
     }
 
     private void industrial(Coords owner, BoardIndustrial.Layout layout) {
