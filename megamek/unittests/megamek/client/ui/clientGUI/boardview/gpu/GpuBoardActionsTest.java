@@ -120,6 +120,8 @@ class GpuBoardActionsTest {
                       GpuBoardActions.menuItem(commands.get(), ClientGUI.VIEW_MINI_MAP).label());
                 assertEquals(Messages.getString("CommonMenuBar.viewPlanetaryConditions"),
                       GpuBoardActions.menuItem(commands.get(), ClientGUI.VIEW_PLANETARY_CONDITIONS_OVERLAY).label());
+                assertEquals(Messages.getString("CommonMenuBar.viewToggleFieldOfFire"),
+                      GpuBoardActions.menuItem(commands.get(), ClientGUI.VIEW_TOGGLE_FIELD_OF_FIRE).label());
                 assertNull(GpuBoardActions.menuItem(commands.get(), "viewMini"), "A prefix names no item");
                 var ruler = GpuBoardActions.menuItem(commands.get(), ClientGUI.VIEW_LOS_SETTING);
                 assertEquals(Messages.getString("CommonMenuBar.viewLOSSetting"), ruler.label());

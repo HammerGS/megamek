@@ -879,8 +879,10 @@ class GpuUnitPanelTest {
 
     /** The View menu's field of fire switch, shown or not, counting its runs. */
     static List<BoardScene.Command> fieldOfFire(boolean shown, AtomicInteger runs) {
-        return List.of(new BoardScene.Command("view/" + ClientGUI.VIEW_TOGGLE_FIELD_OF_FIRE + ":Field of Fire",
-              "Field of Fire", "", true, false, false, List.of(), runs::incrementAndGet, "R", shown));
+        String view = "View:View";
+        var item = new BoardScene.Command(view + "/" + ClientGUI.VIEW_TOGGLE_FIELD_OF_FIRE + ":Field of Fire",
+              "Field of Fire", "", true, false, false, List.of(), runs::incrementAndGet, "R", shown);
+        return List.of(new BoardScene.Command(view, "View", "", true, false, List.of(item), () -> { }));
     }
 
     /**
