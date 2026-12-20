@@ -21,8 +21,6 @@ import java.util.TreeSet;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.LongMap;
-import com.badlogic.gdx.utils.ObjectIntMap;
 import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
 
@@ -4013,10 +4011,10 @@ final class BoardRelief {
 
     /** One split decision per undirected edge, preserving exact coordinate equality across triangulation passes. */
     private static final class TopEdges {
-        // A worker processes many hexes. Keep one bounded pair of cleared tables, never a scene or its vertices.
         private static final ThreadLocal<TopEdges> SPARE = new ThreadLocal<>();
-        private final ObjectIntMap<Vector3> points = new ObjectIntMap<>();
-        private final LongMap<Vector3> decisions = new LongMap<>();
+        // Store the endpoints directly. A locked edge has both endpoints but a null midpoint.
+        private Vector3[] edges = new Vector3[3 * 256];
+        private int size;
 
         static TopEdges acquire() {
             TopEdges free = SPARE.get();
@@ -4026,51 +4024,75 @@ final class BoardRelief {
         }
 
         void release() {
-            points.clear(4096);
-            decisions.clear(8192);
-            SPARE.set(this);
-        }
-
-        private int id(Vector3 point) {
-            int index = points.get(point, 0);
-            if (index == 0) {
-                index = points.size + 1;
-                points.put(point, index);
+            if (edges.length <= 3 * 8192) {
+                Arrays.fill(edges, null);
+                size = 0;
+                SPARE.set(this);
             }
-            return index;
         }
 
-        long key(Vector3 a, Vector3 b) {
-            int x = id(a), y = id(b);
-            return (long) Math.min(x, y) << 32 | Math.max(x, y);
+        int slot(Vector3 a, Vector3 b) {
+            int x = a.hashCode(), y = b.hashCode();
+            int hash = (x + y ^ Integer.rotateLeft(x ^ y, 13)) * 0x9e3779b9;
+            int mask = edges.length / 3 - 1;
+            int i = ((hash ^ (hash >>> 16)) & mask) * 3;
+            while (edges[i] != null) {
+                if ((a.equals(edges[i]) && b.equals(edges[i + 1]))
+                      || (b.equals(edges[i]) && a.equals(edges[i + 1]))) { break; }
+                i += 3;
+                if (i == edges.length) { i = 0; }
+            }
+            return i;
         }
 
-        void lock(Vector3 a, Vector3 b) { decisions.put(key(a, b), null); }
-        Vector3 middle(Vector3 a, Vector3 b) { return decisions.get(key(a, b)); }
+        void put(int index, Vector3 a, Vector3 b, Vector3 middle) {
+            if (edges[index] == null) { size++; }
+            edges[index] = a;
+            edges[index + 1] = b;
+            edges[index + 2] = middle;
+            if (size * 6 >= edges.length) {
+                Vector3[] old = edges;
+                edges = new Vector3[old.length * 2];
+                size = 0;
+                for (int i = 0; i < old.length; i += 3) {
+                    if (old[i] != null) {
+                        put(slot(old[i], old[i + 1]), old[i], old[i + 1], old[i + 2]);
+                    }
+                }
+            }
+        }
+
+        void lock(Vector3 a, Vector3 b) { put(slot(a, b), a, b, null); }
+        Vector3 middle(Vector3 a, Vector3 b) { return edges[slot(a, b) + 2]; }
     }
-
-    /** {@link #topSplit}'s mark for an edge not looked at yet; never a point of the relief. */
-    private static final Vector3 UNSPLIT = new Vector3();
 
     /** Refine only non-linear interior shading; both sides of a diagonal reuse its decision and sample. */
     private void topTriangle(List<BoardSurface.Face> destination, Vector3 a, Vector3 b, Vector3 c, TopEdges splits) {
-        Vector3[] points = { a, b, c };
-        Vector3 middle = null;
-        int edge = 0;
-        float longest = 0;
-        for (int i = 0; i < 3; i++) {
-            Vector3 p = points[i], q = points[(i + 1) % 3];
-            float length = p.dst2(q);
-            if (length <= longest) { continue; }
-            Vector3 sample = splits.middle(p, q);
-            if (sample != null) { middle = sample; edge = i; longest = length; }
+        Vector3 first = a, second = b, opposite = c;
+        Vector3 middle = splits.middle(a, b);
+        float longest = middle == null ? 0 : a.dst2(b);
+        float length = b.dst2(c);
+        if (length > longest) {
+            Vector3 sample = splits.middle(b, c);
+            if (sample != null) {
+                first = b; second = c; opposite = a;
+                middle = sample;
+                longest = length;
+            }
+        }
+        if (c.dst2(a) > longest) {
+            Vector3 sample = splits.middle(c, a);
+            if (sample != null) {
+                first = c; second = a; opposite = b;
+                middle = sample;
+            }
         }
         if (middle == null) {
             addTriangle(destination, a, b, c, BoardSurface.Finish.TOP);
             return;
         }
-        topTriangle(destination, points[edge], middle, points[(edge + 2) % 3], splits);
-        topTriangle(destination, middle, points[(edge + 1) % 3], points[(edge + 2) % 3], splits);
+        topTriangle(destination, first, middle, opposite, splits);
+        topTriangle(destination, middle, second, opposite, splits);
     }
 
     private boolean awayFromOutline(Vector3 p, float margin) {
@@ -4086,10 +4108,8 @@ final class BoardRelief {
     }
 
     private Vector3 topSplit(Vector3 a, Vector3 b, TopEdges splits) {
-        long key = splits.key(a, b);
-        // One lookup: an edge left whole is held as null.
-        Vector3 held = splits.decisions.get(key, UNSPLIT);
-        if (held != UNSPLIT) { return held; }
+        int slot = splits.slot(a, b);
+        if (splits.edges[slot] != null) { return splits.edges[slot + 2]; }
         Vector3 middle = null;
         float spacing = metres(TOP_SPLIT[detail.ordinal()]);
         if (a.dst2(b) > spacing * spacing) {
@@ -4106,7 +4126,7 @@ final class BoardRelief {
                 middle = p;
             }
         }
-        splits.decisions.put(key, middle);
+        splits.put(slot, a, b, middle);
         return middle;
     }
 
@@ -4919,7 +4939,7 @@ final class BoardRelief {
     /**
      * Sparse field cover: loose stones and low shrubs on open ground, from the hex's own seed and outside the unit
      * anchor. Hexes with features of their own (woods, buildings, rubble) keep only those, and biomes their own cover:
-     * tundra's tussocks grow with its sward (GpuGroundCover). Placed on the finished top, after the road banks have
+     * tundra's tussocks grow with its sward (GroundCoverPlan). Placed on the finished top, after the road banks have
      * eased it, so each stands whole on the ground.
      */
     void field(List<BoardSurface.Face> destination) {
@@ -5476,7 +5496,7 @@ final class BoardRelief {
     /**
      * The contact shade of ground in the corner at a rise's foot, with the decay of the wall's own foot
      * (wallOcclusion); open ground and rims are unoccluded. How much sky the rise hides from the ground further out
-     * is the sky visibility's (GpuSkyVisibility), whose cells are 4 m. Poured ground takes the same per pixel
+     * is the sky visibility's (BoardSkyVisibility), whose cells are 4 m. Poured ground takes the same per pixel
      * (terrain-sculpt.frag).
      */
     private static float groundOcclusion(float footMetres) {

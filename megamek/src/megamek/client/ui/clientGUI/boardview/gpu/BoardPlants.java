@@ -7,7 +7,7 @@ import com.badlogic.gdx.utils.FloatArray;
 
 /**
  * One marsh hex's reeds, planted by a terrain worker; every blade of grass and every crop places itself instead
- * ({@link GpuGroundCover}). During gameplay {@link BoardPlanting} keeps one original planting across chunk rebuilds
+ * ({@link GroundCoverPlan}). During gameplay {@link BoardPlanting} keeps one original planting across chunk rebuilds
  * and detail changes; destruction only removes it. The editor replants changed support. Reeds grow thinned to what
  * their chunk's detail draws: memory follows detail rather than board size. None grows through paint: reeds grow by
  * one minus the opacity of the decals painting the hex's ground ({@code stamps}, {@link BoardDecals.Opacity}).
