@@ -110,11 +110,10 @@ final class VulkanBackdrop implements AutoCloseable {
         if (image == imported) { return radiance; }
         VulkanShared<VulkanBuffer> next = null;
         if (image != null) {
-            int stride = GpuLightingEnvironment.FILTER_WIDTH;
-            int texels = stride * GpuLightingEnvironment.FILTER_HEIGHT;
+            int texels = GpuLightingEnvironment.FILTER_WIDTH * GpuLightingEnvironment.FILTER_HEIGHT;
             var buffer = new VulkanBuffer(gpu, texels * 4 * Float.BYTES, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
             try {
-                image.write(buffer.mapped().asFloatBuffer(), stride, 0);
+                image.write(buffer.mapped().asFloatBuffer());
                 next = new VulkanShared<>(buffer, VulkanBuffer::close);
             } catch (RuntimeException | Error failure) {
                 buffer.close();

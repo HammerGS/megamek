@@ -42,27 +42,53 @@ class GpuLightingControlsTest {
         Path file = constantPng(directory.resolve("constant.png"), 0x804020);
         var image = GpuLightingEnvironment.load(file);
         float[] expected = { GpuColor.linear(128 / 255f), GpuColor.linear(64 / 255f), GpuColor.linear(32 / 255f) };
-        var pixels = FloatBuffer.allocate(512 * 512 * 4);
-        image.write(pixels, 512, GpuLightingEnvironment.TOP);
-        int row = GpuLightingEnvironment.FILTER_WIDTH * 4;
-        var compact = FloatBuffer.allocate(row * GpuLightingEnvironment.FILTER_HEIGHT);
-        image.write(compact, GpuLightingEnvironment.FILTER_WIDTH, 0);
-        for (int y = 0; y < GpuLightingEnvironment.FILTER_HEIGHT; y++) {
-            assertEquals(pixels.slice((GpuLightingEnvironment.TOP + y) * 512 * 4, row), compact.slice(y * row, row));
-        }
-        for (int level = 0; level < 6; level++) {
-            for (int y = 0; y < 66; y++) {
-                for (int x = 0; x < 130; x++) {
-                    int at = ((130 + level / 3 * 66 + y) * 512 + level % 3 * 130 + x) * 4;
-                    for (int c = 0; c < 3; c++) { assertEquals(expected[c], pixels.get(at + c), 2e-6); }
-                }
-            }
+        var pixels = FloatBuffer.allocate(GpuLightingEnvironment.FILTER_WIDTH * GpuLightingEnvironment.FILTER_HEIGHT * 4);
+        image.write(pixels);
+        assertEquals(0, pixels.position());
+        for (int at = 0; at < pixels.capacity(); at += 4) {
+            for (int c = 0; c < 3; c++) { assertEquals(expected[c], pixels.get(at + c), 2e-6); }
+            assertEquals(1, pixels.get(at + 3));
         }
         var base = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
         var custom = base.tuned(1, .2f, .5f, image);
         assertSame(image, custom.environmentImage());
         assertSame(base.sky(), custom.sky());
         assertEquals(expected[0] * .5f, custom.ambient().r, 2e-6);
+    }
+
+    @Test void importedSkyKeepsItsBearingAndPadsEachRoughnessLevel() throws Exception {
+        int width = GpuLightingEnvironment.WIDTH, height = GpuLightingEnvironment.HEIGHT;
+        var gradient = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) { gradient.setRGB(x, y, (x * 2 << 16) | (y * 4 << 8)); }
+        }
+        Path file = directory.resolve("gradient.png");
+        ImageIO.write(gradient, "png", file.toFile());
+        var image = GpuLightingEnvironment.load(file);
+        int stride = GpuLightingEnvironment.FILTER_WIDTH;
+        var pixels = FloatBuffer.allocate(stride * GpuLightingEnvironment.FILTER_HEIGHT * 4);
+        image.write(pixels);
+        int[] visible = image.panorama();
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int at = ((y + 1) * (width + 2) + x + 1) * 4;
+                assertEquals(GpuColor.linear(x * 2 / 255f), Float.intBitsToFloat(visible[at]), 1e-6);
+                assertEquals(GpuColor.linear(y * 4 / 255f), Float.intBitsToFloat(visible[at + 1]), 1e-6);
+            }
+        }
+        for (int y = 0; y < GpuLightingEnvironment.FILTER_HEIGHT; y += height + 2) {
+            for (int x = 0; x < stride; x += width + 2) {
+                int top = (y * stride + x) * 4;
+                int bottom = top + (height + 1) * stride * 4;
+                int row = (width + 2) * 4;
+                assertEquals(pixels.slice(top, row), pixels.slice(top + stride * 4, row));
+                assertEquals(pixels.slice(bottom, row), pixels.slice(bottom - stride * 4, row));
+                for (int at = top; at <= bottom; at += stride * 4) {
+                    assertEquals(pixels.slice(at, 4), pixels.slice(at + width * 4, 4));
+                    assertEquals(pixels.slice(at + 4, 4), pixels.slice(at + (width + 1) * 4, 4));
+                }
+            }
+        }
     }
 
     @Test void hdrKeepsRadianceAboveOne() throws Exception {
