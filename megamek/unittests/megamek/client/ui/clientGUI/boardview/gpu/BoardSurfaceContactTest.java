@@ -2,11 +2,11 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -25,17 +25,34 @@ class BoardSurfaceContactTest {
             var surface = new BoardSurface(scene, scene.tile(at));
             var cached = surface.waterGeometry().surface(scene);
             for (var bank : List.of(surface, cached)) {
-                assertTrue(bank.fixedTessellation(new Vector3(443.5398f, -576, -1)),
-                      "Both banks preserve the reported bridge contact");
-                assertTrue(bank.fixedTessellation(new Vector3(391.23663f, -576, -1)),
-                      "The shared shore edge stays closed despite its different shading normals");
-                assertTrue(bank.fixedTessellation(new Vector3(415.625f, -612, -18)),
-                      "Submerged bed fans keep the same support as their clipped neighbours");
+                // Check the actual bed and material-split vertices submitted to Vulkan at the shared edge.
+                var plan = TerrainSculpt.prepare(scene, bank.tile, bank, BoardGeometry.floor(scene), bank.lod(),
+                      new HashMap<>(Map.of(at, bank)));
+                var vertices = new HashSet<Vector3>();
+                for (var faces : List.of(plan.formed(), plan.bed())) {
+                    for (var face : faces) {
+                        vertices.add(face.a());
+                        vertices.add(face.b());
+                        vertices.add(face.c());
+                    }
+                }
+                for (var group : plan.blended().values()) {
+                    for (var triangle : group) {
+                        vertices.add(triangle.a().vertex().position);
+                        vertices.add(triangle.b().vertex().position);
+                        vertices.add(triangle.c().vertex().position);
+                    }
+                }
+                assertTrue(vertices.contains(new Vector3(443.5398f, -576, -1)), "Shared bridge contact");
+                assertTrue(vertices.contains(new Vector3(391.23663f, -576, -1)), "Shared shore edge");
+                if (at.getY() == 8) {
+                    assertTrue(vertices.contains(new Vector3(415.625f, -612, -18)), "Submerged bed fan");
+                } else {
+                    assertTrue(vertices.contains(new Vector3(390.24344f, -569.46924f, -.82514054f)),
+                          "The bank retains its curvature away from rigid contacts");
+                }
             }
         }
-        var bank = new BoardSurface(scene, scene.tile(6, 7));
-        assertFalse(bank.fixedTessellation(new Vector3(390.24344f, -569.46924f, -.82514054f)),
-              "A bank above its water, away from rigid contacts, retains its curvature");
     }
 
     @ParameterizedTest

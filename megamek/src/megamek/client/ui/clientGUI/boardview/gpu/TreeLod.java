@@ -8,7 +8,7 @@ import org.megamek.render.math.Matrix4;
  * Screen-pixel budgets for the shared orthographic board, independent of orbit and camera distance: the one rule every
  * board model takes its mesh level by ({@link #level(float[], float, int)}), with thresholds per family. Trees in a
  * stand have five levels by their own diameter: the near mesh, two simpler meshes, the impostor and, below the last
- * threshold, none: the ground takes their crowns' colour there (GpuCanopy). Scatter plants have three meshes and below
+ * threshold, none: the ground takes their crowns' colour there. Scatter plants have three meshes and below
  * the last threshold none ({@link #SCATTER}). Every other prop
  * (buildings, scenery, placed objects) and the effect volumes have three by their larger side ({@link #prop}), a
  * small placed object a fourth ({@link #SMALL_PROPS}).
@@ -22,7 +22,7 @@ final class TreeLod {
     static final int IMPOSTOR = 3;
     static final float[] PROPS = { 80, 24 };
     /**
-     * A small placed object's levels (GpuTerrain.Prop.small): the props', and a fourth under 8 pixels. A bench, a sign
+     * A small placed object's levels: the props', and a fourth under 8 pixels. A bench, a sign
      * or a parked car is that small in most views, hundreds at once, and its third level must still pass for the
      * object at 24 pixels (object_lods.py makes the fourth of a file that lacks one).
      */
@@ -37,23 +37,12 @@ final class TreeLod {
      * hex, not against its whole side, so without this the 1,100-unit HPG would keep all its triangles down to 6 pixels a hex.
      */
     static final float PROPS_SIDE = 415;
-    /** Placed decorative objects whose world-box diagonal is under this many hex widths are small (GpuTerrain.Prop.small). */
+    /** Placed decorative objects whose world-box diagonal is under this many hex widths are small. */
     static final float SMALL_OBJECT = .25f;
     /** Small objects hide while a hex is narrower than this on screen, in framebuffer pixels; {@link #level} adds ±10 %. */
     static final float[] SMALL_OBJECTS = { 12 };
-    /**
-     * Building shells join the depth pre-pass while a hex is at least this wide on screen (GpuTerrain.twin): further out
-     * their twins cost more than the shading they save. On an Iris Xe at 1080p, 29-pixel hexes (the 48 by 48 city
-     * fitted) saved 0.5 to 0.9 ms, within the rounds' spread, and 9.5-pixel ones (Valencia City fitted) cost 0.7 ms of
-     * pre-pass and saved nothing; this lies near their geometric mean, untuned.
-     */
-    static final float[] PREPASS_OBJECTS = { 16 };
-    /** Medium quality's relief joins the depth pre-pass while a hex is narrower than this on screen (GpuTerrain.twin). */
-    static final float[] PREPASS_RELIEF = { 96 };
     static final int LEVELS = PIXELS.length + 1;
-    /** Only the near mesh has soft edges large enough to warrant a separate pass (GpuCutoutFade). */
-    static final int FADE_LEVELS = 1;
-    /** Seconds a tree takes to dissolve from one level into the next (GpuTreeInstances.Stand#detail). */
+    /** Seconds a tree takes to dissolve from one level into the next. */
     static final float DISSOLVE = .25f;
     static final float HYSTERESIS = 0.1f;
 
@@ -61,7 +50,7 @@ final class TreeLod {
 
     /**
      * A scale change over twofold in one step is a camera cut. Switch levels immediately on cuts
-     * and keep the dissolve for wheel steps and continuous zoom (GpuTreeInstances.Stand#detail).
+     * and keep the dissolve for wheel steps and continuous zoom.
      */
     static boolean cut(float from, float to) {
         return from > 0 && to > 0 && Math.max(from / to, to / from) > 2;
