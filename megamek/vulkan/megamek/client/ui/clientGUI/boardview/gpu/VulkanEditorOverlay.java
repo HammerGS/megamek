@@ -29,7 +29,7 @@ final class VulkanEditorOverlay {
     private float scale;
     private int width, height;
     private final GpuEditorBadges badges = new GpuEditorBadges();
-    private final GpuTraceOverlay trace = new GpuTraceOverlay(null);
+    private final GpuTraceOverlay trace = new GpuTraceOverlay();
     private VulkanScene.Picking picking;
     private VulkanBoardRenderer board;
     GpuEditorRotation handle;

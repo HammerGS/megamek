@@ -5,11 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.widgets.Rectangle;
 import megamek.common.board.Coords;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -19,11 +16,6 @@ import org.junit.jupiter.api.Test;
 class GpuTraceOverlayTest {
     /** 48 × 48 drawn at one pixel per board unit with a one-hex margin on each side. */
     private static final int WIDTH = Math.round((2 + 48 * .75f + .25f) * BoardGeometry.TILE_WIDTH), HEIGHT = 50 * 72 + 36;
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
 
     private static BoardCamera topView() {
         BoardCamera camera = new BoardCamera();
@@ -56,23 +48,23 @@ class GpuTraceOverlayTest {
     @Test
     void theImageFadesOutWhenTheCameraTiltsAndInWhenItReturns() {
         BoardCamera camera = topView();
-        GpuTraceOverlay overlay = new GpuTraceOverlay(null);
+        GpuTraceOverlay overlay = new GpuTraceOverlay();
         // No file: the fade runs, and nothing is loaded or drawn.
         var settings = new GpuTraceOverlay.Settings(true, "", 200, 100, 0, 0);
         try {
-            overlay.render(camera, settings, GpuTraceOverlay.FADE_SECONDS / 2);
+            overlay.render(camera, settings, GpuTraceOverlay.FADE_SECONDS / 2, null);
             assertEquals(.5f, overlay.shown(), .001f);
-            overlay.render(camera, settings, 1);
+            overlay.render(camera, settings, 1, null);
             assertEquals(1, overlay.shown());
             camera.tilt(10);
-            overlay.render(camera, settings, GpuTraceOverlay.FADE_SECONDS / 2);
+            overlay.render(camera, settings, GpuTraceOverlay.FADE_SECONDS / 2, null);
             assertEquals(.5f, overlay.shown(), .001f, "A quick fade");
-            overlay.render(camera, settings, GpuTraceOverlay.FADE_SECONDS / 2);
+            overlay.render(camera, settings, GpuTraceOverlay.FADE_SECONDS / 2, null);
             assertEquals(0, overlay.shown(), "Hidden while tilted");
             camera.tilt(-10);
-            overlay.render(camera, settings, 1);
+            overlay.render(camera, settings, 1, null);
             assertEquals(1, overlay.shown(), "Back in the top view");
-            overlay.render(camera, new GpuTraceOverlay.Settings(false, "", 200, 100, 0, 0), 1);
+            overlay.render(camera, new GpuTraceOverlay.Settings(false, "", 200, 100, 0, 0), 1, null);
             assertEquals(0, overlay.shown(), "Switched off in the menu");
         } finally {
             overlay.dispose();
@@ -91,7 +83,7 @@ class GpuTraceOverlayTest {
             // The hex's centre in the image: past the margin, columns three quarters of a hex apart, odd ones lower.
             float tile = BoardGeometry.TILE_WIDTH;
             float x = tile + hex.getX() * .75f * tile + tile / 2, y = 72 + hex.getY() * 72 + (hex.getX() & 1) * 36 + 36;
-            Vector3 centre = BoardGeometry.center(hex, 0);
+            var centre = BoardGeometry.center(hex, 0);
             assertEquals(centre.x, area.x + x / WIDTH * area.width, .01f, hex + " east-west");
             assertEquals(centre.y, area.y + area.height - y / HEIGHT * area.height, .01f, hex + " north-south");
         }
