@@ -25,13 +25,14 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     record Filters(VulkanSmaa smaa, VulkanFsr fsr, VulkanHexInk ink, Shadows shadows, long cache) { }
 
-    /** Terrain replacements reuse the near map and occlusion kernels. A print owns a separate set. */
+    /** Terrain replacements reuse both depth targets and the occlusion kernels. A print owns a separate set. */
     static final class Shadows implements AutoCloseable {
-        VulkanShadow near;
+        VulkanShadow wide, near;
         VulkanOcclusion ambient;
 
         void install(VulkanDevice gpu) {
             // A later roster or a swaying tree may need a dynamic overlay even on an initially bare map.
+            if (wide == null) { wide = new VulkanShadow(gpu, SHADOW_SIZE, true); }
             if (near == null) { near = new VulkanShadow(gpu, SHADOW_SIZE, true); }
         }
 
@@ -49,6 +50,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         /** A genuinely empty session can drop its image memory without recompiling shaders later. */
         void clear() {
             releaseTargets();
+            if (wide != null) { wide.close(); wide = null; }
             if (near != null) { near.close(); near = null; }
         }
 
@@ -140,6 +142,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         final VulkanGeometry.Cache geometry;
         private long signature;
         private VulkanShared<VulkanMaterials.Sky> sky;
+        private VulkanWaveField ocean, lava;
 
         Assets(VulkanDevice gpu, VulkanPipelineCache cache, VulkanVolumes.Noise noise) {
             this.gpu = gpu;
@@ -191,6 +194,20 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             return next;
         }
 
+        /** The Fourier grids depend on the device and shaders, never on the shoreline. Each new ocean
+         * controller seeds both spectra on its first update. A concurrent print has its own grids. */
+        private void waves(boolean water, boolean molten) throws IOException {
+            if (!water && ocean != null) { ocean.close(); ocean = null; }
+            if (!molten && lava != null) { lava.close(); lava = null; }
+            if (water && ocean == null) {
+                ocean = new VulkanWaveField(gpu, cache.handle(), shader("ocean-seed"), shader("ocean-fft"),
+                      shader("ocean-finish"), GpuOcean.SIZE, GpuOcean.deviates());
+            }
+            if (molten && lava == null) {
+                lava = new VulkanWaveField(gpu, cache.handle(), shader("lava-fft"), GpuOcean.SIZE, GpuOcean.lavaSpectrum());
+            }
+        }
+
         private void releaseSky() {
             if (sky != null) { sky.close(); }
             sky = null;
@@ -204,6 +221,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             palette = VulkanScene.Palettes.EMPTY;
             iceTextures.close();
             lavaTextures.close();
+            if (ocean != null) { ocean.close(); ocean = null; }
+            if (lava != null) { lava.close(); lava = null; }
             releaseSky();
         }
     }
@@ -247,6 +266,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   && revision.ice().firstSheet() < revision.opaqueDraws();
             var lava = revision == null ? null : revision.magma();
             boolean heat = lava != null && lava.field() != null;
+            assets.waves(refractive, heat);
             weather.molten(gpu, filters.cache(), target, heat);
             if (!refractive && !frozen && !heat) { sceneTarget.releaseSnapshot(); }
             if (revision == null) {
@@ -258,6 +278,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             }
             var scene = revision.picking().scene();
             filters.shadows().install(gpu);
+            var shadow = filters.shadows().wide;
+            var waves = assets.lava;
             var cache = assets.cache;
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
             boolean drawTokens = dynamic || scene.markers().stream().anyMatch(marker -> GpuMarkers.hasCoin(marker.kind()));
@@ -294,17 +316,11 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         shader("compact"), shader("cull"));
                   var wake = refractive && dynamic ? new VulkanWake(gpu, cache.handle(), revision, assets.wake) : null;
                   var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models, window != null);
-                  var shadow = new VulkanShadow(gpu, SHADOW_SIZE,
-                        dynamic || revision.flags() != null || revision.trees().sways() || revision.falls().present());
                   var volcanic = lava == null ? null : new VulkanMaterials(gpu, lava.maps().layout(), shadow, sky,
                         anisotropy, retain ? assets.lavaTextures : null, lava.field(), null,
                         VulkanMaterials.Terrain.NONE);
-                  var ocean = refractive ? new VulkanWaveField(gpu, cache.handle(), shader("ocean-seed"),
-                        shader("ocean-fft"), shader("ocean-finish"), GpuOcean.SIZE, GpuOcean.deviates()) : null;
                   var materials = materials(gpu, shadow, revision, units.artwork(), dynamic, anisotropy,
-                        crust ? volcanic : null, ocean, sky, retain ? assets.textures : null);
-                  var waves = lava == null || lava.field() == null ? null
-                        : new VulkanWaveField(gpu, cache.handle(), shader("lava-fft"), GpuOcean.SIZE, GpuOcean.lavaSpectrum());
+                        crust ? volcanic : null, assets.ocean, sky, retain ? assets.textures : null);
                   var ice = revision.ice() == null ? null : new VulkanIcePass(gpu, cache.handle(), sceneTarget,
                         revision, shadow, anisotropy, sky, retain ? assets.iceTextures : null);
                   var magma = waves == null ? null : VulkanMeshPass.coverage(gpu, cache.handle(), target.renderPass(),

@@ -38,7 +38,7 @@ import org.megamek.render.vulkan.VulkanTarget;
  */
 final class VulkanLifetimeCheck {
     private VulkanDevice.MemoryUsage empty;
-    private VulkanShadow near;
+    private VulkanShadow wide, near;
     private VulkanOcclusion ambient;
     private long checksum, colorDepth;
     private int completed;
@@ -152,8 +152,9 @@ final class VulkanLifetimeCheck {
                       check.load = check.completed == 1 && cycles > 1;
                       return true;
                   }
-                  if (view.filters().shadows().near != null) { throw new AssertionError("Retained a near map"); }
-                  check.near = null;
+                  var shadows = view.filters().shadows();
+                  if (shadows.near != null || shadows.wide != null) { throw new AssertionError("Retained a shadow map"); }
+                  check.wide = check.near = null;
                   check.retired(view.gpu());
                   check.load = true;
                   return check.completed < cycles;
@@ -170,6 +171,10 @@ final class VulkanLifetimeCheck {
 
     private void draw(VulkanBoardSession view) {
         var shadows = view.filters().shadows();
+        if (shadows.wide == null || wide != null && shadows.wide != wide) {
+            throw new AssertionError("Board map absent or recreated on terrain replacement");
+        }
+        wide = shadows.wide;
         if (shadows.near == null || near != null && shadows.near != near) {
             throw new AssertionError("Near map absent or recreated on terrain replacement");
         }
