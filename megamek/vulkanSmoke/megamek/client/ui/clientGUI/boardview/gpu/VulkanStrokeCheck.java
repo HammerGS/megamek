@@ -327,17 +327,19 @@ final class VulkanStrokeCheck {
             var shown = sides.localToAscendantCoordinates(scroll.getActor(), new Vector2());
             scroll.scrollTo(shown.x, shown.y, sides.getWidth(), sides.getHeight(), false, true);
             scroll.updateVisualScroll();
-            Vector2 pixel = null;
-            for (float y = 0; pixel == null && y < sides.getHeight(); y += 2) {
-                for (float x = 0; pixel == null && x < sides.getWidth(); x += 2) {
-                    var point = sides.localToStageCoordinates(new Vector2(x, y));
-                    if (sides.sideAt(x, y) == side && stage.hit(point.x, point.y, true) == sides) {
-                        pixel = stage.stageToScreenCoordinates(point);
-                    }
-                }
+            // Aim at the middle of the visible side. A corner shared by two sides can round to either one
+            // at fractional UI scales. Use the same framebuffer pixel for the visibility check and the click.
+            double angle = Math.toRadians(side * 60);
+            float reach = Math.min(sides.getWidth(), sides.getHeight()) / 3;
+            var pixel = sides.localToScreenCoordinates(new Vector2(
+                  sides.getWidth() / 2 + reach * (float) Math.sin(angle),
+                  sides.getHeight() / 2 + reach * (float) Math.cos(angle)));
+            int x = Math.round(pixel.x), y = Math.round(pixel.y);
+            var point = stage.screenToStageCoordinates(new Vector2(x, y));
+            if (stage.hit(point.x, point.y, true) != sides) {
+                throw new AssertionError("Cliff edge " + side + " is not exposed");
             }
-            if (pixel == null) { throw new AssertionError("Cliff edge " + side + " is not exposed"); }
-            click(view, new Vector2((pixel.x + .5f) / size.ratioX(), (pixel.y + .5f) / size.ratioY()), 0);
+            click(view, new Vector2((x + .5f) / size.ratioX(), (y + .5f) / size.ratioY()), 0);
             frame = publish();
             var edge = source.editorState().property("cliff_top");
             if (edge == null || edge.exits() != (2 << side) - 1) {
