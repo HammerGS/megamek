@@ -102,12 +102,12 @@ final class BoardTacticalGeometry {
                 }
             }
             if (!surface.tile.frozen()) { top.addAll(surface.waterFaces); }
-            List<BoardSurface.Face> walls = new Faces(surface.walls(scene, floor, sources));
-            List<BoardSurface.Face> faces = new Faces(surface.faces);
+            List<BoardSurface.Face> walls = Faces.copyOf(surface.walls(scene, floor, sources));
+            List<BoardSurface.Face> faces = Faces.copyOf(surface.faces);
             return new Surface(List.copyOf(top), BoardGeometry.tuning().stepsBetweenTops() ? lying(walls) : List.of(),
-                  faces, new Faces(surface.waterFaces), walls, List.copyOf(surface.waterfalls),
+                  faces, Faces.copyOf(surface.waterFaces), walls, List.copyOf(surface.waterfalls),
                   surface.frozenFalls(), highest(top),
-                  surface.groundFaces().size() == surface.faces.size() ? faces : new Faces(surface.groundFaces()));
+                  surface.groundFaces().size() == surface.faces.size() ? faces : Faces.copyOf(surface.groundFaces()));
         }
     }
     /**
@@ -126,7 +126,12 @@ final class BoardTacticalGeometry {
             int row(float at) { return Math.min(CELLS - 1, Math.max(0, (int) ((at - y) / height * CELLS))); }
         }
 
-        Faces(Collection<BoardSurface.Face> faces) { this.faces = List.copyOf(faces); }
+        private Faces(Collection<BoardSurface.Face> faces) { this.faces = List.copyOf(faces); }
+
+        static List<BoardSurface.Face> copyOf(Collection<BoardSurface.Face> faces) {
+            // A linear scan of a small fan is cheaper than allocating an 8x8 index on its first vertical pick.
+            return faces.size() <= CELLS ? List.copyOf(faces) : new Faces(faces);
+        }
 
         @Override
         public BoardSurface.Face get(int index) { return faces.get(index); }
@@ -146,16 +151,15 @@ final class BoardTacticalGeometry {
             float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY;
             float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
             for (BoardSurface.Face face : faces) {
-                for (Vector3 corner : List.of(face.a(), face.b(), face.c())) {
-                    minX = Math.min(minX, corner.x);
-                    minY = Math.min(minY, corner.y);
-                    maxX = Math.max(maxX, corner.x);
-                    maxY = Math.max(maxY, corner.y);
-                }
+                Vector3 a = face.a(), b = face.b(), c = face.c();
+                minX = Math.min(minX, Math.min(a.x, Math.min(b.x, c.x)));
+                minY = Math.min(minY, Math.min(a.y, Math.min(b.y, c.y)));
+                maxX = Math.max(maxX, Math.max(a.x, Math.max(b.x, c.x)));
+                maxY = Math.max(maxY, Math.max(a.y, Math.max(b.y, c.y)));
             }
             var extent = new Grid(minX, minY, maxX, maxY, Math.max(maxX - minX, 1e-4f), Math.max(maxY - minY, 1e-4f),
                   List.of());
-            List<List<BoardSurface.Face>> cells = new ArrayList<>();
+            List<List<BoardSurface.Face>> cells = new ArrayList<>(CELLS * CELLS);
             for (int cell = 0; cell < CELLS * CELLS; cell++) { cells.add(new ArrayList<>()); }
             for (BoardSurface.Face face : faces) {
                 Vector3 a = face.a(), b = face.b(), c = face.c();
@@ -167,7 +171,8 @@ final class BoardTacticalGeometry {
                     for (int column = left; column <= right; column++) { cells.get(row * CELLS + column).add(face); }
                 }
             }
-            return new Grid(minX, minY, maxX, maxY, extent.width, extent.height, cells.stream().map(List::copyOf).toList());
+            cells.replaceAll(List::copyOf);
+            return new Grid(minX, minY, maxX, maxY, extent.width, extent.height, cells);
         }
     }
 
