@@ -863,9 +863,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
         calls += eid ? wireframe(cmd, target) : shaded(cmd, target, liquidSeconds, timings);
+        // Reflected and refracted scene colour includes physical units. Draw sensor and order symbols
+        // in the same depth-tested pass as the water, after it has sampled the opaque scene.
+        boolean lateSymbols = tokens != null && visibleWater && units.hasSymbols();
         if (tokens != null) {
             tokens.bind(cmd, target.width(), target.height(), camera.camera);
-            calls += units.draw(cmd, tokens);
+            calls += units.draw(cmd, tokens, lateSymbols ? VulkanUnits.Layer.PHYSICAL : VulkanUnits.Layer.ALL);
         }
         if (ice != null && !eid) {
             calls += ice.coat(cmd, batch, target.width(), target.height(), camera.camera, null);
@@ -888,6 +891,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             firstTranslucent += paintDraws;
         }
         if (regions.count > 0) {
+            // Symbols can be anywhere. Expand only the render area, keeping the snapshot transfers tight.
+            if (lateSymbols) { regions.bounds.setBounds(0, 0, target.width(), target.height()); }
             long set = target.beginOverlay(cmd, regions.bounds, regions.copies, regions.count);
             if (visibleWater) {
                 camera.camera[19] = liquidSeconds;
@@ -897,6 +902,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             }
             if (visibleIce) {
                 calls += ice.sheets(cmd, batch, target.width(), target.height(), camera.camera, set, null);
+            }
+            if (lateSymbols) {
+                tokens.bind(cmd, target.width(), target.height(), camera.camera);
+                calls += units.draw(cmd, tokens, VulkanUnits.Layer.SYMBOLS);
             }
             target.end(cmd);
         }
@@ -1022,7 +1031,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         int calls = opaqueMeshes(cmd, target, view, 0, impostors != null);
         if (actors) {
             tokens.bind(cmd, target.width(), target.height(), view.camera);
-            calls += units.draw(cmd, tokens);
+            calls += units.draw(cmd, tokens, VulkanUnits.Layer.PHYSICAL);
         }
         mirror.finish(cmd);
         VulkanInstancePass.beforeRewrite(cmd);

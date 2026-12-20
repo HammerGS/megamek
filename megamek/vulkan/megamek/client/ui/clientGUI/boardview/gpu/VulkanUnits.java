@@ -775,12 +775,13 @@ final class VulkanUnits implements AutoCloseable {
                 page.draws = 0;
                 for (var run : page.runs) {
                     if (run.used > 0) { page.draws = modelsDrawn == 0 ? page.symbolsAndTokens : page.runs.size(); }
-                    if (!rebuild && !run.symbol) { continue; }
+                    boolean symbol = page.symbolDraws.get(run.draw);
+                    if (!rebuild && !symbol) { continue; }
                     int change = run.firstChange();
                     if (change < 0) { continue; }
                     if (!patched) { page.batch.beginUpdates(cmd); }
-                    if (!relight && !run.symbol) { relight = run.shadowChanged(change); }
-                    if (!run.symbol && wake != null) { wake.invalidate(run); }
+                    if (!relight && !symbol) { relight = run.shadowChanged(change); }
+                    if (!symbol && wake != null) { wake.invalidate(run); }
                     run.write(cmd, change);
                     uploadedRuns++;
                     patched = true;
@@ -843,7 +844,7 @@ final class VulkanUnits implements AutoCloseable {
         shadow.beginOverlay(cmd, previous.x, previous.y, previous.width, previous.height);
         if (casters.isValid()) {
             depth.bind(cmd, shadow.size(), shadow.size(), frame.camera);
-            draw(cmd, depth);
+            draw(cmd, depth, Layer.ALL);
         }
         if (foliage.active) { foliage.draw(cmd, frame, shadow.size()); }
         if (flags != null) { flags.shadow(cmd, shadow.size(), frame); }
@@ -1091,13 +1092,18 @@ final class VulkanUnits implements AutoCloseable {
         return count;
     }
 
-    int draw(VkCommandBuffer cmd, VulkanMeshPass pipeline) {
+    enum Layer { ALL, PHYSICAL, SYMBOLS }
+
+    boolean hasSymbols() { return visible && (!coins.isEmpty() || sensors != null && sensors.used > 0); }
+
+    int draw(VkCommandBuffer cmd, VulkanMeshPass pipeline, Layer layer) {
         if (!visible) { return 0; }
         int calls = 0;
         for (var page : pages) {
-            if (page.draws == 0) { continue; }
+            if (page.draws == 0 || layer == Layer.SYMBOLS && page.symbolDraws.isEmpty()) { continue; }
             if (page.binding != 0) { pipeline.bindUnits(cmd, page.binding); }
-            calls += page.batch.draw(cmd, pipeline, 0, page.draws);
+            calls += layer == Layer.ALL ? page.batch.draw(cmd, pipeline, 0, page.draws)
+                  : page.batch.drawSelected(cmd, pipeline, 0, page.draws, page.symbolDraws, layer == Layer.SYMBOLS);
         }
         return calls;
     }

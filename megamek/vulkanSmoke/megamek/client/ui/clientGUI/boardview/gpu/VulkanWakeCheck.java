@@ -397,6 +397,19 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         present(empty, idle);
         frame(0);
         if (!clear.equals(frame(.5f))) { throw new AssertionError("Unit reflection survived removal"); }
+        if (name.equals("near")) {
+            var sensor = new BoardScene.Unit(unit.id(), -1, "", raised.location(), null, true, null, 2, false);
+            present(scene.withUnits(List.of(sensor)), idle);
+            var marked = frame(.5f);
+            int visible = 0, changed = 0, id = scene.tiles().size() + 1;
+            for (int i = 0; i < BYTES; i += Integer.BYTES) {
+                if (marked.getInt(BYTES + i) == id) { visible++; }
+                else if (marked.getInt(i) != clear.getInt(i)) { changed++; }
+            }
+            if (visible == 0 || changed != 0) {
+                throw new AssertionError("Sensor pixels " + visible + " with " + changed + " reflected");
+            }
+        }
         System.out.printf("Verified %d %s reflection pixels, clear water after removal and stable picks%n",
               pixels, name);
     }

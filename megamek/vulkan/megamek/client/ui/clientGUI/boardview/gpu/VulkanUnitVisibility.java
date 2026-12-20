@@ -226,7 +226,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
         prepare(target);
         mask.begin(cmd);
         capture.bind(cmd, width, height, frame.camera);
-        int calls = units.draw(cmd, capture);
+        int calls = units.draw(cmd, capture, VulkanUnits.Layer.ALL);
         mask.end(cmd);
         parameters[31] = rendered.hasPlumes() ? 1 : 0;
         composite.drawMask(cmd, target, rendered, parameters, data, version, area.x, area.y, area.width, area.height);

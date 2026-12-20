@@ -12,7 +12,6 @@ import org.megamek.render.math.Vector3;
 /** One indexed indirect draw with its current and last submitted instance records. */
 final class VulkanUnitRun {
     final VulkanUnitPage page;
-    boolean symbol;
     final int draw, first, vertex, start, length, capacity;
     final float radius;
     final float[] records;

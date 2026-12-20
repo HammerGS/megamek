@@ -5,6 +5,7 @@ import static org.megamek.render.InstancePass.*;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,7 @@ final class VulkanUnitPage {
     record Symbol(GpuUnitModel model, VulkanUnitRun run) { }
 
     final List<VulkanUnitRun> runs = new ArrayList<>();
+    final BitSet symbolDraws = new BitSet();
     final Map<BoardScene.Pixels, Group> groups = new LinkedHashMap<>();
     final VulkanUnitParts models;
     VulkanMaterials.Artwork artwork;
@@ -97,11 +99,10 @@ final class VulkanUnitPage {
             var run = new VulkanUnitRun(this, count, vertex, start, token.indexCount(), radius);
             if (kind == null) {
                 groups.put(image, new Group(token.visual(), run));
-                run.symbol = image == contact;
             } else {
                 symbols.put(kind, new Symbol(token.visual(), run));
-                run.symbol = true;
             }
+            if (kind != null || image == contact) { symbolDraws.set(run.draw); }
         }
         symbolsAndTokens = runs.size();
         models.append(this, vertices, indices);
