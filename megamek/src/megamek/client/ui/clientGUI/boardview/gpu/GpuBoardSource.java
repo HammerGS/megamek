@@ -645,7 +645,11 @@ final class GpuBoardSource implements BoardSource {
                 onSwing(() -> {
                     if (!closed) {
                         captureReports();
-                        reports.live(event.getReport(), view.game.getRoundCount(), view.game.getPhase());
+                        if (event.isMovementCheck()) {
+                            reports.movementChecks(event.getReports(), view.game.getRoundCount());
+                        } else {
+                            reports.live(event.getReport(), view.game.getRoundCount(), view.game.getPhase());
+                        }
                         refresh();
                     }
                 });

@@ -89,6 +89,11 @@ class SpecialReportDispatcher extends AbstractTWRuleHandler {
         }
         Vector<Report> newReports = new Vector<>(phaseReport.subList(alreadySent, phaseReport.size()));
         sentReportCountByPlayer.put(playerId, phaseReport.size());
+        // Movement checks have a dedicated, visibility-filtered delivery after the unit update.
+        newReports.removeIf(report -> report.checkId != 0);
+        if (newReports.isEmpty()) {
+            return;
+        }
         LOGGER.debug("[SpecialReport] player {}: sending {} new report(s) of {} in the phase",
               playerId, newReports.size(), phaseReport.size());
         gameManager.send(playerId, gameManager.createSpecialReportPacket(newReports));

@@ -70,6 +70,9 @@ public class RamAttackAction extends AbstractAttackAction {
     @Serial
     private static final long serialVersionUID = -3549351664290057785L;
 
+    /** The pilot must roll this or higher on 2d6 before attempting the attack (TW p. 241). */
+    public static final int PILOT_RESOLVE_TARGET = 11;
+
     public RamAttackAction(Entity attacker, Targetable target) {
         this(attacker.getId(), target.getTargetType(), target.getId(), target.getPosition());
     }

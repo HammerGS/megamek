@@ -95,6 +95,11 @@ final class GpuBoardLabels implements GpuHud.Component {
     /** Gone at 1.8 s of 1x playback; faster playback shortens it, by half at most (overlay.js showShot). */
     private static final float POP_LIFE = 1.8f;
     private static final double POP_PACE = 2;
+    /** Reading time is in real seconds, independent of the movement playback speed. */
+    private static final float CHECK_HOLD = 3f;
+    private static final float MULTIPLE_CHECK_HOLD = 6.5f;
+    private static final float CHECK_FADE = .6f;
+    private static final float CHECK_LIFT = 6;
     /** overlay.js frozenFx: while the playback is paused or reviewing, the newest pop-up is held at .35 s at most. */
     private static final float POP_FROZEN_AGE = .35f;
     /** Pop-ups of one unit stack: an older one rides this far over the next newer one (stackPops). */
@@ -296,10 +301,19 @@ final class GpuBoardLabels implements GpuHud.Component {
         pop(attack.targetId(), title, UiTheme.upper(sub), true);
     }
 
-    /** Shows a piloting roll's pop-up at its unit: "PSR passed" or "Falls" (J10). */
+    /** The same check and dice as the log, anchored to the unit that rolled. */
     void show(GpuReportLog.PsrItem roll) {
-        pop(roll.entityId(), text(roll.passed() ? "GpuBoard.hud.labels.psrPassed" : "GpuBoard.hud.labels.falls"), "",
-              false);
+        var outcome = GpuEventLine.outcome(roll, true);
+        String dice = GpuEventLine.dice(roll);
+        if (roll.kind().launch() && inputs != null) {
+            var unit = GpuHudState.unit(inputs.frame().status(), roll.entityId());
+            String name = roll.kind() == GpuReportLog.CheckKind.BAY_DOOR ? roll.reasons()
+                  : unit == null || unit.sensorContact() ? "" : unit.name();
+            if (!name.isBlank()) {
+                dice = text("GpuBoard.hud.labels.namedRoll", name, dice);
+            }
+        }
+        pop(roll.entityId(), outcome.text(), dice, false, outcome.color());
     }
 
     /** Shows "Not fired" at the target of an attack entry that was impossible and so has no combat event (J10). */
@@ -485,11 +499,30 @@ final class GpuBoardLabels implements GpuHud.Component {
 
     /** A pop-up at a unit: the title in upper case over {@code sub} as given. */
     private void pop(int unit, String title, String sub, boolean hit) {
+        pop(unit, title, sub, hit, null);
+    }
+
+    private void pop(int unit, String title, String sub, boolean hit, Color checkColor) {
         if (unit == Entity.NONE) {
             // An attack at a hex or a building: no unit, so the view gives the pop-up no place.
             return;
         }
-        pops.addActor(new Pop(unit, UiTheme.upper(title), sub, hit));
+        Pop added = new Pop(unit, UiTheme.upper(title), sub, hit, checkColor);
+        if (checkColor != null) {
+            // Checks presented together (e.g. a fighter and its bay door) share a longer reading window.
+            for (Actor actor : pops.getChildren().reversed()) {
+                Pop previous = (Pop) actor;
+                if (previous.life > 0) {
+                    break;
+                }
+                if (previous.checkColor != null) {
+                    previous.hold = MULTIPLE_CHECK_HOLD;
+                    added.hold = MULTIPLE_CHECK_HOLD;
+                    break;
+                }
+            }
+        }
+        pops.addActor(added);
         stackPops();
     }
 
@@ -506,9 +539,22 @@ final class GpuBoardLabels implements GpuHud.Component {
         for (int i = pops.getChildren().size() - 1; i >= 0; i--) {
             Pop pop = (Pop) pops.getChildren().get(i);
             Pop next = newer.put(pop.unit, pop);
-            pop.lift = next == null ? 0
-                  : Math.max(0, next.lift + pop.getHeight() + POP_GAP - (pop.age - next.age) * POP_SPEED);
             pop.place(inputs.view());
+            if (next != null) {
+                pop.setY(Math.max(pop.getY(), next.getY() + next.getHeight() + POP_GAP));
+            }
+            // Units leaving a bay can share a hex with the carrier and each other.
+            if (pop.checkColor != null && pop.anchored) {
+                for (int j = pops.getChildren().size() - 1; j > i; j--) {
+                    Pop other = (Pop) pops.getChildren().get(j);
+                    if (other.checkColor != null && other.anchored && pop.getX() < other.getX() + other.getWidth()
+                          && other.getX() < pop.getX() + pop.getWidth()
+                          && pop.getY() < other.getY() + other.getHeight() + POP_GAP
+                          && other.getY() < pop.getY() + pop.getHeight() + POP_GAP) {
+                        pop.setY(other.getY() + other.getHeight() + POP_GAP);
+                    }
+                }
+            }
         }
     }
 
@@ -905,6 +951,7 @@ final class GpuBoardLabels implements GpuHud.Component {
     private final class Pop extends Group {
         private final int unit;
         private final boolean hit;
+        private final Color checkColor;
         private final Label title;
         private final Label sub;
         private final Vector2 anchor = new Vector2();
@@ -912,12 +959,13 @@ final class GpuBoardLabels implements GpuHud.Component {
         /** The age the pop-up shows, held while frozen, and the time since it appeared, which always runs. */
         private float age;
         private float life;
-        /** How far it rides over its rising place, so it clears the unit's newer pop-ups (stackPops). */
-        private float lift;
+        private float hold;
 
-        Pop(int unit, String titleText, String subText, boolean hit) {
+        Pop(int unit, String titleText, String subText, boolean hit, Color checkColor) {
             this.unit = unit;
             this.hit = hit;
+            this.checkColor = checkColor;
+            hold = checkColor == null ? 0 : CHECK_HOLD;
             setName("pop-up");
             setTransform(false);
             setTouchable(Touchable.disabled);
@@ -933,17 +981,31 @@ final class GpuBoardLabels implements GpuHud.Component {
                 addActor(sub);
             }
             setSize(Math.max(title.getWidth(), sub.getWidth()), title.getHeight() + subHeight);
+            if (checkColor != null) {
+                title.setX(Math.round((getWidth() - title.getWidth()) / 2));
+                sub.setX(Math.round((getWidth() - sub.getWidth()) / 2));
+            }
         }
 
-        /** Follows the unit's middle while it is drawn and keeps the last place when it is not. */
+        /** Follow the unit, above its nameplate for checks, and keep the last anchor when it leaves the view. */
         void place(GpuHud.HudView view) {
             Vector2 middle = middle(unit, view);
             if (middle != null) {
                 anchor.set(middle);
                 anchored = true;
             }
-            float top = anchor.y + POP_RISE + age * POP_SPEED + lift;
-            setPosition(Math.round(anchor.x + POP_DX), Math.round(top - getHeight()));
+            if (checkColor != null) {
+                Vector2 head = view.unitHeads().get(unit);
+                if (head != null) {
+                    anchor.set(head.x, nameplates.top(unit, head.y));
+                }
+                float x = Math.clamp(anchor.x - getWidth() / 2, 0, Math.max(0, inputs.metrics().width() - getWidth()));
+                float y = anchor.y + BADGE_RISE + (1 - getColor().a) * CHECK_LIFT;
+                setPosition(Math.round(x), Math.round(Math.min(y, inputs.metrics().height() - getHeight())));
+            } else {
+                float top = anchor.y + POP_RISE + age * POP_SPEED;
+                setPosition(Math.round(anchor.x + POP_DX), Math.round(top - getHeight()));
+            }
         }
 
         private boolean newest() {
@@ -955,34 +1017,35 @@ final class GpuBoardLabels implements GpuHud.Component {
             super.act(delta);
             life += delta;
             age = frozen ? Math.min(age, POP_FROZEN_AGE) : age + delta;
+            float fade = checkColor == null ? POP_FADE : CHECK_FADE;
+            getColor().a = 1 - Math.clamp((age - hold) / fade, 0f, 1f);
             // The layer places the pop-ups that stay once all of them aged.
-            if (life >= popLife && !(frozen && newest())) {
+            if (life >= (checkColor == null ? popLife : hold + fade) && !(frozen && newest())) {
                 remove();
             }
         }
 
         @Override
         public void draw(Batch batch, float parentAlpha) {
-            float alpha = frozen && !newest() || !anchored ? 0 : parentAlpha * Math.max(0, 1 - age / POP_FADE);
-            if (alpha <= 0) {
+            if ((frozen && !newest()) || !anchored || getColor().a <= 0 || parentAlpha <= 0) {
                 return;
             }
             if (hit) {
                 // text-shadow: 0 2px 0 #6b4200, 0 0 16px rgba(255, 160, 40, .6), 0 2px 8px #000; the last lowest.
                 for (float[] offset : new float[][] { { -2, -3 }, { 2, -3 }, { 0, -5 } }) {
-                    layer(batch, offset[0], offset[1], POP_SHADOW, POP_SHADOW, alpha);
+                    layer(batch, offset[0], offset[1], POP_SHADOW, POP_SHADOW, parentAlpha);
                 }
                 for (float[] offset : new float[][] { { -3, 0 }, { 3, 0 }, { 0, 3 }, { 0, -3 } }) {
-                    layer(batch, offset[0], offset[1], POP_GLOW, POP_GLOW, alpha);
+                    layer(batch, offset[0], offset[1], POP_GLOW, POP_GLOW, parentAlpha);
                 }
-                layer(batch, 0, -2, POP_EDGE, POP_EDGE, alpha);
+                layer(batch, 0, -2, POP_EDGE, POP_EDGE, parentAlpha);
             } else {
                 // text-shadow: 0 2px 6px #000.
                 for (float[] offset : new float[][] { { -1, -2 }, { 1, -2 }, { 0, -3 } }) {
-                    layer(batch, offset[0], offset[1], POP_SHADOW, POP_SHADOW, alpha);
+                    layer(batch, offset[0], offset[1], POP_SHADOW, POP_SHADOW, parentAlpha);
                 }
             }
-            layer(batch, 0, 0, hit ? POP_HIT : POP_MISS, Color.WHITE, alpha);
+            layer(batch, 0, 0, checkColor != null ? checkColor : hit ? POP_HIT : POP_MISS, Color.WHITE, parentAlpha);
         }
 
         /** The two lines once, moved by (dx, dy) and drawn in the given colours. */

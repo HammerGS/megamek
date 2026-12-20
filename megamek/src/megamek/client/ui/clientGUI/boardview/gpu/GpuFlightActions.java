@@ -19,6 +19,7 @@ import megamek.common.bays.ASFBay;
 import megamek.common.bays.SmallCraftBay;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import megamek.common.compute.Compute;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.DockingCollar;
 import megamek.common.equipment.Transporter;
@@ -26,7 +27,6 @@ import megamek.common.game.Game;
 import megamek.common.moves.MovePath;
 import megamek.common.moves.MoveStep;
 import megamek.common.rolls.PilotingRollData;
-import megamek.common.rolls.TargetRoll;
 import megamek.common.units.ConvFighter;
 import megamek.common.units.Dropship;
 import megamek.common.units.Entity;
@@ -71,10 +71,14 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
         this(maneuvers, planned, evade, landing, carrier, carried, ManeuverType.MAN_NONE);
     }
 
-    /** These actions while the unit picks its ram's target among {@code targets} (MegaMek's ram gear). */
-    GpuFlightActions picking(List<Ram> targets) {
-        return new GpuFlightActions(maneuvers, planned, evade, landing, carrier, carried, facing,
-              new Ramming(true, targets, ramming.armed()), launching);
+    GpuFlightActions withRams(Ramming rams) {
+        return new GpuFlightActions(maneuvers, planned, evade, landing, carrier, carried, facing, rams, launching);
+    }
+
+    GpuFlightActions previewLanding(MoveStepType type) {
+        Landing shown = new Landing(landing.altitude(), landing.horizontal(), landing.vertical(), landing.hovers(),
+              landing.hovering(), landing.strip(), landing.pad(), null, type);
+        return new GpuFlightActions(maneuvers, planned, evade, shown, carrier, carried, facing, ramming, launching);
     }
 
     /**
@@ -140,31 +144,10 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
             return index >= 0;
         }
 
-        /**
-         * The piloting modifier of each of {@code count} craft launched through the bay, in launch order: the server
-         * spreads them over the doors in turn, then walks them door by door, and every craft through a door that takes
-         * more than 2 rolls with the excess (MovePathHandler's launch).
-         */
+        /** The same per-craft control modifiers as the server, in launch order. */
         int[] modifiers(int count) {
-            int[] modifiers = new int[count];
-            if (doors <= 0) {
-                return modifiers;
-            }
-            int[] spread = new int[doors];
-            for (int i = 0; i < count; i++) {
-                spread[i % doors]++;
-            }
-            int door = 0;
-            int through = 0;
-            for (int i = 0; i < count; i++) {
-                through++;
-                if ((through > spread[door]) && (door < doors - 1)) {
-                    door++;
-                    through = 0;
-                }
-                modifiers[i] = Math.max(0, spread[door] - 2);
-            }
-            return modifiers;
+            return doors <= 0 ? new int[count] : megamek.common.bays.Bay.launchSlots(count, doors).stream()
+                  .mapToInt(slot -> slot.modifier()).toArray();
         }
     }
 
@@ -227,7 +210,7 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
         int velocity = path.getFinalVelocity();
         boolean damages = aero.isOutControlTotal()
               || ((aero.getCurrentVelocity() > 2) && !game.getBoard(entity).isSpace());
-        String why = path.getFinalVelocityLeft() > 0 ? text("GpuBoard.hud.flight.launch.flyFirst") : null;
+        String why = path.getFinalVelocityLeft() > 0 ? Messages.getString("GpuBoard.hud.flight.launch.flyFirst") : null;
         MoveStep last = path.getLastStep();
         int altitude = last == null ? entity.getAltitude() : last.getAltitude();
         return new Launching(bays, collars, velocity, altitude, damages, why);
@@ -249,10 +232,14 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
 
     /**
      * A ram (TW p. 91): {@code picking} while the board's click picks the target among {@code targets}, the airborne
-     * enemies on its map; {@code armed} the ram the path ends with, null without one.
+     * units on its map; {@code armed} the ram the path ends with, {@code preview} the one under the pointer.
      */
-    record Ramming(boolean picking, List<Ram> targets, @Nullable Ram armed) {
+    record Ramming(boolean picking, List<Ram> targets, @Nullable Ram armed, @Nullable Ram preview, boolean searching) {
         static final Ramming NONE = new Ramming(false, List.of(), null);
+
+        Ramming(boolean picking, List<Ram> targets, @Nullable Ram armed) {
+            this(picking, targets, armed, null, false);
+        }
 
         Ramming {
             targets = List.copyOf(targets);
@@ -261,6 +248,14 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
         /** The targets it can ram from where it flies. */
         int able() {
             return (int) targets.stream().filter(Ram::able).count();
+        }
+
+        GpuMoveAttack.Options nameplates(int actor) {
+            if (picking || targets.isEmpty()) {
+                return GpuMoveAttack.Options.NONE;
+            }
+            List<GpuMoveAttack> choices = targets.stream().filter(Ram::able).map(r -> r.attack(actor)).toList();
+            return new GpuMoveAttack.Options(choices, preview == null ? null : preview.attack(actor), false);
         }
     }
 
@@ -271,18 +266,34 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
      */
     record Ram(int id, String name, Coords coords, int boardId, int target, int deals, int takes,
           @Nullable String why) {
+        private static final double RESOLVE = probability(RamAttackAction.PILOT_RESOLVE_TARGET);
+
         boolean able() {
             return why == null;
         }
 
-        /** Its to-hit roll, "8+". */
-        String label() {
+        /** Recover the exact count out of 36 before combining rolls: oddsAbove gives rounded percentages. */
+        private static double probability(int target) {
+            return Math.round(Compute.oddsAbove(target) * 36 / 100) / 36.0;
+        }
+
+        /** Chance of passing both rolls, in percent to one decimal place. */
+        double odds() {
+            return able() ? Math.round(RESOLVE * probability(target) * 1000) / 10.0 : 0;
+        }
+
+        private String label() {
             return new GpuFlight.Roll(GpuFlight.Risk.RAM, target).label();
         }
 
-        /** The odds of hitting, in whole percent. */
-        int odds() {
-            return new GpuFlight.Roll(GpuFlight.Risk.RAM, target).odds();
+        String rolls() {
+            return Messages.getString("GpuBoard.hud.flight.ramRolls", RamAttackAction.PILOT_RESOLVE_TARGET,
+                  RESOLVE * 100, label(), probability(target) * 100);
+        }
+
+        GpuMoveAttack attack(int actor) {
+            return new GpuMoveAttack(actor, id, coords, boardId, name, MoveStepType.RAM, label(), odds(),
+                  deals, takes, "", 0);
         }
     }
 
@@ -293,12 +304,14 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
      */
     static Ram ram(Entity attacker, MovePath path, Entity target, ToHitData roll) {
         int value = roll.getValue();
-        boolean fails = (value == TargetRoll.IMPOSSIBLE) || (value == TargetRoll.AUTOMATIC_FAIL);
+        boolean fails = roll.cannotSucceed();
         IAero aero = (IAero) attacker;
         Coords from = path.getSecondFinalPosition(attacker.getPosition());
         int velocity = path.getFinalVelocity();
         int theirs = (target instanceof IAero other) ? other.getCurrentVelocity() : 0;
-        return new Ram(target.getId(), target.getChassis(), target.getPosition(), target.getBoardId(), value,
+        String name = target.isEnemyOf(attacker) ? target.getChassis()
+              : Messages.getString("GpuBoard.hud.flight.ramFriendly", target.getChassis());
+        return new Ram(target.getId(), name, target.getPosition(), target.getBoardId(), value,
               RamAttackAction.getDamageFor(aero, target, from, velocity, theirs),
               RamAttackAction.getDamageTakenBy(aero, target, from, velocity, theirs),
               fails ? capitalised(roll.getDesc()) : null);
@@ -355,8 +368,17 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
      * from where it is, and {@code armed} the landing step the path makes (null while it flies on).
      */
     record Landing(int altitude, boolean horizontal, boolean vertical, boolean hovers, boolean hovering,
-          Approach strip, Approach pad, @Nullable MoveStepType armed) {
+          Approach strip, Approach pad, @Nullable MoveStepType armed, @Nullable MoveStepType preview) {
         static final Landing NONE = new Landing(0, false, false, false, false);
+
+        @Nullable MoveStepType shown() {
+            return armed != null ? armed : preview;
+        }
+
+        Landing(int altitude, boolean horizontal, boolean vertical, boolean hovers, boolean hovering,
+              Approach strip, Approach pad, @Nullable MoveStepType armed) {
+            this(altitude, horizontal, vertical, hovers, hovering, strip, pad, armed, null);
+        }
 
         /** A landing with neither approach worked out. */
         Landing(int altitude, boolean horizontal, boolean vertical, boolean hovers, boolean hovering) {

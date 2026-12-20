@@ -221,6 +221,7 @@ final class GpuLaunchForm implements GpuMoreDrawer.Form {
             GpuFlightMeter meter = new GpuFlightMeter(ui, GpuFlightMeter.Kind.THRUST,
                   "dock-launch-meter-" + bay.number());
             Label note = ui.label("", "hud-sub", 10.5f, UiTheme.MUTED);
+            note.setName("dock-launch-risk-" + bay.number());
             note.setEllipsis(true);
             bayViews.put(bay.number(), new BayView(meter, note));
             box.add(meter).growX().colspan(2).height(6).padTop(GAP + 3).row();

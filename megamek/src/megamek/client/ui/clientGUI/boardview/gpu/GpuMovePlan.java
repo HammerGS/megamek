@@ -20,6 +20,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.swing.JComponent;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import jakarta.annotation.Nullable;
@@ -551,8 +552,15 @@ final class GpuMovePlan implements AutoCloseable {
     /** One undo step: the plan before a command. EDT only; never published. */
     private record Entry(MovePath path, List<Integer> pins, Mode landMode, int gear, boolean external) { }
 
+    /** One flight command. A drag-turn can change its facing without starting another command. */
+    private record FlightEdit(MovePath before, PathKey after, boolean dragTurn) { }
+
     /** A ram target: the ram, the path that flies onto its hex (null when it can't), and the to-hit roll. */
     private record RamTarget(GpuFlightActions.Ram ram, @Nullable MovePath approach, ToHitData roll) { }
+
+    private record RamContact(GpuBattleStatus.UnitStatus unit, int velocity, boolean evading) { }
+
+    private record RamKey(List<StepKey> steps, List<RamContact> aircraft) { }
 
     private record AttackKey(PathKey path, Mode mode, int round, int turn, int board, int charge, int jump,
           List<GpuBattleStatus.UnitStatus> units) { }
@@ -587,16 +595,13 @@ final class GpuMovePlan implements AutoCloseable {
     private int unloading = Entity.NONE;
     private FlightKey flightKey;
     private GpuFlight cachedFlight;
-    // Fly on's path before and after: Undo takes the whole run back while the path is still that one. flownTurns: the
-    // run is a drag-turn's from a hex ahead, which keeps the run while the drag swings its turn.
-    private MovePath flownFrom;
-    private PathKey flownTo;
-    private boolean flownTurns;
-    // Ram mode (MegaMek's ram gear in flight): the path it picks from, the targets searched from there (null until the
-    // search ran) and the one whose approach a hover shows (NONE: ramFrom).
+    private final Deque<FlightEdit> flightHistory = new ArrayDeque<>();
+    // The nameplates and the hex picker share one search from the actual flight, not the hovered approach.
     private MovePath ramFrom;
+    private RamKey ramKey;
     private List<RamTarget> ramTargets;
-    private int ramShown = Entity.NONE;
+    private RamTarget ramShown;
+    private MoveStepType flightPreview;
     private AttackKey attackKey;
     private final Map<GpuMoveAttack, MovePath> approaches = new LinkedHashMap<>();
     private boolean attacksPending;
@@ -659,7 +664,23 @@ final class GpuMovePlan implements AutoCloseable {
         }
         PathKey key = key(md);
         follow(md, key);
-        MovePath path = md.getPlannedMovement();
+        MovePath draft = md.getPlannedMovement();
+        MovePath path = draft;
+        boolean picking = md.getGear() == MovementDisplay.GEAR_RAM && flies(entity);
+        boolean offerRams = picking || (!holding && md.getGear() == MovementDisplay.GEAR_LAND && flies(entity)
+              && entity.isDeployed() && path.getFinalCoords() != null
+              && !md.isSelectingHex() && !md.isSettingUpEntry() && !ends(path) && available(md, MoveCommand.MOVE_RAM));
+        RamKey wanted = offerRams ? new RamKey(key.steps(), ramContacts(entity, path, status)) : null;
+        if (!Objects.equals(wanted, ramKey)) {
+            ramFrom = offerRams ? path.clone() : null;
+            ramKey = wanted;
+            ramTargets = null;
+            ramShown = null;
+        }
+        if (ramShown != null && ramShown.ram().able()) {
+            path = ramShown.approach();
+            key = new PathKey(md.getGear(), steps(path));
+        }
         boolean planner = planner(md, entity);
         Mode mode = planner ? mode(md) : targeting(md) ? Mode.TARGET : Mode.OTHER;
         Facts shown = facts(key, path, entity);
@@ -681,19 +702,33 @@ final class GpuMovePlan implements AutoCloseable {
         boolean aloft = md.isSettingUpEntry() && entity.isAero();
         GpuFlight flight = aloft ? null : flight(entity, path, key);
         List<Roll> rolls = shown.rolls();
-        boolean picking = (flight != null) && (md.getGear() == MovementDisplay.GEAR_RAM);
-        if (picking != (ramFrom != null)) {
-            ramFrom = picking ? path.clone() : null;
-            ramTargets = null;
-            ramShown = Entity.NONE;
-        }
-        if (picking) {
+        if (flight != null && offerRams) {
             if (ramTargets == null) {
                 requestSearch();
             }
             List<RamTarget> targets = (ramTargets == null) ? List.of() : ramTargets;
-            flight = flight.withActions(flight.actions().picking(targets.stream().map(RamTarget::ram).toList()));
-            rolls = Stream.concat(rolls.stream(), targets.stream().map(GpuMovePlan::ramPlate)).toList();
+            var rams = new GpuFlightActions.Ramming(picking, targets.stream().map(RamTarget::ram).toList(), null,
+                  ramShown == null ? null : ramShown.ram(), ramTargets == null);
+            flight = flight.withActions(flight.actions().withRams(rams));
+            if (picking || flightPreview == MoveStepType.RAM) {
+                var groups = targets.stream().collect(Collectors.groupingBy(t -> t.ram().coords(),
+                      LinkedHashMap::new, Collectors.toList()));
+                rolls = Stream.concat(rolls.stream(), groups.values().stream().map(GpuMovePlan::ramGroup)).toList();
+            }
+        }
+        if (flight != null && launches(path)) {
+            Roll launch = launchPlate(path.getFinalCoords(), path.getFinalBoardId(), flight.actions().launching());
+            if (launch != null) {
+                List<Roll> combined = new ArrayList<>(rolls);
+                addActionPlate(combined, launch);
+                rolls = List.copyOf(combined);
+            }
+        } else if (flight != null && !picking && path.length() == 0
+              && (flightPreview == MoveStepType.LAND || flightPreview == MoveStepType.VERTICAL_LAND)) {
+            var approach = flight.actions().landing().approach(flightPreview == MoveStepType.VERTICAL_LAND);
+            if (!approach.hexes().isEmpty()) {
+                flight = flight.withActions(flight.actions().previewLanding(flightPreview));
+            }
         }
         // An aerospace unit setting up its entry does so as a ground unit does; its altitude is the placement height
         // the HUD's height stepper chooses (MovementDisplay.entryHeights), as deployment's.
@@ -744,10 +779,11 @@ final class GpuMovePlan implements AutoCloseable {
               shown.destination(), shown.facing(), shown.cost(), shown.budget(), shown.type(),
               typeLabel(shown.type(), mode, traits.vehicle()), planner && (mode == Mode.AUTO),
               shown.heat(), shown.tmm(), shown.legal(), shown.warnings(),
-              planner ? attacks.planned() || canUndo(md, path) : (flight != null) && (path.length() > base(path)),
+              planner ? attacks.planned() || canUndo(md, path)
+                    : flight != null && draft.length() > base(draft),
               planner && attacks.shown() == null && pinnable(md, path),
               attacks.shown() == null && facingMatters(entity), reach, mounts,
-              held, !planner && (path.length() > 0 || md.getGear() != MovementDisplay.GEAR_LAND
+              held, !planner && (draft.length() > 0 || md.getGear() != MovementDisplay.GEAR_LAND
               || md.isSelectingHex()), placesWalkOn(path), traits, rolls, asks(entity), attacks);
         if (!next.equals(published)) {
             published = next;
@@ -838,8 +874,28 @@ final class GpuMovePlan implements AutoCloseable {
         }
     }
 
-    /** Keep the display's actual draft untouched until Confirm. Undo simply reveals that draft again. */
+    /** Hover only previews. A click arms the selected attack for the dock's confirmation. */
     void showAttack(GpuMoveAttack attack, boolean click) {
+        if (attack.type() == MoveStepType.RAM) {
+            flight(md -> {
+                if (attack.actor() != entityId || md.getGear() != MovementDisplay.GEAR_LAND) {
+                    return;
+                }
+                RamTarget aimed = ramTargets == null || !available(md, MoveCommand.MOVE_RAM) ? null
+                      : ramTargets.stream().filter(t -> t.ram().id() == attack.target() && t.ram().able()
+                            && attack.equals(t.ram().attack(entityId))).findFirst().orElse(null);
+                if (aimed == null) {
+                    if (click) {
+                        toast(md, "GpuBoard.hud.attack.changed");
+                    }
+                } else if (click) {
+                    armRam(md, aimed);
+                } else {
+                    ramShown = aimed;
+                }
+            });
+            return;
+        }
         attackCommand(md -> {
             MovePath candidate = approaches.get(attack);
             if (candidate == null || attack.actor() != entityId || !currentAttack(md)
@@ -856,6 +912,14 @@ final class GpuMovePlan implements AutoCloseable {
     }
 
     void leaveAttack(GpuMoveAttack attack) {
+        if (attack.type() == MoveStepType.RAM) {
+            flight(true, md -> {
+                if (ramShown != null && attack.equals(ramShown.ram().attack(entityId))) {
+                    ramShown = null;
+                }
+            });
+            return;
+        }
         command(md -> {
             if (attack.equals(preview)) {
                 preview = null;
@@ -978,7 +1042,7 @@ final class GpuMovePlan implements AutoCloseable {
         if (type == ManeuverType.MAN_NONE) {
             return false;
         }
-        boolean whole = (flownFrom != null) && key(md).equals(flownTo);
+        FlightEdit maneuver = lastFlightEdit(md);
         // MegaMek removes a maneuver whole, so it is plotted again and turned (MovementDisplay.addManeuver)
         MovePath facing = path.clone();
         facing.removeLastStep();
@@ -992,8 +1056,8 @@ final class GpuMovePlan implements AutoCloseable {
             return true;
         }
         md.plotPath(facing);
-        if (whole) {
-            flownTo = key(md);
+        if (maneuver != null) {
+            recordFlight(md, maneuver.before(), false);
         }
         return true;
     }
@@ -1025,7 +1089,7 @@ final class GpuMovePlan implements AutoCloseable {
             if ((hex == null) || (end == null) || (boardId != path.getFinalBoardId())) {
                 return;
             }
-            boolean continuing = flownTurns && (flownFrom != null) && key(md).equals(flownTo);
+            FlightEdit previous = lastFlightEdit(md);
             boolean flew = false;
             if (((from == null) || from.equals(end)) && !hex.equals(end) && faceManeuver(md, end.direction(hex))) {
                 return;
@@ -1072,11 +1136,9 @@ final class GpuMovePlan implements AutoCloseable {
                 return;
             }
             if (flew) {
-                flownFrom = path;
-                flownTurns = true;
-            }
-            if (flew || continuing) {
-                flownTo = key(md);
+                recordFlight(md, path, true);
+            } else if (previous != null && previous.dragTurn()) {
+                recordFlight(md, previous.before(), true);
             }
         });
     }
@@ -1103,8 +1165,8 @@ final class GpuMovePlan implements AutoCloseable {
     }
 
     /**
-     * G11: undoes the last plan command; in flight, MegaMek's last step (its Backspace), or a whole Fly on, maneuver or
-     * ram. While it picks a ram's target, it leaves the ram instead.
+     * G11: undoes the last plan command, including all the hexes and turns of a flight's click. While it picks
+     * a ram's target, it leaves the ram instead.
      */
     void undo() {
         attackCommand(md -> {
@@ -1115,29 +1177,67 @@ final class GpuMovePlan implements AutoCloseable {
         flight(true, md -> {
             if (md.getGear() == MovementDisplay.GEAR_RAM) {
                 leaveRam(md);
-                return;
+            } else {
+                undoFlight(md);
             }
-            MovePath path = md.getPlannedMovement();
-            if ((flownFrom != null) && key(md).equals(flownTo)) {
-                md.plotPath(flownFrom);
-            } else if (path.length() > base(path)) {
-                md.undoStep();
+        });
+    }
+
+    private @Nullable FlightEdit lastFlightEdit(MovementDisplay md) {
+        FlightEdit edit = flightHistory.peek();
+        return edit != null && edit.after().equals(key(md)) ? edit : null;
+    }
+
+    private void undoFlight(MovementDisplay md) {
+        MovePath path = md.getPlannedMovement();
+        if (lastFlightEdit(md) != null) {
+            md.plotPath(flightHistory.pop().before());
+        } else if (path.length() > base(path)) {
+            md.undoStep();
+        }
+    }
+
+    private void recordFlight(MovementDisplay md, MovePath before, boolean dragTurn) {
+        trimFlightHistory(steps(before));
+        flightHistory.push(new FlightEdit(before, key(md), dragTurn));
+        if (flightHistory.size() > UNDO_LIMIT) {
+            flightHistory.removeLast();
+        }
+    }
+
+    /** A single-step undo or a replacement path invalidates only the runs no longer in the draft. */
+    private void trimFlightHistory(List<StepKey> draft) {
+        while (!flightHistory.isEmpty()) {
+            List<StepKey> end = flightHistory.peek().after().steps();
+            if (end.size() <= draft.size() && end.equals(draft.subList(0, end.size()))) {
+                break;
             }
-            flownFrom = null;
-            flownTo = null;
+            flightHistory.pop();
+        }
+    }
+
+    void previewFlight(int actor, @Nullable MoveStepType type) {
+        flight(true, md -> {
+            if (actor == entityId) {
+                flightPreview = type;
+            }
         });
     }
 
     /**
-     * The flight dock's Ram (mock 7): MegaMek's ram gear, whose board click picks the target among the airborne enemies
+     * The flight dock's Ram (mock 7): MegaMek's ram gear, whose board click picks the target among the airborne units
      * the plan shows with their roll; in that gear or with a ram armed, back to flying the path as it was.
      */
     void ram() {
         flight(true, md -> {
+            flightPreview = null;
+            ramShown = null;
             MovePath path = md.getPlannedMovement();
             if ((md.getGear() == MovementDisplay.GEAR_RAM) || path.contains(MoveStepType.RAM)) {
                 leaveRam(md);
-            } else if (!ends(path)) {
+            } else if (md.getGear() == MovementDisplay.GEAR_LAND && !ends(path)
+                  && available(md, MoveCommand.MOVE_RAM) && ramTargets != null && steps(path).equals(ramKey.steps())
+                  && ramTargets.stream().anyMatch(t -> t.ram().able())) {
                 md.actionPerformed(new ActionEvent(md, ActionEvent.ACTION_PERFORMED, MoveCommand.MOVE_RAM.getCmd()));
             }
         });
@@ -1149,19 +1249,11 @@ final class GpuMovePlan implements AutoCloseable {
     }
 
     private void leaveRam(MovementDisplay md) {
+        ramShown = null;
         if (md.getGear() == MovementDisplay.GEAR_RAM) {
-            if (ramFrom != null) {
-                md.plotPath(ramFrom);
-            }
             md.actionPerformed(new ActionEvent(md, ActionEvent.ACTION_PERFORMED, MoveCommand.MOVE_WALK.getCmd()));
         } else if (md.getPlannedMovement().contains(MoveStepType.RAM)) {
-            if ((flownFrom != null) && key(md).equals(flownTo)) {
-                md.plotPath(flownFrom);
-            } else {
-                md.undoStep();
-            }
-            flownFrom = null;
-            flownTo = null;
+            undoFlight(md);
         }
     }
 
@@ -1198,9 +1290,9 @@ final class GpuMovePlan implements AutoCloseable {
                 return;
             }
             md.plotPath(launching);
-            flownFrom = launching.length() > before.length() ? before : null;
-            flownTo = flownFrom == null ? null : key(md);
-            flownTurns = false;
+            if (launching.length() > before.length()) {
+                recordFlight(md, before, false);
+            }
         });
     }
 
@@ -1223,9 +1315,7 @@ final class GpuMovePlan implements AutoCloseable {
             if (on != null) {
                 MovePath before = path.clone();
                 md.plotPath(on);
-                flownFrom = before;
-                flownTo = key(md);
-                flownTurns = false;
+                recordFlight(md, before, false);
             }
         });
     }
@@ -1271,6 +1361,7 @@ final class GpuMovePlan implements AutoCloseable {
      */
     void land(boolean down) {
         flight(true, md -> {
+            flightPreview = null;
             MovePath path = md.getPlannedMovement();
             MoveStepType step = down ? MoveStepType.VERTICAL_LAND : MoveStepType.LAND;
             int armed = path.contains(MoveStepType.LAND) || path.contains(MoveStepType.VERTICAL_LAND) ? 1 : 0;
@@ -1305,9 +1396,7 @@ final class GpuMovePlan implements AutoCloseable {
             }
             MovePath before = path.clone();
             md.plotPath(made);
-            flownFrom = before;
-            flownTo = key(md);
-            flownTurns = false;
+            recordFlight(md, before, false);
         });
     }
 
@@ -1390,6 +1479,9 @@ final class GpuMovePlan implements AutoCloseable {
               && (before.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL)) {
             md.plotPath(before);
             toast(md, "GpuBoard.hud.flight.unreachable");
+        } else if (after != null && after.length() > before.length() && md.currentEntity() == entity) {
+            // The board sends a drag then a click. MovementDisplay extends the path on the drag.
+            recordFlight(md, before, false);
         }
     }
 
@@ -1402,14 +1494,11 @@ final class GpuMovePlan implements AutoCloseable {
         if ((ramFrom == null) || (ramTargets == null)) {
             return;
         }
-        RamTarget aimed = (hex == null) ? null : ramTargets.stream()
-              .filter(target -> target.ram().coords().equals(hex)).findFirst().orElse(null);
+        List<RamTarget> here = ramTargets.stream().filter(target -> target.ram().coords().equals(hex)).toList();
+        RamTarget aimed = here.isEmpty() ? null : here.getFirst();
         if (!click) {
-            RamTarget shown = (aimed != null) && aimed.ram().able() ? aimed : null;
-            int id = (shown == null) ? Entity.NONE : shown.ram().id();
-            if (id != ramShown) {
-                ramShown = id;
-                md.plotPath((shown == null) ? ramFrom : shown.approach());
+            if (aimed != ramShown) {
+                ramShown = aimed;
                 source.refresh();
             }
             return;
@@ -1421,37 +1510,83 @@ final class GpuMovePlan implements AutoCloseable {
             toast(md, "GpuBoard.hud.flight.ramRefused", aimed.ram().name(), aimed.ram().why());
             return;
         }
-        Entity target = source.currentView().game.getEntity(aimed.ram().id());
-        if (target == null) {
+        List<RamTarget> choices = here.stream().filter(t -> t.ram().able()).toList();
+        if (choices.size() > 1) {
+            List<String> labels = choices.stream().map(t -> ramChoice(t.ram())).toList();
+            MovePath original = md.getPlannedMovement();
+            Object selected = ((ClientGUI) md.getClientGUI()).input(
+                  Messages.getString("GpuBoard.hud.flight.ramChoose", hex.getBoardNum()),
+                  Messages.getString("GpuBoard.hud.flight.ramPick"), JOptionPane.QUESTION_MESSAGE,
+                  labels.toArray(), labels.getFirst());
+            if (selected == null || acting(md) != original.getEntity() || md.getPlannedMovement() != original
+                  || md.getGear() != MovementDisplay.GEAR_RAM || ramFrom == null) {
+                return;
+            }
+            aimed = choices.get(labels.indexOf(selected));
+        }
+        armRam(md, aimed);
+    }
+
+    /** Both the nameplate and the hex picker commit the exact approach the player reviewed. */
+    private void armRam(MovementDisplay md, RamTarget aimed) {
+        Game game = source.currentView().game;
+        Coords hex = aimed.ram().coords();
+        Entity target = game.getEntity(aimed.ram().id());
+        Entity actor = md.currentEntity();
+        MovePath attack = aimed.approach().clone().addStep(MoveStepType.RAM);
+        if (ramKey == null || !steps(md.getPlannedMovement()).equals(ramKey.steps())
+              || target == null || !ramCandidate(actor, target, attack.getFinalBoardId())
+              || !hex.equals(target.getPosition())
+              || (game.getBoard(actor).isGround() && attack.getFinalAltitude() != target.getAltitude())
+              || !aimed.ram().equals(GpuFlightActions.ram(actor, attack, target,
+                    new RamAttackAction(actor.getId(), target.getTargetType(), target.getId(), hex)
+                          .toHit(game, attack.clone())))) {
+            ramTargets = null;
+            ramShown = null;
+            toast(md, "GpuBoard.hud.attack.changed");
             return;
         }
         MovePath before = ramFrom.clone();
-        md.plotPath(aimed.approach().clone().addStep(MoveStepType.RAM));
+        ramShown = null;
+        md.plotPath(attack);
         md.getPlannedMovement().getLastStep().setTarget(target);
-        md.actionPerformed(new ActionEvent(md, ActionEvent.ACTION_PERFORMED, MoveCommand.MOVE_WALK.getCmd()));
-        flownFrom = before;
-        flownTo = key(md);
-        flownTurns = false;
+        if (md.getGear() == MovementDisplay.GEAR_RAM) {
+            md.actionPerformed(new ActionEvent(md, ActionEvent.ACTION_PERFORMED, MoveCommand.MOVE_WALK.getCmd()));
+        }
+        recordFlight(md, before, false);
+    }
+
+    private List<RamContact> ramContacts(Entity actor, MovePath path, GpuBattleStatus.Snapshot status) {
+        List<RamContact> aircraft = new ArrayList<>();
+        for (var unit : status.units()) {
+            Entity other = actor.getGame().getEntity(unit.id());
+            if (other instanceof IAero aero && !unit.sensorContact()
+                  && (other == actor || ramCandidate(actor, other, path.getFinalBoardId()))) {
+                aircraft.add(new RamContact(unit, aero.getCurrentVelocity(), other.isEvading()));
+            }
+        }
+        return aircraft;
     }
 
     /**
-     * Searches the ram targets from where the flight picks (EDT, in the plan's search job): every airborne enemy on its
+     * Searches the ram targets from where the flight picks (EDT, in the plan's search job): identified craft on its
      * map, with RamAttackAction's roll. One the roll rules out without flying there (a friend, another altitude, not
      * done moving), or one farther than the hexes left to fly, gets no path search.
      */
     private boolean searchRams(MovementDisplay md, Entity entity) {
-        if ((ramFrom == null) || (ramTargets != null) || (md.getGear() != MovementDisplay.GEAR_RAM)) {
+        PathKey current = key(md);
+        if (ramKey == null || ramTargets != null || !ramKey.steps().equals(current.steps())) {
             return false;
         }
         Game game = source.currentView().game;
-        GpuFlight flight = GpuFlight.of((IAero) entity, entity, ramFrom, game.getBoard(entity));
-        boolean friendlyFire = game.getOptions().booleanOption(OptionsConstants.BASE_FRIENDLY_FIRE);
+        GpuFlight flight = flight(entity, ramFrom, current);
+        int reach = flight.spheroid() == null ? flight.togo()
+              : Math.max(0, flight.spheroid().reach() - flight.flown());
         List<RamTarget> found = new ArrayList<>();
-        for (Entity other : game.getEntitiesVector()) {
-            if ((other.getId() != entity.getId()) && other.isDeployed() && (other.getPosition() != null)
-                  && other.isAero() && other.isAirborne() && (other.getBoardId() == ramFrom.getFinalBoardId())
-                  && (friendlyFire || other.isEnemyOf(entity))) {
-                found.add(ramTarget(game, entity, other, flight.togo()));
+        for (RamContact contact : ramKey.aircraft()) {
+            Entity other = game.getEntity(contact.unit().id());
+            if (other != null && ramCandidate(entity, other, ramFrom.getFinalBoardId())) {
+                found.add(ramTarget(game, entity, other, reach));
             }
         }
         found.sort(Comparator.comparing((RamTarget target) -> !target.ram().able())
@@ -1460,7 +1595,23 @@ final class GpuMovePlan implements AutoCloseable {
         return true;
     }
 
+    private boolean ramCandidate(Entity actor, Entity other, int boardId) {
+        return other.getId() != actor.getId() && other.isDeployed() && other.getPosition() != null
+              && other.isAero() && other.isAirborne() && !other.isDestroyed() && !other.isHidden()
+              && other.getTransportId() == Entity.NONE && other.getBoardId() == boardId
+              && source.identified(other) && (other.isEnemyOf(actor)
+                    || actor.getGame().getOptions().booleanOption(OptionsConstants.BASE_FRIENDLY_FIRE));
+    }
+
     private RamTarget ramTarget(Game game, Entity entity, Entity other, int togo) {
+        boolean wrongAltitude = game.getBoard(entity).isGround() && ramFrom.getFinalAltitude() != other.getAltitude();
+        if (wrongAltitude || !other.isDone()) {
+            String why = wrongAltitude ? Messages.getString("GpuBoard.hud.flight.ramAltitude", other.getAltitude(),
+                  ramFrom.getFinalAltitude()) : Messages.getString("GpuBoard.hud.flight.ramPending");
+            return new RamTarget(new GpuFlightActions.Ram(other.getId(), other.getChassis(), other.getPosition(),
+                  other.getBoardId(), TargetRoll.IMPOSSIBLE, 0, 0, why), null,
+                  new ToHitData(TargetRoll.IMPOSSIBLE, why));
+        }
         RamAttackAction action = new RamAttackAction(entity.getId(), other.getTargetType(), other.getId(),
               other.getPosition());
         Coords from = ramFrom.getFinalCoords();
@@ -1470,10 +1621,12 @@ final class GpuMovePlan implements AutoCloseable {
         String why = null;
         MovePath approach = null;
         if (roll.getValue() != TargetRoll.IMPOSSIBLE) {
-            if (from.distance(other.getPosition()) > togo) {
+            if ((ramFrom.length() == 0 && from.equals(other.getPosition()))
+                  || from.distance(other.getPosition()) > togo) {
                 why = Messages.getString("GpuBoard.hud.flight.ramOutOfReach");
             } else {
                 approach = ramFrom.clone();
+                approach.compile(game, entity, false);
                 approach.findPathTo(other.getPosition(), MoveStepType.FORWARDS);
                 MovePath ramming = approach.clone().addStep(MoveStepType.RAM);
                 roll = action.toHit(game, ramming);
@@ -1481,6 +1634,8 @@ final class GpuMovePlan implements AutoCloseable {
                       || (approach.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL)) {
                     why = Messages.getString("GpuBoard.hud.flight.ramOutOfReach");
                     approach = null;
+                } else if (game.getBoard(entity).isGround() && ramming.getFinalVelocityLeft() > 0) {
+                    why = Messages.getString("GpuBoard.hud.flight.ramTooSoon");
                 } else {
                     return new RamTarget(GpuFlightActions.ram(entity, ramming, other, roll), approach, roll);
                 }
@@ -1491,9 +1646,26 @@ final class GpuMovePlan implements AutoCloseable {
               TargetRoll.IMPOSSIBLE, 0, 0, (why == null) ? ram.why() : why), approach, roll);
     }
 
+    private static String ramChoice(GpuFlightActions.Ram ram) {
+        return Messages.getString("GpuBoard.hud.flight.ramChoice", ram.name(), Integer.toString(ram.id()),
+              ram.odds(), ram.deals(), ram.takes());
+    }
+
+    private static Roll ramGroup(List<RamTarget> group) {
+        if (group.size() == 1) {
+            return ramPlate(group.getFirst());
+        }
+        GpuFlightActions.Ram first = group.getFirst().ram();
+        String label = Messages.getString("GpuBoard.hud.flight.ramStack", group.size(),
+              group.stream().filter(t -> t.ram().able()).count());
+        List<Check> checks = group.stream().map(RamTarget::ram).map(ram -> ram.able()
+              ? new Check(ramChoice(ram), List.of(), ram.rolls())
+              : new Check(ram.name() + ": " + ram.why(), List.of(), "")).toList();
+        return new Roll(first.coords(), first.boardId(), label, label, checks);
+    }
+
     /**
-     * A ram target's plate while the flight picks (mock 7): its name with the roll and odds, or that it can't be
-     * rammed; the card says the damage each side takes, or why not.
+     * A ram target's plate shows the combined chance. Its card separates pilot resolve from the attack roll.
      */
     private static Roll ramPlate(RamTarget target) {
         GpuFlightActions.Ram ram = target.ram();
@@ -1504,9 +1676,9 @@ final class GpuMovePlan implements AutoCloseable {
         }
         Check check = check(target.roll(), false);
         return new Roll(ram.coords(), ram.boardId(),
-              Messages.getString("GpuBoard.hud.roll.ram", ram.name(), ram.label(), ram.odds()), title,
+              Messages.getString("GpuBoard.hud.roll.ram", ram.name(), ram.odds()), title,
               List.of(new Check(Messages.getString("GpuBoard.hud.roll.ramDamage", ram.deals(), ram.takes()),
-                    check.modifiers(), check.needs())));
+                    check.modifiers(), ram.rolls())));
     }
 
     /**
@@ -2653,11 +2825,12 @@ final class GpuMovePlan implements AutoCloseable {
         hoverWanted = null;
         hoverKey = null;
         hoverRoute = List.of();
-        flownFrom = null;
-        flownTo = null;
+        flightHistory.clear();
         ramFrom = null;
+        ramKey = null;
         ramTargets = null;
-        ramShown = Entity.NONE;
+        ramShown = null;
+        flightPreview = null;
         resetAttacks();
         unloading = Entity.NONE;
         transportKey = null;
@@ -2672,6 +2845,7 @@ final class GpuMovePlan implements AutoCloseable {
     private void follow(MovementDisplay md, PathKey key) {
         if (!commanding && !key.equals(lastKey)) {
             history.clear();
+            trimFlightHistory(key.steps());
             unloading = Entity.NONE;
             adopt(md.getPlannedMovement());
             lastKey = key;
@@ -2916,7 +3090,8 @@ final class GpuMovePlan implements AutoCloseable {
               .map(step -> new StepKey(step.getType(), step.getPosition(), step.getBoardId(), step.getFacing(),
                     step.getElevation(), step.getAltitude(), step.getMovementMode(), launched(step),
                     (step.getType() == MoveStepType.LAY_MINE) ? step.getMineToLay()
-                          : TRANSPORT_STEPS.contains(step.getType()) && (step.getTarget(path.getGame()) != null)
+                          : (TRANSPORT_STEPS.contains(step.getType()) || step.getType() == MoveStepType.RAM)
+                                && (step.getTarget(path.getGame()) != null)
                           ? step.getTarget(path.getGame()).getId() : Entity.NONE, step.getTargetPosition()))
               .toList();
     }
@@ -3120,22 +3295,35 @@ final class GpuMovePlan implements AutoCloseable {
         }
         Roll rammed = armedRam(path, entity);
         if (rammed != null) {
-            // The ram's plate leads on its hex, before a control roll there.
-            int at = -1;
-            for (int i = 0; i < rolls.size(); i++) {
-                if (rolls.get(i).coords().equals(rammed.coords()) && (rolls.get(i).boardId() == rammed.boardId())) {
-                    at = i;
-                }
-            }
-            if (at < 0) {
-                rolls.add(rammed);
-            } else {
-                Roll there = rolls.get(at);
-                rolls.set(at, new Roll(there.coords(), there.boardId(), rammed.text() + " · " + there.text(),
-                      rammed.title(), Stream.concat(rammed.checks().stream(), there.checks().stream()).toList()));
-            }
+            addActionPlate(rolls, rammed);
         }
         return List.copyOf(rolls);
+    }
+
+    static @Nullable Roll launchPlate(Coords at, int boardId, GpuFlightActions.Launching launch) {
+        List<GpuFlightActions.Rolling> rolling = launch.rolling();
+        if (rolling.isEmpty()) {
+            return null;
+        }
+        List<String> rows = rolling.stream().map(r -> r.craft().name() + " #" + r.craft().id() + "\t"
+              + Messages.getString("GpuBoard.hud.flight.launch.roll", r.roll().label(), r.roll().odds())).toList();
+        Check check = new Check(Messages.getString("GpuBoard.hud.flight.noteLaunchRolls", rows.size()), rows,
+              Messages.getString("GpuBoard.hud.roll.launchDamage"));
+        return new Roll(at, boardId, Messages.getString("GpuBoard.hud.roll.launch", rows.size()),
+              Messages.getString("GpuBoard.hud.roll.cardLaunch"), List.of(check));
+    }
+
+    /** One hover card per hex, with the action before any other control rolls there. */
+    private static void addActionPlate(List<Roll> rolls, Roll action) {
+        for (int i = 0; i < rolls.size(); i++) {
+            Roll there = rolls.get(i);
+            if (there.coords().equals(action.coords()) && there.boardId() == action.boardId()) {
+                rolls.set(i, new Roll(there.coords(), there.boardId(), action.text() + " · " + there.text(),
+                      action.title(), Stream.concat(action.checks().stream(), there.checks().stream()).toList()));
+                return;
+            }
+        }
+        rolls.add(action);
     }
 
     /** The plate of the ram the path ends with (its RAM step and target), null without one. */

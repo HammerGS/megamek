@@ -437,6 +437,32 @@ class GpuPlaybackHistoryTest {
         assertTrue(history.takeShown().isEmpty(), "The roll waits for the move it was made in");
         frame(history, List.of(), scene, reports, 60);
         assertEquals(List.of("roll 7"), names(history.takeShown()), "It pops up as the move ends");
+        var resume = new BoardScene.Movement(7, 0, List.of(unit(7, 9).location(), unit(7, 10).location()),
+              EntityMovementType.MOVE_WALK, 0, 4, unit(7, 10));
+        frame(history, List.of(resume), scene, reports, .01);
+        assertTrue(playback.busy());
+        assertEquals(List.of("roll 7"), names(history.played()), "The first check stays in the log");
+        frame(history, List.of(), scene, reports, 60);
+        assertTrue(history.takeShown().isEmpty(), "Resuming movement does not repeat the check");
+    }
+
+    @Test
+    void launchChecksWaitForEachDepartureAndTheDoorFollowsTheFighterThatRiskedIt() {
+        var history = new GpuPlaybackHistory(new UnitPlayback());
+        var scene = scene(ATLAS, WARHAMMER, MARAUDER);
+        var first = new BoardScene.AttachmentChange(0, WARHAMMER, WARHAMMER, ATLAS, BoardScene.Release.DISEMBARK);
+        var second = new BoardScene.AttachmentChange(0, MARAUDER, MARAUDER, ATLAS, BoardScene.Release.DISEMBARK);
+        var reports = log(List.of(), List.of(), List.of(
+              new GpuReportLog.PsrItem(-1, 3, GamePhase.MOVEMENT, 2, 6, 5, false, "", GpuReportLog.CheckKind.LAUNCH, 10),
+              new GpuReportLog.PsrItem(-2, 3, GamePhase.MOVEMENT, 1, 3, 8, true, "", GpuReportLog.CheckKind.BAY_DOOR, 0),
+              new GpuReportLog.PsrItem(-3, 3, GamePhase.MOVEMENT, 3, 6, 7, true, "", GpuReportLog.CheckKind.LAUNCH, 0)));
+        frame(history, List.of(), scene, log(List.of(), List.of(), List.of()), 0);
+        frame(history, List.of(first, second), scene, reports, .01);
+        assertTrue(history.takeShown().isEmpty());
+        frame(history, List.of(), scene, reports, UnitAttachmentMotion.BAY_DURATION / history.speed().rate);
+        assertEquals(List.of("roll 2", "roll 1"), names(history.takeShown()));
+        frame(history, List.of(), scene, reports, 60);
+        assertEquals(List.of("roll 3"), names(history.takeShown()));
     }
 
     /** One frame of the board view: the history takes the frame's events and log, then advances. */

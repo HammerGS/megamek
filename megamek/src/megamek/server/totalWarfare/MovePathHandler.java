@@ -159,10 +159,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
     private final List<Integer> passedThroughFacing = new ArrayList<>();
     private final List<Entity> hiddenEnemies = new ArrayList<>();
     private final Vector<UnitLocation> movePath = new Vector<>();
-    /**
-     * Units loaded or unloaded on the way, published after the carrier's route
-     * (TWGameManager#loadUnitDuringMovement, TWGameManager#unloadUnitDuringMovement).
-     */
+    /** Units boarding, unloading or launching during the carrier's movement. */
     private final List<Integer> carriedOnTheWay = new ArrayList<>();
 
     private Report report;
@@ -346,6 +343,10 @@ class MovePathHandler extends AbstractTWRuleHandler {
     }
 
     void processMovement() {
+        gameManager.withMovementChecks(this::resolveMovement);
+    }
+
+    private void resolveMovement() {
         // Do the deployment first, avoids future issues
         // Since the step DEPLOY is only used by WoD, just process if it has it.
         if (md.contains(MoveStepType.DEPLOY)) {
@@ -2397,13 +2398,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
         return false;
     }
 
-    /**
-     * Iterate through the steps of the movement path and handle each step.
-     */
-    /**
-     * Sends the units loaded or unloaded on the way, after their carrier's route, so clients show them as it picks
-     * them up or drops them off.
-     */
+    /** Publish passengers after the carrier's movement so playback releases them at arrival. */
     private void publishCarried() {
         carriedOnTheWay.forEach(gameManager::entityUpdate);
         carriedOnTheWay.clear();
@@ -2852,23 +2847,9 @@ class MovePathHandler extends AbstractTWRuleHandler {
                     // Announce the maneuver itself, separately from the control roll: the roll line is
                     // skipped entirely on an automatic success, and a fighter that suddenly reverses
                     // facing with no explanation reads as a bug to the opposing player.
-                    Report maneuverReport = new Report(9604);
-                    maneuverReport.subject = entity.getId();
-                    maneuverReport.addDesc(entity);
-                    maneuverReport.add(ManeuverType.getTypeName(step.getManeuverType()));
-                    addReport(maneuverReport);
-                    // The roll reports land in the phase report as usual; capture them so announcement
-                    // and result can also be pushed at the moment they happen as a kill-feed toast (the
-                    // climbing-collapse / EMP-mine pattern), instead of surfacing only in the
-                    // end-of-phase round report.
-                    int reportsBefore = gameManager.getMainPhaseReport().size();
-                    boolean maneuverFailed = !gameManager.doSkillCheckManeuver(entity, rollTarget);
-                    Vector<Report> maneuverSpecial = new Vector<>();
-                    maneuverSpecial.add(maneuverReport);
-                    maneuverSpecial.addAll(gameManager.getMainPhaseReport()
-                                                      .subList(reportsBefore, gameManager.getMainPhaseReport().size()));
-                    gameManager.sendSpecialReport(maneuverSpecial);
-                    if (maneuverFailed) {
+                    Report maneuverReport = new Report(9604).with(entity)
+                          .add(ManeuverType.getTypeName(step.getManeuverType()));
+                    if (!gameManager.doSkillCheckManeuver(entity, rollTarget, maneuverReport)) {
                         a.setFailedManeuver(true);
                         int forward = Math.max(step.getVelocityLeft() / 2, 1);
                         if (forward < step.getVelocityLeft()) {
@@ -3026,58 +3007,20 @@ class MovePathHandler extends AbstractTWRuleHandler {
                         currentBay = entity.getFighterBays().elementAt(bayId);
                         Vector<Integer> launches = launched.get(bayId);
                         int nLaunched = launches.size();
-                        // need to make some decisions about how to handle the
-                        // distribution
-                        // of fighters to doors beyond the launch rate. The most
-                        // sensible thing
-                        // is probably to distribute them evenly.
                         int doors = currentBay.getCurrentDoors();
-                        int[] distribution = new int[doors];
-                        for (int l = 0; l < nLaunched; l++) {
-                            distribution[l % doors] = distribution[l % doors] + 1;
-                        }
-                        // ok, now lets launch them
+                        var slots = Bay.launchSlots(nLaunched, doors);
                         report = new Report(9380);
                         report.add(entity.getDisplayName());
                         report.subject = entity.getId();
                         report.add(nLaunched);
                         report.add("bay " + currentBay.getBayNumber() + " (" + doors + " doors)");
                         addReport(report);
-                        int currentDoor = 0;
-                        int fighterCount = 0;
-                        boolean doorDamage = false;
-                        for (int fighterId : launches) {
-                            // check to see if we are in the same door
-                            fighterCount++;
-
-                            // check for door damage
-                            Report doorReport = null;
-                            if (!doorDamage && (distribution[currentDoor] > 2) && (fighterCount > 2)) {
-                                doorReport = new Report(9378);
-                                doorReport.subject = entity.getId();
-                                doorReport.indent(2);
-                                Roll diceRoll = Compute.rollD6(2);
-                                doorReport.add(diceRoll);
-
-                                if (diceRoll.getIntValue() == 2) {
-                                    doorDamage = true;
-                                    doorReport.choose(true);
-                                    currentBay.destroyDoorNext();
-                                } else {
-                                    doorReport.choose(false);
-                                }
-                                doorReport.newlines++;
-                            }
-
-                            if (fighterCount > distribution[currentDoor]) {
-                                // move to a new door
-                                currentDoor++;
-                                fighterCount = 0;
-                                doorDamage = false;
-                            }
-                            int bonus = Math.max(0, distribution[currentDoor] - 2);
-
-                            Entity fighter = getGame().getEntity(fighterId);
+                        Set<Integer> damagedDoors = new HashSet<>();
+                        for (int craft = 0; craft < nLaunched; craft++) {
+                            var slot = slots.get(craft);
+                            Roll doorRoll = slot.risksDoor() && !damagedDoors.contains(slot.door())
+                                  ? Compute.rollD6(2) : null;
+                            Entity fighter = getGame().getEntity(launches.get(craft));
                             if (!gameManager.launchUnit(entity,
                                                         fighter,
                                                         curPos,
@@ -3085,18 +3028,23 @@ class MovePathHandler extends AbstractTWRuleHandler {
                                                         step.getVelocity(),
                                                         step.getAltitude(),
                                                         step.getVectors(),
-                                                        bonus)) {
+                                                        slot.modifier(),
+                                                        carriedOnTheWay::add)) {
                                 logger.error("Server was told to unload {} from {} into {}",
                                              fighter.getDisplayName(),
                                              entity.getDisplayName(),
                                              curPos.getBoardNum());
                             }
-                            if (doorReport != null) {
-                                addReport(doorReport);
+                            if (doorRoll != null && !gameManager.checkLaunchDoor(entity, currentBay.getBayNumber(),
+                                  slot.door(), doorRoll)) {
+                                damagedDoors.add(slot.door());
                             }
                         }
+                        // All declared craft use the original doors. resetBayDoors only snapshots the current count.
+                        for (int lost = 0; lost < damagedDoors.size(); lost++) {
+                            currentBay.destroyDoor();
+                        }
                     }
-                    // now apply any damage to bay doors
                     entity.resetBayDoors();
                 }
 
@@ -3124,7 +3072,8 @@ class MovePathHandler extends AbstractTWRuleHandler {
                                                         step.getVelocity(),
                                                         step.getAltitude(),
                                                         step.getVectors(),
-                                                        0)) {
+                                                        0,
+                                                        carriedOnTheWay::add)) {
                                 logger.error("Error! Server was told to unload {} from {} into {}",
                                              ds.getDisplayName(),
                                              entity.getDisplayName(),

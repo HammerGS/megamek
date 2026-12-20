@@ -157,6 +157,8 @@ final class GpuNameplates implements GpuHud.Component {
     private final Group marks = new Group();
     private final Group pips = new Group();
     private final Group tags = new Group();
+    private final Container<Label> ramRolls;
+    private GpuFlightActions.Ram shownRam;
     /** Each look's tag box: its fill under a one-unit border, solid or dashed (.plate .tag and .tag.blip). */
     private final Map<Look, EdgeBox> boxes = new EnumMap<>(Look.class);
     private final Map<Integer, Plate> plates = new HashMap<>();
@@ -178,6 +180,12 @@ final class GpuNameplates implements GpuHud.Component {
             layer.setTransform(false);
             root.addActor(layer);
         }
+        ramRolls = new Container<>(ui.label("", "hud-medium", 11, UiTheme.AMBER));
+        ramRolls.setName("ram-rolls");
+        ramRolls.setTouchable(Touchable.disabled);
+        ramRolls.setBackground(boxes.get(Look.ENEMY));
+        ramRolls.pad(PAD_Y, PAD_X, PAD_Y, PAD_X);
+        root.addActor(ramRolls);
     }
 
     @Override
@@ -228,19 +236,35 @@ final class GpuNameplates implements GpuHud.Component {
             scene.units().stream().filter(unit -> unit.attachment() != null).forEach(unit -> riders.add(unit.id()));
         }
         boolean moveStatus = inputs.preferences().overlays().moveStatus();
+        Map<Integer, Boolean> landings = new HashMap<>();
+        if (moveStatus && status.phase().isMovement()) {
+            for (var step : state.history.played()) {
+                if (step.roll() != null && step.roll().kind() == GpuReportLog.CheckKind.LANDING
+                      && step.phase().isMovement()) {
+                    landings.put(step.unitId(), step.roll().passed());
+                }
+            }
+        }
         // The acting Mek's planned stand reads on its plate, on the hex it stands up in: "PRONE · STAND 7+".
         GpuMovePlan.Snapshot plan = inputs.frame().panels().move();
-        GpuMoveAttack.Options attacks = status.myTurn() && status.phase().isMovement() && plan.planner()
-              && status.actorId() == plan.entityId() && !state.turnLocked(status) && !state.overview
-              && inputs.dialog() == null ? plan.attacks() : GpuMoveAttack.Options.NONE;
         GpuStandUp stand = plan.active() ? plan.traits().stand() : null;
         String standing = stand == null || !stand.planned() ? "" : UiTheme.upper(stand.chosen().rolls()
               ? text("GpuBoard.hud.stand.marker", stand.chosen().label()) : text("GpuBoard.hud.stand.markerFree"));
         // A flight's plate reads where the plan leaves it: "ALT 5 · VEL 3".
         GpuFlight flight = plan.active() ? plan.traits().flight() : null;
-        List<String> flying = flight == null || plan.traits().entering() ? List.of()
-              : List.of(UiTheme.upper(text("GpuBoard.hud.flight.chipAlt", plan.traits().elevation())),
-              UiTheme.upper(text("GpuBoard.hud.flight.chipVel", flight.velocity())));
+        boolean planningFlight = flight != null && !plan.traits().entering();
+        GpuMoveAttack.Options attacks = GpuMoveAttack.Options.NONE;
+        GpuFlightActions.Ramming rams = GpuFlightActions.Ramming.NONE;
+        ramRolls.setVisible(false);
+        if (status.myTurn() && status.phase().isMovement() && status.actorId() == plan.entityId()
+              && !state.turnLocked(status) && !state.overview && inputs.dialog() == null) {
+            if (plan.planner()) {
+                attacks = plan.attacks();
+            } else if (planningFlight) {
+                rams = flight.actions().ramming();
+                attacks = rams.nameplates(plan.entityId());
+            }
+        }
         for (UnitStatus unit : units) {
             Vector2 head = view.unitHeads().get(unit.id());
             boolean hovered = view.hoveredUnit() == unit.id();
@@ -258,29 +282,27 @@ final class GpuNameplates implements GpuHud.Component {
                 withStand.add(standing);
                 orders = withStand;
             }
-            if (!flying.isEmpty() && unit.id() == plan.entityId()) {
-                List<String> withFlight = new ArrayList<>(orders);
-                withFlight.addAll(flying);
-                orders = withFlight;
-            }
+            boolean activeFlight = planningFlight && unit.id() == plan.entityId();
             // A self-destruct, shutdown or abandonment always shows: the player chose it, or must see it coming.
             List<GpuUnitConditions.Condition> conditions = unit.sensorContact() || unit.destroyed() ? List.of()
                   : unit.conditions();
             boolean tagged = unit.id() == state.focus() || hovered || all || unit.id() == state.inspected
                   || unit.id() == physicalTarget || lanceUnits.contains(unit.id()) || !orders.isEmpty()
-                  || !conditions.isEmpty() || !options.isEmpty();
+                  || !conditions.isEmpty() || !options.isEmpty() || activeFlight;
             boolean reading = hovered && (attacks.shown() == null || attacks.shown().target() != unit.id());
-            String sub = tagged && !unit.sensorContact() ? sub(unit, reading && enemy ? focus : null, fire, orders)
-                  : "";
+            String sub = tagged && !unit.sensorContact()
+                  ? sub(unit, reading && enemy ? focus : null, fire, orders, activeFlight ? plan.traits() : null) : "";
             boolean tag = unit.sensorContact() || !options.isEmpty()
                   || tagged && !(unit.label().isEmpty() && sub.isEmpty() && conditions.isEmpty());
             if (based && !tag) {
                 continue;
             }
             Plate plate = plates.computeIfAbsent(unit.id(), Plate::new);
-            plate.attacks(options, attacks.shown());
+            String blocked = reading && enemy && !unit.sensorContact() && !unit.destroyed() && flight != null
+                  && !rams.picking() && rams.preview() == null ? ramBlock(unit, rams, flight.togo()) : "";
+            plate.attacks(options, attacks.shown(), blocked);
             Move move = moveStatus && !unit.sensorContact() && !unit.destroyed()
-                  ? Move.of(unit, status.phase().isMovement()) : Move.NONE;
+                  ? Move.of(unit, status.phase().isMovement(), landings.get(unit.id())) : Move.NONE;
             if (unit.sensorContact()) {
                 plate.tag(Look.CONTACT, hovered || !many ? text(SENSOR_CONTACT) : CONTACT_UNKNOWN, "", "");
             } else if (tag) {
@@ -302,6 +324,11 @@ final class GpuNameplates implements GpuHud.Component {
             plate.marks(based ? null : unit);
             plate.ecm(unit.destroyed() ? null : sources.get(unit.id()));
             plate.place(head);
+            if (!blocked.isEmpty()) {
+                plate.keepExplanationVisible(inputs, head);
+            } else if (rams.preview() != null && plate.shownAttack != null) {
+                plate.showRamRolls(inputs, rams.preview());
+            }
             shown.add(unit.id());
         }
         for (Iterator<Plate> iterator = plates.values().iterator(); iterator.hasNext(); ) {
@@ -334,6 +361,10 @@ final class GpuNameplates implements GpuHud.Component {
 
     /** The annotation pass uses framebuffer pixels. The plate positions are in stage units, also y up. */
     void addBounds(List<Rectangle> occupied, float scale) {
+        if (ramRolls.isVisible()) {
+            occupied.add(new Rectangle(ramRolls.getX() * scale, ramRolls.getY() * scale,
+                  ramRolls.getWidth() * scale, ramRolls.getHeight() * scale));
+        }
         for (var plate : plates.values()) {
             var marker = plate.marker();
             occupied.add(new Rectangle(marker.getX() * scale, marker.getY() * scale,
@@ -376,18 +407,37 @@ final class GpuNameplates implements GpuHud.Component {
      * best roll of the weapons phase (or why there is none), else the distance from the focus unit; empty without any
      * of these.
      */
-    private static String sub(UnitStatus unit, UnitStatus from, GpuFireOrders.Snapshot fire, List<String> orders) {
+    private static String sub(UnitStatus unit, UnitStatus from, GpuFireOrders.Snapshot fire, List<String> orders,
+          GpuMovePlan.Traits planned) {
         if (unit.destroyed()) {
             return text(DESTROYED);
         }
         List<String> parts = new ArrayList<>(unit.statusWords().stream()
               .filter(word -> !GpuUnitConditions.tells(unit, word)).map(UnitStatusWords.StatusWord::label).toList());
         parts.addAll(orders);
+        if (planned == null ? unit.altitude() > 0 : planned.altitude()) {
+            parts.add(UiTheme.upper(text("GpuBoard.hud.flight.chipAlt",
+                  planned == null ? unit.altitude() : planned.elevation())));
+        }
+        if (planned != null) {
+            parts.add(UiTheme.upper(text("GpuBoard.hud.flight.chipVel", planned.flight().velocity())));
+        }
         if (from != null) {
             parts.add(hoverDetail(unit, from, fire));
         }
         return parts.stream().filter(part -> !part.isEmpty()).reduce((line, part) -> text(STATUS, line, part))
               .orElse("");
+    }
+
+    private static String ramBlock(UnitStatus unit, GpuFlightActions.Ramming rams, int remaining) {
+        for (var target : rams.targets()) {
+            if (target.id() == unit.id() && !target.able() && target.boardId() == unit.boardId()
+                  && target.coords().equals(unit.position())) {
+                String reason = text("GpuBoard.hud.flight.ramBlocked", target.why());
+                return remaining > 0 ? reason + "\n" + text("GpuBoard.hud.flight.ramRemaining", remaining) : reason;
+            }
+        }
+        return "";
     }
 
     /**
@@ -439,7 +489,7 @@ final class GpuNameplates implements GpuHud.Component {
     record Move(boolean toMove, boolean moved, String pill, int rgb) {
         static final Move NONE = new Move(false, false, "", 0);
 
-        static Move of(UnitStatus unit, boolean movement) {
+        static Move of(UnitStatus unit, boolean movement, Boolean landed) {
             if (unit.dfaPending()) {
                 return pill(unit, text("GpuBoard.hud.plate.dfaPending"), Color.rgb888(UiTheme.VIOLET), movement);
             } else if (!movement) {
@@ -448,6 +498,9 @@ final class GpuNameplates implements GpuHud.Component {
                 return new Move(true, false, "", 0);
             } else if (!unit.done()) {
                 return NONE;
+            } else if (landed != null) {
+                String label = text(landed ? "GpuBoard.hud.labels.landed" : "GpuBoard.hud.labels.landingFailed");
+                return pill(unit, UiTheme.upper(label), Color.rgb888(landed ? UiTheme.MINT : UiTheme.CORAL), true);
             } else if (unit.moved().isEmpty()) {
                 return pill(unit, text("GpuBoard.hud.plate.held"), Color.rgb888(UiTheme.MUTED), true);
             }
@@ -517,8 +570,8 @@ final class GpuNameplates implements GpuHud.Component {
         final Cell<Table> detailCell;
         final Table attackRow = new Table();
         final Cell<Table> attackCell;
-        final Label damage = ui.label("", "hud-medium", 11, UiTheme.TEXT);
-        final Cell<Label> damageCell;
+        final Label attackDetail = ui.label("", "hud-medium", 11, UiTheme.TEXT);
+        final Cell<Label> attackDetailCell;
         private List<GpuMoveAttack> options = List.of();
         private GpuMoveAttack shownAttack;
         final Pip pip = new Pip();
@@ -552,8 +605,8 @@ final class GpuNameplates implements GpuHud.Component {
             alertCell = detailRow.add(alert).height(LINE_HEIGHT);
             detailCell = tag.add(detailRow).left();
             tag.row();
-            damage.setTouchable(Touchable.disabled);
-            damageCell = tag.add((Label) null);
+            attackDetail.setTouchable(Touchable.disabled);
+            attackDetailCell = tag.add((Label) null);
             tag.row();
             attackRow.setTouchable(Touchable.childrenOnly);
             attackCell = tag.add((Table) null);
@@ -566,9 +619,10 @@ final class GpuNameplates implements GpuHud.Component {
         }
 
         /** Keep the strip centred at its natural width as extra detail grows the plate upwards. */
-        void attacks(List<GpuMoveAttack> choices, GpuMoveAttack attack) {
+        void attacks(List<GpuMoveAttack> choices, GpuMoveAttack attack, String blocked) {
             GpuMoveAttack selected = attack != null && choices.contains(attack) ? attack : null;
-            if (choices.equals(options) && Objects.equals(shownAttack, selected)) {
+            if (choices.equals(options) && Objects.equals(shownAttack, selected)
+                  && (selected != null || attackDetail.textEquals(blocked))) {
                 return;
             }
             if (!choices.equals(options)) {
@@ -581,10 +635,11 @@ final class GpuNameplates implements GpuHud.Component {
                 attackCell.setActor(options.isEmpty() ? null : attackRow).padTop(options.isEmpty() ? 0 : 4);
             }
             shownAttack = selected;
-            damageCell.setActor(selected == null ? null : damage).padTop(selected == null ? 0 : 3);
-            if (selected != null) {
-                damage.setText(selected.damage());
-            }
+            boolean show = selected != null || !blocked.isEmpty();
+            Cell<Label> cell = blocked.isEmpty() ? attackDetailCell.center() : attackDetailCell.left();
+            cell.setActor(show ? attackDetail : null).padTop(show ? 3 : 0);
+            attackDetail.setText(selected == null ? blocked : selected.damage());
+            attackDetail.setColor(blocked.isEmpty() ? UiTheme.TEXT : UiTheme.AMBER);
             for (int i = 0; i < options.size(); i++) {
                 ((UiButton) attackRow.getCells().get(i).getActor()).pressed(options.get(i).equals(selected));
             }
@@ -603,7 +658,7 @@ final class GpuNameplates implements GpuHud.Component {
             button.setName("attack-" + id + "-" + attack.type());
             button.setStyle(style);
             button.pad(0, 9, 0, 9);
-            UiKit.Icon icon = ui.icon(attack.dfa() ? "south" : "charge", 14, accent);
+            UiKit.Icon icon = ui.icon(attack.icon(), 14, accent);
             button.icons.add(icon);
             icon.setTouchable(Touchable.disabled);
             button.add(icon).size(14).padRight(5);
@@ -751,6 +806,56 @@ final class GpuNameplates implements GpuHud.Component {
                 bottom += marks.getHeight() + MARKS_GAP;
             }
             shown.setPosition(Math.round(head.x - shown.getWidth() / 2), bottom);
+        }
+
+        /** Keep the roll breakdown clear of the turn header without moving the button under the pointer. */
+        void showRamRolls(GpuHud.Inputs inputs, GpuFlightActions.Ram ram) {
+            if (!ram.equals(shownRam)) {
+                shownRam = ram;
+                ramRolls.getActor().setText(ram.rolls());
+                ramRolls.pack();
+            }
+            ramRolls.setVisible(true);
+            float width = ramRolls.getWidth();
+            float top = tag.getY() + tag.getHeight();
+            ramRolls.setPosition(Math.round(tag.getX() + (tag.getWidth() - width) / 2), top);
+            if (clear(ramRolls, inputs)) {
+                return;
+            }
+            for (float x : new float[] { tag.getX() + tag.getWidth(), tag.getX() - width }) {
+                ramRolls.setPosition(x, top - ramRolls.getHeight());
+                if (clear(ramRolls, inputs)) {
+                    return;
+                }
+            }
+            var target = new Rectangle(tag.getX(), tag.getY(), tag.getWidth(), tag.getHeight());
+            Rectangle aircraft = inputs.view().unitRects().get(id);
+            if (aircraft != null) {
+                target.merge(aircraft);
+            }
+            keepVisible(ramRolls, inputs, target);
+        }
+
+        void keepExplanationVisible(GpuHud.Inputs inputs, Vector2 head) {
+            if (!clear(tag, inputs)) {
+                Rectangle target = inputs.view().unitRects().getOrDefault(id, new Rectangle(head.x, head.y, 0, 0));
+                keepVisible(tag, inputs, target);
+            }
+        }
+
+        private boolean clear(Actor actor, GpuHud.Inputs inputs) {
+            var box = new Rectangle(actor.getX(), actor.getY(), actor.getWidth(), actor.getHeight());
+            return box.x >= 0 && box.y >= 0 && box.x + box.width <= inputs.metrics().width()
+                  && box.y + box.height <= inputs.metrics().height()
+                  && inputs.panelBounds().stream().noneMatch(box::overlaps);
+        }
+
+        private void keepVisible(Actor actor, GpuHud.Inputs inputs, Rectangle target) {
+            var screen = new Rectangle(0, 0, inputs.metrics().width(), inputs.metrics().height());
+            var card = new GpuCardPlacement.Card(id, actor.getWidth(), actor.getHeight(), target);
+            Rectangle clear = GpuCardPlacement.place(List.of(card), screen, inputs.panelBounds(), List.of(target))
+                  .get(id);
+            actor.setPosition(Math.round(clear.x), Math.round(clear.y));
         }
 
         /** The shown marker: the tag, else the pip. */
