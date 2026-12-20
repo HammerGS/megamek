@@ -58,7 +58,7 @@ public final class BlenderAssetPreview {
             throw new IllegalArgumentException("Expected KIT or RIGID preview");
         }
         return Map.of("ok", true, "instances", instances, "lod", MeshLod.level(data.id),
-              "summary", description + "; LOD " + MeshLod.level(data.id) + "; " + data.materials.size + " materials; "
+              "summary", description + "; LOD " + MeshLod.level(data.id) + "; " + data.materials.size() + " materials; "
                     + ground.cut().size() + " cut triangles; " + ground.stands().size() + " stand/vehicle/hide markers");
     }
 }

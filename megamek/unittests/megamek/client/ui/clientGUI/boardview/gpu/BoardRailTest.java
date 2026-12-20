@@ -8,12 +8,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardRailTest {
     private static final Coords CENTER = new Coords(4, 4);
@@ -96,11 +96,11 @@ class BoardRailTest {
     }
 
     private static List<Vector3> edgeValues(BoardRail.Layout layout, Coords at, float level, Vector3 edge, boolean normals) {
-        var data = BoardRail.model(layout).meshes.first();
+        var data = BoardRail.model(layout).meshes.getFirst();
         var origin = BoardGeometry.center(at, level);
         var axis = new Vector3(edge).sub(origin); axis.z = 0; axis.nor();
         var points = new ArrayList<Vector3>();
-        for (int i = 0; i < data.vertices.length; i += 7) {
+        for (int i = 0; i < data.vertices.length; i += RigidGlb.STRIDE) {
             var point = new Vector3(data.vertices[i], data.vertices[i + 1], data.vertices[i + 2]).add(origin);
             if (Math.abs(new Vector3(point).sub(edge).dot(axis)) >= .001f) { continue; }
             if (normals) {
@@ -119,21 +119,22 @@ class BoardRailTest {
                 if ((mask & (1 << direction)) != 0) { nodes.put(CENTER.translated(direction), 1.0 + direction % 3); }
             }
             var layout = layout(scene(nodes), CENTER);
-            var mesh = BoardRail.model(layout).meshes.first();
+            var mesh = BoardRail.model(layout).meshes.getFirst();
             assertTrue(mesh.parts[0].indices.length / 3 <= 1000, "At most five bounded turnout curves");
             assertEquals(1, mesh.parts.length);
-            for (int i = 0; i < mesh.vertices.length; i += 7) {
+            for (int i = 0; i < mesh.vertices.length; i += RigidGlb.STRIDE) {
                 for (int channel = 0; channel < 6; channel++) { assertTrue(Float.isFinite(mesh.vertices[i + channel])); }
                 assertEquals(1, new Vector3(mesh.vertices[i + 3], mesh.vertices[i + 4], mesh.vertices[i + 5]).len(), .001);
-                var color = new com.badlogic.gdx.graphics.Color();
-                com.badlogic.gdx.graphics.Color.abgr8888ToColor(color, mesh.vertices[i + 6]);
-                assertTrue(color.r > .3f && color.g > .3f && color.b > .3f, "Mesh attribute order must preserve rail pigment");
+                for (int channel = 6; channel < 9; channel++) {
+                    assertTrue(mesh.vertices[i + channel] > GpuColor.linear(.3f), "Rails retain their pigment");
+                }
+                assertEquals(1, mesh.vertices[i + 9]);
             }
         }
         var straight = layout(scene(Map.of(CENTER, 2.0, CENTER.translated(0), 2.0, CENTER.translated(3), 2.0)), CENTER);
-        var mesh = BoardRail.model(straight).meshes.first();
+        var mesh = BoardRail.model(straight).meshes.getFirst();
         assertEquals(24, mesh.parts[0].indices.length / 3);
-        for (int i = 0; i < mesh.vertices.length; i += 7) { assertTrue(Math.abs(mesh.vertices[i]) <= 2); }
+        for (int i = 0; i < mesh.vertices.length; i += RigidGlb.STRIDE) { assertTrue(Math.abs(mesh.vertices[i]) <= 2); }
         var turn = layout(scene(Map.of(CENTER, 2.0, CENTER.translated(0), 2.0, CENTER.translated(2), 2.0)), CENTER);
         assertEquals(1, BoardRail.paths(turn).size());
         assertTrue(BoardRail.paths(turn).getFirst().stream().allMatch(p -> new Vector3(p.x, p.y, 0).len() > 5),
@@ -157,7 +158,7 @@ class BoardRailTest {
                         assertEquals(new Vector3(point.x, point.y, 0).dot(axis) * grade, point.z, .0001f,
                               "A steady ramp must lie on one incline, not a chain of easing curves");
                     }
-                    assertEquals(24, BoardRail.model(shape).meshes.first().parts[0].indices.length / 3,
+                    assertEquals(24, BoardRail.model(shape).meshes.getFirst().parts[0].indices.length / 3,
                           "A constant incline needs no extra subdivisions");
                 }
             }
@@ -285,7 +286,7 @@ class BoardRailTest {
         assertEquals(4 * BoardGeometry.hexScale(), shape.bounds().getWidth(), .001f);
         var centre = BoardGeometry.center(CENTER, 2);
         assertEquals(centre.z + 4 * BoardGeometry.hexScale(), BoardBridge.top(shape, centre.x, centre.y), .001f);
-        var ray = new com.badlogic.gdx.math.collision.Ray(new Vector3(centre).add(0, 0, 50), new Vector3(0, 0, -1));
+        var ray = new org.megamek.render.math.Ray(new Vector3(centre).add(0, 0, 50), new Vector3(0, 0, -1));
         assertTrue(Float.isFinite(shape.hit(ray)), "The guideway remains a pickable bridge deck");
         ray.origin.x += 6 * BoardGeometry.hexScale();
         assertFalse(Float.isFinite(shape.hit(ray)), "No invisible wide slab next to the beam");
@@ -468,9 +469,9 @@ class BoardRailTest {
         var street = layout.streets().getFirst();
         assertTrue(street.contains(true) && street.contains(false));
         assertFalse(street.getFirst() && street.getLast(), "the ends beyond the road keep their ballast");
-        var data = BoardRail.model(layout).meshes.first();
+        var data = BoardRail.model(layout).meshes.getFirst();
         var embedded = BoardRail.model(new BoardRail.Layout(layout.kind(), layout.ends(), layout.paths(),
-              List.of(street.stream().map(flag -> false).toList()))).meshes.first();
+              List.of(street.stream().map(flag -> false).toList()))).meshes.getFirst();
         assertTrue(data.vertices.length < embedded.vertices.length, "no ballast or sleepers on the road");
         // A rail rider stands at the rail top the track draws under it (model px, as the track at any level height):
         // set into the road there, on the ballast beyond it. Other objects, or a rider on another support, get none.
@@ -525,9 +526,9 @@ class BoardRailTest {
             var scene = BoardRailTest.scene(nodes, sides, RailRoute.Kind.RAIL);
             var tile = scene.tile(AT);
             var layout = BoardRail.layout(scene, tile, BoardRail.route(tile), new BoardSurface(scene, tile), coords -> null);
-            var mesh = BoardRail.model(layout).meshes.first();
-            assertTrue(mesh.vertices.length / 7 < 65_536, "mask " + mask);
-            for (int i = 0; i < mesh.vertices.length; i += 7) {
+            var mesh = BoardRail.model(layout).meshes.getFirst();
+            assertTrue(mesh.vertices.length / RigidGlb.STRIDE < 65_536, "mask " + mask);
+            for (int i = 0; i < mesh.vertices.length; i += RigidGlb.STRIDE) {
                 assertTrue(Math.abs(mesh.vertices[i]) <= 44 && Math.abs(mesh.vertices[i + 1]) <= 40, "within its hex: " + mask);
                 assertTrue(mesh.vertices[i + 2] <= RailRoute.RAIL_TOP + 1e-4f, "nothing above the rail top");
                 assertEquals(1, new Vector3(mesh.vertices[i + 3], mesh.vertices[i + 4], mesh.vertices[i + 5]).len(), .001f);

@@ -22,17 +22,17 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeSet;
 
-import com.badlogic.gdx.math.ConvexHull;
-import com.badlogic.gdx.math.EarClippingTriangulator;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.Configuration;
 import megamek.common.board.BoardGenerator;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import megamek.logging.MMLogger;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.ConvexHull;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Triangulation;
+import org.megamek.render.math.Vector3;
 
 /**
  * Domed multi-hex buildings ({@code models/buildings/README.md}): one design generated over a whole building instead of
@@ -1181,7 +1181,7 @@ final class BoardMultiHexBuilding {
         }
         Map<String, BoundingBox> bounds = new HashMap<>();
         var near = lods.getFirst();
-        for (int index = 0; index < near.nodes.size; index++) {
+        for (int index = 0; index < near.nodes.size(); index++) {
             var node = near.nodes.get(index);
             var box = new BoundingBox().inf();
             ConnectedKit.triangles(near, node, new Matrix4()).forEach(box::ext);
@@ -2863,9 +2863,10 @@ final class BoardMultiHexBuilding {
         for (int index = 0; index < vertices.size(); index++) {
             xy[index * 2] = vertices.get(index)[0]; xy[index * 2 + 1] = vertices.get(index)[1];
         }
-        var indices = new EarClippingTriangulator().computeTriangles(xy);
-        for (int index = 0; index < indices.size; index += 3) {
-            mesh.clipped(material, hex, vertices.get(indices.get(index)), vertices.get(indices.get(index + 2)), vertices.get(indices.get(index + 1)));
+        var indices = Triangulation.polygon(xy);
+        for (int index = 0; index < indices.length; index += 3) {
+            mesh.clipped(material, hex, vertices.get(indices[index]), vertices.get(indices[index + 2]),
+                  vertices.get(indices[index + 1]));
         }
     }
 
@@ -3456,8 +3457,8 @@ final class BoardMultiHexBuilding {
         List<float[]> collar = new ArrayList<>();
         if (!stems.isEmpty()) {
             // One fitted collar closes the transition from the full ground stem to the clipped upper return.
-            var hull = new ConvexHull().computePolygon(transition, false);
-            for (int i = 0; i < hull.size - 2; i += 2) { collar.add(new float[] { hull.get(i), hull.get(i + 1) }); }
+            var hull = ConvexHull.of(transition);
+            for (int i = 0; i < hull.length; i += 2) { collar.add(new float[] { hull[i], hull[i + 1] }); }
         }
         return new ChamferShape(profile, List.copyOf(stems), collar, upperBottom);
     }

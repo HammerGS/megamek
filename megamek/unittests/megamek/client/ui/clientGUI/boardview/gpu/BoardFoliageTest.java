@@ -23,29 +23,21 @@ import java.util.Map;
 import java.util.Set;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 
 class BoardFoliageTest {
     private static final float PINE_STEM = .55f; // build_trees.py, conifer U along the crease
-
-    /** Loading a glowing fungal material decodes its emission map with libGDX. */
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     @ParameterizedTest
     @ValueSource(strings = { "vegetation/pine", "vegetation/pine-tall", "vegetation/pine-broad", "vegetation/pine-snow", "vegetation/pine-tall-snow", "vegetation/pine-broad-snow",
@@ -55,7 +47,7 @@ class BoardFoliageTest {
         var near = RigidGlb.loadLods(RigidGlb.source(root, name), root.toPath()).getFirst();
         Map<String, String> materials = new HashMap<>();
         partMaterials(near.nodes, materials);
-        var mesh = near.meshes.first();
+        var mesh = near.meshes.getFirst();
         float[] v = mesh.vertices;
         List<Integer> bark = new ArrayList<>();
         var roots = new HashSet<Vector3>();
@@ -178,7 +170,7 @@ class BoardFoliageTest {
             if (lod == 0) { assertEquals(18, high - low, .001f); }
             // Every mesh part binds its source-aligned relief and surface maps; impostors their baked colour and shape.
             for (var material : data.materials) {
-                assertEquals(material.id.equals("impostor") ? 2 : 3, material.textures.size);
+                assertEquals(material.id.equals("impostor") ? 2 : 3, material.textures.size());
                 for (var texture : material.textures) {
                     String file = texture.fileName.replace('\\', '/');
                     assertTrue(file.contains("/textures/vegetation/"), file);
@@ -215,7 +207,7 @@ class BoardFoliageTest {
             Map<String, BufferedImage> textures = new HashMap<>();
             Map<String, double[]> cutoutMeans = new HashMap<>();
             for (var material : far.materials) {
-                var image = far.images.get(material.textures.first().fileName);
+                var image = far.images.get(material.textures.getFirst().fileName);
                 byte[] encoded = image.file() != null ? Files.readAllBytes(Path.of(image.file())) : image.encoded();
                 textures.put(material.id, ImageIO.read(new ByteArrayInputStream(encoded)));
                 if (material.id.endsWith("-cutout")) {
@@ -239,7 +231,7 @@ class BoardFoliageTest {
             }
             Map<String, String> partMaterials = new HashMap<>();
             partMaterials(far.nodes, partMaterials);
-            var mesh = far.meshes.first();
+            var mesh = far.meshes.getFirst();
             float[] v = mesh.vertices;
             double[] expected = new double[3];
             double weight = 0;

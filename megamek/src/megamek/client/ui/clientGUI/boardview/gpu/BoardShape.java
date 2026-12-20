@@ -8,13 +8,12 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.Matrix3;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.BoardDecoration;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix3;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Shared CPU geometry for the terrain-rock and scatter kits; no GL resources or placement policy. */
 record BoardShape(List<BoardShape.Polygon> polygons, float height, BoardShape.Solid solid) {
@@ -104,7 +103,7 @@ record BoardShape(List<BoardShape.Polygon> polygons, float height, BoardShape.So
     }
 
     static Map<String, BoardShape> shapes(ModelData data) {
-        var mesh = data.meshes.first();
+        var mesh = data.meshes.getFirst();
         Map<String, short[]> indices = new HashMap<>();
         for (var part : mesh.parts) { indices.put(part.id, part.indices); }
         Map<String, Color> colors = new HashMap<>();

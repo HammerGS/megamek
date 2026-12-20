@@ -16,12 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Configuration;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
@@ -31,6 +25,10 @@ import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.TilesetScenery;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** CPU placements on the same prepared terrain as the board. The owner can reuse one collector across its chunks. */
 final class VulkanProps {
@@ -317,7 +315,7 @@ final class VulkanProps {
                 var levels = objects.computeIfAbsent(key, this::object);
                 var near = (RigidGlb.Data) levels.getFirst();
                 boolean measured = object != null && !BoardRail.route(feature) && !key.path().startsWith(GpuGeysers.GEYSERS)
-                      && !near.meshes.isEmpty() && near.nodes.size > 0 && !foliage(near);
+                      && !near.meshes.isEmpty() && near.nodes.size() > 0 && !foliage(near);
                 int last = measured ? measure(object, near, pose) : 2;
                 emit(at, key.path(), levels, pose, false, last);
             }
@@ -346,7 +344,7 @@ final class VulkanProps {
         for (int level = 0; level <= last; ) {
             int end = endLevel(levels, level, last);
             var mesh = (RigidGlb.Data) levels.get(level);
-            if (!mesh.meshes.isEmpty() && mesh.nodes.size > 0) {
+            if (!mesh.meshes.isEmpty() && !mesh.nodes.isEmpty()) {
                 sink.add(at, mesh, pose, baked, levelMask(level, end, last));
                 if (level == 0) { source(at, path, mesh, pose); }
             }
@@ -422,9 +420,9 @@ final class VulkanProps {
             GpuTrafficSignal.mark(asset.path(), (RigidGlb.Data) model);
             if (!asset.label().isEmpty()) { RigidGlb.label(model, asset.label()); }
             if (asset.parts() != 0) {
-                for (int i = model.nodes.size - 1; i >= 0; i--) {
+                for (int i = model.nodes.size() - 1; i >= 0; i--) {
                     if (!BoardGroundCut.shown(RigidGlb.part(model.nodes.get(i).id), asset.parts())) {
-                        model.nodes.removeIndex(i);
+                        model.nodes.remove(i);
                     }
                 }
             }
@@ -563,9 +561,9 @@ final class VulkanProps {
             }
         }
         if (assets != null) {
-            for (int i = 0; i < model.materials.size; i++) {
+            for (int i = 0; i < model.materials.size(); i++) {
                 if ("tunnel-floor".equals(model.materials.get(i).id)) {
-                    model.materials.removeIndex(i);
+                    model.materials.remove(i);
                     RigidGlb.boardMaterial(model, "tunnel-floor", key.road());
                     model.boardUVs.put("tunnel-floor", BoardRelief.detailMetres(1) * assets.roadCoverage(key.road()));
                     break;
@@ -654,7 +652,7 @@ final class VulkanProps {
                     if (BoardRail.route(feature)) {
                         complete = false;
                         var layout = BoardRail.layout(scene, tile, feature, surface, prepared.bridgeShapes()::get);
-                        var model = rails.computeIfAbsent(layout, VulkanRails::model);
+                        var model = rails.computeIfAbsent(layout, BoardRail::model);
                         if (model != null) {
                             // The layout includes the grade, bridge approaches and inset road crossings.
                             float scale = BoardGeometry.hexScale();
@@ -846,12 +844,8 @@ final class VulkanProps {
         }
 
         private static RigidGlb.Data material() {
-            var material = new ModelMaterial();
-            material.id = "floors";
-            material.diffuse = new Color(.58f, .56f, .52f, 1);
             var source = new RigidGlb.Data();
-            source.materials.add(material);
-            source.surfaces.put(material.id, new RigidGlb.Surface(.85f, 0, null));
+            RigidGlb.plainMaterial(source, "floors", new Color(.58f, .56f, .52f, 1), .85f);
             return source;
         }
 

@@ -7,9 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNodePart;
 import megamek.common.board.TilesetScenery;
 import org.junit.jupiter.api.Test;
 
@@ -23,8 +20,8 @@ class GpuBuildingTest {
         var kit = GpuBuilding.kit(ASSET);
         assertEquals(2, kit.lods().size());
         var near = ConnectedKit.model(kit, 0, 2, new int[6], 0, 0, ASSET);
-        assertEquals(near.meshes.size, card.meshes.size);
-        for (int i = 0; i < near.meshes.size; i++) {
+        assertEquals(near.meshes.size(), card.meshes.size());
+        for (int i = 0; i < near.meshes.size(); i++) {
             assertArrayEquals(near.meshes.get(i).vertices, card.meshes.get(i).vertices);
         }
     }
@@ -49,7 +46,7 @@ class GpuBuildingTest {
         for (String name : names) {
             ModelNode node = new ModelNode();
             node.id = name;
-            node.parts = new ModelNodePart[] { new ModelNodePart() };
+            node.parts = new ModelNodePart[] { new ModelNodePart(name, "wall") };
             data.nodes.add(node);
         }
         return data;
@@ -164,9 +161,9 @@ class GpuBuildingTest {
             assertEquals(Set.of("base0", "base1", "floor0", "floor1", "roof0"), roles(lod).keySet());
             // Variants share the room footprint, so neighbours join whichever stands. Recesses and the panels'
             // own inward thickness may differ; the floor caps define the occupied area.
-            Map<String, com.badlogic.gdx.math.collision.BoundingBox> pieces = new java.util.HashMap<>();
+            Map<String, org.megamek.render.math.BoundingBox> pieces = new java.util.HashMap<>();
             for (var node : lod.nodes) {
-                var bounds = new com.badlogic.gdx.math.collision.BoundingBox().inf();
+                var bounds = new org.megamek.render.math.BoundingBox().inf();
                 for (var mesh : lod.meshes) {
                     for (var nodePart : node.parts) {
                         if (!nodePart.materialId.endsWith(GeneratedMesh.BUILDING_FLOOR)) { continue; }

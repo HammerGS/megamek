@@ -7,15 +7,14 @@ import java.util.Map;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.RailRoute;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -65,16 +64,20 @@ final class VulkanRailCheck {
     }
 
     private static void checkMesh(BoardRail.Layout layout) {
-        var source = BoardRail.model(layout).meshes.first();
-        var mesh = VulkanRails.model(layout).meshes.first();
-        var color = new Color();
-        for (int i = 0, j = 0; i < source.vertices.length; i += 7, j += RigidGlb.STRIDE) {
-            Color.abgr8888ToColor(color, source.vertices[i + 6]);
-            if (Math.abs(mesh.vertices[j + 6] - GpuColor.linear(color.r)) > 1e-6f
-                  || Math.abs(mesh.vertices[j + 7] - GpuColor.linear(color.g)) > 1e-6f
-                  || Math.abs(mesh.vertices[j + 8] - GpuColor.linear(color.b)) > 1e-6f
-                  || mesh.vertices[j + 9] != color.a) {
-                throw new AssertionError("Changed rail colour on " + layout.kind());
+        var source = BoardRail.model(layout);
+        var mesh = source.meshes.getFirst();
+        var baked = VulkanModel.baked(source);
+        if (baked.indices().length != mesh.parts[0].indices.length) {
+            throw new AssertionError("Missing triangles on " + layout.kind());
+        }
+        // Compare each indexed corner after welding to catch seams, changes of winding or a second sRGB decode.
+        for (int i = 0; i < baked.indices().length; i++) {
+            int src = Short.toUnsignedInt(mesh.parts[0].indices[i]) * RigidGlb.STRIDE;
+            int dst = baked.indices()[i] * RigidGlb.STRIDE;
+            for (int j = 0; j < RigidGlb.STRIDE; j++) {
+                if (Math.abs(mesh.vertices[src + j] - baked.vertices()[dst + j]) > .00001f) {
+                    throw new AssertionError("Changed rail vertex " + i + " on " + layout.kind());
+                }
             }
         }
     }

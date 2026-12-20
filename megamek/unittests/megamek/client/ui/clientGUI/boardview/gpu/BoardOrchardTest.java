@@ -114,7 +114,7 @@ class BoardOrchardTest {
             assertNotSame(levels.get(0), levels.get(1));
             assertNotSame(levels.get(1), levels.get(2));
             assertNotSame(levels.get(2), levels.get(3));
-            shapes.add(java.util.Arrays.hashCode(levels.getFirst().meshes.first().vertices));
+            shapes.add(java.util.Arrays.hashCode(levels.getFirst().meshes.getFirst().vertices));
             int previous = Integer.MAX_VALUE;
             for (int lod = 0; lod < 3; lod++) {
                 var data = levels.get(lod);
@@ -129,7 +129,7 @@ class BoardOrchardTest {
                 }
                 assertTrue(triangles > 0 && triangles < previous);
                 assertTrue(triangles <= List.of(34000, 10000, 3200).get(lod));
-                assertTrue(data.meshes.first().parts.length >= 3,
+                assertTrue(data.meshes.getFirst().parts.length >= 3,
                       "The crown, wood and attached apples retain separate materials: " + name);
                 assertEquals(0, low, .001f, name);
                 assertEquals(30, high, 1f, "LOD preserves the tree height: " + name);
@@ -141,7 +141,7 @@ class BoardOrchardTest {
                         assertEquals(.3f, ((RigidGlb.Data) data).alphaTests.get(material.id), .0001f);
                     }
                     // Crowns and bark carry albedo, normal and surface maps; the impostor its colour and shape.
-                    assertEquals(material.id.equals("impostor") ? 2 : 3, material.textures.size,
+                    assertEquals(material.id.equals("impostor") ? 2 : 3, material.textures.size(),
                           name + " LOD" + lod + ": " + material.id);
                     for (var texture : material.textures) {
                         var image = ((RigidGlb.Data) data).images.get(texture.fileName);

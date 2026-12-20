@@ -12,12 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
 import megamek.common.board.BuildingVolumes;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
+import org.megamek.render.math.Color;
 
 /** Clips a whole authored placement to the hex board, sealing only the board's exposed edges. Model units throughout. */
 final class AuthoredBoardClip {
@@ -111,8 +109,7 @@ final class AuthoredBoardClip {
         }
         var data = result.data(source.id, source);
         if (result.parts.containsKey(CAP)) {
-            var material = new ModelMaterial(); material.id = CAP; material.diffuse = new Color(.08f, .08f, .08f, 1);
-            data.materials.add(material);
+            data.materials.add(new ModelMaterial(CAP, new Color(.08f, .08f, .08f, 1)));
         }
         return data;
     }

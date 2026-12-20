@@ -6,11 +6,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import megamek.common.Hex;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
@@ -22,7 +17,6 @@ import org.junit.jupiter.api.Test;
 
 class BoardBuildingDesignTest {
     @Test void mixedFacadeAtlasesProtectWindowsAndRoofs() throws Exception {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var root = java.nio.file.Path.of("data/models/board/textures/structures");
         var habitat = javax.imageio.ImageIO.read(root.resolve("lunar/habitat-wall_albedo.png").toFile());
         assertEquals(0, habitat.getRGB(40, 65) >>> 24, "Upper window stays unpainted");
@@ -59,20 +53,12 @@ class BoardBuildingDesignTest {
     }
 
     @Test void paintMaskedMipsKeepTheUnpaintedColourAndThePaintedShareOfTheLight() {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         // A painted white wall beside unpainted dark glass, as a building's far atlas holds them (alpha: the paint mask).
-        var pixels = new com.badlogic.gdx.graphics.Pixmap(2, 1, com.badlogic.gdx.graphics.Pixmap.Format.RGBA8888);
-        pixels.setBlending(com.badlogic.gdx.graphics.Pixmap.Blending.None);
-        pixels.drawPixel(0, 0, 0xFFFFFFFF);
-        pixels.drawPixel(1, 0, 0x202020_00);
-        var levels = GpuColorTexture.paintLevels(pixels);
-        try {
-            byte[] mip = new byte[4];
-            levels.levels()[0].get(0, mip);
-            double glass = GpuColor.linear(0x20 / 255f), mean = (1 + glass) / 2;
-            assertEquals(GpuColor.display((float) mean) * 255, mip[0] & 255, 1, "The glass keeps its share of the colour");
-            assertEquals(255 / (1 + glass), mip[3] & 255, 1, "The paint tints its share of the light");
-        } finally { levels.image().dispose(); }
+        byte[] pixels = { -1, -1, -1, -1, 32, 32, 32, 0 };
+        byte[] mip = ColorMipmaps.levels(pixels, 2, 1, GpuTextureCompression.Kind.PAINT)[1];
+        double glass = GpuColor.linear(0x20 / 255f), mean = (1 + glass) / 2;
+        assertEquals(GpuColor.display((float) mean) * 255, mip[0] & 255, 1, "The glass keeps its share of the colour");
+        assertEquals(255 / (1 + glass), mip[3] & 255, 1, "The paint tints its share of the light");
     }
 
     @Test void buildingFeaturesCarryTintAndOnlyIsolatedBuildingsRotate() {
@@ -90,27 +76,6 @@ class BoardBuildingDesignTest {
         hex.addTerrain(new Terrain(Terrains.BUILDING, 1, true, 8));
         assertEquals(0, BoardFeatures.capture(hex, at, models).stream()
               .filter(f -> f.kind() == BoardScene.FeatureKind.BUILDING).findFirst().orElseThrow().rotation());
-    }
-
-    @Test void tintChangesOnlyThePlacementsMaterialAndKeepsItsOriginalShading() {
-        Model shared = new Model();
-        var original = new Color(.8f, .6f, .4f, .7f);
-        shared.materials.add(new Material("wall", ColorAttribute.createDiffuse(original), new GpuBuildingPaint(Color.WHITE)));
-        ModelInstance first = new ModelInstance(shared), second = new ModelInstance(shared);
-        first.materials.add(shared.materials.first().copy()); second.materials.add(shared.materials.first().copy());
-        first.materials.add(new Material("glass", ColorAttribute.createDiffuse(original)));
-        GpuGlBuilding.tint(first, BoardDecoration.Colours.of("#72949b"));
-        Color expected = GpuColor.linear(Color.valueOf("72949b"));
-        assertEquals(expected, first.materials.first().get(GpuBuildingPaint.class, GpuBuildingPaint.TYPE).colour);
-        assertEquals(original, first.materials.first().get(ColorAttribute.class, ColorAttribute.Diffuse).color);
-        assertFalse(first.getMaterial("glass").has(GpuBuildingPaint.TYPE));
-        assertEquals(original, first.getMaterial("glass").get(ColorAttribute.class, ColorAttribute.Diffuse).color);
-        assertEquals(original, second.materials.first().get(ColorAttribute.class, ColorAttribute.Diffuse).color);
-        assertEquals(original, shared.materials.first().get(ColorAttribute.class, ColorAttribute.Diffuse).color);
-        assertEquals(Color.WHITE, shared.materials.first().get(GpuBuildingPaint.class, GpuBuildingPaint.TYPE).colour);
-        GpuGlBuilding.tint(first, BoardDecoration.Colours.NONE);
-        assertEquals(Color.WHITE, first.materials.first().get(GpuBuildingPaint.class, GpuBuildingPaint.TYPE).colour);
-        shared.dispose();
     }
 
     @Test void placeholderKitsUseConnectedPiecesAndTheAuthoredDemoUsesVolumes() {

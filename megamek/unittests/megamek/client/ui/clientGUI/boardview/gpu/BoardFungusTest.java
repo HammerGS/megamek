@@ -15,19 +15,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardFungusTest {
     @Test
@@ -128,10 +126,6 @@ class BoardFungusTest {
             assertTrue(RigidGlb.sporeVents(new File("data/models/board/" + asset + ".glb")).isEmpty(), asset);
         }
     }
-
-    /** Loading a glowing fungal material decodes its emission map with libGDX. */
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     @Test
     void referenceBoardUsesFungalColoniesAndPreservesItsWoodsRules() {
@@ -245,7 +239,7 @@ class BoardFungusTest {
             assertFalse(levels.getFirst().meshes.isEmpty(), name);
             boolean textured = false;
             for (var material : levels.getFirst().materials) {
-                textured |= material.textures != null && material.textures.size > 0;
+                textured |= !material.textures.isEmpty();
             }
             assertTrue(textured, name);
         });
@@ -259,7 +253,7 @@ class BoardFungusTest {
         for (var material : near.materials) {
             if (!material.id.equals("mycelium")) { continue; }
             for (var texture : material.textures) {
-                if (texture.usage == com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_EMISSIVE) {
+                if (texture.usage == ModelTexture.USAGE_EMISSIVE) {
                     emission.add(texture.fileName);
                 }
             }

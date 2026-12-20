@@ -18,8 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
-import com.badlogic.gdx.utils.FloatArray;
+import org.megamek.render.FloatArray;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /**

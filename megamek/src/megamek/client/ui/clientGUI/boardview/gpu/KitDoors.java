@@ -13,12 +13,11 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.ToDoubleFunction;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /**
  * A generated kit's openings. Bays obstructed by the surrounding terrain become solid wall panels on the affected storeys.

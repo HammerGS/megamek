@@ -7,22 +7,17 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.TilesetScenery;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** A generated building's large doors and the bays it closes against high ground. */
 class KitDoorsTest {
     private static final String HANGAR = "buildings/standard/hangar-light";
     private static final double A = KitOutline.A, H = KitOutline.H;
-
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     private static ConnectedKit.Kit square() {
         return GpuBuilding.kit(TilesetScenery.footprint(HANGAR, HexAppearance.Footprint.SQUARE));
@@ -65,7 +60,7 @@ class KitDoorsTest {
         // The lone hex's south wall, one level high: from (-A, -A) to (A, -A), both ends corners.
         var door = new KitDoors.Cut((float) -A, (float) -A, (float) A, (float) -A, 1, false, false, true, true);
         var doored = KitDoors.model(kit, 0, placements, new KitDoors.Layout(List.of(door), List.of(), null), "doored");
-        assertTrue(doored.nodes.first().id.startsWith("doored-storey") && doored.nodes.peek().id.equals("doored-doors"));
+        assertTrue(doored.nodes.getFirst().id.startsWith("doored-storey") && doored.nodes.getLast().id.equals("doored-doors"));
         // Mid-height at the wall's middle, through the wall's depth, the kit's wall is gone.
         assertTrue(count(plain, 8) > 0, "The wall stands there without a door");
         assertEquals(0, count(doored, 8), "The door's opening is clear of the kit's wall");
@@ -130,14 +125,14 @@ class KitDoorsTest {
     }
 
     private static int glass(RigidGlb.Data data) {
-        return Arrays.stream(data.nodes.first().parts).filter(part -> part.materialId.contains("glass"))
+        return Arrays.stream(data.nodes.getFirst().parts).filter(part -> part.materialId.contains("glass"))
               .flatMap(part -> data.meshParts().get(part.meshPartId).stream()).mapToInt(part -> part.indices().length).sum();
     }
 
     /** How many triangles of the kit's own nodes reach into the middle of the south wall, through its depth, about height {@code z}. */
     private static int count(RigidGlb.Data data, double z) {
         int count = 0;
-        for (int index = 0; index < data.nodes.size; index++) {
+        for (int index = 0; index < data.nodes.size(); index++) {
             var node = data.nodes.get(index);
             if (node.id.endsWith("-doors")) { continue; }
             List<Vector3> points = ConnectedKit.triangles(data, node, new Matrix4());

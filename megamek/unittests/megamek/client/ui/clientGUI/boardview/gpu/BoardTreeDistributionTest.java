@@ -102,7 +102,7 @@ class BoardTreeDistributionTest {
     @Test
     void lightForestCrownsLeaveRoomWithinTheirHex() {
         File root = new File(Configuration.dataDir(), "models/board");
-        var models = new java.util.HashMap<String, com.badlogic.gdx.graphics.g3d.model.data.ModelData>();
+        var models = new java.util.HashMap<String, ModelData>();
         for (String theme : List.of("", "volcanic", "swamp")) {
             for (int x = 0; x < 8; x++) {
                 var coords = new Coords(x, 3);
@@ -194,7 +194,7 @@ class BoardTreeDistributionTest {
             var materials = new java.util.HashMap<String, String>();
             BoardFoliageTest.partMaterials(levels.getFirst().nodes, materials);
             var trunk = new ArrayList<Float>();
-            var mesh = levels.getFirst().meshes.first();
+            var mesh = levels.getFirst().meshes.getFirst();
             for (var part : mesh.parts) {
                 if (materials.get(part.id).startsWith("bark")) {
                     for (short index : part.indices) {
@@ -229,7 +229,7 @@ class BoardTreeDistributionTest {
                     if (!material.id.endsWith("-cutout")) { continue; }
                     assertEquals(tree.startsWith("vegetation/pine") ? .5f : .3f,
                           ((RigidGlb.Data) model).alphaTests.get(material.id), .0001f);
-                    var texture = ((RigidGlb.Data) model).images.get(material.textures.first().fileName);
+                    var texture = ((RigidGlb.Data) model).images.get(material.textures.getFirst().fileName);
                     // Willows wear their own cutout in summer and the broadleaf snow in winter.
                     String cutout = tree.startsWith("vegetation/pine") ? "conifer"
                           : tree.startsWith("vegetation/willow") && !snow ? "willow" : "broadleaf";

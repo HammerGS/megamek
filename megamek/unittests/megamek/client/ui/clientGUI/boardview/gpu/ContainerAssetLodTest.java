@@ -6,12 +6,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.File;
 import java.util.List;
 
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.JsonReader;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 
 /** Authored container LODs must survive the real loader, its vertex budget and colour-slot conversion. */
 class ContainerAssetLodTest {
@@ -21,9 +19,9 @@ class ContainerAssetLodTest {
           "light-quay-crane-mirrored", "quay-crane", "reach-stacker", "straddle-carrier", "yard-truck");
 
     @Test
-    void authoredContainerLevelsGetCheaperAndKeepPlacementAndPaint() {
+    void authoredContainerLevelsGetCheaperAndKeepPlacementAndPaint() throws Exception {
         File root = new File(megamek.common.Configuration.dataDir(), "models");
-        var layouts = new JsonReader().parse(new FileHandle(new File(root, "board/scenery/layouts.json")));
+        var layouts = new ObjectMapper().readTree(new File(root, "board/scenery/layouts.json"));
         for (String name : MODELS) {
             boolean composition = layouts.has("yard/" + name);
             var file = new File(root, "board/scenery/seaport/yard/" + name + ".glb");

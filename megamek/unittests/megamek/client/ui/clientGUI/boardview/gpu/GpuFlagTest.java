@@ -5,20 +5,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 class GpuFlagTest {
     private static float[] cloth(Matrix4 transform, float phase, Vector3 wind, boolean vacuum, List<BoundingBox> boxes) {
-        float[] vertices = GpuFlag.data().meshes.first().vertices;
-        BoardFlagCloth.deform(vertices, transform, phase, wind, vacuum, boxes, GpuFlag.NO_GROUND);
+        float[] vertices = BoardFlagCloth.flat();
+        BoardFlagCloth.deform(vertices, transform, phase, wind, vacuum, boxes, BoardFlagCloth.NO_GROUND);
         return vertices;
     }
 
     private static Vector3 point(float[] vertices, int row, int column, Matrix4 transform) {
-        int at = (row * (GpuFlag.COLUMNS + 1) + column) * 8;
+        int at = (row * (BoardFlagCloth.COLUMNS + 1) + column) * 8;
         return new Vector3(vertices[at], vertices[at + 1], vertices[at + 2]).mul(transform);
     }
 
@@ -28,20 +28,20 @@ class GpuFlagTest {
                 for (float mirror : new float[] { -1, 1 }) {
                     Matrix4 transform = new Matrix4().translate(11, 17, 40).rotate(Vector3.Z, rotation)
                           .rotate(Vector3.Y, tilt).scale(mirror * 2, .4f, 1.5f);
-                    var reach = GpuFlag.bounds(transform);
+                    var reach = BoardFlagCloth.bounds(transform);
                     for (float strength : new float[] { 0, .1f, 1 }) {
                         float[] mesh = cloth(transform, 2, new Vector3(0, -1, strength), false, List.of());
-                        for (int row = 0; row <= GpuFlag.ROWS; row++) {
-                            Vector3 root = new Vector3(0, 0, (1 - (float) row / GpuFlag.ROWS) * GpuFlag.HEIGHT).mul(transform);
+                        for (int row = 0; row <= BoardFlagCloth.ROWS; row++) {
+                            Vector3 root = new Vector3(0, 0, (1 - (float) row / BoardFlagCloth.ROWS) * BoardFlagCloth.HEIGHT).mul(transform);
                             assertTrue(root.epsilonEquals(point(mesh, row, 0, transform), .0001f), "The seam must stay rigid");
-                            Vector3 fly = point(mesh, row, GpuFlag.COLUMNS, transform).sub(root);
+                            Vector3 fly = point(mesh, row, BoardFlagCloth.COLUMNS, transform).sub(root);
                             assertTrue(fly.z < 0, "Gravity always points down");
                             if (strength == 1) { assertTrue(fly.y < -30, "North-to-south wind must stay south after any transform"); }
                             else { assertTrue(fly.z < -28, "Calm cloth still hangs down while retaining a usable spread"); }
-                            for (int column = 1; column <= GpuFlag.COLUMNS; column++) {
+                            for (int column = 1; column <= BoardFlagCloth.COLUMNS; column++) {
                                 Vector3 current = point(mesh, row, column, transform);
                                 assertTrue(reach.contains(current));
-                                assertEquals(2 * GpuFlag.WIDTH / GpuFlag.COLUMNS,
+                                assertEquals(2 * BoardFlagCloth.WIDTH / BoardFlagCloth.COLUMNS,
                                       current.dst(point(mesh, row, column - 1, transform)), .0001f);
                             }
                         }
@@ -63,12 +63,12 @@ class GpuFlagTest {
         var wall = new BoundingBox(new Vector3(-100, -3.05f, -100), new Vector3(100, -3, 100));
         var transform = new Matrix4().translate(0, 0, 30).rotate(Vector3.Y, -90);
         float[] mesh = cloth(transform, 0, new Vector3(0, -1, 1), false, List.of(wall));
-        for (int row = 0; row <= GpuFlag.ROWS; row++) {
-            for (int column = 0; column <= GpuFlag.COLUMNS; column++) {
+        for (int row = 0; row <= BoardFlagCloth.ROWS; row++) {
+            for (int column = 0; column <= BoardFlagCloth.COLUMNS; column++) {
                 Vector3 point = point(mesh, row, column, transform);
                 assertTrue(point.y > wall.max.y, "No vertex may tunnel through a thin obstacle");
             }
-            assertTrue(point(mesh, row, GpuFlag.COLUMNS, transform).z < 28, "Contact still allows downward sliding");
+            assertTrue(point(mesh, row, BoardFlagCloth.COLUMNS, transform).z < 28, "Contact still allows downward sliding");
         }
         var endpoint = new Vector3(10, 2, 2);
         BoardFlagCloth.slide(new Vector3(-10, 0, 0), endpoint,
@@ -86,14 +86,13 @@ class GpuFlagTest {
                     Matrix4 transform = new Matrix4().translate(3, -5, 4).rotate(Vector3.Z, 37)
                           .rotate(Vector3.Y, tilt).scale(2 * mirror, .7f, 1.3f);
                     for (float strength : new float[] { 0, 1 }) {
-                        var data = GpuFlag.data();
-                        float[] vertices = data.meshes.first().vertices;
+                        float[] vertices = BoardFlagCloth.flat();
                         BoardFlagCloth.deform(vertices, transform, 2, new Vector3(0, -1, strength), false, List.of(), ground);
                         boolean touching = false;
-                        for (int row = 0; row <= GpuFlag.ROWS; row++) {
-                            Vector3 root = new Vector3(0, 0, (1 - (float) row / GpuFlag.ROWS) * GpuFlag.HEIGHT).mul(transform);
+                        for (int row = 0; row <= BoardFlagCloth.ROWS; row++) {
+                            Vector3 root = new Vector3(0, 0, (1 - (float) row / BoardFlagCloth.ROWS) * BoardFlagCloth.HEIGHT).mul(transform);
                             assertTrue(root.epsilonEquals(point(vertices, row, 0, transform), .0001f));
-                            for (int column = 0; column <= GpuFlag.COLUMNS; column++) {
+                            for (int column = 0; column <= BoardFlagCloth.COLUMNS; column++) {
                                 Vector3 current = point(vertices, row, column, transform);
                                 assertTrue(current.z >= ground.applyAsDouble(current) - .0001);
                                 touching |= current.z < ground.applyAsDouble(current) + .1;
@@ -101,7 +100,7 @@ class GpuFlagTest {
                         }
                         assertTrue(touching, "The cloth must reach and rest on the ground");
                         // Planar ground must not cut through triangle interiors either.
-                        short[] indices = data.meshes.first().parts[0].indices;
+                        short[] indices = BoardFlagCloth.indices();
                         for (int at = 0; at < indices.length; at += 3) {
                             Vector3 center = new Vector3();
                             for (int corner = 0; corner < 3; corner++) {
@@ -125,7 +124,7 @@ class GpuFlagTest {
         BoardFlagCloth.ground(start, end, p -> p.x > 2.4 && p.x < 2.6 ? 6 : 0, new Vector3());
         assertEquals(start, end, "Enlarging a flag must also increase terrain sampling along its longer segments");
         end.set(4, 0, -3);
-        BoardFlagCloth.ground(start, end, GpuFlag.NO_GROUND, new Vector3());
+        BoardFlagCloth.ground(start, end, BoardFlagCloth.NO_GROUND, new Vector3());
         assertEquals(new Vector3(4, 0, -3), end, "There is no invented ground outside the board");
     }
 
@@ -136,10 +135,10 @@ class GpuFlagTest {
                 float[] vertices = cloth(transform, phase, new Vector3(1, 0, 0), false, List.of());
                 var bounds = new BoundingBox().inf();
                 float area = 0;
-                for (int row = 0; row <= GpuFlag.ROWS; row++) {
-                    for (int column = 0; column <= GpuFlag.COLUMNS; column++) { bounds.ext(point(vertices, row, column, transform)); }
+                for (int row = 0; row <= BoardFlagCloth.ROWS; row++) {
+                    for (int column = 0; column <= BoardFlagCloth.COLUMNS; column++) { bounds.ext(point(vertices, row, column, transform)); }
                 }
-                short[] indices = GpuFlag.data().meshes.first().parts[0].indices;
+                short[] indices = BoardFlagCloth.indices();
                 for (int i = 0; i < indices.length / 2; i += 3) {
                     Vector3 a = vertex(vertices, indices[i], transform), b = vertex(vertices, indices[i + 1], transform);
                     Vector3 c = vertex(vertices, indices[i + 2], transform);
@@ -147,9 +146,9 @@ class GpuFlagTest {
                     assertTrue(normal.y * mirror > 0, "A still pleat must not fold back through the cloth");
                     area += normal.len() / 2;
                 }
-                assertTrue(bounds.getWidth() > GpuFlag.WIDTH * .35f, "A calm flag must retain usable downwind width");
-                assertTrue(bounds.getHeight() > GpuFlag.WIDTH * .025f, "Static folds must give the surface depth");
-                assertTrue(area > GpuFlag.WIDTH * GpuFlag.HEIGHT * .35f, "The sheet must not collapse onto a line");
+                assertTrue(bounds.getWidth() > BoardFlagCloth.WIDTH * .35f, "A calm flag must retain usable downwind width");
+                assertTrue(bounds.getHeight() > BoardFlagCloth.WIDTH * .025f, "Static folds must give the surface depth");
+                assertTrue(area > BoardFlagCloth.WIDTH * BoardFlagCloth.HEIGHT * .35f, "The sheet must not collapse onto a line");
             }
         }
     }
@@ -164,7 +163,7 @@ class GpuFlagTest {
         assertTrue(end.z > 0 && end.x > 0, "Clearance must scale down and start from the attachment");
         var roof = new BoundingBox(new Vector3(-10, -10, .03f), new Vector3(10, 10, 1));
         Matrix4 transform = new Matrix4().translate(0, 0, .01f).rotate(Vector3.Y, 90).scale(.01f, .01f, .01f);
-        float[] vertices = GpuFlag.data().meshes.first().vertices;
+        float[] vertices = BoardFlagCloth.flat();
         BoardFlagCloth.deform(vertices, transform, 0, new Vector3(1, 0, 0), false, List.of(roof), p -> 0);
         for (int i = 0; i < vertices.length / 8; i++) {
             Vector3 point = vertex(vertices, i, transform);
@@ -176,11 +175,11 @@ class GpuFlagTest {
     @Test void terrainBetweenClothRowsCannotPokeThroughTheSheet() {
         Matrix4 transform = new Matrix4().translate(0, 0, 2).rotate(Vector3.Y, 90);
         java.util.function.ToDoubleFunction<Vector3> ground = p -> Math.max(0, .6 - 2 * Math.abs(p.x - .375));
-        float[] vertices = GpuFlag.data().meshes.first().vertices;
+        float[] vertices = BoardFlagCloth.flat();
         BoardFlagCloth.deform(vertices, transform, 0, new Vector3(0, -1, 0), false, List.of(), ground);
-        for (int column = 1; column <= GpuFlag.COLUMNS; column++) {
-            Vector3 midpoint = point(vertices, GpuFlag.ROWS - 1, column, transform)
-                  .lerp(point(vertices, GpuFlag.ROWS, column, transform), .5f);
+        for (int column = 1; column <= BoardFlagCloth.COLUMNS; column++) {
+            Vector3 midpoint = point(vertices, BoardFlagCloth.ROWS - 1, column, transform)
+                  .lerp(point(vertices, BoardFlagCloth.ROWS, column, transform), .5f);
             assertTrue(midpoint.z >= ground.applyAsDouble(midpoint) - .002, "Cross-row terrain contact was missed");
         }
     }
@@ -193,14 +192,14 @@ class GpuFlagTest {
             float[] vertices = cloth(transform, 1, new Vector3(0, -1, .65f), false, List.of(building));
             float maximum = 0;
             String worst = "";
-            for (int row = 0; row <= GpuFlag.ROWS; row++) {
+            for (int row = 0; row <= BoardFlagCloth.ROWS; row++) {
                 assertTrue(point(vertices, row, 0, transform).epsilonEquals(
-                      new Vector3(0, 0, 5 + (1 - (float) row / GpuFlag.ROWS) * GpuFlag.HEIGHT), .0001f));
-                for (int column = 1; column <= GpuFlag.COLUMNS; column++) {
+                      new Vector3(0, 0, 5 + (1 - (float) row / BoardFlagCloth.ROWS) * BoardFlagCloth.HEIGHT), .0001f));
+                for (int column = 1; column <= BoardFlagCloth.COLUMNS; column++) {
                     Vector3 current = point(vertices, row, column, transform);
                     assertFalse(collider.contains(current));
-                    maximum = Math.max(maximum, current.dst(point(vertices, row, column - 1, transform)) / (GpuFlag.WIDTH / GpuFlag.COLUMNS));
-                    if (row > 0) { maximum = Math.max(maximum, current.dst(point(vertices, row - 1, column, transform)) / (GpuFlag.HEIGHT / GpuFlag.ROWS)); }
+                    maximum = Math.max(maximum, current.dst(point(vertices, row, column - 1, transform)) / (BoardFlagCloth.WIDTH / BoardFlagCloth.COLUMNS));
+                    if (row > 0) { maximum = Math.max(maximum, current.dst(point(vertices, row - 1, column, transform)) / (BoardFlagCloth.HEIGHT / BoardFlagCloth.ROWS)); }
                     if (maximum > 1.5f && worst.isEmpty()) { worst = " at row " + row + ", column " + column + ": " + current; }
                 }
             }
@@ -220,11 +219,11 @@ class GpuFlagTest {
         var transform = new Matrix4().translate(.02f, 0, 8);
         for (int i = 0; i < 18; i++) {
             var mesh = cloth(transform, i * .35f, new Vector3(-1, .12f, 1), false, List.of(pole));
-            for (int row = 0; row <= GpuFlag.ROWS; row++) {
+            for (int row = 0; row <= BoardFlagCloth.ROWS; row++) {
                 var turn = point(mesh, row, 2, transform);
                 assertTrue(turn.y < pole.min.y, "The sheet must go around one side of the pole");
-                var fly = point(mesh, row, GpuFlag.COLUMNS, transform);
-                assertTrue(fly.x < -GpuFlag.WIDTH * .7f, "Cloth should clear the pole and stream downwind");
+                var fly = point(mesh, row, BoardFlagCloth.COLUMNS, transform);
+                assertTrue(fly.x < -BoardFlagCloth.WIDTH * .7f, "Cloth should clear the pole and stream downwind");
             }
         }
     }

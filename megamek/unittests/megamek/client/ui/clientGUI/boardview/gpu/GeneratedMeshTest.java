@@ -7,12 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNodePart;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 class GeneratedMeshTest {
     @Test
@@ -22,15 +21,15 @@ class GeneratedMeshTest {
             mesh.triangle("wall" + i, point(i, 0), point(i, 1), point(i, 2));
         }
         var source = mesh.data("kit", new RigidGlb.Data());
-        var node = source.nodes.first();
+        var node = source.nodes.getFirst();
         node.translation = new Vector3();
         node.rotation = new Quaternion();
         node.scale = new Vector3(1, 1, 1);
         var first = node.parts[0];
         var second = source.nodes.get(1).parts[0];
-        source.meshes.get(2).parts[0].id = first.meshPartId;
-        second.materialId = first.materialId;
-        node.parts = new ModelNodePart[] { second, first, first };
+        var third = source.meshes.get(2).parts;
+        third[0] = new ModelMeshPart(first.meshPartId, third[0].indices);
+        node.parts = new ModelNodePart[] { new ModelNodePart(second.meshPartId, first.materialId), first, first };
 
         var frame = new Matrix4().translate(10, 0, 0);
         var clearance = ConnectedKit.triangles(source, node, frame);
@@ -121,5 +120,23 @@ class GeneratedMeshTest {
         assertEquals(2, weld.weldLast());
         assertEquals(2, weld.add(source, 0));
         assertEquals(6, vertices.size);
+    }
+
+    @Test
+    void growingWeldTablesStayIndependentOnAnInterleavedBuffer() {
+        var vertices = new FloatArray();
+        var first = new GeneratedMesh.Welder(vertices, 2);
+        var second = new GeneratedMesh.Welder(vertices, 2);
+        for (int i = 0; i < 4096; i++) {
+            vertices.add(i, 1);
+            assertEquals(2 * i, first.weldLast());
+            vertices.add(i, 1);
+            assertEquals(2 * i + 1, second.weldLast());
+        }
+        for (int i = 4095; i >= 0; i--) {
+            assertEquals(2 * i, first.add(vertices.items, 4 * i + 2));
+            assertEquals(2 * i + 1, second.add(vertices.items, 4 * i));
+        }
+        assertEquals(4096 * 4, vertices.size);
     }
 }

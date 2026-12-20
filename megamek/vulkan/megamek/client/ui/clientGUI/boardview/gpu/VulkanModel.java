@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static de.javagl.jgltf.model.GltfConstants.GL_CLAMP_TO_EDGE;
-import static de.javagl.jgltf.model.GltfConstants.GL_TRIANGLES;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -13,20 +12,18 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
-import com.badlogic.gdx.math.Matrix3;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix3;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /**
  * Welded model-space geometry. Each range owns the vertices first introduced by its material.
  */
 record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox box, List<Range> ranges) {
-    /** libGDX's BoundingBox.mul and ext(box, matrix) share a static vector across all threads. */
+    /** Transform a box in place during parallel scene preparation. */
     static BoundingBox transformBounds(BoundingBox box, Matrix4 matrix) {
         extendBounds(box, box, matrix);
         return box;
@@ -127,7 +124,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             var surface = id.equals(AuthoredBoardClip.CAP) ? new RigidGlb.Surface(.85f, 0, null)
                   : Objects.requireNonNull(source.surfaces.get(id), id);
             var c = model.diffuse;
-            boolean blended = source.blends.containsKey(id) || model.opacity < 1;
+            boolean blended = source.blends.containsKey(id);
             boolean paint = source.paintMasks.contains(id);
             // Opaque meshes can use height even when the same map also supplies projected terrain.
             // The terrain branch of mesh.frag handles its own projection.
@@ -168,12 +165,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         }
 
         private static RigidGlb.Image image(RigidGlb.Data source, ModelMaterial model, int usage) {
-            if (model.textures != null) {
-                for (var t : model.textures) {
-                    if (t.usage == usage) { return Objects.requireNonNull(source.images.get(t.fileName), t.fileName); }
-                }
-            }
-            return null;
+            String key = model.texture(usage);
+            return key == null ? null : Objects.requireNonNull(source.images.get(key), key);
         }
     }
 
@@ -300,7 +293,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                     var material = Objects.requireNonNull(parts.get(part.id), part.id);
                     // Floor caps are metadata for the interior builder, excluded from the exterior by GpuBuilding.
                     if (material.id().endsWith(GeneratedMesh.BUILDING_FLOOR) || part.indices.length == 0) { continue; }
-                    if (part.primitiveType != GL_TRIANGLES || part.indices.length % 3 != 0) {
+                    if (part.indices.length % 3 != 0) {
                         throw new IllegalArgumentException("Expected indexed triangles in " + part.id);
                     }
                     var target = glass != null && material.blended() ? glass : this;
@@ -348,7 +341,15 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             int count = 0;
             int window = material.reverseWindow();
             for (var part : parts) {
-                if (part.indices != null) { Arrays.fill(remap, 0, part.vertices.length / RigidGlb.STRIDE, 0); }
+                if (part.indices != null) {
+                    // A small piece can share a large kit buffer. Only its own source indices can be queried.
+                    int size = part.vertices.length / RigidGlb.STRIDE;
+                    if (part.count < size / 8) {
+                        for (short index : part.indices) { remap[Short.toUnsignedInt(index)] = 0; }
+                    } else {
+                        Arrays.fill(remap, 0, size, 0);
+                    }
+                }
                 for (int i = 0; i < part.count; i += 3) {
                     // Keep the original 16-bit part boundaries, including the scope of reversed-face detection.
                     if (count == GeneratedMesh.MAX_PART_VERTICES) {

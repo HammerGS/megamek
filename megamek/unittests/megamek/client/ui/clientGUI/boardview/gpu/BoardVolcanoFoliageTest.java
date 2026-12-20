@@ -107,7 +107,7 @@ class BoardVolcanoFoliageTest {
                 if (shrub && lod == 0) {
                     assertTrue(right - left > high, "Low thickets have their own spreading proportions");
                 }
-                assertEquals(lod == 3 ? 1 : 2, level.meshes.first().parts.length, "Shared bark and cutout draw parts");
+                assertEquals(lod == 3 ? 1 : 2, level.meshes.getFirst().parts.length, "Shared bark and cutout draw parts");
                 for (var material : level.materials) { assertFalse(material.textures.isEmpty()); }
             }
         }

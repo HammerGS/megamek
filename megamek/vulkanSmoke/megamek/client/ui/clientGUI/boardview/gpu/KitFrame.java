@@ -9,11 +9,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.BuildingInteriors;
@@ -21,6 +16,9 @@ import megamek.common.board.Coords;
 import megamek.common.board.TilesetScenery;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** Fixed reference layouts and assets for Vulkan/OpenGL comparison. */
 final class KitFrame {
@@ -148,6 +146,12 @@ final class KitFrame {
                 var direct = VulkanModel.Parts.of(walls);
                 var indexed = VulkanModel.Parts.of(walls.bake(), new Matrix4());
                 verifyPlacement(indexed.solid(), direct.solid());
+                for (var range : direct.solid().ranges()) {
+                    var material = range.material();
+                    if (material.buildingPaint() != walls.data().buildingPaint.contains(material.id())) {
+                        throw new AssertionError("Lost the authored paint region on " + material.id());
+                    }
+                }
                 if ((indexed.glass() == null) != (direct.glass() == null)) {
                     throw new AssertionError("Changed glass pass for " + asset);
                 }
@@ -179,7 +183,7 @@ final class KitFrame {
         }
         // Mirroring can split a pair across a 16-bit part boundary. Both builders must keep that pair.
         var parent = new ModelNode();
-        parent.children = source.nodes.toArray(ModelNode.class);
+        parent.children = source.nodes.toArray(ModelNode[]::new);
         parent.translation = new Vector3(10, 7, -2);
         parent.rotation = new Quaternion(Vector3.Z, 30);
         parent.scale = new Vector3(-2, 1, .65f);

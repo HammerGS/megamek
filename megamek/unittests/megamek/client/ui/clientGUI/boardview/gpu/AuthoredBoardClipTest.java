@@ -7,21 +7,15 @@ import java.awt.geom.Area;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.BuildingVolumes;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 class AuthoredBoardClipTest {
-    @BeforeAll static void natives() { GdxNativesLoader.load(); }
-
     @Test void cutsAllSidesAndConcaveCornersIntoClosedSolidsWithOutwardNeutralCaps() {
         int width = 3, height = 3;
         var board = BuildingVolumes.polygon(BuildingVolumes.boardOutline(width, height));
@@ -159,7 +153,7 @@ class AuthoredBoardClipTest {
 
     private static ModelData material() {
         var data = new ModelData(); data.id = "test";
-        var material = new ModelMaterial(); material.id = "body"; material.diffuse = Color.WHITE;
+        var material = new ModelMaterial("body", Color.WHITE);
         data.materials.add(material); return data;
     }
 

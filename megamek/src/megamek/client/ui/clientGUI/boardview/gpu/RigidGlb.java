@@ -17,21 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMeshPart;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNodePart;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.ByteArray;
-import com.badlogic.gdx.utils.FloatArray;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.javagl.jgltf.model.AccessorByteData;
 import de.javagl.jgltf.model.AccessorData;
@@ -51,6 +36,13 @@ import de.javagl.jgltf.model.v2.GltfModelCreatorV2;
 import de.javagl.jgltf.model.v2.MaterialModelV2;
 import megamek.common.board.BoardDecoration;
 import org.apache.commons.io.FilenameUtils;
+import org.megamek.render.ByteArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.ConvexHull;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /**
  * CPU-only importer for the rigid GLB kits. JglTF decodes buffers/accessors; this adapter preserves named parts
@@ -58,40 +50,18 @@ import org.apache.commons.io.FilenameUtils;
  * owned by the existing renderer. Unsupported asset features fail before any graphics resources are allocated.
  */
 final class RigidGlb {
+    /** Position, normal, linear RGBA, UV. Imported and generated rigid assets use this same layout. */
     static final int STRIDE = 12;
-    private static final VertexAttributes LAYOUT = new VertexAttributes(attributes());
     private static final Set<Integer> MIN_FILTERS = Set.of(GL_NEAREST, GL_LINEAR, GL_NEAREST_MIPMAP_NEAREST,
           GL_LINEAR_MIPMAP_NEAREST, GL_NEAREST_MIPMAP_LINEAR, GL_LINEAR_MIPMAP_LINEAR);
     private static final Set<Integer> MAG_FILTERS = Set.of(GL_NEAREST, GL_LINEAR);
     private static final Set<Integer> WRAPS = Set.of(GL_CLAMP_TO_EDGE, GL_MIRRORED_REPEAT, GL_REPEAT);
     private static final Set<Integer> INDEX_TYPES = Set.of(GL_UNSIGNED_BYTE, GL_UNSIGNED_SHORT, GL_UNSIGNED_INT);
-    /** The shared recolourable mesh's extra vertex attribute ({@link #colourSlotMesh}). */
-    static final String COLOUR_SLOT = "a_colourSlot";
-    /** A placement passes its colours as one vec4 (model-colour-slots.glsl): one float per slot, -1 for its own. */
-    private static final float[] OWN_COLOURS = { -1, -1, -1, -1 };
-
-    static {
-        require(BoardDecoration.Colours.SLOTS == OWN_COLOURS.length, "A placement's colours are one vec4 of slots");
-    }
     private static final Matrix4 Z_UP = new Matrix4(new float[] {
           1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1 });
     private static final Matrix4 Y_UP = new Matrix4(Z_UP).tra();
 
     private RigidGlb() { }
-
-    /** Imported and generated rigid meshes share this layout. Each mesh owns its mutable attribute offsets. */
-    static VertexAttribute[] attributes() {
-        return new VertexAttribute[] { VertexAttribute.Position(), VertexAttribute.Normal(),
-              VertexAttribute.ColorUnpacked(), VertexAttribute.TexCoords(0) };
-    }
-
-    /** Number of floats in a modular asset vertex, before any renderer-specific attributes. */
-    static int modularStride(ModelMesh mesh) {
-        var layout = new VertexAttributes(mesh.attributes);
-        require(layout.size() == LAYOUT.size() && layout.getMask() == LAYOUT.getMask(),
-              "Modular meshes need POSITION, NORMAL, COLOR and TEXCOORD0");
-        return layout.vertexSize / Float.BYTES;
-    }
 
     /** Encoded bytes are retained for managed GPU texture recreation; external files keep a shared path key. */
     record Image(String key, byte[] encoded, String file, int minFilter, int magFilter, int wrapS, int wrapT) {
@@ -193,7 +163,7 @@ final class RigidGlb {
         final Map<String, Float> alphaTests = new HashMap<>();
         final Map<String, Surface> surfaces = new HashMap<>();
         /**
-         * Materials whose albedo alpha is a paint mask ({@link GpuModelMaterial#paintMask}): their .tres's
+         * Materials whose albedo alpha is a paint mask as specified by their .tres
          * {@code metadata/mmPaintMask}, or extras {@code mmPaintMask} on an image of the GLB's own.
          */
         final Set<String> paintMasks = new HashSet<>();
@@ -206,8 +176,7 @@ final class RigidGlb {
         /** Materials that draw a label's characters (extras {@code mmLabel}, {@link #label}). */
         final Set<String> labels = new HashSet<>();
         /**
-         * Materials textured along the board's axes, the value units a repeat ({@link GeneratedMesh#kit},
-         * {@link GpuModelMaterial#boardUV}): a turned or repeated piece's floors run on across its neighbours.
+         * The units per repeat along the board's axes for floors that continue across adjacent pieces.
          */
         final Map<String, Float> boardUVs = new HashMap<>();
         /**
@@ -237,7 +206,7 @@ final class RigidGlb {
             if (meshParts == null) {
                 Map<String, List<MeshPart>> index = new HashMap<>();
                 int order = 0;
-                for (int i = 0; i < meshes.size; i++) {
+                for (int i = 0; i < meshes.size(); i++) {
                     var mesh = meshes.get(i);
                     for (var part : mesh.parts) {
                         index.computeIfAbsent(part.id, ignored -> new ArrayList<>(1))
@@ -265,7 +234,7 @@ final class RigidGlb {
 
         private synchronized Map<String, ModelMeshPart> indexPieceParts() {
             if (pieceParts == null) {
-                var parts = meshes.first().parts;
+                var parts = meshes.getFirst().parts;
                 Map<String, ModelMeshPart> index = HashMap.newHashMap(parts.length);
                 for (var part : parts) { index.put(part.id, part); }
                 pieceParts = java.util.Collections.unmodifiableMap(index);
@@ -426,15 +395,14 @@ final class RigidGlb {
             }
             FloatArray points = new FloatArray();
             finest.forEach(triangle -> { for (Vector3 point : triangle) { points.add(point.x, point.y); } });
-            // The hull closes on its first point.
-            var hull = points.size < 6 ? new FloatArray(2) : new com.badlogic.gdx.math.ConvexHull().computePolygon(points, false);
+            var hull = points.size < 6 ? new float[0] : ConvexHull.of(points);
             Map<String, Matrix4> frames = new java.util.TreeMap<>();
             for (var stand : stands) {
                 frames.put(stand.getName(), new Matrix4(Z_UP).mul(new Matrix4(stand.computeGlobalTransform(null))).mul(Y_UP));
             }
             return new Groundwork(List.copyOf(cut), cutParts.stream().mapToInt(Integer::intValue).toArray(),
                   java.util.Collections.unmodifiableMap(frames),
-                  java.util.Arrays.copyOf(hull.items, Math.max(0, hull.size - 2)));
+                  hull);
         } catch (IOException | RuntimeException error) {
             throw new IllegalArgumentException("Cannot read the ground work of " + file + ": " + error.getMessage(), error);
         }
@@ -514,30 +482,35 @@ final class RigidGlb {
      * Replace the colours of {@code data}'s slot vertices with {@code colours} (a layout row's, a truss deck's or an
      * editor preview's). Each channel keeps its ratio to the slot's default colour in linear light, so the shaded parts
      * of a slot stay shaded.
-     * <p>
-     * KEEP IN SYNC with model-colour-slots.glsl#slotColour, its GPU twin, which recolours a placed object's one shared
-     * mesh ({@link #colourSlotMesh}) in every view. Both read each slot's replacement from the same {@link #packed}
-     * 0xRRGGBB (channel / 255), skip a slot whose value is negative, and apply {@code shade x linear(replacement)}
-     * with exact sRGB input decoding and no clamping; {@link #shade} is their shared factor.
-     * RigidGlbTest#theSharedMeshAndPackedColoursGiveTheRecolouredCopysVertexColours compares the two per vertex.
      */
     static void recolour(ModelData data, BoardDecoration.Colours colours) {
         var model = (Data) data;
-        float[] packed = packed(colours);
-        if (model.slots.length == 0 || packed == null) { return; }
-        float[] vertices = model.meshes.first().vertices;
+        if (model.slots.length == 0 || colours.slots().isEmpty()) { return; }
+        // Decode sRGB once per edited slot. Large models may have thousands of vertices with the same paint.
+        int slots = model.colourSlots.size();
+        var defaults = new Color[slots];
+        var replacements = new Color[slots];
+        for (int slot = 0; slot < slots; slot++) {
+            String paint = colours.slot(slot);
+            if (paint == null) { continue; }
+            defaults[slot] = GpuColor.linear(Color.valueOf(model.colourSlots.get(slot).colour()));
+            replacements[slot] = GpuColor.linear(Color.valueOf(paint));
+        }
+        float[] vertices = model.meshes.getFirst().vertices;
         for (int vertex = 0; vertex < model.slots.length; vertex++) {
             int slot = model.slots[vertex] - 1;
-            if (slot < 0 || slot >= model.colourSlots.size() || packed[slot] < 0) { continue; }
-            Color from = Color.valueOf(model.colourSlots.get(slot).colour());
-            int rgb = (int) packed[slot];
-            float[] defaults = { from.r, from.g, from.b };
-            float[] replacements = { (rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f };
-            for (int channel = 0; channel < 3; channel++) {
-                int at = vertex * STRIDE + 6 + channel;
-                vertices[at] = shade(vertices[at], defaults[channel]) * GpuColor.linear(replacements[channel]);
-            }
+            if (slot < 0 || slot >= slots || replacements[slot] == null) { continue; }
+            int at = vertex * STRIDE + 6;
+            Color from = defaults[slot], to = replacements[slot];
+            vertices[at] = tint(vertices[at], from.r, to.r);
+            vertices[at + 1] = tint(vertices[at + 1], from.g, to.g);
+            vertices[at + 2] = tint(vertices[at + 2], from.b, to.b);
         }
+    }
+
+    /** A black default has no shade ratio and takes its replacement directly. */
+    private static float tint(float vertex, float from, float to) {
+        return from > 1e-6f ? vertex / from * to : to;
     }
 
     /** A label atlas's characters, in its cells' order: 8 by 8 from the top left, the first one blank. */
@@ -554,9 +527,9 @@ final class RigidGlb {
         if (model.labels.isEmpty()) { return; }
         Set<String> parts = new HashSet<>();
         for (var node : model.nodes) { collectLabelParts(node, model.labels, parts); }
-        float[] vertices = model.meshes.first().vertices;
+        float[] vertices = model.meshes.getFirst().vertices;
         Set<Integer> labelled = new java.util.TreeSet<>();
-        for (var part : model.meshes.first().parts) {
+        for (var part : model.meshes.getFirst().parts) {
             if (!parts.contains(part.id)) { continue; }
             for (short index : part.indices) { labelled.add(Short.toUnsignedInt(index)); }
         }
@@ -585,83 +558,10 @@ final class RigidGlb {
         }
     }
 
-    /**
-     * A slot vertex's colour channel relative to its slot's default, in linear light; 1 where the default is black, so
-     * that vertex takes the replacement itself. The one factor of {@link #recolour} and of {@link #colourSlotMesh}.
-     */
-    private static float shade(float vertex, float slotDefault) {
-        float d = GpuColor.linear(slotDefault);
-        return d > 1e-6f ? vertex / d : 1;
-    }
-
-    /**
-     * A placed object's one mesh for every colouring of a recolourable model, in every view: {@code data} with one more vertex attribute,
-     * {@link #COLOUR_SLOT}, holding each vertex's shade per channel ({@link #shade}) and its slot (w, 0 for none). The
-     * vertex shader applies a placement's colours ({@link #packed}) by {@link #recolour}'s rule
-     * (model-colour-slots.glsl). A copy: materials, nodes, parts and images are shared with {@code data}.
-     */
-    static ModelData colourSlotMesh(ModelData data) {
-        var source = (Data) data;
-        var result = new Data();
-        result.id = source.id;
-        result.materials.addAll(source.materials);
-        result.nodes.addAll(source.nodes);
-        result.animations.addAll(source.animations);
-        result.inheritMaterials(source);
-        result.slots = source.slots;
-        result.colourSlots = source.colourSlots;
-        ModelMesh mesh = source.meshes.first(), slotted = new ModelMesh();
-        slotted.id = mesh.id;
-        slotted.parts = mesh.parts;
-        slotted.attributes = java.util.Arrays.copyOf(mesh.attributes, mesh.attributes.length + 1);
-        slotted.attributes[mesh.attributes.length] = new VertexAttribute(
-              VertexAttributes.Usage.Generic, 4, COLOUR_SLOT);
-        int count = mesh.vertices.length / STRIDE, stride = STRIDE + 4;
-        slotted.vertices = new float[count * stride];
-        for (int vertex = 0; vertex < count; vertex++) {
-            System.arraycopy(mesh.vertices, vertex * STRIDE, slotted.vertices, vertex * stride, STRIDE);
-            int at = vertex * stride + STRIDE;
-            int slot = vertex < source.slots.length ? source.slots[vertex] - 1 : -1;
-            if (slot < 0 || slot >= source.colourSlots.size()) {
-                slotted.vertices[at] = slotted.vertices[at + 1] = slotted.vertices[at + 2] = 1;
-                continue;
-            }
-            Color from = Color.valueOf(source.colourSlots.get(slot).colour());
-            float[] defaults = { from.r, from.g, from.b };
-            for (int channel = 0; channel < 3; channel++) {
-                slotted.vertices[at + channel] = shade(mesh.vertices[vertex * STRIDE + 6 + channel], defaults[channel]);
-            }
-            slotted.vertices[at + 3] = slot + 1;
-        }
-        result.meshes.add(slotted);
-        return result;
-    }
-
-    /** Whether a mesh is a recolourable model's shared mesh ({@link #colourSlotMesh}). */
-    static boolean colourSlotted(VertexAttributes attributes) {
-        for (VertexAttribute attribute : attributes) {
-            if (attribute.alias.equals(COLOUR_SLOT)) { return true; }
-        }
-        return false;
-    }
-
-    /**
-     * A placement's colours for the shared mesh: each slot's 0xRRGGBB as a float (exact below 2^24), or -1 where the
-     * slot keeps the model's own colour; null for an object in its model's own colours.
-     */
-    static float[] packed(BoardDecoration.Colours colours) {
-        if (colours.slots().isEmpty()) { return null; }
-        float[] result = new float[OWN_COLOURS.length];
-        for (int slot = 0; slot < result.length; slot++) {
-            String colour = colours.slot(slot);
-            result[slot] = colour == null ? -1 : Integer.parseInt(colour.substring(1), 16);
-        }
-        return result;
-    }
-
-    /** The colours a renderable's placement passes to the shared mesh ({@link #packed}, its userData), or its own. */
-    static float[] slotColours(Object userData) {
-        return userData instanceof float[] colours ? colours : OWN_COLOURS;
+    /** The instance buffer takes one RGB building tint. White preserves the authored finish. */
+    static int buildingPaint(BoardDecoration.Colours colours) {
+        String paint = colours.slot(0);
+        return paint == null ? 0xffffff : Integer.parseInt(paint, 1, paint.length(), 16);
     }
 
     static ModelData load(File file) {
@@ -784,15 +684,6 @@ final class RigidGlb {
         }
     }
 
-    private static void texture(ModelMaterial target, int usage, String key) {
-        var texture = new ModelTexture();
-        texture.id = target.id;
-        texture.usage = usage;
-        texture.fileName = key;
-        if (target.textures == null) { target.textures = new com.badlogic.gdx.utils.Array<>(); }
-        target.textures.add(texture);
-    }
-
     /**
      * Adds generated geometry's material {@code id} to {@code result} as the board material {@code name}: its albedo the
      * base colour, sampled as a GLB's default sampler does, and its .tres the finish and every other map, as a GLB
@@ -802,10 +693,8 @@ final class RigidGlb {
         var board = GpuMaterialMaps.board(name);
         var base = Image.external(board.albedo(), GL_REPEAT);
         result.images.put(base.key(), base);
-        var target = new ModelMaterial();
-        target.id = id;
-        target.diffuse = new Color(Color.WHITE);
-        texture(target, ModelTexture.USAGE_DIFFUSE, base.key());
+        var target = new ModelMaterial(id, new Color(Color.WHITE));
+        target.textures.add(new ModelTexture(ModelTexture.USAGE_DIFFUSE, base.key()));
         result.surfaces.put(id, boardSurface(board, base, target, result));
         if (board.blended()) { result.blends.put(id, board.blendMode()); }
         result.materials.add(target);
@@ -825,9 +714,7 @@ final class RigidGlb {
     static void glow(Data result, String id, float... colour) {
         boolean mapped = false;
         for (var material : result.materials) {
-            if (material.id.equals(id) && material.textures != null) {
-                for (var texture : material.textures) { mapped |= texture.usage == ModelTexture.USAGE_EMISSIVE; }
-            }
+            if (material.id.equals(id)) { mapped |= material.texture(ModelTexture.USAGE_EMISSIVE) != null; }
         }
         var surface = result.surfaces.get(id);
         result.surfaces.put(id, new Surface(surface.roughness(), surface.metallic(), surface.scatter(), surface.map(),
@@ -838,10 +725,8 @@ final class RigidGlb {
     /** Material {@code id}'s own emission in place of its board material's, as {@link #boardSurface} leaves it: an even glow. */
     static void ownGlow(Data result, String id, float... colour) {
         for (var material : result.materials) {
-            if (material.id.equals(id) && material.textures != null) {
-                for (int at = material.textures.size - 1; at >= 0; at--) {
-                    if (material.textures.get(at).usage == ModelTexture.USAGE_EMISSIVE) { material.textures.removeIndex(at); }
-                }
+            if (material.id.equals(id)) {
+                material.textures.removeIf(texture -> texture.usage == ModelTexture.USAGE_EMISSIVE);
             }
         }
         glow(result, id, colour);
@@ -849,9 +734,7 @@ final class RigidGlb {
 
     /** A generated, opaque non-metal with a uniform finish. */
     static ModelMaterial plainMaterial(Data result, String id, Color colour, float roughness) {
-        var target = new ModelMaterial();
-        target.id = id;
-        target.diffuse = colour;
+        var target = new ModelMaterial(id, colour);
         result.materials.add(target);
         result.surfaces.put(id, new Surface(roughness, 0, null));
         return target;
@@ -862,8 +745,8 @@ final class RigidGlb {
         var target = plainMaterial(result, id, new Color(Color.WHITE), .85f);
         var image = Image.external(file, GL_CLAMP_TO_EDGE);
         result.images.put(image.key(), image);
-        texture(target, ModelTexture.USAGE_DIFFUSE, image.key());
-        texture(target, ModelTexture.USAGE_EMISSIVE, image.key());
+        target.textures.add(new ModelTexture(ModelTexture.USAGE_DIFFUSE, image.key()));
+        target.textures.add(new ModelTexture(ModelTexture.USAGE_EMISSIVE, image.key()));
     }
 
     /**
@@ -890,9 +773,9 @@ final class RigidGlb {
                 case ModelTexture.USAGE_AMBIENT -> board.occlusion();
                 default -> ownGlow ? null : finish.emission();
             };
-            boolean present = target.textures != null && java.util.stream.StreamSupport.stream(target.textures.spliterator(),
-                  false).anyMatch(texture -> texture.usage == usage);
-            if (map != null && !present) { texture(target, usage, image.apply(map)); }
+            if (map != null && target.texture(usage) == null) {
+                target.textures.add(new ModelTexture(usage, image.apply(map)));
+            }
         }
         Relief relief = finish.heightmap() == null ? null : new Relief(image.apply(finish.heightmap()), finish.depthU(),
               finish.depthV(), finish.minimumLayers(), finish.maximumLayers());
@@ -930,8 +813,9 @@ final class RigidGlb {
                 Map<?, ?> changes = snow && material.getExtras() instanceof Map<?, ?> extras
                       && extras.get("mmSnow") instanceof Map<?, ?> own ? own : Map.of();
                 variants.put(material, changes);
-                var target = new ModelMaterial();
-                target.id = changes.containsKey("name") ? (String) changes.get("name") : material.getName();
+                String name = changes.containsKey("name") ? (String) changes.get("name") : material.getName();
+                float[] color = material.getBaseColorFactor();
+                var target = new ModelMaterial(name, new Color(color[0], color[1], color[2], color[3]));
                 require(target.id != null && materialNames.add(target.id), "Material names must be unique");
                 if (material.getExtras() instanceof Map<?, ?> extras) {
                     if (extras.get("mmEmission") != null) { result.emissions.put(target.id, Emission.of(extras.get("mmEmission"))); }
@@ -943,8 +827,6 @@ final class RigidGlb {
                     require(Float.isFinite(cutoff) && cutoff >= 0 && cutoff <= 1, "Invalid alpha cutoff");
                     result.alphaTests.put(target.id, cutoff);
                 }
-                float[] color = material.getBaseColorFactor();
-                target.diffuse = new Color(color[0], color[1], color[2], color[3]);
                 float[] emission = material.getEmissiveFactor();
                 // glTF factors are linear. A texture still needs its default black factor, or it would glow on its own.
                 if (material.getEmissiveTexture() != null || emission[0] != 0 || emission[1] != 0 || emission[2] != 0) {
@@ -998,7 +880,7 @@ final class RigidGlb {
                     }
                     result.images.put(image.key(), image);
                     if (usage == ModelTexture.USAGE_DIFFUSE) { base = image; }
-                    texture(target, usage, image.key());
+                    target.textures.add(new ModelTexture(usage, image.key()));
                 }
                 // A base colour that is a board material's albedo makes the material that board material, as Godot draws
                 // it: its .tres supplies the finish and every map the GLB leaves out.
@@ -1055,33 +937,26 @@ final class RigidGlb {
                     AccessorData indices = index == null ? null : index.getAccessorData();
                     require(index == null || !index.isNormalized() && indices.getNumComponentsPerElement() == 1
                           && INDEX_TYPES.contains(index.getComponentType()), "Invalid index accessor");
-                    ModelMeshPart part = new ModelMeshPart();
                     Object authored = primitive.getExtras() instanceof Map<?, ?> extras ? extras.get("mmPart") : null;
-                    part.id = authored instanceof String partId ? partId : "part-" + parts.size();
-                    require(names.add(part.id), "Duplicate mesh part: " + part.id);
-                    part.primitiveType = GL_TRIANGLES;
-                    part.indices = new short[count];
+                    String partName = authored instanceof String partId ? partId : "part-" + parts.size();
+                    require(names.add(partName), "Duplicate mesh part: " + partName);
+                    short[] triangles = new short[count];
                     for (int i = 0; i < count; i++) {
                         long value = index == null ? i : (long) component(indices, i, 0);
                         require(value >= 0 && value < positions.getCount(), "Vertex index outside primitive");
-                        part.indices[i] = (short) (value + base);
+                        triangles[i] = (short) (value + base);
                     }
-                    paint(vertices, part.indices, base, positions.getCount(), variants.getOrDefault(primitive.getMaterialModel(), Map.of()),
+                    paint(vertices, triangles, base, positions.getCount(), variants.getOrDefault(primitive.getMaterialModel(), Map.of()),
                           painted);
                     if (primitive.getMaterialModel() instanceof MaterialModelV2 material && material.isDoubleSided()) {
-                        part.indices = doubleSided(vertices, slots, part.indices, backVertices);
+                        triangles = doubleSided(vertices, slots, triangles, backVertices);
                     }
-                    parts.add(part);
-                    partIds.put(primitive, part.id);
+                    parts.add(new ModelMeshPart(partName, triangles));
+                    partIds.put(primitive, partName);
                 }
             }
             if (!parts.isEmpty()) {
-                var mesh = new ModelMesh();
-                mesh.id = "geometry";
-                mesh.attributes = attributes();
-                mesh.vertices = vertices.toArray();
-                mesh.parts = parts.toArray(ModelMeshPart[]::new);
-                result.meshes.add(mesh);
+                result.meshes.add(new ModelMesh("geometry", vertices.toArray(), parts.toArray(ModelMeshPart[]::new)));
                 result.slots = slots.toArray();
                 result.colourSlots = asset.colourSlots();
             }
@@ -1224,7 +1099,6 @@ final class RigidGlb {
         var result = new ModelNode();
         result.id = source.getName();
         require(result.id != null && names.add(result.id), "Node names must be unique");
-        result.meshId = "geometry";
         result.translation = new Vector3();
         result.rotation = new Quaternion();
         result.scale = new Vector3(1, 1, 1);
@@ -1245,9 +1119,7 @@ final class RigidGlb {
         List<ModelNodePart> nodeParts = new ArrayList<>();
         for (var mesh : source.getMeshModels()) {
             for (var primitive : mesh.getMeshPrimitiveModels()) {
-                var part = new ModelNodePart();
-                part.meshPartId = parts.get(primitive);
-                part.materialId = materials.get(primitive.getMaterialModel());
+                var part = new ModelNodePart(parts.get(primitive), materials.get(primitive.getMaterialModel()));
                 require(part.materialId != null, "Missing named material");
                 nodeParts.add(part);
             }

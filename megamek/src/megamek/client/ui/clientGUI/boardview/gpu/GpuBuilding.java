@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import megamek.common.Configuration;
 import megamek.common.board.BuildingInteriors;
 
@@ -132,9 +131,8 @@ final class GpuBuilding {
     }
 
     static boolean hasJunctions(ConnectedKit.Kit kit) {
-        var nodes = kit.lods().getFirst().nodes;
-        for (int i = 0; i < nodes.size; i++) {
-            String id = nodes.get(i).id;
+        for (var node : kit.lods().getFirst().nodes) {
+            String id = node.id;
             if (id.contains("-junction-") || id.contains("-notch-") || id.endsWith("-crown")) { return true; }
         }
         return false;

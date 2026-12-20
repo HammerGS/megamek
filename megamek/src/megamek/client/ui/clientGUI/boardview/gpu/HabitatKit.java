@@ -14,10 +14,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /**
  * A generated kit in the habitat style ({@link GeneratedKit}, style "habitat", a variant's {@link Spec}): the lunar
@@ -457,10 +456,6 @@ final class HabitatKit {
               turned(on(at, deck, across, along), at.length > 2 ? (float) at[2] : 0), 0)));
     }
 
-    /**
-     * {@code frame} turned by {@code degrees} about z as Matrix4#rotate turns it, without the quaternion libGDX shares
-     * between threads: a kit's modules build side by side (GeneratedKit#lods).
-     */
     private static Matrix4 turned(Matrix4 frame, float degrees) {
         return degrees == 0 ? frame : frame.rotate(new Quaternion(Vector3.Z, degrees));
     }

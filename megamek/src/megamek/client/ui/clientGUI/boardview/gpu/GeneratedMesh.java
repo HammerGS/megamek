@@ -1,8 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static de.javagl.jgltf.model.GltfConstants.GL_TRIANGLES;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -11,17 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMeshPart;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNodePart;
-import com.badlogic.gdx.math.Matrix3;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntIntMap;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Matrix3;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /**
  * Generated geometry: triangles by board material, in RigidGlb's vertex layout (position, normal, colour, UV),
@@ -66,7 +58,7 @@ final class GeneratedMesh {
     /** The missing-model marker in both views, an eight-unit red box standing on the object's anchor. */
     static RigidGlb.Data missing() {
         var material = new RigidGlb.Data();
-        RigidGlb.plainMaterial(material, GpuAssets.MISSING, new com.badlogic.gdx.graphics.Color(1, .25f, .1f, 1), .85f);
+        RigidGlb.plainMaterial(material, GpuAssets.MISSING, new org.megamek.render.math.Color(1, .25f, .1f, 1), .85f);
         var box = new GeneratedMesh();
         box.slab(GpuAssets.MISSING, List.of(new double[] {-4, -4}, new double[] {4, -4},
               new double[] {4, 4}, new double[] {-4, 4}), 0, 8, true);
@@ -151,7 +143,7 @@ final class GeneratedMesh {
               node.rotation == null ? new Quaternion() : node.rotation, node.scale == null ? new Vector3(1, 1, 1) : node.scale));
         Matrix3 normals = new Matrix3().set(frame).inv().transpose();
         boolean mirror = frame.det3x3() < 0;
-        if (node.parts != null) {
+        if (node.parts.length != 0) {
             var index = source instanceof RigidGlb.Data data ? data.indexedParts() : null;
             for (var nodePart : node.parts) {
                 if (index != null) {
@@ -160,7 +152,7 @@ final class GeneratedMesh {
                     }
                     continue;
                 }
-                for (int meshIndex = 0; meshIndex < source.meshes.size; meshIndex++) {
+                for (int meshIndex = 0; meshIndex < source.meshes.size(); meshIndex++) {
                     var mesh = source.meshes.get(meshIndex);
                     for (var part : mesh.parts) {
                         if (!part.id.equals(nodePart.meshPartId)) { continue; }
@@ -169,7 +161,7 @@ final class GeneratedMesh {
                 }
             }
         }
-        if (node.children != null) { for (var child : node.children) { visit(source, child, frame, sink); } }
+        for (var child : node.children) { visit(source, child, frame, sink); }
     }
 
     /**
@@ -186,7 +178,7 @@ final class GeneratedMesh {
         var node = ConnectedKit.node(source, id);
         if (node.parts == null || node.parts.length == 0) { throw new IllegalArgumentException("Empty piece " + id); }
         var data = (RigidGlb.Data) source;
-        var mesh = data.meshes.first();
+        var mesh = data.meshes.getFirst();
         var meshParts = data.pieceParts();
         var placement = new Matrix4(new Vector3(), node.rotation, node.scale);
         var point = new Vector3();
@@ -506,25 +498,10 @@ final class GeneratedMesh {
             int limit = MAX_PART_VERTICES * RigidGlb.STRIDE;
             for (int start = 0; start < vertices.size; start += limit) {
                 int size = Math.min(limit, vertices.size - start);
-                var mesh = new ModelMesh();
-                mesh.id = "slice-" + data.meshes.size;
-                mesh.attributes = RigidGlb.attributes();
-                mesh.vertices = Arrays.copyOfRange(vertices.items, start, start + size);
-                var part = new ModelMeshPart();
-                part.id = mesh.id;
-                part.primitiveType = GL_TRIANGLES;
-                part.indices = new short[size / RigidGlb.STRIDE];
-                for (int i = 0; i < part.indices.length; i++) { part.indices[i] = (short) i; }
-                mesh.parts = new ModelMeshPart[] { part };
-                var nodePart = new ModelNodePart();
-                nodePart.meshPartId = part.id;
-                nodePart.materialId = material;
-                var node = new ModelNode();
-                node.id = mesh.id;
-                node.meshId = mesh.id;
-                node.parts = new ModelNodePart[] { nodePart };
-                data.meshes.add(mesh);
-                data.nodes.add(node);
+                var indices = new short[size / RigidGlb.STRIDE];
+                for (int i = 0; i < indices.length; i++) { indices[i] = (short) i; }
+                data.addPiece("slice-" + data.meshes.size(), material,
+                      Arrays.copyOfRange(vertices.items, start, start + size), indices);
             }
         });
         return data;
@@ -548,14 +525,9 @@ final class GeneratedMesh {
         }
         var data = new RigidGlb.Data();
         data.id = id;
-        var vertices = new FloatArray();
-        var mesh = new ModelMesh();
-        mesh.id = "multihex";
-        mesh.attributes = RigidGlb.attributes();
+        var vertices = new FloatArray(vertexCount * RigidGlb.STRIDE);
         var node = new ModelNode();
         node.id = "multihex";
-        node.meshId = mesh.id;
-        node.children = new ModelNode[0];
         List<ModelMeshPart> meshParts = new ArrayList<>();
         List<ModelNodePart> nodeParts = new ArrayList<>();
         parts.forEach((material, part) -> {
@@ -563,20 +535,13 @@ final class GeneratedMesh {
             int first = vertices.size / RigidGlb.STRIDE, count = part.size / RigidGlb.STRIDE;
             if (first + count > MESH_VERTICES) { throw new IllegalStateException("Multi-hex building share too large: " + id); }
             vertices.addAll(part);
-            var meshPart = new ModelMeshPart();
-            meshPart.id = material;
-            meshPart.primitiveType = GL_TRIANGLES;
-            meshPart.indices = new short[count];
-            for (int i = 0; i < count; i++) { meshPart.indices[i] = (short) (first + i); }
-            meshParts.add(meshPart);
+            var indices = new short[count];
+            for (int i = 0; i < count; i++) { indices[i] = (short) (first + i); }
+            meshParts.add(new ModelMeshPart(material, indices));
             RigidGlb.boardMaterial(data, material, boardName(material));
-            var nodePart = new ModelNodePart();
-            nodePart.meshPartId = material;
-            nodePart.materialId = material;
-            nodeParts.add(nodePart);
+            nodeParts.add(new ModelNodePart(material, material));
         });
-        mesh.vertices = vertices.toArray();
-        mesh.parts = meshParts.toArray(ModelMeshPart[]::new);
+        var mesh = new ModelMesh(node.id, vertices.shrink(), meshParts.toArray(ModelMeshPart[]::new));
         node.parts = nodeParts.toArray(ModelNodePart[]::new);
         data.meshes.add(mesh);
         data.nodes.add(node);
@@ -617,25 +582,19 @@ final class GeneratedMesh {
             }
             var node = new ModelNode();
             node.id = piece.getKey();
-            node.children = new ModelNode[0];
             // At the kit's origin, as a GLB's nodes read (RigidGlb#node).
             node.translation = new Vector3();
             node.rotation = new Quaternion();
             node.scale = new Vector3(1, 1, 1);
             List<ModelNodePart> nodeParts = new ArrayList<>();
             piece.getValue().parts.forEach((material, part) -> {
-                var meshPart = new ModelMeshPart();
-                meshPart.id = piece.getKey() + "/" + material;
-                meshPart.primitiveType = GL_TRIANGLES;
-                meshPart.indices = new short[part.size / RigidGlb.STRIDE];
-                for (int i = 0; i < meshPart.indices.length; i++) {
-                    meshPart.indices[i] = (short) welded.add(part.items, i * RigidGlb.STRIDE);
+                String name = piece.getKey() + "/" + material;
+                var indices = new short[part.size / RigidGlb.STRIDE];
+                for (int i = 0; i < indices.length; i++) {
+                    indices[i] = (short) welded.add(part.items, i * RigidGlb.STRIDE);
                 }
-                meshParts.add(meshPart);
-                var nodePart = new ModelNodePart();
-                nodePart.meshPartId = meshPart.id;
-                nodePart.materialId = material;
-                nodeParts.add(nodePart);
+                meshParts.add(new ModelMeshPart(name, indices));
+                nodeParts.add(new ModelNodePart(name, material));
             });
             node.parts = nodeParts.toArray(ModelNodePart[]::new);
             data.nodes.add(node);
@@ -646,12 +605,8 @@ final class GeneratedMesh {
 
     private static void kitMesh(RigidGlb.Data data, FloatArray vertices, List<ModelMeshPart> meshParts) {
         if (vertices.size / RigidGlb.STRIDE > MESH_VERTICES) { throw new IllegalStateException("Generated kit piece too large: " + data.id); }
-        var mesh = new ModelMesh();
-        mesh.id = data.id + "-mesh" + data.meshes.size;
-        mesh.attributes = RigidGlb.attributes();
-        mesh.vertices = vertices.toArray();
-        mesh.parts = meshParts.toArray(ModelMeshPart[]::new);
-        data.meshes.add(mesh);
+        String name = data.id + "-mesh" + data.meshes.size();
+        data.meshes.add(new ModelMesh(name, vertices.toArray(), meshParts.toArray(ModelMeshPart[]::new)));
     }
 
     /** The board material a part's key names: its key up to a finish or {@link #BOARD_UV}. */
@@ -662,7 +617,9 @@ final class GeneratedMesh {
 
     /** Store destination offsets so array growth never retains old buffers or requires per-vertex keys. */
     static final class Welder {
-        private final IntIntMap offsets = new IntIntMap();
+        // An entry holds just the destination offset plus one, so zero means unused even for the first vertex.
+        private int[] offsets = new int[16];
+        private int count;
         private final FloatArray vertices;
         private final int stride;
 
@@ -671,7 +628,10 @@ final class GeneratedMesh {
             this.stride = stride;
         }
 
-        void clear() { offsets.clear(); }
+        void clear() {
+            if (count != 0) { Arrays.fill(offsets, 0); }
+            count = 0;
+        }
 
         int add(float[] source, int at) {
             int offset = intern(source, at, vertices.size);
@@ -687,18 +647,39 @@ final class GeneratedMesh {
             return offset / stride;
         }
 
-        private int intern(float[] source, int at, int next) {
+        private int hash(float[] source, int at) {
             int hash = 1;
             for (int i = at; i < at + stride; i++) { hash = 31 * hash + Float.floatToIntBits(source[i]); }
+            // The low bits of aligned coordinates are often zero.
+            hash *= 0x9e3779b9;
+            return hash ^ (hash >>> 16);
+        }
+
+        private int intern(float[] source, int at, int next) {
+            if (count >= offsets.length * 2 / 3) { grow(); }
+            int mask = offsets.length - 1;
+            int slot = hash(source, at) & mask;
             // Compare the entire record on collisions. Normals, UVs and signed zero can distinguish seams.
-            for (;; hash++) {
-                int offset = offsets.get(hash, -1);
-                if (offset < 0) {
-                    offsets.put(hash, next);
-                    return next;
-                }
+            while (offsets[slot] != 0) {
+                int offset = offsets[slot] - 1;
                 if (Arrays.equals(source, at, at + stride, vertices.items, offset, offset + stride)) { return offset; }
+                slot = (slot + 1) & mask;
             }
+            offsets[slot] = next + 1;
+            count++;
+            return next;
+        }
+
+        private void grow() {
+            int[] expanded = new int[offsets.length * 2];
+            int mask = expanded.length - 1;
+            for (int entry : offsets) {
+                if (entry == 0) { continue; }
+                int slot = hash(vertices.items, entry - 1) & mask;
+                while (expanded[slot] != 0) { slot = (slot + 1) & mask; }
+                expanded[slot] = entry;
+            }
+            offsets = expanded;
         }
     }
 }

@@ -5,11 +5,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.HexTile;
 import megamek.common.enums.BuildingType;
+import org.megamek.render.math.Vector3;
 
 /**
  * Authored fortress kits assembled identically for drawing, picking and dressing clearance. Ground cover grows up to a

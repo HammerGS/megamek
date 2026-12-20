@@ -12,11 +12,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardSceneryLayouts;
@@ -29,18 +24,20 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardWallTest {
     static final Coords CENTER = new Coords(4, 4);
 
     @Test
     void concurrentTerrainWorkersAssembleIdenticalGeometryFromTheSharedKit() throws Exception {
-        boolean allocateIterators = com.badlogic.gdx.utils.Collections.allocateIterators;
         var workers = Executors.newFixedThreadPool(8);
         var ready = new CountDownLatch(8);
         var start = new CountDownLatch(1);
         try {
-            com.badlogic.gdx.utils.Collections.allocateIterators = false;
             int[] expected = new int[BoardWall.LODS];
             for (int lod = 0; lod < expected.length; lod++) {
                 expected[lod] = fingerprint(BoardWall.model("buildings/wall-63", 3, lod));
@@ -64,30 +61,26 @@ class BoardWallTest {
         } finally {
             start.countDown();
             workers.shutdownNow();
-            try {
-                assertTrue(workers.awaitTermination(10, TimeUnit.SECONDS));
-            } finally {
-                com.badlogic.gdx.utils.Collections.allocateIterators = allocateIterators;
-            }
+            assertTrue(workers.awaitTermination(10, TimeUnit.SECONDS));
         }
     }
 
     private static int fingerprint(ModelData model) {
         int hash = 1;
-        for (int i = 0; i < model.materials.size; i++) {
+        for (int i = 0; i < model.materials.size(); i++) {
             hash = 31 * hash + model.materials.get(i).id.hashCode();
         }
-        for (int i = 0; i < model.nodes.size; i++) {
+        for (int i = 0; i < model.nodes.size(); i++) {
             var node = model.nodes.get(i);
             hash = 31 * hash + node.id.hashCode();
-            hash = 31 * hash + node.meshId.hashCode();
             for (var part : node.parts) {
                 hash = 31 * hash + part.meshPartId.hashCode();
                 hash = 31 * hash + part.materialId.hashCode();
             }
         }
-        for (int i = 0; i < model.meshes.size; i++) {
+        for (int i = 0; i < model.meshes.size(); i++) {
             var mesh = model.meshes.get(i);
+            hash = 31 * hash + mesh.id.hashCode();
             hash = 31 * hash + Arrays.hashCode(mesh.vertices);
             for (var part : mesh.parts) { hash = 31 * hash + Arrays.hashCode(part.indices); }
         }
@@ -192,7 +185,7 @@ class BoardWallTest {
                 assertTrue(indices < previous, "Each authored level actually reduces the wall geometry");
                 previous = indices;
                 assertFalse(model.images.isEmpty(), "The assembly retains the authored embedded atlas");
-                assertEquals(model.materials.size, model.surfaces.size());
+                assertEquals(model.materials.size(), model.surfaces.size());
                 for (var material : model.materials) { assertNotNull(material.textures); }
             }
             int far = fingerprint(BoardWall.model(asset, 3, 1));
@@ -201,11 +194,11 @@ class BoardWallTest {
         }
         var near = BoardWall.model("buildings/wall-63", 3);
         var tall = BoardWall.model("buildings/wall-63", 30);
-        assertTrue(tall.meshes.size > near.meshes.size, "Tall walls repeat the authored body instead of stretching its details");
+        assertTrue(tall.meshes.size() > near.meshes.size(), "Tall walls repeat the authored body instead of stretching its details");
         for (var mesh : tall.meshes) {
             String name = mesh.id.replaceAll("/floor0-at-[0-9]+/", "/floor0-at-1/")
                   .replace("/roof0-at-30/", "/roof0-at-3/");
-            var reference = near.meshes.first();
+            var reference = near.meshes.getFirst();
             for (var candidate : near.meshes) { if (candidate.id.equals(name)) { reference = candidate; break; } }
             assertEquals(name, reference.id);
             float[] source = reference.vertices, stretched = mesh.vertices;
@@ -357,7 +350,7 @@ class BoardWallTest {
                 for (int lod = 0; lod < BoardWall.LODS; lod++) {
                     var model = (RigidGlb.Data) BoardWall.model(BoardWall.layout("buildings/wall-" + exits, 3, family), lod);
                     assertFalse(model.images.isEmpty());
-                    assertEquals(model.materials.size, model.surfaces.size());
+                    assertEquals(model.materials.size(), model.surfaces.size());
                     if (family == BoardWall.Family.CIVILIAN) { assertFalse(model.alphaTests.isEmpty(), "Civilian wire cutouts retain their masks"); }
                     int indices = 0;
                     for (var mesh : model.meshes) {

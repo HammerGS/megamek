@@ -113,7 +113,7 @@ class BoardMarsCoralTest {
                 // Mineral coral uses solid foliage lighting; the farthest level is the baked impostor.
                 for (var material : level.materials) {
                     assertTrue(List.of("coral", "impostor").contains(material.id), name + ": " + material.id);
-                    assertEquals(1, material.opacity);
+                    assertEquals(1, material.diffuse.a);
                     assertFalse(material.textures.isEmpty());
                 }
                 boolean impostor = false;

@@ -14,10 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /**
  * A generated kit laid from bays ({@link GeneratedKit}, style "bays", a variant's {@link Spec}): the light building's,
@@ -1370,7 +1369,7 @@ final class BayKit {
      * about {@code repeat} units a repeat, whole repeats per hex column across and per half hex up, so it continues across
      * every hexside; else {@code repeat} units a repeat along {@code along} from the hex's centre, or with
      * {@code carried} its UVs carry {@code along} itself, which the vertex stage maps along the board (a negative
-     * {@link GpuModelMaterial#boardUV}).
+     * {@link RigidGlb.Data#boardUVs}).
      */
     private static void flat(GeneratedMesh result, String material, List<double[]> polygon, double z, double repeat,
           double[] along, boolean carried) {

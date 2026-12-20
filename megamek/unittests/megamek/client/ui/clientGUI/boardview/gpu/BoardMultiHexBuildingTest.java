@@ -11,25 +11,16 @@ import java.util.Map;
 import java.util.Set;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Vector3;
 
 class BoardMultiHexBuildingTest {
     private static final Coords CENTRE = new Coords(4, 4);
     private static final String DOME = BoardMultiHexBuilding.Design.DOME.asset;
-
-    @BeforeAll
-    static void natives() {
-        // A board material's emission map is read to tell a uniform glow (GpuMaterialMaps.emission).
-        GdxNativesLoader.load();
-    }
 
     @Test
     void volcanicRockSupportsDomeFoundationsAcrossHexes() throws Exception {
@@ -811,9 +802,8 @@ class BoardMultiHexBuildingTest {
                   "White pillar lenses emit HDR light independently of the sunlight, like the fortress wall lamps");
             var marker = ((RigidGlb.Data) data).surfaces.get(BoardMultiHexBuilding.MARKER);
             assertNotNull(marker, "External corners carry amber head lamps as well as white foot markers");
-            var material = data.materials.select(m -> m.id.equals(BoardMultiHexBuilding.MARKER)).iterator().next();
-            var map = material.textures.select(t -> t.usage == ModelTexture.USAGE_EMISSIVE).iterator().next();
-            var image = data.images.get(map.fileName);
+            var material = data.materials.stream().filter(m -> m.id.equals(BoardMultiHexBuilding.MARKER)).findFirst().orElseThrow();
+            var image = data.images.get(material.texture(ModelTexture.USAGE_EMISSIVE));
             assertNotNull(image, "The bounded amber lens must retain its emission map in the generated model");
             var bitmap = ImageIO.read(new java.io.File(image.file()));
             int core = bitmap.getRGB(bitmap.getWidth() / 2, bitmap.getHeight() / 2), rim = bitmap.getRGB(0, 0);
