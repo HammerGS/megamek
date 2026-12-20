@@ -447,6 +447,40 @@ class GpuPlaybackHistoryTest {
     }
 
     @Test
+    void landingFollowsThePresentedMovementAndClearsWithTheRoundOrBoard() {
+        var history = new GpuPlaybackHistory(new UnitPlayback());
+        var scene = scene(KING_CRAB);
+        var start = log(List.of(), List.of(), List.of());
+        var landing = new GpuReportLog.PsrItem(1, 3, GamePhase.MOVEMENT, 7, 5, 4, false, "",
+              GpuReportLog.CheckKind.LANDING, 10);
+        var passed = new GpuReportLog.PsrItem(2, 3, GamePhase.MOVEMENT, 7, 5, 7, true, "",
+              GpuReportLog.CheckKind.LANDING, 0);
+        var other = new GpuReportLog.PsrItem(3, 3, GamePhase.FIRING, 7, 5, 4, false, "",
+              GpuReportLog.CheckKind.LANDING, 10);
+        var reports = log(List.of(), List.of(), List.of(landing));
+        var move = new BoardScene.Movement(7, 0, List.of(KING_CRAB.location(), unit(7, 9).location()),
+              EntityMovementType.MOVE_WALK, 0, 4, unit(7, 9));
+        frame(history, List.of(), scene, start, 0);
+        frame(history, List.of(move), scene, reports, .01);
+        assertNull(history.landed(7));
+        frame(history, List.of(), scene, reports, 60);
+        assertEquals(Boolean.FALSE, history.landed(7));
+        var revised = log(List.of(), List.of(), List.of(landing, passed, other));
+        frame(history, List.of(), scene, revised, 0);
+        assertEquals(Boolean.TRUE, history.landed(7));
+        assertNull(history.landed(8));
+        frame(history, List.of(), scene, GpuReportLog.Snapshot.EMPTY, 0);
+        assertNull(history.landed(7));
+        frame(history, List.of(), scene, reports, 0);
+        history.clear();
+        assertNull(history.landed(7));
+        assertTrue(history.played().isEmpty());
+        frame(history, List.of(), scene, reports, 0);
+        assertEquals(Boolean.FALSE, history.landed(7));
+        assertTrue(history.takeShown().isEmpty());
+    }
+
+    @Test
     void launchChecksWaitForEachDepartureAndTheDoorFollowsTheFighterThatRiskedIt() {
         var history = new GpuPlaybackHistory(new UnitPlayback());
         var scene = scene(ATLAS, WARHAMMER, MARAUDER);

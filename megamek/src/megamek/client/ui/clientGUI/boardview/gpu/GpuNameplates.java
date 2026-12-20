@@ -239,15 +239,6 @@ final class GpuNameplates implements GpuHud.Component {
             }
         }
         boolean moveStatus = inputs.preferences().overlays().moveStatus();
-        Map<Integer, Boolean> landings = new HashMap<>();
-        if (moveStatus && status.phase().isMovement()) {
-            for (var step : state.history.played()) {
-                if (step.roll() != null && step.roll().kind() == GpuReportLog.CheckKind.LANDING
-                      && step.phase().isMovement()) {
-                    landings.put(step.unitId(), step.roll().passed());
-                }
-            }
-        }
         // The acting Mek's planned stand reads on its plate, on the hex it stands up in: "PRONE · STAND 7+".
         GpuMovePlan.Snapshot plan = inputs.frame().panels().move();
         GpuStandUp stand = plan.active() ? plan.traits().stand() : null;
@@ -315,7 +306,7 @@ final class GpuNameplates implements GpuHud.Component {
                   && !rams.picking() && rams.preview() == null ? ramBlock(unit, rams, flight.togo()) : "";
             plate.attacks(options, attacks.shown(), blocked);
             Move move = moveStatus && !unit.sensorContact() && !unit.destroyed()
-                  ? Move.of(unit, status.phase().isMovement(), tag, landings.get(id)) : Move.NONE;
+                  ? Move.of(unit, status.phase().isMovement(), tag, state.history.landed(id)) : Move.NONE;
             if (unit.sensorContact()) {
                 plate.tag(Look.CONTACT, hovered || !many ? text(SENSOR_CONTACT) : CONTACT_UNKNOWN, "", null,
                       "", "", Move.NONE, List.of());
