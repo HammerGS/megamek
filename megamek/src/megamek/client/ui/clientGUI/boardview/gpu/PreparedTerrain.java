@@ -136,8 +136,7 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
             BoardSurface surface = surfaces.get(tile.coords());
             topography.put(surface.tile.coords(), BoardTacticalGeometry.Surface.of(surface, scene, floor));
             if (surface.relief.sculpted()) {
-                sculpts.put(surface.tile.coords(), TerrainSculpt.prepare(scene, surface.tile, surface, floor, lod, surfaces,
-                      keptRoads == null && lod == TerrainLod.FULL));
+                sculpts.put(surface.tile.coords(), TerrainSculpt.prepare(scene, surface.tile, surface, floor, lod, surfaces));
             } else {
                 // Side sampling can scan thousands of top faces. Keep it on the terrain worker, like sculpted cliffs.
                 walls.put(tile.coords(), prepareWalls(scene, surface, floor, surfaces));

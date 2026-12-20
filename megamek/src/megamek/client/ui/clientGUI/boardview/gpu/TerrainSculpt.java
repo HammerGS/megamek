@@ -2,35 +2,32 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
-/** Sculpted terrain faces and their material boundaries, prepared before either renderer packs the vertices. */
+/** Sculpted terrain faces and their material boundaries, prepared on terrain workers before vertex packing. */
 final class TerrainSculpt {
     private TerrainSculpt() { }
 
     /**
      * Sculpted tops, cliffs and rock formations share a material per surface family; {@code ground} are the volcanic
      * tops, which keep their magma material. Shared vertices carry the canonical normal, occlusion and material masks
-     * across mesh boundaries. {@code supports} are each blended face's final triangles, after water clipping and
-     * material subdivision, as vertex triples.
+     * across mesh boundaries.
      */
     record Plan(List<BoardSurface.Face> walls, List<BoardSurface.Face> ground,
           List<BoardSurface.Face> formed, List<BoardSurface.Face> bed,
           Map<Vector3, Vector3> bedNormals,
-          Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> blended,
-          Map<BoardSurface.Face, List<TerrainVertex>> supports) { }
+          Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> blended) { }
 
     static Plan prepare(BoardScene scene, BoardScene.Tile tile, BoardSurface surface, float floor,
-          TerrainLod lod, Map<Coords, BoardSurface> surfaces, boolean curvedCoats) {
+          TerrainLod lod, Map<Coords, BoardSurface> surfaces) {
         List<BoardSurface.Face> walls = surface.walls(scene, floor);
         boolean liquid = tile.liquid().present();
         List<BoardSurface.Face> ground = new ArrayList<>();
@@ -49,8 +46,6 @@ final class TerrainSculpt {
         Map<Vector3, Vector3> bedNormals = BoardSurface.vertexNormals(bed);
         bed = surface.renderBed(bed);
         Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> groups = new LinkedHashMap<>();
-        // Only curved road coats need the subdivided triangles indexed by original face.
-        Map<BoardSurface.Face, List<TerrainVertex>> supports = curvedCoats ? new HashMap<>() : null;
         float spacing = TerrainBlend.spacing(lod);
         // Open-water banks belong to their adjacent land. Process them with the shared water field below,
         // before a water hex's authored mixture can consume these faces and repaint the shore with its nominal theme.
@@ -76,9 +71,9 @@ final class TerrainSculpt {
             var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
             for (var face : blended) {
                 boolean cliff = surface.relief.shade(face.a()).kind() != BoardRelief.Kind.GROUND;
-                blendFace(groups, supports, face, pieces -> GpuWaterCover.coveredPolygons(surface, face, waters,
-                      polygon -> TerrainBlend.appendPolygon(pieces, BoardSurfaceBlend.family(tile), polygon,
-                            p -> cliff ? sampler.sampleCliff(p.x, p.y, p.z) : sampler.sample(p.x, p.y, p.z), spacing)));
+                GpuWaterCover.coveredPolygons(surface, face, waters,
+                      polygon -> TerrainBlend.appendPolygon(groups, BoardSurfaceBlend.family(tile), polygon,
+                            p -> cliff ? sampler.sampleCliff(p.x, p.y, p.z) : sampler.sample(p.x, p.y, p.z), spacing));
             }
         } else if (water) {
             // Every natural bank and bed triangle queries one shared field. Processing only the sectors facing
@@ -100,9 +95,9 @@ final class TerrainSculpt {
             var sampler = new BoardSurfaceBlend.Sampler(scene, tile);
             var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
             for (var face : blended) {
-                blendFace(groups, supports, face, pieces -> GpuWaterCover.coveredPolygons(surface, face,
-                      waters, polygon -> TerrainBlend.appendPolygon(pieces, surface.family(face), polygon,
-                            p -> sampler.sample(p.x, p.y, p.z), spacing)));
+                GpuWaterCover.coveredPolygons(surface, face,
+                      waters, polygon -> TerrainBlend.appendPolygon(groups, surface.family(face), polygon,
+                            p -> sampler.sample(p.x, p.y, p.z), spacing));
             }
             float shore = surface.bedUnderLevelWater() ? WaterField.palette(tile.liquid()) : Float.NaN;
             Function<Vector3, TerrainVertex> vertices = p -> bedVertex(p, surface, bedNormals, shore);
@@ -135,29 +130,7 @@ final class TerrainSculpt {
             }
             bed.clear();
         }
-        return new Plan(walls, ground, formed, bed, bedNormals, groups, supports == null ? Map.of() : supports);
-    }
-
-    /** Keep a per-face index of the final triangles only when a curved road coat will use it. */
-    private static void blendFace(Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> groups,
-          Map<BoardSurface.Face, List<TerrainVertex>> supports, BoardSurface.Face face,
-          Consumer<Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>>> append) {
-        if (supports == null) {
-            append.accept(groups);
-            return;
-        }
-        Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> pieces = new LinkedHashMap<>();
-        append.accept(pieces);
-        List<TerrainVertex> triangles = new ArrayList<>();
-        pieces.forEach((palette, part) -> {
-            groups.computeIfAbsent(palette, key -> new ArrayList<>()).addAll(part);
-            for (var t : part) {
-                triangles.add(t.a().vertex());
-                triangles.add(t.b().vertex());
-                triangles.add(t.c().vertex());
-            }
-        });
-        supports.put(face, triangles);
+        return new Plan(walls, ground, formed, bed, bedNormals, groups);
     }
 
     /** Only the far level keeps the original fan triangles. Closer levels share full spacing. */
