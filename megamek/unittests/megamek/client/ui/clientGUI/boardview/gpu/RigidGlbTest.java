@@ -275,6 +275,22 @@ class RigidGlbTest {
     }
 
     @Test
+    void reverseVertexIndicesSurviveInterleavedAttributeRanges() throws Exception {
+        var document = document();
+        ((ObjectNode) document.get("materials").get(0)).put("doubleSided", true);
+        var primitives = (com.fasterxml.jackson.databind.node.ArrayNode) document.get("meshes").get(0).get("primitives");
+        primitives.add(primitives.get(0).deepCopy());
+        ((ObjectNode) primitives.get(1).get("attributes")).remove("TEXCOORD_0");
+        primitives.add(primitives.get(0).deepCopy());
+
+        var mesh = RigidGlb.load(file(document, false)).meshes.getFirst();
+        assertArrayEquals(new short[] { 0, 1, 2, 3, 4, 5 }, mesh.parts[0].indices);
+        assertArrayEquals(new short[] { 6, 7, 8, 9, 10, 11 }, mesh.parts[1].indices);
+        assertArrayEquals(mesh.parts[0].indices, mesh.parts[2].indices);
+        assertEquals(12 * RigidGlb.STRIDE, mesh.vertices.length);
+    }
+
+    @Test
     void cutoutsKeepTheirAuthoredThresholdWithoutBlendingOutsideBoardGlass() throws Exception {
         var document = document();
         ((ObjectNode) document.get("materials").get(0)).put("doubleSided", true)

@@ -10,6 +10,8 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -610,7 +612,7 @@ final class RigidGlb {
                   + " (name the levels' groups ...-lod0, and optionally ...-lod1 to ...-lod" + (LEVELS - 1) + ")");
             require(groups.put(level, group) == null, "Duplicate LOD group: " + group.getName());
             require(group.getMeshModels().isEmpty() && !group.getChildren().isEmpty(), "LOD groups contain child nodes");
-            require(java.util.Arrays.equals(new Matrix4().val, group.computeLocalTransform(null)),
+            require(Arrays.equals(new Matrix4().val, group.computeLocalTransform(null)),
                   "LOD group transforms must be identity; transform the child rig instead");
         }
         return MeshLod.load(shape, levels, name -> {
@@ -915,12 +917,12 @@ final class RigidGlb {
             }
             Map<MeshPrimitiveModel, String> partIds = new IdentityHashMap<>();
             Map<Map<String, AccessorModel>, Integer> offsets = new HashMap<>();
-            Map<Integer, Integer> backVertices = new HashMap<>();
+            short[] backVertices = new short[0];
             Set<String> names = new HashSet<>();
             List<ModelMeshPart> parts = new ArrayList<>();
             FloatArray vertices = new FloatArray();
             ByteArray slots = new ByteArray();
-            Set<Integer> painted = new HashSet<>();
+            BitSet painted = new BitSet();
             Set<MeshModel> meshes = new java.util.LinkedHashSet<>();
             Set<NodeModel> collected = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
             for (var root : roots) { collectMeshes(root, meshes, collected); }
@@ -949,6 +951,10 @@ final class RigidGlb {
                     paint(vertices, triangles, base, positions.getCount(), variants.getOrDefault(primitive.getMaterialModel(), Map.of()),
                           painted);
                     if (primitive.getMaterialModel() instanceof MaterialModelV2 material && material.isDoubleSided()) {
+                        int limit = base + positions.getCount();
+                        if (backVertices.length < limit) {
+                            backVertices = Arrays.copyOf(backVertices, Math.max(limit, 2 * backVertices.length));
+                        }
                         triangles = doubleSided(vertices, slots, triangles, backVertices);
                     }
                     parts.add(new ModelMeshPart(partName, triangles));
@@ -956,7 +962,7 @@ final class RigidGlb {
                 }
             }
             if (!parts.isEmpty()) {
-                result.meshes.add(new ModelMesh("geometry", vertices.toArray(), parts.toArray(ModelMeshPart[]::new)));
+                result.meshes.add(new ModelMesh("geometry", vertices.shrink(), parts.toArray(ModelMeshPart[]::new)));
                 result.slots = slots.toArray();
                 result.colourSlots = asset.colourSlots();
             }
@@ -976,11 +982,12 @@ final class RigidGlb {
      * A material's winter vertex colours on one primitive, before its reverse faces copy them: {@code colourScale} on
      * the vertices its triangles use (each once), or {@code colours} for all of its vertices.
      */
-    private static void paint(FloatArray vertices, short[] indices, int base, int count, Map<?, ?> changes, Set<Integer> painted) {
+    private static void paint(FloatArray vertices, short[] indices, int base, int count, Map<?, ?> changes, BitSet painted) {
         if (changes.get("colourScale") instanceof List<?> scale) {
             for (short index : indices) {
                 int vertex = Short.toUnsignedInt(index);
-                if (!painted.add(vertex)) { continue; }
+                if (painted.get(vertex)) { continue; }
+                painted.set(vertex);
                 for (int channel = 0; channel < 3; channel++) {
                     int at = vertex * STRIDE + 6 + channel;
                     vertices.items[at] *= ((Number) scale.get(channel)).floatValue();
@@ -1005,22 +1012,22 @@ final class RigidGlb {
      * All existing colour, shadow and instancing paths then use the same ordinary single-sided geometry.
      * Shared front vertices also share their reverse vertices, including across material primitives.
      */
-    private static short[] doubleSided(FloatArray vertices, ByteArray slots, short[] front, Map<Integer, Integer> backVertices) {
-        short[] indices = java.util.Arrays.copyOf(front, Math.multiplyExact(front.length, 2));
+    private static short[] doubleSided(FloatArray vertices, ByteArray slots, short[] front, short[] backVertices) {
+        short[] indices = Arrays.copyOf(front, Math.multiplyExact(front.length, 2));
         for (int triangle = 0; triangle < front.length; triangle += 3) {
             for (int corner = 0; corner < 3; corner++) {
                 int original = Short.toUnsignedInt(front[triangle + 2 - corner]);
-                int back = backVertices.computeIfAbsent(original, key -> {
+                // A back vertex follows its nonempty front range, so index zero is always free as the sentinel.
+                short back = backVertices[original];
+                if (back == 0) {
                     int index = vertices.size / STRIDE;
                     require(index < 65535, "Rigid asset exceeds the vertex budget including double-sided faces");
-                    // Reserve before copying from the same array: growing it must not invalidate the source.
-                    vertices.ensureCapacity(STRIDE);
-                    vertices.addAll(vertices.items, key * STRIDE, STRIDE);
-                    slots.add(slots.get(key));
+                    vertices.addAll(vertices.items, original * STRIDE, STRIDE);
+                    slots.add(slots.get(original));
                     for (int axis = 3; axis < 6; axis++) { vertices.items[index * STRIDE + axis] *= -1; }
-                    return index;
-                });
-                indices[front.length + triangle + corner] = (short) back;
+                    backVertices[original] = back = (short) index;
+                }
+                indices[front.length + triangle + corner] = back;
             }
         }
         return indices;
@@ -1039,7 +1046,7 @@ final class RigidGlb {
         var positions = attributes.get("POSITION");
         require(positions != null && attributes.containsKey("NORMAL"), "Positions and normals are required");
         int count = positions.getCount(), base = vertices.size / STRIDE;
-        require(count > 0 && count + base <= 65535, "Rigid asset exceeds the vertex budget");
+        require(count > 0 && count <= 65535 - base, "Rigid asset exceeds the vertex budget");
         float[] p = attribute(positions, count, 3);
         float[] n = attribute(attributes.get("NORMAL"), count, 3);
         var colors = attributes.get("COLOR_0");
@@ -1048,14 +1055,15 @@ final class RigidGlb {
         float[] c = colors == null ? null : attribute(colors, count, channels);
         float[] uv = attributes.containsKey("TEXCOORD_0") ? attribute(attributes.get("TEXCOORD_0"), count, 2) : null;
         float[] slot = attributes.containsKey("_COLOUR_SLOT") ? attribute(attributes.get("_COLOUR_SLOT"), count, 1) : null;
+        vertices.ensureCapacity(count * STRIDE);
         for (int i = 0; i < count; i++) {
             require(slot == null || slot[i] >= 0 && slot[i] <= BoardDecoration.Colours.SLOTS, "Invalid colour slot");
             slots.add((byte) (slot == null ? 0 : Math.round(slot[i])));
-            vertices.addAll(p[i * 3], -p[i * 3 + 2], p[i * 3 + 1]);
-            vertices.addAll(n[i * 3], -n[i * 3 + 2], n[i * 3 + 1]);
-            vertices.addAll(c == null ? 1 : c[i * channels], c == null ? 1 : c[i * channels + 1],
+            vertices.add(p[i * 3], -p[i * 3 + 2], p[i * 3 + 1]);
+            vertices.add(n[i * 3], -n[i * 3 + 2], n[i * 3 + 1]);
+            vertices.add(c == null ? 1 : c[i * channels], c == null ? 1 : c[i * channels + 1],
                   c == null ? 1 : c[i * channels + 2], c == null || channels == 3 ? 1 : c[i * channels + 3]);
-            vertices.addAll(uv == null ? 0 : uv[i * 2], uv == null ? 0 : uv[i * 2 + 1]);
+            vertices.add(uv == null ? 0 : uv[i * 2], uv == null ? 0 : uv[i * 2 + 1]);
         }
         return base;
     }
