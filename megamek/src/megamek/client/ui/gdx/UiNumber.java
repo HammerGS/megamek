@@ -24,7 +24,7 @@ import megamek.client.ui.widgets.Vector2;
 
 /** Caption scrubbing, a click-open slider, a double-click reset, and direct typing with the same commit boundary. */
 public final class UiNumber extends Table {
-    /** The longest pause between the two clicks of a double-click, as libGDX's ClickListener counts taps. */
+    /** The longest pause between the two clicks of a double-click, as the click listener counts taps. */
     private static final long DOUBLE_CLICK_MILLIS = 400;
     private final UiKit ui;
     private final Cell<UiKit.Checkbox> checkboxCell;
@@ -169,7 +169,7 @@ public final class UiNumber extends Table {
         if (dial != null) { dial.value(value); }
     }
     /**
-     * Silence only our own updates: libGDX uses setValue for pointer drags too. The range grows to include
+     * Silence only our own updates: the slider uses setValue for pointer drags too. The range grows to include
      * {@code next}; a {@code restart} grows it from min and max, so an earlier value outside them no longer widens it.
      */
     private void syncSlider(double next, boolean restart) {

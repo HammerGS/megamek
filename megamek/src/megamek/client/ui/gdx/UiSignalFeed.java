@@ -3,27 +3,16 @@ package megamek.client.ui.gdx;
 
 import java.util.Random;
 
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.Widget;
-import megamek.logging.MMLogger;
 
 /**
- * A picture seen through a comm feed: tinted toward the signal color, crossed by scanlines and flecks of static, now and
- * then torn by a glitch band shifted sideways under a bright line, darkened toward its edges like a tube's face, with a
- * faint interference bar drifting down it. It tunes in from snow: the picture rolls, shears and splits into its colors
- * and settles as the snow clears. Rougher signals keep more of the bar and the color split. While its speaker talks
- * ({@link #voice(float)}) the picture brightens with their voice. Corner brackets frame it. How rough the feed is comes
- * from its {@link Signal}; without motion it shows settled, tinted and scanned, with no static, glitches or flicker.
- * The widget owns a shader: {@link #dispose()} it with its view.
+ * A comm portrait with a voice-driven glow, scanlines, drifting interference, static and displaced bands.
+ * The picture and the white atlas tile share the widget batch. The widget owns no GPU resources.
  */
-public class UiSignalFeed extends Widget implements Disposable {
-    private static final MMLogger LOGGER = MMLogger.create(UiSignalFeed.class);
-
+public class UiSignalFeed extends Widget {
     /**
      * How rough a feed is: the tint's opacity; scanlines every {@code scanlineGap} stage units at
      * {@code scanlineOpacity}; static over {@code noiseDensity} of the picture (0 to 1) at {@code noiseOpacity}; and
@@ -45,83 +34,6 @@ public class UiSignalFeed extends Widget implements Disposable {
     /** The snow's frames a second while tuning in. */
     private static final float SNOW_RATE = 30;
 
-    private static final String VERTEX = """
-          attribute vec4 a_position;
-          attribute vec4 a_color;
-          attribute vec2 a_texCoord0;
-          uniform mat4 u_projTrans;
-          varying vec4 v_color;
-          varying vec2 v_texCoords;
-          void main() {
-              v_color = a_color;
-              v_color.a = v_color.a * (255.0 / 254.0);
-              v_texCoords = a_texCoord0;
-              gl_Position = u_projTrans * a_position;
-          }
-          """;
-
-    private static final String FRAGMENT = """
-          #ifdef GL_ES
-          precision mediump float;
-          #endif
-          varying vec4 v_color;
-          varying vec2 v_texCoords;
-          uniform sampler2D u_texture;
-          uniform vec4 u_region;
-          uniform vec2 u_size;
-          uniform vec4 u_tint;
-          uniform vec2 u_scan;
-          uniform vec3 u_noise;
-          uniform vec4 u_glitch;
-          uniform vec3 u_line;
-          uniform float u_boot;
-          uniform float u_flicker;
-          uniform vec4 u_live;
-          uniform float u_snow;
-          float hash(vec2 p) {
-              return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-          }
-          void main() {
-              vec2 span = u_region.zw - u_region.xy;
-              vec2 local = (v_texCoords - u_region.xy) / span;
-              float py = local.y * u_size.y;
-              float settle = 1.0 - u_boot;
-              float tuning = step(0.001, settle);
-              float ly = tuning > 0.0 ? fract(local.y + settle * settle * 0.8) : local.y;
-              float band = step(u_glitch.x, py) * step(py, u_glitch.y);
-              float shear = settle * settle * (hash(vec2(floor(py / 3.0), u_snow)) - 0.5) * 0.12;
-              vec2 lp = vec2(local.x + band * u_glitch.z / u_size.x + shear, ly);
-              float inside = step(0.0, lp.x) * step(lp.x, 1.0);
-              float split = (u_live.z * 1.5 + settle * 6.0) / u_size.x;
-              vec4 art = texture2D(u_texture, u_region.xy + lp * span);
-              art.r = texture2D(u_texture, u_region.xy + vec2(clamp(lp.x + split, 0.0, 1.0), lp.y) * span).r;
-              art.b = texture2D(u_texture, u_region.xy + vec2(clamp(lp.x - split, 0.0, 1.0), lp.y) * span).b;
-              art = art * inside + vec4(0.0, 0.0, 0.0, 1.0 - inside) * band;
-              float luma = dot(art.rgb, vec3(0.299, 0.587, 0.114));
-              vec3 colour = mix(art.rgb, u_tint.rgb, u_tint.a);
-              colour = mix(colour, u_tint.rgb * (0.25 + luma * 1.5), settle * 0.7);
-              colour *= 1.0 + u_live.y * 0.18;
-              float drift = local.y - u_live.x;
-              drift -= floor(drift + 0.5);
-              colour += u_tint.rgb * exp(-drift * drift / 0.004) * (0.05 + 0.1 * u_live.z) * u_live.w;
-              float line = step(u_scan.x - 1.0, mod(py, u_scan.x));
-              colour *= 1.0 - line * u_scan.y;
-              vec2 cell = floor(vec2(local.x * u_size.x / 6.0, py / 2.0));
-              float fleck = step(1.0 - u_noise.x, hash(cell + vec2(u_noise.z, u_noise.z * 0.37)));
-              colour = mix(colour, mix(u_tint.rgb, vec3(1.0), 0.5), fleck * u_noise.y);
-              float edge = 1.0 - step(1.0, abs(py - u_glitch.x));
-              colour = mix(colour, u_line, edge * u_glitch.w);
-              float snow = 1.0 - smoothstep(0.1, 0.8, u_boot);
-              float grain = hash(floor(vec2(local.x * u_size.x, py) / 2.0) + vec2(u_snow * 1.7, u_snow * 0.61));
-              colour = mix(colour, grain * mix(vec3(1.0), u_tint.rgb + 0.3, 0.4), snow);
-              colour *= 1.0 - (1.0 - smoothstep(0.0, 0.06, ly)) * tuning * 0.85;
-              vec2 face = (local - 0.5) * vec2(1.0, 0.85);
-              colour *= 1.0 - smoothstep(0.35, 0.75, length(face)) * (0.35 + 0.15 * u_live.z);
-              float alpha = max(art.a, snow) * u_flicker;
-              gl_FragColor = vec4(colour, alpha) * v_color;
-          }
-          """;
-
     private final TextureRegion picture;
     private final TextureRegion white;
     private final Color tint;
@@ -131,8 +43,8 @@ public class UiSignalFeed extends Widget implements Disposable {
     private final float prefWidth;
     private final float prefHeight;
     private final Random random = new Random();
-    private ShaderProgram shader;
-    private boolean failed;
+    private final Color before = new Color();
+    private final Random noise = new Random();
     private float stepTime;
     private int step;
     private int glitchSteps;
@@ -214,7 +126,7 @@ public class UiSignalFeed extends Widget implements Disposable {
         }
     }
 
-    /** One 1/8 s step of the feed, as the Swing panel's timer ticks: static moves, glitches start and run out. */
+    /** One 1/8 s step of the feed: static moves, glitches start and run out. */
     private void step() {
         step++;
         flicker = boot < 1 && random.nextFloat() < .35f ? .55f + .3f * random.nextFloat() : 1;
@@ -247,34 +159,63 @@ public class UiSignalFeed extends Widget implements Disposable {
         float y = getY();
         float width = getWidth();
         float height = getHeight();
-        Color before = new Color(batch.getColor());
-        // Only the OpenGL renderer can draw a pass with a program of its own.
-        SpriteBatch sprites = batch instanceof GdxBatch gl ? gl.sprites() : null;
-        ShaderProgram program = sprites == null ? null : shader();
-        batch.setColor(1, 1, 1, alpha);
-        if (program == null) {
-            batch.draw(picture, x, y, width, height);
+        if (width <= 0 || height <= 0 || alpha <= 0) { return; }
+        before.set(batch.getColor());
+        float snow = 1 - boot;
+        float top = glitchSteps > 0 ? Math.min(glitchTop, height) : 0;
+        float bottom = glitchSteps > 0 ? Math.min(top + glitchHeight, height) : 0;
+        batch.setColor(1, 1, 1, alpha * boot * flicker);
+        if (glitchSteps > 0) {
+            strip(batch, x, y, width, height, 0, top, 0);
+            strip(batch, x, y, width, height, top, bottom, glitchShift);
+            strip(batch, x, y, width, height, bottom, height, 0);
         } else {
-            sprites.setShader(program);
-            program.setUniformf("u_region", picture.getU(), picture.getV(), picture.getU2(), picture.getV2());
-            program.setUniformf("u_size", width, height);
-            program.setUniformf("u_tint", tint.r, tint.g, tint.b, signal.tintOpacity());
-            program.setUniformf("u_scan", Math.max(2, signal.scanlineGap()), signal.scanlineOpacity());
-            boolean live = motion;
-            program.setUniformf("u_noise", live ? signal.noiseDensity() : 0, signal.noiseOpacity(), step % 977);
-            boolean glitching = live && glitchSteps > 0;
-            program.setUniformf("u_glitch", glitching ? glitchTop : -10, glitching ? glitchTop + glitchHeight : -10,
-                  glitchShift, glitching ? signal.glitchLineOpacity() : 0);
-            program.setUniformf("u_line", line.r, line.g, line.b);
-            program.setUniformf("u_boot", boot);
-            program.setUniformf("u_flicker", flicker);
-            program.setUniformf("u_live", bar, voice, roughness(), live ? 1 : 0);
-            program.setUniformf("u_snow", snowFrame);
             batch.draw(picture, x, y, width, height);
-            sprites.setShader(null);
+        }
+
+        // Keep the remaining quads together on the same atlas page as the frame.
+        batch.setColor(tint.r, tint.g, tint.b, alpha * (signal.tintOpacity() + .3f * snow));
+        batch.draw(white, x, y, width, height);
+        if (voice > 0) {
+            batch.setColor(1, 1, 1, .18f * voice * alpha);
+            batch.draw(white, x, y, width, height);
+        }
+        batch.setColor(0, 0, 0, signal.scanlineOpacity() * alpha);
+        float gap = Math.max(2, signal.scanlineGap());
+        for (float row = gap; row <= height; row += gap) {
+            batch.draw(white, x, y + height - row, width, 1);
+        }
+        if (motion) {
+            batch.setColor(tint.r, tint.g, tint.b, (.05f + .1f * roughness()) * alpha);
+            batch.draw(white, x, y + height * .94f * (1 - bar), width, height * .06f);
+            if (glitchSteps > 0) {
+                batch.setColor(line.r, line.g, line.b, signal.glitchLineOpacity() * alpha);
+                batch.draw(white, x, y + height - top - 1, width, 1);
+            }
+            // Fixed work limit even on large portraits. Redrawing a frame does not advance the static.
+            int flecks = Math.min(256, Math.round((signal.noiseDensity() + snow) * width * height / 12));
+            if (flecks > 0) {
+                noise.setSeed(snow > 0 ? snowFrame : step);
+                float w = Math.min(6, width), h = Math.min(2, height);
+                batch.setColor(1, 1, 1, alpha * Math.max(snow, signal.noiseOpacity()));
+                for (int i = 0; i < flecks; i++) {
+                    batch.draw(white, x + noise.nextFloat() * (width - w), y + noise.nextFloat() * (height - h), w, h);
+                }
+            }
         }
         brackets(batch, x, y, width, height, alpha * Math.min(1, boot * 1.5f));
         batch.setColor(before);
+    }
+
+    /** Clip the shifted strip in the portrait's own coordinates so adjacent atlas cells never bleed in. */
+    private void strip(Batch batch, float x, float y, float width, float height, float top, float bottom, float shift) {
+        float w = width - Math.abs(shift);
+        if (w <= 0 || bottom <= top) { return; }
+        float du = (picture.getU2() - picture.getU()) / width;
+        float dv = (picture.getV2() - picture.getV()) / height;
+        float u = picture.getU() + Math.max(0, -shift) * du;
+        batch.draw(picture.getTexture(), x + Math.max(0, shift), y + height - bottom, w, bottom - top,
+              u, picture.getV() + bottom * dv, u + w * du, picture.getV() + top * dv);
     }
 
     /** The feed's frame: a faint outline and bright corner brackets. */
@@ -298,32 +239,6 @@ public class UiSignalFeed extends Widget implements Disposable {
             float sy = top ? -1 : 1;
             batch.draw(white, sx > 0 ? cx : cx - arm, sy > 0 ? cy : cy - thick, arm, thick);
             batch.draw(white, sx > 0 ? cx : cx - thick, sy > 0 ? cy : cy - arm, thick, arm);
-        }
-    }
-
-    /** Whether the feed's shader failed to compile, so the picture shows plain. */
-    boolean plain() {
-        return failed;
-    }
-
-    private ShaderProgram shader() {
-        if (shader == null && !failed) {
-            shader = new ShaderProgram(VERTEX, FRAGMENT);
-            if (!shader.isCompiled()) {
-                LOGGER.warn("The signal feed shader did not compile; the picture shows plain: {}", shader.getLog());
-                shader.dispose();
-                shader = null;
-                failed = true;
-            }
-        }
-        return shader;
-    }
-
-    @Override
-    public void dispose() {
-        if (shader != null) {
-            shader.dispose();
-            shader = null;
         }
     }
 }

@@ -157,7 +157,7 @@ public final class UiMenuList extends Table {
         row.pressed(true);
         if (getParent() instanceof ScrollPane scroll) {
             validate();
-            // ScrollPane.scrollTo measures the rectangle's y at its top edge (libGDX 1.14.2).
+            // ScrollPane.scrollTo measures the rectangle's y at its top edge.
             Vector2 top = row.localToAscendantCoordinates(this, new Vector2(0, row.getHeight()));
             scroll.scrollTo(top.x, top.y, row.getWidth(), row.getHeight());
         }

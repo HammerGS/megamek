@@ -537,7 +537,7 @@ public final class UiTree extends Table {
         ScrollPane pane = firstAscendant(ScrollPane.class);
         if (row != null && pane != null && pane.getActor() != null && row.isDescendantOf(pane.getActor())) {
             Vector2 corner = row.button.localToAscendantCoordinates(pane.getActor(), new Vector2());
-            // ScrollPane.scrollTo measures the rectangle's y at its top edge (libGDX 1.14.2).
+            // ScrollPane.scrollTo measures the rectangle's y at its top edge.
             pane.scrollTo(corner.x, corner.y + row.button.getHeight(), row.button.getWidth(), row.button.getHeight());
             pane.updateVisualScroll();
         }

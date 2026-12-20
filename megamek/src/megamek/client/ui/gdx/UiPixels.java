@@ -16,8 +16,6 @@ public final class UiPixels {
     public enum Format {
         /** Four bytes a texel: red, green, blue, alpha. */
         RGBA(4),
-        /** As {@link #RGBA}, with sRGB-encoded colour channels: scene artwork for the OpenGL board. */
-        SCENE(4),
         /** One byte a texel: how much of it a white mark covers. */
         COVERAGE(1);
 
@@ -62,12 +60,9 @@ public final class UiPixels {
               1, false);
     }
 
-    /**
-     * A page of kept pixels, sampled smoothly, through {@code levels} smaller copies when it has any. Only scene
-     * artwork has sRGB-encoded colour channels.
-     */
-    public static Page page(int width, int height, ByteBuffer pixels, int levels, boolean sceneColors) {
-        return maker().page(width, height, sceneColors ? Format.SCENE : Format.RGBA, pixels,
+    /** A page of kept pixels, sampled smoothly through up to {@code levels} smaller copies. */
+    public static Page page(int width, int height, ByteBuffer pixels, int levels) {
+        return maker().page(width, height, Format.RGBA, pixels,
               levels > 0 ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR, levels, 1, true);
     }
 

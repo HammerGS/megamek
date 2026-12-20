@@ -36,7 +36,7 @@ import megamek.client.ui.widgets.UiFont;
 
 /**
  * Theme for every native view: its color tokens, the Roboto type scale, the icon sheet
- * and the skin's styles and drawables. The theme owns its textures and fonts. A window creates one on its GL
+ * and the skin's styles and drawables. The theme owns its textures and fonts. A window creates one on its GPU
  * thread and disposes it there, after its stage; the tokens are shared and read-only.
  */
 public final class UiTheme {
@@ -297,7 +297,7 @@ public final class UiTheme {
     private final GlyphPages worldGlyphs = new GlyphPages(WORLD_GLYPH_PADDING);
     private final GlyphPages textGlyphs = new GlyphPages(GLYPH_PADDING);
 
-    /** Builds the theme from the shipped faces in {@code fonts} (MegaMek's fonts directory), on the GL thread. */
+    /** Builds the theme from the shipped faces in {@code fonts} (MegaMek's fonts directory), on the GPU thread. */
     public UiTheme(File fonts) {
         faces = new HudFonts(fonts);
         skin.add("white", UiPixels.rgba(1, 1, ByteBuffer.allocateDirect(4).putInt(0, 0xFFFFFFFF), Texture.Filter.NEAREST));
@@ -1306,7 +1306,7 @@ public final class UiTheme {
         skin.add(TOKEN_MENU_ROW, row, TextButton.TextButtonStyle.class);
     }
 
-    /** A libGDX color from a token's ARGB value. */
+    /** A widget color from a token's ARGB value. */
     private static Color token(int argb) {
         Color color = new Color();
         Color.argb8888ToColor(color, argb);
@@ -2099,7 +2099,7 @@ public final class UiTheme {
     /**
      * Adds a symbol image as icon-{@code name}, for a view's own symbol that the icon font lacks. The image's alpha is
      * the symbol and its colour is ignored, so a black or a white image will do. Its longer side spans the font icons'
-     * live area, centred, so it lines up, scales and tints as they do. Call it on the GL thread; the theme owns the
+     * live area, centred, so it lines up, scales and tints as they do. Call it on the GPU thread; the theme owns the
      * icon's mipmapped texture.
      */
     public void addIcon(String name, File file) {

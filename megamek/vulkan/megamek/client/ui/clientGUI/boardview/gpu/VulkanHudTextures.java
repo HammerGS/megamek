@@ -73,7 +73,6 @@ final class VulkanHudTextures implements UiPixels.Maker {
         var stored = switch (format) {
             case RGBA -> VulkanSprites.Format.RGBA8;
             case COVERAGE -> VulkanSprites.Format.COVERAGE8;
-            case SCENE -> throw new UnsupportedOperationException("HUD pixel format " + format);
         };
         if (width < 1 || height < 1) { throw new IllegalArgumentException("Invalid HUD image size"); }
         int size = Math.multiplyExact(Math.multiplyExact(width, height), format.bytes);
