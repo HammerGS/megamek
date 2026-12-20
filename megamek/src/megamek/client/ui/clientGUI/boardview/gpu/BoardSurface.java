@@ -5,6 +5,7 @@ import java.awt.geom.Area;
 import java.awt.geom.Path2D;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -32,7 +33,7 @@ import org.megamek.render.math.Vector3;
 
 /** The actual topography of one hex. Rendering, road continuity, banks and picking share it. */
 final class BoardSurface {
-    /** GL-view-owned geometry. Artwork snapshots retain surfaces; shape changes are checked once per generation. */
+    /** View geometry survives artwork changes. Check for shape changes once per generation. */
     static final class Cache {
         private java.util.function.Function<Coords, BoardTacticalGeometry.Surface> installed;
 
@@ -4385,6 +4386,27 @@ final class BoardSurface {
     }
 
     /**
+     * Edges with just one incident face, three bits per triangle in traversal order. Copies of a point at the
+     * same spot share edges, but the cut list needs to match specific vertex objects.
+     */
+    private static BitSet singleEdges(List<Face> all, Map<Vector3, Spot> used) {
+        Map<Set<Spot>, Integer> first = HashMap.newHashMap(2 * all.size());
+        BitSet single = new BitSet(3 * all.size());
+        int edge = 0;
+        for (var f : all) {
+            Spot p = used.computeIfAbsent(f.a(), Spot::new);
+            for (int i = 0; i < 3; i++) {
+                Spot q = used.computeIfAbsent(corner(f, i + 1), Spot::new);
+                Integer previous = first.putIfAbsent(p.equals(q) ? Set.of(p) : Set.of(p, q), edge);
+                if (previous == null) { single.set(edge); } else { single.clear(previous); }
+                edge++;
+                p = q;
+            }
+        }
+        return single;
+    }
+
+    /**
      * Closes the T junctions the bank's grid cuts ({@code cuts}, BoardRoadBank#cut) leave among these lists' faces: a
      * face the bank split meets one it left whole along a straight edge (a wall split on the grid under a whole top),
      * and a cut point lying inside the whole face's edge rasterizes as pinholes. Every edge only one face uses takes a
@@ -4400,20 +4422,15 @@ final class BoardSurface {
         List<Face> all = new ArrayList<>();
         lists.forEach(list -> list.stream().filter(f -> f.finish() != Finish.DRESSING && f.finish() != Finish.OUTCROP)
               .forEach(all::add));
-        Set<Vector3> used = Collections.newSetFromMap(new IdentityHashMap<>());
-        Map<Set<Spot>, Integer> uses = new HashMap<>();
-        for (var f : all) {
-            for (int i = 0; i < 3; i++) {
-                used.add(corner(f, i));
-                uses.merge(side(f, i), 1, Integer::sum);
-            }
-        }
+        Map<Vector3, Spot> used = new IdentityHashMap<>(all.size());
+        BitSet single = singleEdges(all, used);
+        if (single.isEmpty()) { return; }
         // The cut points the faces use, by cell.
         float cell = 4 * BoardGeometry.hexScale(), tolerance = .001f * BoardGeometry.hexScale();
         record Cell(int x, int y) { }
         Map<Cell, List<Vector3>> points = new HashMap<>();
         for (Vector3 v : cuts) {
-            if (used.contains(v)) {
+            if (used.containsKey(v)) {
                 points.computeIfAbsent(new Cell((int) Math.floor(v.x / cell), (int) Math.floor(v.y / cell)),
                       k -> new ArrayList<>()).add(v);
             }
@@ -4434,17 +4451,22 @@ final class BoardSurface {
         var inside = new TreeMap<Float, Vector3>();
         Set<Spot> taken = new HashSet<>();
         Vector3 d = new Vector3(), offset = new Vector3();
-        for (var f : all) {
+        // Only a face with an unpaired edge can need a split.
+        int open = single.nextSetBit(0);
+        while (open >= 0) {
+            int face = open / 3;
+            open = single.nextSetBit(3 * (face + 1));
+            var f = all.get(face);
             ring.clear();
             for (int i = 0; i < 3; i++) {
                 Vector3 p = corner(f, i), q = corner(f, i + 1);
                 ring.add(p);
-                if (uses.get(side(f, i)) != 1) { continue; }
+                if (!single.get(3 * face + i)) { continue; }
                 d.set(q).sub(p);
                 inside.clear();
                 taken.clear();
-                taken.add(new Spot(p));
-                taken.add(new Spot(q));
+                taken.add(used.get(p));
+                taken.add(used.get(q));
                 for (int x = (int) Math.floor(Math.min(p.x, q.x) / cell);
                       x <= Math.floor(Math.max(p.x, q.x) / cell); x++) {
                     for (int y = (int) Math.floor(Math.min(p.y, q.y) / cell);
@@ -4533,12 +4555,6 @@ final class BoardSurface {
     }
 
     private static Vector3 corner(Face f, int i) { return i % 3 == 0 ? f.a() : i % 3 == 1 ? f.b() : f.c(); }
-
-    /** A face's edge from corner i, by its ends' spots. */
-    private static Set<Spot> side(Face f, int i) {
-        Spot p = new Spot(corner(f, i)), q = new Spot(corner(f, i + 1));
-        return p.equals(q) ? Set.of(p) : Set.of(p, q);
-    }
 
     /**
      * A face's convex outline (its corners and points on its edges) cut ear by ear in the plane its normal sees most
