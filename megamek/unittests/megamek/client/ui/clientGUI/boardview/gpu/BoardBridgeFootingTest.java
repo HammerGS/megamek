@@ -890,7 +890,7 @@ class BoardBridgeFootingTest {
     }
 
     /**
-     * A collapse keeps its span's landings and piers standing (GpuTerrain#standing, read from the scene before it); the
+     * A collapse keeps its span's landings and piers standing; the
      * ruin built from the scene after it must be the same triangles, its road and lanes kept, or they change as the
      * ruin replaces them: Fire and Ice 2's paved 1308.
      */

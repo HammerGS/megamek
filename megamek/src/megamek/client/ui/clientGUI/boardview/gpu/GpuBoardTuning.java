@@ -1045,7 +1045,7 @@ final class GpuBoardTuning {
         return normalMaps.isChecked();
     }
 
-    /** The Display page's VSync choice, which the window follows while a board shows (GpuBattleView#pace). */
+    /** The Display page's VSync choice, which the window follows while a board shows. */
     boolean vsync() { return vsync.isChecked(); }
 
     void onVsync(Consumer<Boolean> change) { vsyncChange = change; }

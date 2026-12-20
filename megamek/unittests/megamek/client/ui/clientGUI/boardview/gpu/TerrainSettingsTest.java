@@ -51,7 +51,7 @@ class TerrainSettingsTest {
         float shade = geometry.gridShade() == .5f ? .3f : .5f;
         try {
             BoardGeometry.tune(geometry.withGridShade(shade));
-            // Vulkan compares the revision and OpenGL the settings before rebuilding a board.
+            // Vulkan compares revisions before rebuilding a board.
             assertEquals(installed.revision(), BoardGeometry.liveRevision());
             assertTrue(TerrainEdits.sameSettings(installed, TerrainSettings.capture()));
             float drawn = installed.call(BoardGeometry::gridShade);

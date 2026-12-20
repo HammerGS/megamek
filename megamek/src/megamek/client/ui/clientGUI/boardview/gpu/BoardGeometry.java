@@ -155,7 +155,7 @@ final class BoardGeometry {
         return settings == null ? revision : settings.revision();
     }
 
-    /** Terrain controls are applied on the GL thread between frames, like the board dimensions above. */
+    /** Terrain controls are applied on the render thread between frames, like the board dimensions above. */
     static void terrainChanged() {
         terrainRevision++;
         revision++;

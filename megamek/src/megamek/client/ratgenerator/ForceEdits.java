@@ -6,7 +6,7 @@ import megamek.common.units.UnitType;
 import megamek.logging.MMLogger;
 
 /**
- * The edits a Force Generator makes to a rolled force, free of any toolkit so the Swing and the libGDX generators
+ * The edits a Force Generator makes to a rolled force, free of any toolkit so the Swing and the Vulkan generators
  * build the same command: folding rolls into one command, naming it, and re-rolling or adding one formation.
  */
 public final class ForceEdits {

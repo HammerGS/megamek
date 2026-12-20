@@ -43,7 +43,7 @@ class ClientGUIUnitLoadingTest {
             try (var sound = mockConstruction(SoundManager.class);
                   var cacheAccess = mockStatic(MekSummaryCache.class);
                   var application = mockStatic(MegaMekGUI.class);
-                  // Keep real Swing presentation, but prevent a GL thread from outliving gui.die() and opening a
+                  // Keep real Swing presentation, but prevent a render thread from outliving gui.die() and opening a
                   // failure dialog in later tests. This test exercises the routing, not native rendering.
                   var boardWindow = mockStatic(GpuBoardWindow.class, call ->
                         call.getMethod().getName().equals("open") ? null : call.callRealMethod());

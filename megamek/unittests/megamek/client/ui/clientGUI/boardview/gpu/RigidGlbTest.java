@@ -176,7 +176,7 @@ class RigidGlbTest {
     }
 
     @Test
-    void preservesRigidHierarchyAndLinearColorsWhileConvertingAxesWithoutOpenGl() throws Exception {
+    void preservesRigidHierarchyAndLinearColorsWhileConvertingAxesWithoutGraphicsDevice() throws Exception {
         var document = document();
         ((ObjectNode) document.get("materials").get(0).get("pbrMetallicRoughness"))
               .putArray("baseColorFactor").add(.02).add(.18).add(.5).add(.4);

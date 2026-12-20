@@ -11,7 +11,7 @@ import megamek.client.ui.widgets.UiFont;
 import megamek.client.ui.widgets.Widget;
 import org.megamek.render.math.Color;
 
-/** One hex per terrain section. Borrows the loading skin's font and white texture; owns no GL resources. */
+/** One hex per terrain section. Borrows the loading skin's font and white texture; owns no GPU resources. */
 final class GpuLoadingGrid extends Widget {
     static final Color WAITING = UiDefaults.color(LoadingGrid.WAITING);
     static final Color LOADING = UiTheme.AMBER;

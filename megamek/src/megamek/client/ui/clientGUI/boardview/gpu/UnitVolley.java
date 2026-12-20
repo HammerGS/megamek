@@ -4,7 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-/** GL-owned target passes on the playback clock. Grouping changes presentation, never resolution order. */
+/** Renderer-owned target passes on the playback clock. Grouping changes presentation, never resolution order. */
 final class UnitVolley {
     static final float TARGET_SWITCH_SECONDS = .3f;
 

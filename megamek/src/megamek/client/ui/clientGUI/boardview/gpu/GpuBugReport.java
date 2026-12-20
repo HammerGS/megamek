@@ -28,7 +28,7 @@ import megamek.common.util.BugReportBundle;
 import megamek.common.util.IssueReportUrl;
 
 /**
- * The libGDX Report a Bug card, which replaces the Swing {@code BugReportDialog} on the start screen, in the lobby and
+ * The Vulkan Report a Bug card, which replaces the Swing {@code BugReportDialog} on the start screen, in the lobby and
  * over the battle: the steps to report a bug, the Report a Bug button that packages the game and the logs, which
  * repository each kind of bug goes to with a button for each, and Discord. The packaging is
  * {@link PackageBugReportAction}'s, asking for the archive through the scene's file routes and answering with cards.

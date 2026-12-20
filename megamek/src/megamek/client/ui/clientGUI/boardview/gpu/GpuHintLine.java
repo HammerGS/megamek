@@ -119,7 +119,7 @@ final class GpuHintLine implements GpuHud.Component {
 
     @Override
     public void update(GpuHud.Inputs inputs) {
-        // While the camera flies, Free Flight's keys replace the board's gestures (the old GL UI's help line).
+        // While the camera flies, Free Flight's keys replace the board's gestures.
         List<String> items = camera.firstPerson() ? flight() : items(inputs, state.deployOverlay);
         GpuBattleStatus.Snapshot deploying = inputs.frame().status();
         GpuBattleStatus.UnitStatus waiting = deploying.myTurn() && deploying.phase().isDeployment()

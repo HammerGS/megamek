@@ -12,7 +12,7 @@ import megamek.client.ui.widgets.Stage;
 /**
  * What the board view asks of the HUD drawn over the board: the battle HUD ({@link GpuHud}) over a game, the map tools
  * ({@link GpuMapHud}) over the board editor and the map preview. Window coordinates are the board view's input
- * coordinates, y down; everything runs on the GL thread.
+ * coordinates, y down; everything runs on the render thread.
  */
 interface GpuBoardHud {
     /** GPU thread: frees the HUD's stage and what it drew with. */

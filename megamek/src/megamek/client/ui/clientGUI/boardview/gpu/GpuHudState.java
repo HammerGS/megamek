@@ -129,7 +129,7 @@ final class GpuHudState {
     private Set<Integer> presentedAhead;
     private GpuUnitRecord.Snapshot presentedRecord = GpuUnitRecord.Snapshot.EMPTY;
     private GpuUnitRecord.Snapshot presentedOwnRecord = GpuUnitRecord.Snapshot.EMPTY;
-    /** The record of the unit deployment peeks at under the pointer, for its reach on the board; GL thread. */
+    /** The record of the unit deployment peeks at under the pointer, for its reach on the board; Render thread. */
     GpuUnitRecord.Snapshot peekRecord = GpuUnitRecord.Snapshot.EMPTY;
 
     GpuHudState(GpuPlaybackHistory history) {

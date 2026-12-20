@@ -4,7 +4,7 @@ package megamek.client.ui.clientGUI;
 import megamek.client.Client;
 import megamek.client.ui.util.MegaMekController;
 
-/** Keep the real phase handlers isolated from GL, audio prompts and user settings in the Vulkan integration test. */
+/** Keep the real phase handlers isolated from the desktop, audio prompts and user settings in the Vulkan integration test. */
 public final class VulkanTestClientGUI extends ClientGUI {
     public VulkanTestClientGUI(Client client, MegaMekController controller) {
         super(client, controller);

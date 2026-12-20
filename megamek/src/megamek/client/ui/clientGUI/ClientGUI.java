@@ -755,7 +755,7 @@ public class ClientGUI extends AbstractClientGUI
     /**
      * Opens, follows and closes the Game Master vote's card over the battle as the server shares the vote's state: the
      * card opens when a vote is called, follows the ballots as they come in, and closes when the vote resolves. The
-     * outcome itself is announced in the chat. While the libGDX lobby is up, its Game Master seat does all of this
+     * outcome itself is announced in the chat. While the Vulkan lobby is up, its Game Master seat does all of this
      * instead. Queued on the event thread, which the battle window's cards are opened from.
      */
     private void updateGameMasterVoteDialog(Poll poll) {
@@ -2446,7 +2446,7 @@ public class ClientGUI extends AbstractClientGUI
 
     /**
      * The area an alert sizes itself by: the client's panel while it shows; the native window while that shows in place
-     * of the hidden frame, as in the libGDX lobby, where the panel has no size; the screen otherwise.
+     * of the hidden frame, as in the Vulkan lobby, where the panel has no size; the screen otherwise.
      */
     private Dimension alertArea() {
         if (clientGuiPanel.isShowing()) {

@@ -55,7 +55,7 @@ final class GpuDialogFixture {
         return new Asked<>(shown, task.get(WAIT_SECONDS, SECONDS));
     }
 
-    /** Polls the published dialog as the GL thread does every frame. */
+    /** Polls the published dialog as the render thread does every frame. */
     static DialogRequest awaitDialog(GpuBoardSource source) throws Exception {
         return awaitDialog(source, null, null, null);
     }

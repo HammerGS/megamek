@@ -155,7 +155,7 @@ final class GpuBoardSource implements BoardSource {
     private final GpuBotOrders botOrders = new GpuBotOrders(this, bots, GpuBotOrders.clientOf(this));
     /** EDT: the last published panel bundle, kept while every part is equal. */
     private GpuHudData panels = GpuHudData.EMPTY;
-    /** Set by the GL thread; each capture uses them only while the unit is still identified or owned. */
+    /** Set by the render thread; each capture uses them only while the unit is still identified or owned. */
     private volatile int cardUnit = Entity.NONE;
     private volatile int ownCardUnit = Entity.NONE;
     private volatile int focusUnit = Entity.NONE;
@@ -213,7 +213,7 @@ final class GpuBoardSource implements BoardSource {
     private volatile long userCenter = -1;
     /** EDT-confined stack of native modal dialogs; only the newest is shown, so they are answered LIFO. */
     private final Deque<PendingDialog> pendingDialogs = new ArrayDeque<>();
-    /** Its newest unanswered dialog for the GL thread, read without any monitor and never part of a {@link Frame}. */
+    /** Its newest unanswered dialog for the render thread, read without any monitor and never part of a {@link Frame}. */
     private volatile GpuBoardWindow.DialogRequest dialog;
     private Runnable detachDialogs;
     private long dialogSequence;
@@ -234,7 +234,7 @@ final class GpuBoardSource implements BoardSource {
     private Coords contextCoords;
     private int contextUnitId = Entity.NONE;
     private boolean contextSelectionCleared;
-    /** One pointer sample from the GL thread, captured together on the EDT. */
+    /** One pointer sample from the render thread, captured together on the EDT. */
     private record HoverPoint(Coords coords, float pointedZ) { }
     private volatile HoverPoint hoverPoint = new HoverPoint(null, Float.NaN);
     /** The deployment ghost's hex and facing while a press-drag aims it, or null while it follows the pointer. */
@@ -262,21 +262,21 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: holds the deployment ghost on {@code hex} facing {@code facing} (a press-drag turning it before the
+     * Render thread: holds the deployment ghost on {@code hex} facing {@code facing} (a press-drag turning it before the
      * placement), instead of under the pointer facing the board's centre.
      */
     void pinDeploymentPreview(Coords hex, int facing) {
         deployPin = hex == null ? null : new DeployPin(hex, facing);
     }
 
-    /** GL thread: hides deployment's ghost while the HUD's selection is cleared and no unit is being deployed. */
+    /** Render thread: hides deployment's ghost while the HUD's selection is cleared and no unit is being deployed. */
     void holdDeploymentPreview(boolean held) {
         previewHeld = held;
     }
 
     private volatile boolean previewHeld;
 
-    /** GL thread: the deployment ghost follows the pointer again. */
+    /** Render thread: the deployment ghost follows the pointer again. */
     void unpinDeploymentPreview() {
         DeployPin pin = deployPin;
         if (pin != null) {
@@ -334,7 +334,7 @@ final class GpuBoardSource implements BoardSource {
 
     private volatile HeightChoice heightChoice = HeightChoice.NONE;
 
-    /** GL thread: the placed unit's height choice, {@link HeightChoice#NONE} while there is none. */
+    /** Render thread: the placed unit's height choice, {@link HeightChoice#NONE} while there is none. */
     HeightChoice heightChoice() {
         return heightChoice;
     }
@@ -369,7 +369,7 @@ final class GpuBoardSource implements BoardSource {
 
     private volatile FormChoice formChoice = FormChoice.NONE;
 
-    /** GL thread: the deploying or entering unit's starting mode choice, {@link FormChoice#NONE} while there is none. */
+    /** Render thread: the deploying or entering unit's starting mode choice, {@link FormChoice#NONE} while there is none. */
     FormChoice formChoice() {
         return formChoice;
     }
@@ -403,7 +403,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: starts the deploying unit {@code unitId} in conversion {@code mode} instead, if it still deploys, or
+     * Render thread: starts the deploying unit {@code unitId} in conversion {@code mode} instead, if it still deploys, or
      * has the walk-on unit enter in it, if it still may choose.
      */
     void setStartingMode(int unitId, int mode) {
@@ -434,7 +434,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: deploys the placed unit {@code unitId} at {@code height} instead, if it is still the one placed, or
+     * Render thread: deploys the placed unit {@code unitId} at {@code height} instead, if it is still the one placed, or
      * has the walk-on unit enter at it, if it still may choose.
      */
     void setPlacedHeight(int unitId, int height) {
@@ -455,7 +455,7 @@ final class GpuBoardSource implements BoardSource {
         });
     }
 
-    /** GL thread: turns the placed unit {@code unitId} one hexside, left for a negative step, if it is still placed. */
+    /** Render thread: turns the placed unit {@code unitId} one hexside, left for a negative step, if it is still placed. */
     void turnPlaced(int unitId, int step) {
         SwingUtilities.invokeLater(() -> {
             if (!acceptsInput()) {
@@ -473,7 +473,7 @@ final class GpuBoardSource implements BoardSource {
     private volatile GpuDeploySetup.Choice setupChoice = GpuDeploySetup.Choice.NONE;
 
     /**
-     * GL thread: the deploying unit's starting setup tiles, or a walk-on unit's while it sets up its entry;
+     * Render thread: the deploying unit's starting setup tiles, or a walk-on unit's while it sets up its entry;
      * {@link GpuDeploySetup.Choice#NONE} while it has none.
      */
     GpuDeploySetup.Choice setupChoice() {
@@ -490,7 +490,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: sets the deploying unit {@code unitId}'s setup tile {@code tileId} to its state {@code index}, if the
+     * Render thread: sets the deploying unit {@code unitId}'s setup tile {@code tileId} to its state {@code index}, if the
      * unit still deploys, or still sets up its walk-on entry, and has that choice.
      */
     void setSetup(int unitId, String tileId, int index) {
@@ -533,7 +533,7 @@ final class GpuBoardSource implements BoardSource {
 
     private volatile WalkOnEntry walkOnEntry = WalkOnEntry.NONE;
 
-    /** GL thread: the selected walk-on unit's entry, {@link WalkOnEntry#NONE} for any other unit. */
+    /** Render thread: the selected walk-on unit's entry, {@link WalkOnEntry#NONE} for any other unit. */
     WalkOnEntry walkOnEntry() {
         return walkOnEntry;
     }
@@ -553,7 +553,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: has the walk-on unit {@code unitId}, placed on its entry hex, enter, its setup settled, so the move is
+     * Render thread: has the walk-on unit {@code unitId}, placed on its entry hex, enter, its setup settled, so the move is
      * planned next; or ({@code enter} false) takes it back to setting up its entry.
      */
     void setEntered(int unitId, boolean enter) {
@@ -567,7 +567,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: a deployment double click's second half, after its click: MegaMek's Done deploys the unit, while the
+     * Render thread: a deployment double click's second half, after its click: MegaMek's Done deploys the unit, while the
      * click left it placed on {@code coords} of the shown board. A click that placed nothing deploys nothing.
      */
     void deployAt(Coords coords) {
@@ -1029,7 +1029,7 @@ final class GpuBoardSource implements BoardSource {
               (attacker != null) && visible(attacker));
     }
 
-    /** Copy authorized, then-visible appearance once; no Entity reaches the GL thread. */
+    /** Copy authorized, then-visible appearance once; no Entity reaches the render thread. */
     private void captureCombat(megamek.common.event.GameAttackResolvedEvent event) {
         requireSwingThread();
         var result = event.result();
@@ -1351,7 +1351,7 @@ final class GpuBoardSource implements BoardSource {
         if (frame != null && frame.boardGeneration() == next.boardGeneration()) {
             queueAttachments(frame.scene(), next.scene());
         }
-        // The trees the attack being resolved took down break away from it as this checkpoint shows (GpuTerrain#breakTrees);
+        // The trees the attack being resolved took down break away from it as this checkpoint shows;
         // a strike's its own completion fells.
         boolean attacking = !treeHexes.isEmpty() && view.game.getRoundCount() == treeHitRound
               && view.game.getPhase() == treeHitPhase;
@@ -2823,7 +2823,7 @@ final class GpuBoardSource implements BoardSource {
     GpuBoardWindow.DialogAnswer ask(GpuBoardWindow.DialogRequest request) {
         requireSwingThread();
         if (Thread.holdsLock(this)) {
-            // The GL thread takes this monitor in takeFrame(); it could never show the dialog to be answered.
+            // The Render thread takes this monitor in takeFrame(); it could never show the dialog to be answered.
             throw new IllegalStateException("A native dialog must not wait while holding the board source monitor");
         }
         if (closed) {
@@ -2847,14 +2847,14 @@ final class GpuBoardSource implements BoardSource {
               .findFirst().orElse(null);
     }
 
-    /** GL thread: never blocks. The answer completes its dialog on the EDT, inside that dialog's nested loop. */
+    /** Render thread: never blocks. The answer completes its dialog on the EDT, inside that dialog's nested loop. */
     void answer(long dialogId, GpuBoardWindow.DialogAnswer answer) {
         Objects.requireNonNull(answer);
         SwingUtilities.invokeLater(() -> pendingDialogs.stream().filter(pending -> pending.request.id() == dialogId)
               .findFirst().ifPresent(pending -> pending.complete(answer)));
     }
 
-    /** GL thread: the newest pending dialog, or null. A volatile read without any monitor. */
+    /** Render thread: the newest pending dialog, or null. A volatile read without any monitor. */
     GpuBoardWindow.DialogRequest dialog() {
         return dialog;
     }
@@ -2870,7 +2870,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: posts a HUD service command to the EDT. There it runs only while {@link #acceptsInput()} holds, so a
+     * Render thread: posts a HUD service command to the EDT. There it runs only while {@link #acceptsInput()} holds, so a
      * command queued before a dialog appeared is dropped; after it runs, the frame is republished.
      */
     void command(Runnable action) {
@@ -2882,7 +2882,7 @@ final class GpuBoardSource implements BoardSource {
         });
     }
 
-    /** GL thread: centres the board on {@code coords} at the player's request (the context menu's Center Here). */
+    /** Render thread: centres the board on {@code coords} at the player's request (the context menu's Center Here). */
     void centerOnHex(Coords coords) {
         command(() -> {
             view.centerOnHex(coords);
@@ -2892,7 +2892,7 @@ final class GpuBoardSource implements BoardSource {
 
     /**
      * EDT: the board's latest centre request came from the player (a locate or select click, Center Here), not from a
-     * phase display or another player's turn. Deployment's camera follows only these (GpuBattleView#updateCameraFocus).
+     * phase display or another player's turn. Deployment's camera follows only these.
      */
     private void requestedCenter() {
         userCenter = view.getCenterRequest().sequence();
@@ -2909,23 +2909,23 @@ final class GpuBoardSource implements BoardSource {
         return (state == null) ? null : state.expectedMinefield();
     }
 
-    /** GL thread: the unit on the unit card and record sheet. */
+    /** Render thread: the unit on the unit card and record sheet. */
     void setCardUnit(int id) {
         cardUnit = id;
     }
 
-    /** GL thread: the unit deployment peeks at under the pointer, whose record the next capture takes. */
+    /** Render thread: the unit deployment peeks at under the pointer, whose record the next capture takes. */
     void setPeekUnit(int id) {
         peekUnit = id;
     }
 
-    /** GL thread: the peeked unit's record as last captured; the empty one while none is peeked. */
+    /** Render thread: the peeked unit's record as last captured; the empty one while none is peeked. */
     GpuUnitRecord.Snapshot peekRecord() {
         return peekRecord;
     }
 
     /**
-     * GL thread: leaves the game as closing the window does. The client asks whether to save first and stays in the
+     * Render thread: leaves the game as closing the window does. The client asks whether to save first and stays in the
      * game when the player cancels.
      */
     void quitGame() {
@@ -2937,12 +2937,12 @@ final class GpuBoardSource implements BoardSource {
         });
     }
 
-    /** GL thread: the own unit whose glance card stays beside an inspection. */
+    /** Render thread: the own unit whose glance card stays beside an inspection. */
     void setOwnCardUnit(int id) {
         ownCardUnit = id;
     }
 
-    /** GL thread: the own focus unit, which the fire preview follows and whose draft the fire orders show (H33). */
+    /** Render thread: the own focus unit, which the fire preview follows and whose draft the fire orders show (H33). */
     void setFocusUnit(int id) {
         focusUnit = id;
     }
@@ -3175,7 +3175,7 @@ final class GpuBoardSource implements BoardSource {
         reportedBusy = busy;
         SwingUtilities.invokeLater(() -> {
             if (!isCurrentView(view) || consumed.boardGeneration() != boardGeneration) { return; }
-            // A later packet may already have queued movement that this GL frame has not consumed.
+            // A later packet may already have queued movement that the current frame has not consumed.
             if (busy || serial == animationsQueued) { view.setMovingUnits(busy); }
         });
     }

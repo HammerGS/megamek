@@ -65,7 +65,7 @@ final class GpuLosResult {
     }
 
     /**
-     * GL-safe: the menu's native line of sight from an own unit to a hex, its target
+     * The menu's line of sight from the player's unit to a hex, its target
      * at the height the pointer showed ({@code pointedZ}, the terrain hit's world height; NaN keeps the ruler's own);
      * never from a unit the player cannot see or another board's, nor into the unit's own hexes.
      */

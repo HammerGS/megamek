@@ -206,7 +206,7 @@ class GpuCollapseCauseTest {
     /**
      * The Atlas clears the light woods at 1209, shot after shot: the server names the hex on the attack that took the woods
      * down (ResolvedAttack#cleared), whose checkpoint names every tree the hex had, to break away from the Atlas as its
-     * hit lands (GpuTerrain#breakTrees).
+     * hit lands.
      */
     @Test
     void theTreesAnAttackTakesDownBreakAwayFromIt() throws Exception {

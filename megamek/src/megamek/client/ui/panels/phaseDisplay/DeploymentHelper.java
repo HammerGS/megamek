@@ -346,7 +346,7 @@ public class DeploymentHelper {
             finalElevation = FACING_ELEVATION; // Only option in current implementation
             finalFacing = promptForFacingIfNeeded(facingOptions, finalFacing);
         } else if ((clientgui != null) && GpuBoardWindow.drawsDialogsFor(clientgui)) {
-            // The GL HUD offers the height on the placed unit itself, so the placement asks nothing and keeps the
+            // The board HUD offers the height on the placed unit itself, so the placement asks nothing and keeps the
             // unit's height, or the nearest one this hex allows
             int currentHeight = entity.isAero() ? entity.getAltitude() : entity.getElevation();
             ElevationOption elevationOption = nearestHeightOption(elevationOptions, currentHeight);

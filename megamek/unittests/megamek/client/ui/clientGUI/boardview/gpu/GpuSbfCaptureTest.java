@@ -26,7 +26,7 @@ import megamek.common.strategicBattleSystems.SBFTurn;
 import megamek.common.strategicBattleSystems.SBFUnit;
 import org.junit.jupiter.api.Test;
 
-/** An SBF game's formations, placeholders and reports as the 3D board's units, status and log (no OpenGL). */
+/** An SBF game's formations, placeholders and reports as the 3D board's units, status and log (no graphics device required). */
 class GpuSbfCaptureTest {
     private static final int LOCAL = 1;
     private static final int ENEMY = 2;

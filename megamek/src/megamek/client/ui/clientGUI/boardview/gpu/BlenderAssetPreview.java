@@ -9,7 +9,7 @@ import java.util.Map;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** File-based authoring bridge. Uses the runtime loaders and assembly rules without starting a game or OpenGL. */
+/** File-based authoring bridge. Uses the runtime loaders and assembly rules without starting a game or a renderer. */
 public final class BlenderAssetPreview {
     private BlenderAssetPreview() { }
 

@@ -192,7 +192,7 @@ final class BayKit {
         }
         Vault vault = spec.roof().vault();
         if (vault != null && vault.rise() > KitOutline.LEVEL / 2) {
-            // A unit on it plays at its eaves' level and is drawn on it (GpuTerrain#roofLift): higher would mislead.
+            // A unit on it plays at its eaves' level and is drawn on it: higher would mislead.
             throw new IllegalArgumentException("Bay kit " + name + " has a vault higher than half a level");
         }
         if (vault != null && (!(vault.rise() > 0) || vault.segments() == null || vault.segments().length == 0 || vault.gable() == null

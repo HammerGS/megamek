@@ -685,7 +685,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
 
     /**
      * H39: the selected weapon's row and the margin above it come into view, scrolling as little as it can. The
-     * rectangle's y is its top edge, as ScrollPane.scrollTo measures it (libGDX 1.14.2).
+     * rectangle's y is its top edge, as ScrollPane.scrollTo measures it.
      */
     private void scrollToSelected() {
         Table row = rows.get(selected);

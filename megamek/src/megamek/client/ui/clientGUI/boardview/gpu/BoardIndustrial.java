@@ -285,7 +285,7 @@ final class BoardIndustrial {
     }
 
     /**
-     * How far a change reaches the plants' layouts, in hexes (GpuTerrain rebuilds that far round a change by a plant):
+     * How far a change reaches the plants' layouts, in hexes:
      * a change moves a plant's machines at most one hex away (its top: a relief, its building's outline) or changes a
      * roof plant's shade there; that changes its neighbours' sides and so whether they are crowded (#sides, #crowded),
      * which thins their neighbours' sides to them and so changes their routing (#thinned, #laid), which changes the
@@ -476,7 +476,7 @@ final class BoardIndustrial {
     /** Under this many px a hex a plant draws no pipework (a strip is under a fifth of a pixel wide). */
     static final float PIPES_OFF = 16;
 
-    /** Near pipework the board holds at once (GpuTerrain#nearPipes): past it a near plant keeps the middle strips. */
+    /** Near pipework the board holds at once: past it a near plant keeps the middle strips. */
     static final long NEAR_PIPEWORK_BYTES = 8L << 20;
 
     /**

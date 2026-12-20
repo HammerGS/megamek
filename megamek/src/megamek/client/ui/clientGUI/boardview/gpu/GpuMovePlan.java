@@ -896,7 +896,7 @@ final class GpuMovePlan implements AutoCloseable {
         return true;
     }
 
-    // GL-safe commands (B.5). Each is posted through the source's input guard and runs only while the plan's unit
+    // Commands from the render thread. Each is posted through the source's input guard and runs only while the plan's unit
     // still moves in a planner gear in the local movement turn.
 
     /** G6, G7: plots from the last pin to the hex; with {@code pin} the destination becomes a waypoint. */

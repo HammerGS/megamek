@@ -25,7 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Board materials in Material Maker's Godot 4 Standard export: reading, cataloguing and packing, without a GL context. */
+/** Board materials in Material Maker's Godot 4 Standard export: reading, cataloguing and packing, without a graphics device. */
 class GpuBoardMaterialsTest {
     @TempDir Path directory;
     private File previousData;

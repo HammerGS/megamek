@@ -789,7 +789,7 @@ final class GpuArtilleryBlast {
      */
     /**
      * Each nuclear round's blast, once, as it goes off: its attack's result and the hex it landed in, whose collapses
-     * fall with its front (GpuTerrain#strike).
+     * fall with its front.
      */
     void strikes(java.util.function.BiConsumer<megamek.common.ResolvedAttack, Coords> receiver) {
         for (Blast blast : blasts) {
@@ -1400,7 +1400,7 @@ final class GpuArtilleryBlast {
 
     /**
      * The shock front's dust, {@code puffs} around it, {@code alpha} opaque as it leaves: it slows as it spreads and thins
-     * toward the edge of the blast area (#shockReach), the ring the falls keep to (GpuTerrain#strike).
+     * toward the edge of the blast area (#shockReach), the ring the falls keep to.
      */
     private void shockRing(GpuExplosionEffects explosions, Vector3 ground, float radius, float seconds, int seed, int puffs,
           float alpha) {

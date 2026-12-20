@@ -15,7 +15,7 @@ import org.megamek.render.math.Matrix3;
 import org.megamek.render.math.Matrix4;
 import org.megamek.render.math.Vector3;
 
-/** Shared CPU geometry for the terrain-rock and scatter kits; no GL resources or placement policy. */
+/** Shared CPU geometry for the terrain-rock and scatter kits; no GPU resources or placement policy. */
 record BoardShape(List<BoardShape.Polygon> polygons, float height, BoardShape.Solid solid) {
     /** One flat face, counter-clockwise seen from outside; linear {@code color}, and its source {@code material}. */
     record Polygon(Vector3[] points, Vector3 normal, Color color, String material) { }

@@ -13,7 +13,7 @@ import org.megamek.render.math.Vector3;
 public final class BoardRough {
     private BoardRough() { }
 
-    // Capture does not load geometry. Terrain workers share complete immutable CPU shapes, without GL resources.
+    // Capture does not load geometry. Terrain workers share complete immutable CPU shapes, without GPU resources.
     private static final BoardKit<Map<String, BoardShape>> KIT = new BoardKit<>(BoardRough::load);
 
     private static Map<String, BoardShape> load() {

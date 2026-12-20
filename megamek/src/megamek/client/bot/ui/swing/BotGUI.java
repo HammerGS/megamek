@@ -66,7 +66,7 @@ public record BotGUI(JFrame frame, BotClient bot) implements GameListener {
                   || !NAGGED.compareAndSet(false, true)) {
                 return;
             }
-            // Over the libGDX lobby when one shows, else over the battle window once it shows; never in Swing
+            // Over the Vulkan lobby when one shows, else over the battle window once it shows; never in Swing
             SwingUtilities.invokeLater(() -> {
                 if (!GpuLobbyWindow.nagBotReadme()) {
                     GpuBoardWindow.nagBotReadme();

@@ -27,7 +27,7 @@ final class TerrainShore {
     }
 
     /**
-     * Whether a hex holds still water: open clear water whose surface current (GpuWaterShader#surfaceCurrents, in hex
+     * Whether a hex holds still water: open clear water whose surface current (WaterField#surfaceCurrents, in hex
      * widths a second) is slower than .05, where the surface's own measure of running water (water-pool.glsl's flowing)
      * crosses one half. Where it is open water too ({@link #openWaters}), its shore is a beach, sand down to a shelf
      * under the water; running water, a pond and a small lake keep the soil bank's earth and

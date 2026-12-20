@@ -87,7 +87,7 @@ final class GpuToasts {
         return snapshot;
     }
 
-    /** GL-safe: shows a toast through the client's one toast entry point, behind the source's input guard. */
+    /** Sends a toast through the source's input guard from the render thread. */
     void post(ToastLevel level, String text) {
         source.command(() -> {
             ClientGUI gui = source.currentView().getClientgui();

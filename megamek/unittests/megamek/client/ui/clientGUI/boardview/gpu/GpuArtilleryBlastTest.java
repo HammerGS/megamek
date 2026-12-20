@@ -87,7 +87,7 @@ class GpuArtilleryBlastTest {
         for (float distance = 0; distance <= radius; distance += 25) {
             float arrival = GpuArtilleryBlast.shockArrival(distance, radius);
             assertEquals(distance, GpuArtilleryBlast.shockReach(arrival, radius), .05f);
-            // Each piece's own moment follows the front's slope (GpuDestruction#blastFrom).
+            // Each piece's own moment follows the front's slope.
             float near = Math.max(0, distance - .5f), far = Math.min(radius, distance + .5f);
             float slope = (GpuArtilleryBlast.shockArrival(far, radius) - GpuArtilleryBlast.shockArrival(near, radius)) / (far - near);
             assertEquals(slope, GpuArtilleryBlast.shockSlowness(distance, radius), slope * .01f + 1e-6f);

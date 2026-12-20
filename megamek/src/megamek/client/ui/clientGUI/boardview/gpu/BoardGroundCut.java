@@ -166,7 +166,7 @@ final class BoardGroundCut {
         return List.copyOf(stands);
     }
 
-    /** Where the terrain stands {@code feature}'s model (GpuTerrain#placeAuthored): on its hex's ground at the centre. */
+    /** Where the terrain stands {@code feature}'s model: on its hex's ground at the centre. */
     private static Matrix4 placement(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature, float base) {
         return BoardFeatures.authoredTransform(BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale(),
               BoardGeometry.centerY(tile.coords()) + feature.y() * BoardGeometry.hexScale(), base, fitted(scene, tile, feature));

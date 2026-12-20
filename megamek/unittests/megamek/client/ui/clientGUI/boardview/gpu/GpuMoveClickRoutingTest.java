@@ -69,7 +69,7 @@ import org.mockito.ArgumentCaptor;
 
 /**
  * Movement clicks into occupied hexes: the picks the 3D board hands the HUD
- * ({@code GpuBattleView.touchUp}: the hex and the unit picked there) go through the real GpuHud routing into the real
+ * (the hex and the unit picked there) go through the real GpuHud routing into the real
  * GpuBoardSource, GpuMovePlan and MovementDisplay. In the planning turn the end destination wins: a click on a hex in the
  * plan's envelope plans as in an empty hex, on a unit's model as on the ground; elsewhere a click selects or inspects,
  * repeated clicks on a stack take its units in turn, and the unit menus start with a Select or Inspect item for every
@@ -618,14 +618,14 @@ class GpuMoveClickRoutingTest {
 
     // ------------------------------------------------------------------ clicks and state
 
-    /** A 3D left click as GpuBattleView.touchUp hands it to the HUD. */
+    /** A 3D left click as the board input handler hands it to the HUD. */
     private void click(Coords coords, int unitId, int modifiers, float pointedZ) throws Exception {
         hudUpdate(null);
         hud.boardClick(coords, unitId, Buttons.LEFT, modifiers, 100, 100, pointedZ);
         settle();
     }
 
-    /** A 3D double click on a hex without a unit: GpuBattleView.touchUp hands its second click over as one. */
+    /** A 3D double click on a hex without a unit: the board input handler hands its second click over as one. */
     private void doubleClick(Coords coords, float pointedZ) throws Exception {
         click(coords, Entity.NONE, 0, pointedZ);
         hudUpdate(null);

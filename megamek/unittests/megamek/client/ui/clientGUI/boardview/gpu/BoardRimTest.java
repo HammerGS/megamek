@@ -82,7 +82,7 @@ class BoardRimTest {
         assertEquals(128, pixel & 255, "RGB overflow must never set alpha bits");
     }
 
-    /** The libGDX branch's lightness rule, weighted by the original mask's coverage and opacity. */
+    /** The rim lightness rule, weighted by the original mask's coverage and opacity. */
     private static float shade(int gray, float coverage) {
         return 1 + coverage * BoardRim.BLEND_OPACITY * (gray / 128f - 1);
     }

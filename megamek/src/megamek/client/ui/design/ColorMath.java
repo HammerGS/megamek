@@ -2,7 +2,7 @@
 package megamek.client.ui.design;
 
 /**
- * Color arithmetic for the design tokens, on packed 0xAARRGGBB ints so that Swing and libGDX can share it: WCAG 2
+ * Color arithmetic for the design tokens, on packed 0xAARRGGBB ints so that Swing and Vulkan can share it: WCAG 2
  * contrast, sRGB alpha compositing, color vision deficiency simulation (Machado, Oliveira and Fernandes 2009, full
  * severity) and the CIEDE2000 color difference. No AWT.
  */

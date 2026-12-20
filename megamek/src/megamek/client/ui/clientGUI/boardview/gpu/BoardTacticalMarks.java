@@ -67,7 +67,7 @@ final class BoardTacticalMarks {
 
     /**
      * The markings now, without the path's own steps when the move plan draws its route, and without the bot routes'
-     * dots, which the overlay draws as lines ({@link GpuBoardOverlay}); equal captures keep one. A {@code flight}
+     * dots, which the overlay draws as lines; equal captures keep one. A {@code flight}
      * leaves out MegaMek's movement envelope: a flight flies its whole velocity, so the thrust bands MegaMek searches
      * after each velocity change only add stray borders.
      */
@@ -126,7 +126,7 @@ final class BoardTacticalMarks {
                 marks(graphics, view, view.getFlightPath());
             }
             BoardTactical captured = graphics.snapshot();
-            // Compare on Swing after drawing everything, keeping unchanged snapshots cheap on the GL thread.
+            // Compare on Swing after drawing everything, keeping unchanged snapshots cheap on the render thread.
             if (!captured.equals(previous)) { previous = captured; }
             return previous;
         } finally {

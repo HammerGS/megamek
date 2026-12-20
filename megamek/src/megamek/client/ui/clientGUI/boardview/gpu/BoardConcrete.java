@@ -18,7 +18,7 @@ import org.megamek.render.math.Vector3;
 
 /**
  * The scene's fitted concrete outline ({@link ConcreteFit}), shared with adjoining terrain, water, artwork and picking:
- * cached per scene, with the hexes whose placed objects pin them. No game state or GL objects.
+ * cached per scene, with the hexes whose placed objects pin them. No game state or GPU objects.
  */
 final class BoardConcrete {
     final float scale = BoardGeometry.hexScale();
@@ -664,9 +664,8 @@ final class BoardConcrete {
 
     /**
      * The structures and placed objects the fit reads in {@link #cell}, {@link #standing} and {@link #reached}.
-     * {@code GpuTerrain#concreteInputsChanged} compares the same features.
      */
-    static boolean fitFeature(BoardScene.Feature feature) {
+    private static boolean fitFeature(BoardScene.Feature feature) {
         return feature.kind() == BoardScene.FeatureKind.BUILDING || feature.kind() == BoardScene.FeatureKind.INDUSTRIAL
               || feature.kind() == BoardScene.FeatureKind.FUEL_TANK || feature.kind() == BoardScene.FeatureKind.PROP;
     }

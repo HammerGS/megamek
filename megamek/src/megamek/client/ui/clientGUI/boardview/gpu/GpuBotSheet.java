@@ -74,7 +74,7 @@ import org.megamek.render.math.Color;
  * all of its guns; its fire mission is set up on the page (kind, ammo and hexes) and only goes out with Fire. It leaves
  * the board playable beside it, and Esc or its close button closes it.
  * <p>
- * GL thread.
+ * Render thread.
  */
 final class GpuBotSheet implements GpuHud.Component {
     private static final int BEHAVIOR = 0;

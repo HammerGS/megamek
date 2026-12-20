@@ -15,7 +15,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 
 /**
- * The suite's legal notice in libGDX, the Swing {@code LicensingDialog.buildLegalHtml} as the start screen's welcome
+ * The suite's legal notice in Vulkan, the Swing {@code LicensingDialog.buildLegalHtml} as the start screen's welcome
  * and the About card show it: an accent callout that says the suite is unofficial and fan-made, sections in overline
  * headings for the licences and for help, each with its links, and the trademarks in fine print.
  */

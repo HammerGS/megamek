@@ -22,8 +22,8 @@ import megamek.logging.MMLogger;
  * A read-only look at a board in the game's own renderer, for screens outside the game (a campaign's war table, say)
  * to embed: the lobby's board inspection, with its camera, line of sight and hex card.
  *
- * <p>Built and used on the GL thread. {@link #inspect} makes the board on a worker, readies it on the EDT as the lobby
- * does, and shows it back on the GL thread.</p>
+ * <p>Built and used on the render thread. {@link #inspect} makes the board on a worker, readies it on the EDT as the lobby
+ * does, and shows it back on the render thread.</p>
  */
 public final class GpuBoardInspection {
     private static final MMLogger LOGGER = MMLogger.create(GpuBoardInspection.class);
@@ -96,7 +96,7 @@ public final class GpuBoardInspection {
         });
     }
 
-    /** Drops the board shown or on its way, keeping the panel for the next. GL thread. */
+    /** Drops the board shown or on its way, keeping the panel for the next. Render thread. */
     public void close() {
         ticket++;
         preview.dispose();

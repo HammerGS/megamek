@@ -18,7 +18,7 @@ import org.megamek.render.math.Rectangle;
  * unit) or touches the bounds. A candidate costs its overlap with the panels and the placed cards times 1e6, its
  * overlap with the units times 40, and its squared distance from the ideal place, the vertical part 1.3 times as dear;
  * the cheapest wins, the first on a tie. The cards are placed one after the other in the given order and in the
- * reverse order, and the order of the lower total cost is kept, the given one on a tie. Pure: no state, no GL.
+ * reverse order, and the order of the lower total cost is kept, the given one on a tie. The calculation is independent of UI state.
  */
 final class GpuCardPlacement {
     /** The ideal place's distance above the target. */

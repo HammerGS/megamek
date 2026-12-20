@@ -102,7 +102,7 @@ public class PackageBugReportAction extends AbstractAction {
 
     /**
      * How the action talks to the player: where the archive goes, and what came of it. Swing dialogs by default; the
-     * libGDX window answers with its own cards. Every method is called on the Swing thread.
+     * Vulkan window answers with its own cards. Every method is called on the Swing thread.
      */
     public interface Prompts {
         /**

@@ -320,7 +320,7 @@ final class GpuUnitRecord {
     }
 
     private final GpuBoardSource source;
-    // GL thread writes, EDT reads at the next capture, as GpuBoardSource's card unit.
+    // Render thread writes, EDT reads at the next capture, as GpuBoardSource's card unit.
     private volatile boolean sheetOpen;
     // EDT state. The readout and the battle value are the capture's costly parts, so they have their own change key:
     // the unit instance, which the client replaces on every server update, and the rest of the record, which local
@@ -335,7 +335,7 @@ final class GpuUnitRecord {
     }
 
     /**
-     * GL thread: whether the unit sheet is open. Only then does the capture include the details that only the sheet
+     * Render thread: whether the unit sheet is open. Only then does the capture include the details that only the sheet
      * shows (the weapons' statistics, bay weapons, quirks and ammunition choices, and the unit's details other than its
      * carrier and carried units), which cost more than the rest of the record; the next capture follows the change.
      */
@@ -1070,7 +1070,7 @@ final class GpuUnitRecord {
         return mounted.isRearMounted() ? location + " (R)" : location;
     }
 
-    // GL-safe commands. Each names the unit of the record the view shows, is posted through the source's input guard,
+    // Commands from the render thread. Each names the unit of the record the view shows, is posted through the source's input guard,
     // then rechecks that the local player owns that unit and that the Unit Display would offer the action now, and runs
     // the Unit Display's own action.
 

@@ -626,7 +626,7 @@ public final class VulkanBoardPreview {
         }
     }
 
-    /** Match the GL close-up at zoom .06. Tactical removes dressing without changing the top-down projection. */
+    /** Use a fixed close-up at zoom .06. Tactical removes dressing without changing the top-down projection. */
     private static void scatter(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Coords at, Path file)
           throws IOException {
         var board = view.board();

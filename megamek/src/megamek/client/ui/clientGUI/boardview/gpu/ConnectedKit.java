@@ -640,7 +640,7 @@ final class ConnectedKit {
      * direction {@code d} (0 where it does not), and the whole assembly turns clockwise by {@code steps} sixths. Each
      * piece stacks through the levels where its tags hold: a base on the ground or a floor where it starts higher, and
      * its own roof where it stops. Module variants are chosen as for a plain building ({@link GpuBuilding#select}).
-     * UVs, images and material factors remain authored. No GL resource belongs here.
+     * UVs, images and material factors remain authored. No GPU resource belongs here.
      */
     static RigidGlb.Data model(Kit kit, int lod, int height, int[] reach, int steps, long seed, String id) {
         var source = kit.lods().get(lod);

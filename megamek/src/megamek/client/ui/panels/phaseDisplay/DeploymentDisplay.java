@@ -654,7 +654,7 @@ public class DeploymentDisplay extends StatusBarPhaseDisplay {
     }
 
     /**
-     * Changes the conversion mode the unit deploying now starts in; the GL HUD's mode switch. A placed unit keeps its
+     * Changes the conversion mode the unit deploying now starts in; the board HUD's mode switch. A placed unit keeps its
      * hex at the height there nearest to its new one, or is taken back off the map when the mode can't deploy there.
      */
     public void setStartingMode(int mode) {
@@ -697,7 +697,7 @@ public class DeploymentDisplay extends StatusBarPhaseDisplay {
 
     /**
      * Deploys the unit placed this turn at {@code height} (its altitude, for an aerospace unit) instead, if its hex
-     * allows that height; the GL HUD's height control on the placed unit.
+     * allows that height; the board HUD's height control on the placed unit.
      */
     public void setPlacedHeight(int height) {
         Entity entity = currentEntity();
@@ -719,7 +719,7 @@ public class DeploymentDisplay extends StatusBarPhaseDisplay {
 
     /**
      * Turns the unit placed this turn one hexside, left for a negative {@code step}, as a Shift+click on the
-     * neighbouring hex would; the GL HUD's turn arrows on the placed unit.
+     * neighbouring hex would; the board HUD's turn arrows on the placed unit.
      */
     public void turnPlaced(int step) {
         Entity entity = currentEntity();
@@ -755,7 +755,7 @@ public class DeploymentDisplay extends StatusBarPhaseDisplay {
     }
 
     /**
-     * Sets how the unit deploying now starts; the GL HUD's setup tiles. It takes effect on the unit at once so the
+     * Sets how the unit deploying now starts; the board HUD's setup tiles. It takes effect on the unit at once so the
      * board and unit card show it, and is sent when the unit deploys. A setup that would put two ECM suites on, or
      * stealth armor without one, is refused with a toast.
      */

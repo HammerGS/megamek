@@ -289,8 +289,7 @@ final class BoardObstacles {
 
     /**
      * The solid bodies of the structures standing on {@code tile} as placed on the board (buildings, fuel tanks,
-     * industry, a military wall's body; a civilian wall's open fencing is none): what of them hides the sky
-     * (GpuSkyVisibility).
+     * industry, a military wall's body; a civilian wall's open fencing is none): what of them hides the sky.
      */
     static List<Footprint> structures(BoardScene scene, BoardScene.Tile tile) {
         var result = new BoardObstacles();

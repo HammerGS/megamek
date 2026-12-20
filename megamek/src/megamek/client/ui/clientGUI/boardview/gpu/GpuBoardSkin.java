@@ -51,7 +51,7 @@ final class GpuBoardSkin {
     static final Color BAND_LONG = Color.valueOf("9FB2F0");
     /** The hex labels' font size in texels: UiTheme.worldFont rasterises the 15 units of default-font at 4x. */
     static final int FONT_RESOLUTION = 60;
-    /** The hex labels' outline font: default-font with a white border, which GpuHexText tints under each label. */
+    /** The hex labels' outline font: default-font with a white border, which VulkanHexLabels tints under each label. */
     static final String OUTLINE_FONT = "default-font-outline";
     /** Its border in texels: 0.05 of the font size, a little over the ring BoardHexText draws (0.04). */
     static final int OUTLINE = 3;

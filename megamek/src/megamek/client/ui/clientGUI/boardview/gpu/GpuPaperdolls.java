@@ -36,7 +36,7 @@ import megamek.common.units.Warship;
 /**
  * The converted paperdoll geometry (unit panel design 6.2): each unit family's location regions per view, read lazily
  * from the platform-neutral JSON in mm-data's images/paperdolls, with the shield variants of the mounted arms merged in
- * once per (family, view, arms). It uses no AWT and no GL, holds nothing to dispose, and its dolls are immutable.
+ * once per (family, view, arms). It uses no AWT or graphics device, holds nothing to dispose, and its dolls are immutable.
  */
 final class GpuPaperdolls {
     private static final ObjectReader JSON = new ObjectMapper().readerFor(Drawing.class)

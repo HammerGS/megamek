@@ -41,7 +41,7 @@ class GpuBoardFrameStateTest {
             var oldOwner = taken.boardState();
             assertNotNull(oldOwner);
             assertSame(view.getGpuBoardState(), oldOwner);
-            // The EDT replaces a same-sized board after GL takes its frame but before GL processes that frame.
+            // The EDT replaces a same-sized board between capture and presentation of a frame.
             SwingUtilities.invokeAndWait(() -> {
                 game.setBoard(new Board(8, 8, Stream.generate(() -> new Hex(2)).limit(64).toArray(Hex[]::new)));
                 source.refresh();

@@ -378,7 +378,7 @@ class BoardCameraPanTest {
         } else {
             view.fit(scene);
         }
-        view.viewableArea(0, 1600); // GpuBattleView.updateCameraFocus
+        view.viewableArea(0, 1600);
         return view;
     }
 

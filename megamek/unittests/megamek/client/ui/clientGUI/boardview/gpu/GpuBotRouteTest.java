@@ -57,7 +57,7 @@ class GpuBotRouteTest {
             assertEquals(List.of(waypoint), flags.stream().map(BoardMarker::coords).toList(), "one flag, at the waypoint");
             assertEquals(atlas.getShortName() + " 1", flags.getFirst().label(), "who follows the route, and its step");
             // The trail is one line from the Atlas through the waypoint, in the first route colour, which the overlay
-            // drapes over the hexes on the way (GpuBoardOverlay); the hexes themselves carry no route dots.
+            // drapes over the hexes on the way; the hexes themselves carry no route dots.
             assertEquals(List.of(new BotRouteSpriteHandler.RouteLine(atlas.getBoardId(), 0, List.of(atlas.getId()),
                   List.of(atlas.getPosition(), waypoint), true, List.of())), frame.panels().botRoutes(),
                   "the trail runs from the Atlas to the waypoint");

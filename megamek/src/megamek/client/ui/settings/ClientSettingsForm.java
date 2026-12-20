@@ -88,7 +88,7 @@ public final class ClientSettingsForm extends SettingsForm {
     public static final String FOLDERS = "folders";
     /** The extension of the 3D board's tileset files. */
     static final String TILESET = ".tileset";
-    /** The images the board editor can trace over the board: those libGDX reads. */
+    /** Image formats supported by the board editor trace layer. */
     static final List<String> IMAGE_EXTENSIONS = List.of("png", "jpg", "jpeg", "bmp");
     /** The ProtoMek point codes' first letters, as the client preferences keep them: A, Alpha and alpha. */
     static final List<String> UNIT_START_CHARS = List.of("65", "913", "945");

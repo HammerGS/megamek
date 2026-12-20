@@ -123,7 +123,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * table-3 dialog that N7 made native and a list prompt of each class E6d routed asks in the native window, and no
  * Swing window shows; without the window the Legacy 2D client shows the same openers as Swing dialogs. The Swing
  * surfaces the user kept are raised over the battle window; any other Swing dialog is logged at error level and not
- * raised. The test thread plays the GL thread; the Swing dialogs need a display.
+ * raised. The test thread plays the render thread; the Swing dialogs need a display.
  */
 @ExtendWith(GpuTestSupport.StagedData.class)
 @Timeout(900)

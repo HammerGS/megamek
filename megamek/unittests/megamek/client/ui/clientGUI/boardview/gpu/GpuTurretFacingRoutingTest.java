@@ -47,7 +47,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * The turret facing picker (swing-inventory table 2, D12) asked in the native battle window: a Mek's shoulder turret
  * turns, and a vehicle's main turret hands its facing to the attack display, exactly as the Swing dialog does for the
  * same choice, cancelling included (GpuSwingDialogGateTest covers the Swing dialog while no native window draws
- * dialogs). The test thread plays the GL thread; the Swing dialogs need a display.
+ * dialogs). The test thread plays the render thread; the Swing dialogs need a display.
  */
 @ExtendWith(GpuTestSupport.StagedData.class)
 @Timeout(120)

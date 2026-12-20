@@ -331,7 +331,7 @@ final class BoardRelief {
     /** The field's shrubs (#field) as the scatter stand's plants, at every detail. */
     private final List<Plant> shrubs = new ArrayList<>();
 
-    /** A plant of the scatter stand: its file and its place, turn about z and scales (GpuTerrain#scatterPlant). */
+    /** A plant of the scatter stand: its file and its place, turn about z and scales. */
     record Plant(String asset, Matrix4 transform) { }
 
     /** The field's shrubs, for the scatter stand (#field). */

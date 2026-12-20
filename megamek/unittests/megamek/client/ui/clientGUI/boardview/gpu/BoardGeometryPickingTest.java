@@ -187,7 +187,7 @@ class BoardGeometryPickingTest {
         for (int i = 0; i < source.size(); i++) { assertSame(source.get(i), retained.get(i)); }
     }
 
-    /** The editor's object picks look through water to its bed (GpuTerrain#decorationHit); lava stays opaque. */
+    /** The editor's object picks look through water to its bed; lava stays opaque. */
     @Test
     void obliqueRayStaysOnFlatMagmaAcrossALargeMap() {
         var scene = BoardScenes.scene("Calibration/32x34 Terrain Material Calibration.board");

@@ -31,7 +31,7 @@ import megamek.common.units.EntityMovementType;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
 
-/** EDT-owned formatting cache of the client's already visibility-filtered reports. No live entities cross to GL. */
+/** EDT-owned formatting cache of the client's already visibility-filtered reports. No live entities cross to the renderer. */
 final class GpuReportLog {
     private static final Pattern UNIT_LINK = Pattern.compile(
           "(?is)<a\\b[^>]*href\\s*=\\s*['\"]#entity:(\\d+)['\"][^>]*>(.*?)</a>");

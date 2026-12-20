@@ -192,7 +192,7 @@ public final class BoardSurfaceBlend {
               && (tile.roadExits() == 0 || BoardRoad.rendered(tile)) && tile.surface() != BoardScene.Surface.CONCRETE;
     }
 
-    /** Land ice is a coat over its ground (GpuIceShader), so that ground blends like any other. */
+    /** Land ice is a coat over its ground, so that ground blends like any other. */
     private static boolean blendable(BoardScene.Tile tile) {
         return tile != null && !tile.ultraSublevel() && !tile.backdrop().present()
               && (!tile.liquid().present() || tile.liquid().volcanic() && !tile.frozen())

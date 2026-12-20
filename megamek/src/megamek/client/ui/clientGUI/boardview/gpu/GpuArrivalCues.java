@@ -23,7 +23,7 @@ import org.megamek.render.math.Vector2;
 /**
  * Another player's unit arriving during deployment, or ending its move in the movement phase: a pointer in its side's
  * colour naming the unit and what it did, until the notice ends. It bobs over the unit's hex while the camera shows it
- * (the board's rings ripple there too, GpuBoardOverlay#renderArrivals), and sits at the window's edge toward it
+ * (the board's rings ripple there too), and sits at the window's edge toward it
  * otherwise. A click on it centres the board on the unit; the camera never jumps there by itself.
  */
 final class GpuArrivalCues implements GpuHud.Component {

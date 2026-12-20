@@ -441,7 +441,7 @@ final class UnitPlayback {
         return result;
     }
 
-    /** The checkpoints shown since the last take whose trees an attack broke, as its hit lands (GpuTerrain#breakTrees). */
+    /** The checkpoints shown since the last take whose trees an attack broke, as its hit lands. */
     List<BoardScene.SceneUpdate> takeBrokenTrees() {
         var result = List.copyOf(brokenTrees);
         brokenTrees.clear();
@@ -822,7 +822,7 @@ final class UnitPlayback {
     /**
      * Resolved terrain may prepare during travel; the presentation checkpoint still releases it only at impact. So may
      * the terrain without the structures a move brings down as it ends (GpuBoardSource#stepsOnto), while its unit
-     * walks: a bridge's span falls only once the terrain shows it gone (TerrainFalls#startSpans).
+     * walks: a bridge's span falls only once the terrain shows it gone.
      */
     BoardScene preparingTerrain() {
         if (completed) { return null; }

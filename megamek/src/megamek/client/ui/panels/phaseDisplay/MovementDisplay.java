@@ -2521,7 +2521,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     /**
      * Has the selected walk-on unit, only placed on its entry hex, enter at {@code height} instead, free, when it may
-     * ({@link #entryHeights}); the GL HUD's height stepper, as deployment's {@code setPlacedHeight}.
+     * ({@link #entryHeights}); the board HUD's height stepper, as deployment's {@code setPlacedHeight}.
      *
      * @return whether it now enters at that height
      */
@@ -2762,7 +2762,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
     }
 
     /**
-     * Sets how the selected walk-on unit starts while it sets up its entry; the GL HUD's setup tiles. It takes effect on
+     * Sets how the selected walk-on unit starts while it sets up its entry; the board HUD's setup tiles. It takes effect on
      * the unit at once, and the move sends it with the entry. A setup that would put two ECM suites on, or stealth
      * armor without one, is refused with a toast. EDT only.
      */

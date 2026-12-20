@@ -201,7 +201,7 @@ final class BoardAtmosphere {
      * Derived afresh when settings change. Colors and direction are read-only to consumers. {@code direct},
      * {@code ambient} and {@code fog} are linear light, before view adaptation, in the model's unit: clear noon
      * light gives white level ground luminance 1. Direct light can exceed 1, so these colors never pass through
-     * libGDX's clamping Color operations. {@code sky} and {@code horizon} are linear radiance of the air itself;
+     * clamping color operations. {@code sky} and {@code horizon} are linear radiance of the air itself;
      * {@code tint} and {@code saturation} grade every drawn surface in the composite, which is the only
      * stage that sees the board and the sky together.
      */
@@ -353,7 +353,7 @@ final class BoardAtmosphere {
         return MathUtils.isEqual(current, previous, 0.00001f) ? next : current;
     }
 
-    /** Map a caller-owned conditions copy; publish immutable settings instead of sharing game conditions with GL. */
+    /** Map a caller-owned conditions copy; publish immutable settings instead of sharing game conditions with the renderer. */
     static Settings fromScenario(PlanetaryConditions conditions, boolean inSpace, double timeSample) {
         if (!Double.isFinite(timeSample) || timeSample < 0 || timeSample >= 1) {
             throw new IllegalArgumentException("Scenario time sample must be in [0, 1)");

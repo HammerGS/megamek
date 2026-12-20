@@ -93,7 +93,7 @@ final class GpuPlaybackHistory {
     }
 
     /**
-     * One frame (GL, before {@link #advance}): reads the steps of the log, retains the frame's shots, truncates the
+     * One frame (before {@link #advance}): reads the steps of the log, retains the frame's shots, truncates the
      * shots of units it conceals at once, and passes its events to the playback, or holds them back while a review
      * runs. A concealment always reaches the playback at once, which then catches up as it always does (A.10).
      */
@@ -136,7 +136,7 @@ final class GpuPlaybackHistory {
     }
 
     /**
-     * The live scene of this frame, which the playback presents (GL, after {@link #accept}): the frame's
+     * The live scene of this frame, which the playback presents (after {@link #accept}): the frame's
      * {@code scene}, but while live events wait for a review to end, the units, tiles and marks of the newest scene
      * before them under this frame's controls, so nothing of those events shows before they play (A.10).
      */
@@ -154,7 +154,7 @@ final class GpuPlaybackHistory {
 
     /**
      * Advances the playback, or the shot a review re-presents, at the history's speed, and the replay by
-     * {@code seconds} of real time, then updates the presented steps (GL, after {@link #accept}).
+     * {@code seconds} of real time, then updates the presented steps (after {@link #accept}).
      */
     void advance(double seconds, Predicate<UnitPlayback> cameraReady) {
         UnitAttack reviewed = playback.reviewing() ? playback.attack() : null;

@@ -1230,8 +1230,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
 
     /**
      * An immutable, visibility-filtered checkpoint in packet order; it consumes no animation time. {@code broken}: the
-     * trees the attack before it took down, which break away from its {@code hit} as the checkpoint shows (GpuTerrain
-     * #breakTrees); none for any other.
+     * trees the attack before it took down, which break away from its {@code hit} as the checkpoint shows; none for any other.
      */
     record SceneUpdate(BoardScene scene, List<Detonation.Felled> broken, TileTransition.Hit hit) implements Animation {
         SceneUpdate {
@@ -1249,13 +1248,13 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
 
     /**
      * Hexes the server changed that move from their before to their after tile on the shared timeline: raised Solaris
-     * elevators rising or sinking ({@link GpuTerrain#present}), and structures coming down ({@link #collapses}). One per
+     * elevators rising or sinking, and structures coming down ({@link #collapses}). One per
      * checkpoint, queued just before it; the checkpoint applies as the change starts, and the change plays for
      * {@link #seconds} of animation time.
      */
     record TileTransition(int boardId, List<Change> changes, List<Collapse> collapses) implements Animation {
         static final double SECONDS = 1.5;
-        /** How long a collapse alone holds the playback: its pieces fall on and settle after it (GpuDestruction). */
+        /** How long a collapse alone holds the playback: its pieces fall on and settle after it. */
         static final double COLLAPSE_SECONDS = 1;
 
         /** An elevator's hex. */
@@ -1451,7 +1450,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         boolean forced() { return type == EntityMovementType.MOVE_NONE; }
     }
 
-    /** Immutable pixel ownership avoids accessing AWT images or the tileset from the GL thread. */
+    /** Immutable pixel ownership avoids accessing AWT images or the tileset from the render thread. */
     public static final class Pixels {
         private final int width;
         private final int height;

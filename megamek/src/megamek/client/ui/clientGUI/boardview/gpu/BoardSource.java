@@ -17,7 +17,7 @@ import megamek.common.board.Coords;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import megamek.common.preference.PreferenceManager;
 
-/** Renderer input boundary. Game snapshots are immutable; shared presentation history belongs to the GL thread. */
+/** Renderer input boundary. Game snapshots are immutable; shared presentation history belongs to the render thread. */
 interface BoardSource extends AutoCloseable {
     /** One key binding with its display text ({@code KeyCommandBind.getDesc}), copied on the Swing thread. */
     public record Bind(KeyCommandBind command, int keyCode, int modifiers, String text) { }
@@ -43,7 +43,7 @@ interface BoardSource extends AutoCloseable {
          * draw it: the bases show their status badges, the enemy's rear arcs are shaded, the E(C)CM fields are
          * outlined and the jammed hexes hatched, the ground layer is lightened by level, the lines between units are
          * drawn, the hexes' captured labels carry their type block (so the Tactical View adds no depth of its own),
-         * the hex labels are drawn on their outline (GpuHexText) and the allied bots' orders are marked.
+         * the hex labels are drawn on their outline (VulkanHexLabels) and the allied bots' orders are marked.
          * During movement, Move status marks units still to move and how the others moved.
          */
         public record Overlays(boolean statusBadges, boolean rearArcs, boolean ecmFields, boolean ecmHatch,

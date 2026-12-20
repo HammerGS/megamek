@@ -374,7 +374,7 @@ final class BoardBridgeTruss {
         }
     }
 
-    /** Owns only this rebuild's emitted facets; no GL resources or retained mutable geometry. */
+    /** Owns only this rebuild's emitted facets; no GPU resources or retained mutable geometry. */
     private record Builder(List<BoardBridge.Facet> faces, Color colour, int exits) {
         /** Clip each closed member before triangulation, closing any cut at the shared tile plane. */
         void solid(List<Surface> surfaces) {
