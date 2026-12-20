@@ -323,16 +323,30 @@ final class GpuHudKit {
      */
     static void stack(List<? extends Actor> labels, Actor hovered, Actor shown) {
         int index = 0;
-        for (Actor label : labels) {
-            if (label != hovered && label != shown) {
+        boolean hasHover = false;
+        boolean hasCard = false;
+        for (int i = 0; i < labels.size(); i++) {
+            Actor label = labels.get(i);
+            if (label == shown) {
+                hasCard = true;
+            } else if (label == hovered) {
+                hasHover = true;
+            } else {
                 label.setZIndex(index++);
             }
         }
-        if (hovered != null && labels.contains(hovered)) {
-            hovered.toFront();
-        }
-        if (shown != null && labels.contains(shown)) {
+        // Leave the top pair in place on a steady frame. Other actors (such as ECM chips)
+        // can share this layer, so the front is determined by the parent.
+        if (hasCard) {
             shown.toFront();
+        }
+        if (hasHover) {
+            var parent = hovered.getParent();
+            if (hasCard && parent != null && parent == shown.getParent()) {
+                hovered.setZIndex(parent.getChildren().size() - 2);
+            } else {
+                hovered.toFront();
+            }
         }
     }
 

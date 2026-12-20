@@ -132,6 +132,37 @@ class GpuNameplatesTest {
     }
 
     @Test
+    void aStableHoverAndCardDoNotReorderTheirLayerEveryFrame() {
+        class Marker extends Actor {
+            int moves;
+
+            @Override
+            public boolean setZIndex(int index) {
+                if (!super.setZIndex(index)) { return false; }
+                moves++;
+                return true;
+            }
+        }
+        var layer = new Group();
+        var card = new Marker();
+        var hovered = new Marker();
+        var ordinary = new Marker();
+        var chip = new Actor();
+        var labels = List.of(card, hovered, ordinary);
+        labels.forEach(layer::addActor);
+        layer.addActor(chip);
+        GpuHudKit.stack(labels, hovered, card);
+        assertEquals(List.of(ordinary, chip, hovered, card), layer.getChildren());
+        int moves = hovered.moves + card.moves + ordinary.moves;
+        GpuHudKit.stack(labels, hovered, card);
+        assertEquals(moves, hovered.moves + card.moves + ordinary.moves);
+        GpuHudKit.stack(labels, card, card);
+        assertEquals(List.of(hovered, ordinary, chip, card), layer.getChildren());
+        GpuHudKit.stack(labels, chip, null);
+        assertEquals(List.of(card, hovered, ordinary, chip), layer.getChildren());
+    }
+
+    @Test
     void theFocusKeyHoverTargetsAndViewChooseEachUnitsMarker() {
         GpuHudTestStage.run(hud -> {
             List<UnitStatus> roster = roster();

@@ -107,12 +107,12 @@ public class Group extends Actor {
     }
 
     boolean reorder(Actor actor, int index) {
-        int at = children.indexOf(actor);
         int next = Math.clamp(index, 0, children.size() - 1);
-        if (at == next) {
+        // The HUD presents every label in order each frame. Only search for a child that moved.
+        if (children.get(next) == actor) {
             return false;
         }
-        children.remove(at);
+        children.remove(actor);
         children.add(next, actor);
         snapshot = null;
         return true;
