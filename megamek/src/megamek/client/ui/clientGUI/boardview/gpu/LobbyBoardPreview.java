@@ -162,9 +162,10 @@ final class LobbyBoardPreview extends Table {
         }
     }
 
+    boolean ready() { return scene != null && installed && !loading.isVisible(); }
+
     private boolean interactive() {
-        return scene != null && installed && !loading.isVisible() && ascendantsVisible()
-              && getStage() != null && UiModal.active(getStage()) == null;
+        return ready() && ascendantsVisible() && getStage() != null && UiModal.active(getStage()) == null;
     }
 
     private final class PreviewInput extends InputListener {

@@ -54,6 +54,9 @@ public final class GpuBoardInspection {
         return preview;
     }
 
+    /** True on the render thread once the inspected board is visible in place of the loading panel. */
+    public boolean ready() { return preview.ready(); }
+
     /**
      * Shows {@code title} loading, then the board {@code board} makes on a worker under {@code conditions} (the
      * defaults when null). A later call, or {@link #close}, drops a board still on its way.
@@ -102,7 +105,7 @@ public final class GpuBoardInspection {
         preview.dispose();
     }
 
-        public void dispose() {
+    public void dispose() {
         disposed = true;
         close();
         worker.shutdownNow();
