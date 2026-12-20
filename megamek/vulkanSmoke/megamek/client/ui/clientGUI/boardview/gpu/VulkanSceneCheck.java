@@ -1,0 +1,122 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.lwjgl.vulkan.VK11.*;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiScene;
+import megamek.client.ui.toolkit.UiScene.Blend;
+import megamek.client.ui.toolkit.UiScene.Depth;
+import megamek.client.ui.toolkit.UiScene.Mesh;
+import megamek.client.ui.widgets.Texture;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.vulkan.VulkanBuffer;
+import org.megamek.render.vulkan.VulkanCommands;
+import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanSprites;
+import org.megamek.render.vulkan.VulkanTarget;
+
+/** Exercise the desktop without a window, with real shaders and otherwise solid colours for exact checks. */
+final class VulkanSceneCheck {
+    private static final int SIZE = 64;
+
+    private VulkanSceneCheck() { }
+
+    static void verify(VulkanDevice gpu) throws IOException {
+        try (var target = new VulkanTarget(gpu, SIZE, SIZE, VulkanTarget.Mode.COLOR);
+              var sprites = new VulkanSprites(gpu, 0, target);
+              var read = new VulkanBuffer(gpu, target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+              var commands = new VulkanCommands(gpu)) {
+            var batch = new VulkanHudBatch(sprites);
+            var pages = new VulkanHudTextures(sprites);
+            try (var scene = new VulkanHudScene(gpu, 0, target, sprites, pages, batch)) {
+                UiScene.renderer(scene);
+                batch.resize(SIZE, SIZE);
+                var program = UiScene.program(GpuMeeplePreview.class, "meeple-base");
+                var mesh = new Mesh(3, 3, 1).indices(new short[] { 0, 1, 2, 2, 3, 0 });
+                var inset = UiScene.target(32, 32);
+                try {
+                    var identity = new Matrix4();
+                    program.uniform("u_view", identity);
+                    program.uniform("u_model", identity);
+                    program.uniform("u_exposure", 1);
+                    program.uniform("u_opacity", 1);
+                    program.prepare(mesh, Blend.OPAQUE, Depth.WRITE);
+                    for (int frame = 0; frame < 4; frame++) {
+                        sprites.clear();
+                        pages.beginFrame();
+                        scene.begin();
+                        var white = pages.page(1, 1, UiPixels.Format.RGBA, ByteBuffer.allocate(4).putInt(0, -1),
+                              Texture.Filter.NEAREST, 0, 1, false);
+                        if (frame == 0) {
+                            inset.begin();
+                            mesh.vertices(quad(-1, 1, 0));
+                            program.uniform("u_ground", 0, 1, 0);
+                            program.draw(mesh, Blend.OPAQUE, Depth.WRITE);
+                            inset.end();
+                        } else if (frame == 2) {
+                            inset.begin();
+                            inset.end();
+                        }
+                        batch.begin();
+                        batch.draw(white, 0, 0, SIZE, SIZE);
+                        // Preserve the near red half even though the same mesh and uniforms change before submission.
+                        mesh.vertices(quad(-1, 0, -.5f));
+                        program.uniform("u_ground", 1, 0, 0);
+                        program.draw(mesh, Blend.OPAQUE, Depth.WRITE);
+                        mesh.vertices(quad(-1, 1, .5f));
+                        program.uniform("u_ground", 0, 0, 1);
+                        program.draw(mesh, Blend.OPAQUE, Depth.WRITE);
+                        batch.draw(white, 24, 0, 16, 16);
+                        batch.draw(inset, 24, 48, 16, 16);
+                        batch.end();
+                        // Switching a campaign sector can dispose a widget's page before this frame is submitted.
+                        white.dispose();
+                        pages.upload();
+                        var cmd = commands.begin();
+                        target.begin(cmd);
+                        target.end(cmd);
+                        scene.render(cmd, target);
+                        pages.endFrame();
+                        target.copyTo(cmd, read.handle(), 0);
+                        VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+                        commands.submit();
+                        commands.await();
+                        ByteBuffer image = read.mapped();
+                        expect(image, 8, 32, 1);
+                        expect(image, 56, 32, 4);
+                        expect(image, 36, 8, frame < 2 ? 2 : 4);
+                        expect(image, 32, 56, 7);
+                    }
+                } finally {
+                    commands.await();
+                    inset.dispose();
+                    mesh.dispose();
+                    program.dispose();
+                }
+            } finally {
+                UiScene.renderer(null);
+                batch.dispose();
+            }
+        }
+        System.out.println("Verified retained scenes, depth, sprite order and same-frame disposal");
+    }
+
+    private static float[] quad(float left, float right, float z) {
+        return new float[] { left, -1, z, 0, 0, 1, 0, right, -1, z, 0, 0, 1, 0,
+              right, 1, z, 0, 0, 1, 0, left, 1, z, 0, 0, 1, 0 };
+    }
+
+    private static void expect(ByteBuffer image, int x, int y, int channels) {
+        int offset = 4 * (y * SIZE + x);
+        for (int i = 0; i < 3; i++) {
+            int value = Byte.toUnsignedInt(image.get(offset + i));
+            if (((channels & (1 << i)) != 0) ? value < 150 : value > 32) {
+                throw new AssertionError("Wrong scene colour at " + x + "," + y + " channel " + i + " = " + value);
+            }
+        }
+    }
+}

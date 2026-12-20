@@ -37,6 +37,7 @@ public final class VulkanBoardSmoke {
             verifyMasks(gpu, pass);
             verifyGroups(gpu, pass);
             verifySingles(gpu, pass);
+            VulkanSceneCheck.verify(gpu);
         }
     }
 

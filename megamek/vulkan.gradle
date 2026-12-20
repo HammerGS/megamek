@@ -18,6 +18,7 @@ sourceSets {
         // not invalidate its JavaExec classpath or cause every shader to be baked again.
         resources.srcDirs = ['vulkan']
         resources.include '**/*.vert', '**/*.frag', '**/*.glsl'
+        resources.exclude '**/meeples/**'
         compileClasspath += sourceSets.main.output + sourceSets.vulkan.output.classesDirs
     }
     vulkanSmoke {
@@ -49,6 +50,11 @@ dependencies {
     vulkanCompilerImplementation project(':render-engine')
     vulkanCompilerImplementation project(path: ':render-vulkan', configuration: 'shaderTools')
 }
+
+apply from: rootProject.file('gradle/scene_shaders.gradle')
+def scenePackage = 'megamek/client/ui/clientGUI/boardview/gpu'
+sceneShaders(configurations.vulkanCompilerRuntimeClasspath, 'processVulkanResources', scenePackage,
+        "vulkan/${scenePackage}/meeples", ['color-space.glsl', 'light-model.glsl', 'tone-curve.glsl'])
 
 def shaders = layout.buildDirectory.dir('generated/vulkanBoardShaders')
 tasks.register('bakeVulkanShaders', JavaExec) {
