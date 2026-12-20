@@ -109,6 +109,7 @@ class BoardLegacyMaglevTest {
             for (var file : files.filter(path -> path.toString().endsWith(".board")).sorted().toList()) {
                 if (!Files.readString(file, StandardCharsets.ISO_8859_1).contains("fluff:9")) { continue; }
                 Board board = BoardFile.read(file);
+                int previousGround = ground, previousExisting = existing;
                 var issues = BoardSceneryLayouts.convert(board);
                 omitted += (int) issues.stream().filter(issue -> issue.text().contains("was omitted")).count();
                 for (int x = 0; x < board.getWidth(); x++) {
@@ -125,13 +126,19 @@ class BoardLegacyMaglevTest {
                         } else { existing++; }
                     }
                 }
+                if (file.getFileName().toString().equals("Legacy Tileset Coverage.board")) {
+                    // All 64 authored exit masks on each layer, plus 12 ground maglev sprites.
+                    assertEquals(76, ground - previousGround);
+                    assertEquals(64, existing - previousExisting);
+                }
             }
         }
         System.out.printf("MAGLEV ground=%d implicit=%d existing=%d omitted=%d zeroElevation=%d pillars=%d%n",
               ground, implicit, existing, omitted, zeroElevation, pillars);
-        assertEquals(1903, ground);
+        // Rail Crossing now carries three maglev sections on the ground below a road bridge.
+        assertEquals(1_906 + 76, ground);
         assertEquals(257, implicit);
-        assertEquals(23, existing);
+        assertEquals(20 + 64, existing);
         assertEquals(28, omitted);
         assertEquals(72, zeroElevation);
         assertEquals(200, pillars);
