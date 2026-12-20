@@ -8,7 +8,6 @@ import static org.lwjgl.opengl.GL43C.*;
 import java.io.IOException;
 
 import org.lwjgl.opengl.GL;
-import org.megamek.render.GlInstancePass;
 import org.megamek.render.InstancePass;
 
 /** Optional desktop comparison. Headless Vulkan and macOS do not require an OpenGL compute context. */

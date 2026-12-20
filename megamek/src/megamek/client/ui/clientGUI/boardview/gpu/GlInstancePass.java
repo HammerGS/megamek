@@ -1,5 +1,5 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
-package org.megamek.render;
+package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.FloatBuffer;
 
@@ -7,16 +7,17 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL43C;
+import org.megamek.render.InstancePass;
 
 /**
  * OpenGL 4.3 instance dispatch. Owns the two linked programs supplied by the host program cache.
  * Buffers belong to the caller. The output is ready for vertex fetch and indexed indirect draw.
  */
-public final class GlInstancePass implements AutoCloseable {
+final class GlInstancePass implements AutoCloseable {
     private final int compact, compactJobs, cull, cullPlanes, cullFirstPart, cullParts, cullMinRadius;
     private final FloatBuffer planes = BufferUtils.createFloatBuffer(InstancePass.PLANE_FLOATS);
 
-    public GlInstancePass(int compact, int cull) {
+    GlInstancePass(int compact, int cull) {
         this.compact = compact;
         this.cull = cull;
         compactJobs = GL20C.glGetUniformLocation(compact, "u_jobs");

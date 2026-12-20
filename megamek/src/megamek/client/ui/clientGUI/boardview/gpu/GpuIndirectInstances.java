@@ -50,7 +50,6 @@ import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL43C;
 import org.lwjgl.system.MemoryUtil;
-import org.megamek.render.GlInstancePass;
 import org.megamek.render.InstancePass;
 
 /**
