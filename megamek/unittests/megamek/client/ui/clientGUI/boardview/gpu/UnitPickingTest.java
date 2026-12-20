@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
@@ -36,6 +37,56 @@ class UnitPickingTest {
         UnitBounds.extend(bounds, cut, 1, 3, new Matrix4().translate(20, 0, 0).scale(-2, 1, 1));
         assertEquals(new Vector3(-5, -2, -6), bounds.min);
         assertEquals(new Vector3(30, 8, 4), bounds.max);
+    }
+
+    @Test
+    void poseBoundsFollowMovingSymbolsRebuiltJointsAndReplacementRigs() {
+        var pose = new UnitPose();
+        var plate = new UnitPose.Joint("plate");
+        plate.parts.add(UnitTestGeometry.triangle());
+        pose.roots.add(plate);
+        pose.index();
+        pose.calculateTransforms();
+        var picking = new UnitPicking();
+        var frame = new UnitBounds.Frame();
+        var home = new Ray(new Vector3(.25f, .25f, 3), new Vector3(0, 0, -1));
+        var away = new Ray(new Vector3(24.5f, 6.5f, 9), new Vector3(0, 0, -1));
+        var borrowed = frame.get(pose);
+        assertEquals(9f, picking.distance(pose, home, frame));
+
+        pose.transform.translate(24, 6, 3).scale(2, 2, 2);
+        frame.moved(pose);
+        assertSame(borrowed, frame.get(pose));
+        assertEquals(Float.POSITIVE_INFINITY, picking.distance(pose, home, frame));
+        assertEquals(36f, picking.distance(pose, away, frame));
+
+        plate.translation.z = 1;
+        pose.calculateTransforms();
+        frame.begin();
+        assertEquals(16f, picking.distance(pose, away, frame));
+        var replacement = new UnitPose(pose);
+        replacement.transform.idt();
+        frame.begin();
+        assertSame(borrowed, frame.get(replacement));
+        assertEquals(4f, picking.distance(replacement, home, frame));
+        assertEquals(16f, picking.distance(pose, away, frame));
+    }
+
+    @Test
+    void grazingRayReachesTheVertexOfAFlatPart() {
+        var pose = new UnitPose();
+        var body = new UnitPose.Joint("body");
+        body.parts.add(UnitTestGeometry.triangle());
+        var rear = new UnitPose.Joint("rear");
+        rear.translation.set(-2, -2, -2);
+        rear.parts.add(UnitTestGeometry.triangle());
+        pose.roots.add(body);
+        pose.roots.add(rear);
+        pose.index();
+        pose.calculateTransforms();
+        // The ray reaches (0, 0, 0) exactly. Rounding the slab test alone puts it just beyond the corner.
+        var ray = new Ray(new Vector3(248, 248, 217), new Vector3(-8, -8, -7));
+        assertEquals(ray.origin.len2(), new UnitPicking().distance(pose, ray), .05f);
     }
 
     @Test

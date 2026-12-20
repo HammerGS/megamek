@@ -87,12 +87,20 @@ final class UnitPicking {
         return distance(instance, instance.transform, ray);
     }
 
+    /** The rendered poses already have world bounds for their shadows, labels and outlines. */
+    float distance(UnitPose instance, Ray ray, UnitBounds.Frame frame) {
+        return distance(instance, instance.transform, ray, frame.get(instance));
+    }
+
     /** A route changes only the placement. Keep the posed joints and the live attachment visibility. */
     float distance(UnitPose instance, Matrix4 placement, Ray ray) {
+        return distance(instance, placement, ray, null);
+    }
+
+    private float distance(UnitPose instance, Matrix4 placement, Ray ray, BoundingBox bounds) {
         if (probe == null) { probe = new Probe(); }
-        if (!Intersector.intersectRayBoundsFast(ray, instance.local(probe.bounds, probe.a).mul(placement))) {
-            return Float.POSITIVE_INFINITY;
-        }
+        if (bounds == null) { bounds = instance.local(probe.bounds, probe.a).mul(placement); }
+        if (!Intersector.intersectRayBoundsFast(ray, bounds)) { return Float.POSITIVE_INFINITY; }
         float nearest = Float.POSITIVE_INFINITY;
         var joints = instance.joints();
         for (int i = 0; i < joints.size();) {
@@ -153,10 +161,20 @@ final class UnitPicking {
             inverse.set(world).inv();
             local.origin.set(ray.origin).mul(inverse);
             local.direction.set(ray.direction).rot(inverse).nor();
+            float span = Math.abs(local.origin.x) + Math.abs(local.origin.y) + Math.abs(local.origin.z);
             float nearest = Float.POSITIVE_INFINITY;
             for (int p = 0; p < node.parts.size(); p++) {
                 var part = node.parts.get(p);
                 if (!part.drawn()) { continue; }
+                // Slab and triangle intersections round differently at a grazing edge. Widen only the
+                // rejection box by a few float steps at the scale of this local ray and part.
+                var center = part.range.center;
+                var half = part.range.halfExtents;
+                float pad = 16 * Math.ulp(span + Math.abs(center.x) + Math.abs(center.y) + Math.abs(center.z)
+                      + half.x + half.y + half.z);
+                bounds.min.set(center).sub(half).sub(pad, pad, pad);
+                bounds.max.set(center).add(half).add(pad, pad, pad);
+                if (!Intersector.intersectRayBoundsFast(local, bounds)) { continue; }
                 var geometry = part.geometry();
                 int end = part.first() + part.count();
                 for (int index = part.first(); index + 2 < end; index += 3) {

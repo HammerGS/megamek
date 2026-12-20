@@ -36,13 +36,18 @@ final class UnitBounds {
         return box;
     }
 
-    /** Render-thread snapshot. Begin after all poses/part visibility settle; returned boxes are borrowed until next begin. */
+    /** Borrow each final pose's box until the next rebuild. Camera-facing symbols can move between rebuilds. */
     static final class Frame {
         private final Map<UnitPose, BoundingBox> bounds = new IdentityHashMap<>();
         private final List<BoundingBox> pool = new ArrayList<>();
         private final Vector3 corner = new Vector3();
 
         void begin() { bounds.clear(); }
+
+        void moved(UnitPose instance) {
+            var box = bounds.get(instance);
+            if (box != null) { instance.local(box, corner).mul(instance.transform); }
+        }
 
         BoundingBox get(UnitPose instance) {
             BoundingBox result = bounds.get(instance);

@@ -111,7 +111,7 @@ final class VulkanUnits implements AutoCloseable {
     private final Map<BoardMarker, Coin> coins = new LinkedHashMap<>();
     private GpuMarkers.Drag drag = GpuMarkers.Drag.NONE;
     private boolean markerLayout;
-    private final UnitBounds.Frame posed = new UnitBounds.Frame();
+    final UnitBounds.Frame posedBounds = new UnitBounds.Frame();
     private List<BoundingBox> physical;
     VulkanWake wake;
     private final BoardSwell swell = new BoardSwell();
@@ -647,6 +647,7 @@ final class VulkanUnits implements AutoCloseable {
         }
         if (rebuild) {
             projection = null;
+            posedBounds.begin();
             searchlights.clear();
             modelsDrawn = 0;
             growth = factor;
@@ -991,11 +992,10 @@ final class VulkanUnits implements AutoCloseable {
     private void writePose(BoardScene.Unit unit, GpuUnitInstance instance, VulkanUnitParts.Assembly assembly,
           VulkanUnitRun token, int id) {
         if (id > 0 && tactical && physical != null && !unit.sensorContact()) {
-            physical.add(instance.world());
+            physical.add(posedBounds.get(instance));
         } else if (id > 0 && !eid && !tactical) {
-            var bounds = instance.world();
+            var bounds = posedBounds.get(instance);
             casters.ext(bounds);
-            if (outlines != null) { outlines.settled(id, bounds); }
             if (assembly != null) { searchlights.add(ground, unit.model(), assembly.rig(), bounds); }
             // Keep physical poses separate from the camera-dependent sensor and marker layout.
             if (physical != null && !unit.sensorContact()) { physical.add(bounds); }
@@ -1037,6 +1037,7 @@ final class VulkanUnits implements AutoCloseable {
                   sensorSize(camera, sensors.shown[i]), .5f * BoardGeometry.hexScale());
             m.scale(1, 1, 1 / MeepleVisual.HEIGHT);
             sensors.run.transform(i, m, 3, 0);
+            posedBounds.moved(sensors.poses[i]);
         }
     }
 
@@ -1059,10 +1060,9 @@ final class VulkanUnits implements AutoCloseable {
     private void faceCoins(BoardCamera camera, float seconds, boolean layout) {
         if (outlines != null) { outlines.beginCoins(); }
         if (layout) {
-            posed.begin();
             occupied.clear();
             for (var group : groups) {
-                for (int i = 0; i < group.used; i++) { occupied.add(posed.get(group.active[i])); }
+                for (int i = 0; i < group.used; i++) { occupied.add(posedBounds.get(group.active[i])); }
             }
             drag.place(byHex.values(), occupied, camera.camera, (marker, view, support, size) -> {
                 var coin = coins.get(marker);
@@ -1082,6 +1082,7 @@ final class VulkanUnits implements AutoCloseable {
             int slot = coin.run.used++;
             // BoardMarker stores RGB24, exactly representable in the instance's tint float.
             coin.run.transform(slot, m, 4, marker.rgb());
+            posedBounds.moved(coin.instance);
             coin.run.records[slot * INSTANCE_FLOATS + 15] = VulkanScene.id(scene, marker.coords());
         }
     }
@@ -1273,7 +1274,7 @@ final class VulkanUnits implements AutoCloseable {
         BoardScene.Unit picked = null;
         for (var group : groups) {
             for (int i = 0; i < group.used; i++) {
-                float distance = picking.distance(group.active[i], ray);
+                float distance = picking.distance(group.active[i], ray, posedBounds);
                 if (distance < nearest) {
                     nearest = distance;
                     picked = group.shown[i];
@@ -1295,7 +1296,7 @@ final class VulkanUnits implements AutoCloseable {
         BoardMarker picked = null;
         for (var entry : coins.entrySet()) {
             if (drag.carries(entry.getKey())) { continue; }
-            float distance = picking.distance(entry.getValue().instance, ray);
+            float distance = picking.distance(entry.getValue().instance, ray, posedBounds);
             if (distance < nearerThan) {
                 nearerThan = distance;
                 picked = entry.getKey();
@@ -1340,7 +1341,7 @@ final class VulkanUnits implements AutoCloseable {
         groups.clear();
         markers(List.of());
         symbols.clear();
-        posed.begin();
+        posedBounds.begin();
         occupied.clear();
         runs.clear();
         culledDraws = 0;

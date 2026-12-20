@@ -10,9 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.megamek.render.math.BoundingBox;
 import org.megamek.render.math.Matrix4;
-import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanMaterials;
@@ -39,9 +37,6 @@ final class VulkanUnitVisibility implements AutoCloseable {
     private final float[] parameters = new float[32];
     private final Matrix4 inverse = new Matrix4();
     private final Rectangle area = new Rectangle(), part = new Rectangle();
-    private final BoundingBox moving = new BoundingBox();
-    private final Vector3 corner = new Vector3();
-    private BoundingBox[] settled;
     private VulkanTarget mask;
     private VulkanMeshPass capture;
     private VulkanComposite composite;
@@ -68,13 +63,11 @@ final class VulkanUnitVisibility implements AutoCloseable {
         int size = scene.units().size();
         if (poses == null || unitSlots != size || poses.length != size + coinSlots) {
             poses = new UnitPose[size + coinSlots];
-            settled = new BoundingBox[size];
             unitSlots = size;
             data = new int[2 * size];
             wetTiles = null;
         } else {
             Arrays.fill(poses, null);
-            Arrays.fill(settled, null);
             Arrays.fill(data, 0, 2 * size, 0);
         }
         count = coins = 0;
@@ -99,9 +92,6 @@ final class VulkanUnitVisibility implements AutoCloseable {
         poses[index] = pose;
         count++;
     }
-
-    /** Borrow the final caster bounds so a turning marker does not remeasure every visible rig. */
-    void settled(int id, BoundingBox bounds) { settled[id - firstId] = bounds; }
 
     /** A direct mesh miss can still lie on its outline. Reuse the last frame's screen tiles to skip empty space. */
     BoardScene.Unit pick(VulkanUnits units, int x, int y, int width, int height) {
@@ -176,8 +166,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
             for (int i = 0; i < unitSlots + coins; i++) {
                 var pose = poses[i];
                 if (pose == null) { continue; }
-                var box = i < unitSlots ? settled[i] : null;
-                if (box == null) { box = pose.local(moving, corner).mul(pose.transform); }
+                var box = units.posedBounds.get(pose);
                 if (!camera.frustum.boundsInFrustum(box)) { continue; }
                 frame.project(camera, box, width, height, 2 * step, part);
                 if (part.isEmpty()) { continue; }
