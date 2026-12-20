@@ -44,6 +44,7 @@ public class TextureRegionDrawable extends Drawable implements TransformDrawable
             drawRegion(batch, x, y, width, height);
             return;
         }
+        if (tint.a == 0) { return; }
         float packed = batch.getPackedColor();
         applyTint(batch);
         try {
@@ -60,6 +61,7 @@ public class TextureRegionDrawable extends Drawable implements TransformDrawable
     @Override
     public void draw(Batch batch, float x, float y, float originX, float originY, float width, float height,
           float scaleX, float scaleY, float rotation) {
+        if (tint.a == 0) { return; }
         float packed = batch.getPackedColor();
         applyTint(batch);
         try {

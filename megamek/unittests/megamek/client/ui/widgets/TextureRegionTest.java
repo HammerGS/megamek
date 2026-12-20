@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
 
 class TextureRegionTest {
     private static void coordinates(TextureRegion region, float left, float top, float right, float bottom) {
@@ -13,6 +14,31 @@ class TextureRegionTest {
         assertEquals(top / 20, region.getV(), 1e-6f);
         assertEquals(right / 48, region.getU2(), 1e-6f);
         assertEquals(bottom / 20, region.getV2(), 1e-6f);
+    }
+
+    @Test
+    void transparentBackgroundsKeepTheirInsetsWithoutSplittingTheDrawBatch() {
+        Texture texture = mock(Texture.class);
+        when(texture.getWidth()).thenReturn(8);
+        when(texture.getHeight()).thenReturn(4);
+        var batch = new TestBatch(new TestWindow(320, 240));
+        var region = new TextureRegionDrawable(texture);
+        region.setLeftWidth(6);
+        var clear = region.tint(Color.CLEAR);
+        assertEquals(6, clear.getLeftWidth());
+        assertEquals(8, clear.getMinWidth());
+        assertEquals(4, clear.getMinHeight());
+        batch.setColor(.1f, .2f, .3f, .4f);
+        clear.draw(batch, 0, 0, 16, 12);
+        clear.draw(batch, 0, 0, 8, 6, 16, 12, 1, 1, 45);
+        new TiledDrawable(region.getRegion()).tint(Color.CLEAR).draw(batch, 0, 0, 16, 12);
+        assertEquals(0, batch.quads(texture));
+        assertEquals(.4f, batch.getColor().a);
+
+        var hover = region.tint(new Color(1, 1, 1, .1f));
+        hover.draw(batch, 0, 0, 16, 12);
+        hover.draw(batch, 0, 0, 8, 6, 16, 12, 1, 1, 45);
+        assertEquals(2, batch.quads(texture));
     }
 
     @Test
