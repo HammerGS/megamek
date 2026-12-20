@@ -38,6 +38,7 @@ final class VulkanSceneCheck {
                 var program = UiScene.program(GpuMeeplePreview.class, "meeple-base");
                 var mesh = new Mesh(3, 3, 1).indices(new short[] { 0, 1, 2, 2, 3, 0 });
                 var inset = UiScene.target(32, 32);
+                var backdrop = UiScene.snapshot(16, 16);
                 try {
                     var identity = new Matrix4();
                     program.uniform("u_view", identity);
@@ -70,7 +71,9 @@ final class VulkanSceneCheck {
                         mesh.vertices(quad(-1, 1, .5f));
                         program.uniform("u_ground", 0, 0, 1);
                         program.draw(mesh, Blend.OPAQUE, Depth.WRITE);
+                        backdrop.capture();
                         batch.draw(white, 24, 0, 16, 16);
+                        batch.draw(backdrop, 0, 0, 16, 16);
                         batch.draw(inset, 24, 48, 16, 16);
                         batch.end();
                         // Switching a campaign sector can dispose a widget's page before this frame is submitted.
@@ -90,10 +93,13 @@ final class VulkanSceneCheck {
                         expect(image, 56, 32, 4);
                         expect(image, 36, 8, frame < 2 ? 2 : 4);
                         expect(image, 32, 56, 7);
+                        expect(image, 4, 56, 1);
+                        expect(image, 12, 56, 4);
                     }
                 } finally {
                     commands.await();
                     inset.dispose();
+                    backdrop.dispose();
                     mesh.dispose();
                     program.dispose();
                 }

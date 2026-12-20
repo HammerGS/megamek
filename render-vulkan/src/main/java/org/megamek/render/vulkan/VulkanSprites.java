@@ -210,11 +210,22 @@ public final class VulkanSprites implements AutoCloseable {
 
     /** Copy a completed view before the UI pass. No readback or per-frame descriptor allocation. */
     public void capture(VkCommandBuffer cmd, int id, VulkanTarget source) {
-        var page = page(id, source.width(), source.height(), Format.RGBA8, 1, LINEAR);
+        snapshot(id, source.width(), source.height());
+        captureInto(cmd, id, source);
+    }
+
+    /** Reserve a reusable destination before collecting sprite and scene references. */
+    public void snapshot(int id, int width, int height) {
+        var page = page(id, width, height, Format.RGBA8, 1, LINEAR);
         try (var stack = MemoryStack.stackPush()) {
             page.pixels = null;
             page.allocate(stack);
-            page.image.copy(stack, cmd, source);
+        }
+    }
+
+    public void captureInto(VkCommandBuffer cmd, int id, VulkanTarget source) {
+        try (var stack = MemoryStack.stackPush()) {
+            textures.get(id).image.copy(stack, cmd, source);
         }
     }
 

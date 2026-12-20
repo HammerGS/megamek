@@ -104,6 +104,21 @@ final class VulkanHudScene implements UiScene.Renderer, AutoCloseable {
         }
     }
 
+    private final class Snapshot extends Image implements UiScene.Snapshot {
+        Snapshot(int width, int height) {
+            super(width, height, Filter.LINEAR);
+            sprites.snapshot(id, width, height);
+        }
+
+        @Override
+        public void capture() {
+            if (surface != null) { throw new IllegalStateException("Capture inside a scene target"); }
+            sprites.sample(id);
+            nextDraw().snapshot = this;
+        }
+    }
+
+    @Override public UiScene.Snapshot snapshot(int width, int height) { return new Snapshot(width, height); }
     @Override public UiScene.Target target(int width, int height) { return new Surface(width, height); }
     @Override public void clearDepth() { clearDepth = true; }
 
@@ -211,6 +226,7 @@ final class VulkanHudScene implements UiScene.Renderer, AutoCloseable {
     private final class Draw extends Call {
         VulkanSceneMeshes.Slice geometry;
         VulkanTarget target;
+        Snapshot snapshot;
         int first, count, split;
         boolean clear;
 
@@ -295,6 +311,7 @@ final class VulkanHudScene implements UiScene.Renderer, AutoCloseable {
         for (int i = 0; i < count; i++) {
             var draw = draws.get(i);
             draw.target = null;
+            draw.snapshot = null;
             draw.geometry = null;
         }
         count = 0;
@@ -339,10 +356,15 @@ final class VulkanHudScene implements UiScene.Renderer, AutoCloseable {
         for (int i = 0; i < count; i++) {
             var draw = draws.get(i);
             var next = draw.target == null ? desktop : draw.target;
-            if (active != next || draw.clear || drawn != draw.split) {
+            if (active != next || draw.clear || drawn != draw.split || draw.snapshot != null) {
                 if (active != null) { active.end(cmd); }
                 sprites.layer(cmd, desktop, drawn, draw.split);
                 drawn = draw.split;
+                if (draw.snapshot != null) {
+                    sprites.captureInto(cmd, draw.snapshot.id, desktop);
+                    active = null;
+                    continue;
+                }
                 next.beginCanvas(cmd);
                 try (var stack = MemoryStack.stackPush()) {
                     VulkanGraphicsPipeline.viewport(cmd, next.width(), next.height(), stack);

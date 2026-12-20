@@ -191,12 +191,22 @@ final class VulkanImage implements AutoCloseable {
     /** A rendered view can populate a sprite directly on the graphics queue. */
     void copy(MemoryStack stack, VkCommandBuffer cmd, VulkanTarget source) {
         var barrier = beginCopy(stack, cmd, false);
-        var copy = VkImageCopy.calloc(1, stack);
-        copy.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-        copy.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-        copy.extent().set(width, height, 1);
-        vkCmdCopyImage(cmd, source.colorImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, handle,
-              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
+        if (width == source.width() && height == source.height()) {
+            var copy = VkImageCopy.calloc(1, stack);
+            copy.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            copy.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            copy.extent().set(width, height, 1);
+            vkCmdCopyImage(cmd, source.colorImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, handle,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
+        } else {
+            var blit = VkImageBlit.calloc(1, stack);
+            blit.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            blit.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            blit.srcOffsets(1).set(source.width(), source.height(), 1);
+            blit.dstOffsets(1).set(width, height, 1);
+            vkCmdBlitImage(cmd, source.colorImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, handle,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit, VK_FILTER_LINEAR);
+        }
         mipmaps(stack, cmd, barrier);
     }
 

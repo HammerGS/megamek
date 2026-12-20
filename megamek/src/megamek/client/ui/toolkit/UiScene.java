@@ -37,9 +37,15 @@ public final class UiScene {
         void end();
     }
 
+    /** A reusable image of the desktop up to the point where capture is called. */
+    public interface Snapshot extends Texture, Resource {
+        void capture();
+    }
+
     public interface Renderer {
         Texture texture(int width, int height, int layers, Format format, ByteBuffer pixels);
         Target target(int width, int height);
+        Snapshot snapshot(int width, int height);
         void prepare(Program program, Mesh mesh, Blend blend, Depth depth);
         void clearDepth();
         Texture bake(Program program, int size, int layers, Format format);
@@ -74,6 +80,8 @@ public final class UiScene {
     }
 
     public static Target target(int width, int height) { return renderer.target(width, height); }
+
+    public static Snapshot snapshot(int width, int height) { return renderer.snapshot(width, height); }
 
     /** Start a new depth range while preserving previously drawn colours. */
     public static void clearDepth() { renderer.clearDepth(); }
