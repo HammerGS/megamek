@@ -101,10 +101,13 @@ class GpuBoardActionsTest {
     @Test
     void menuItemsAreFoundInTheirMenusByTheirActionCommands() throws Exception {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            AtomicReference<String> chosen = new AtomicReference<>();
             AtomicReference<CommonMenuBar> menus = new AtomicReference<>();
             AtomicReference<List<BoardScene.Command>> commands = new AtomicReference<>();
             SwingUtilities.invokeAndWait(() -> {
                 menus.set(CommonMenuBar.getMenuBarForGame());
+                menus.get().setPhase(GamePhase.MOVEMENT);
+                menus.get().addActionListener(event -> chosen.set(event.getActionCommand()));
                 ClientGUI gui = mock(ClientGUI.class);
                 when(gui.getMenuBar()).thenReturn(menus.get());
                 BoardClientState view = spy(fixture.view);
@@ -118,10 +121,34 @@ class GpuBoardActionsTest {
                 assertEquals(Messages.getString("CommonMenuBar.viewPlanetaryConditions"),
                       GpuBoardActions.menuItem(commands.get(), ClientGUI.VIEW_PLANETARY_CONDITIONS_OVERLAY).label());
                 assertNull(GpuBoardActions.menuItem(commands.get(), "viewMini"), "A prefix names no item");
+                var ruler = GpuBoardActions.menuItem(commands.get(), ClientGUI.VIEW_LOS_SETTING);
+                assertEquals(Messages.getString("CommonMenuBar.viewLOSSetting"), ruler.label());
+                assertTrue(ruler.enabled());
+                ruler.action().run();
+                SwingUtilities.invokeAndWait(() -> { });
+                assertEquals(ClientGUI.VIEW_LOS_SETTING, chosen.get());
             } finally {
                 SwingUtilities.invokeAndWait(() -> menus.get().die());
             }
         }
+    }
+
+    @Test
+    void labelsWithSlashesCannotHideOrImpersonateNestedMenuCommands() {
+        String rootId = "view:Map / View";
+        String groupId = rootId + "/tools:Ranges / Rulers";
+        var ruler = new BoardScene.Command(groupId + "/measure:Range / other:tool", "Range / other:tool", "",
+              true, false, List.of(), () -> { });
+        var tools = new BoardScene.Command(groupId, "Ranges / Rulers", "", true, false, List.of(ruler), () -> { });
+        var view = new BoardScene.Command(rootId, "Map / View", "", true, false, List.of(tools), () -> { });
+        var order = new BoardScene.Command("order:Order", "Order", "", true, false, List.of(), () -> { });
+        var wrapper = new BoardScene.Command(GpuBoardActions.GAME_COMMANDS_ID, "Game", "", true, false,
+              List.of(view, order), () -> { });
+        var commands = List.of(wrapper);
+        assertEquals(ruler, GpuBoardActions.menuItem(commands, "measure"));
+        assertEquals(order, GpuBoardActions.menuItem(commands, "order"));
+        assertNull(GpuBoardActions.menuItem(commands, "other"));
+        assertNull(GpuBoardActions.menuItem(commands, "tools"));
     }
 
     @Test

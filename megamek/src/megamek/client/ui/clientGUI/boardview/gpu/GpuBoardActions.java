@@ -355,16 +355,22 @@ final class GpuBoardActions {
      * when there is none. The last key of an item's id is its own.
      */
     static BoardScene.Command menuItem(List<BoardScene.Command> commands, String actionCommand) {
-        for (BoardScene.Command command : commands) {
+        return menuItem(commands, actionCommand, 0);
+    }
+
+    private static BoardScene.Command menuItem(List<BoardScene.Command> commands, String actionCommand, int key) {
+        // The HUD checks several View commands per frame. Descend only into groups and skip iterator allocations.
+        for (int index = 0; index < commands.size(); index++) {
+            var command = commands.get(index);
             String id = command.id();
-            int key = id.lastIndexOf('/') + 1;
-            if (command.children().isEmpty() && id.startsWith(actionCommand, key)
-                  && id.startsWith(":", key + actionCommand.length())) {
+            if (!command.children().isEmpty()) {
+                // Captured paths append a slash and the child's key. Labels can contain slashes too.
+                // Synthetic groups such as GAME_COMMANDS_ID wrap a separate menu with its own root keys.
+                int childKey = id.indexOf(':') < 0 ? 0 : id.length() + 1;
+                var item = menuItem(command.children(), actionCommand, childKey);
+                if (item != null) { return item; }
+            } else if (id.startsWith(actionCommand, key) && id.startsWith(":", key + actionCommand.length())) {
                 return command;
-            }
-            BoardScene.Command item = menuItem(command.children(), actionCommand);
-            if (item != null) {
-                return item;
             }
         }
         return null;
