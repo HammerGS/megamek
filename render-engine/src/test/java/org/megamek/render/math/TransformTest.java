@@ -29,6 +29,14 @@ class TransformTest {
                 assertEquals(corner, p.mul(reversed));
                 enclosing.ext(corner);
             }
+            var grouped = new BoundingBox().inf().ext(original, composed);
+            assertEquals(enclosing.min, grouped.min);
+            assertEquals(enclosing.max, grouped.max);
+            var added = new BoundingBox(original).mul(a);
+            grouped.ext(original, a);
+            var combined = new BoundingBox(enclosing).ext(added);
+            assertEquals(combined.min, grouped.min);
+            assertEquals(combined.max, grouped.max);
             original.mul(composed);
             assertEquals(enclosing.min, original.min);
             assertEquals(enclosing.max, original.max);

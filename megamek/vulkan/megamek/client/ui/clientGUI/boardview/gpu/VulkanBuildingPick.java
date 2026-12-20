@@ -5,13 +5,13 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Borrowed near geometry, independent of camera LOD. Distinguish authored roof helpers from the visible shell. */
 record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox bounds, Faces shell,
@@ -25,7 +25,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
 
     VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox box, Faces shell,
           boolean terrainOwned, VulkanLod.Group detail) {
-        this(owner, new Matrix4(transform), receiver, VulkanModel.transformBounds(new BoundingBox(box), transform),
+        this(owner, new Matrix4(transform), receiver, new BoundingBox(box).mul(transform),
               shell, null, null, terrainOwned, detail);
     }
 
@@ -34,7 +34,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
               new BoundingBox(shell.box()), Faces.of(shell), roof, floors == null ? null : Faces.of(floors), false, null);
         if (floors != null) { bounds.ext(floors.box()); }
         if (roof != null) { roof.forEach(bounds::ext); }
-        VulkanModel.transformBounds(bounds, transform);
+        bounds.mul(transform);
     }
 
     /** Parts of one hex are emitted consecutively. Reject a whole plant or kit before testing its individual pieces. */

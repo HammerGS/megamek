@@ -66,13 +66,26 @@ public final class BoundingBox {
               && min.z <= other.max.z && max.z >= other.min.z;
     }
 
-    /** Enclose all eight transformed corners by selecting each row's two extreme corners directly. */
+    /** Replace this box with the bounds of its image under an affine transform. */
     public BoundingBox mul(Matrix4 frame) {
-        if (!isValid()) { return this; }
+        return transform(this, frame, false);
+    }
+
+    /** Include another mesh in its placed frame without copying or changing the mesh bounds. */
+    public BoundingBox ext(BoundingBox source, Matrix4 frame) {
+        return transform(source, frame, true);
+    }
+
+    /** Each affine row selects its own two extreme corners. Read both before writing to allow in-place transforms. */
+    private BoundingBox transform(BoundingBox source, Matrix4 frame, boolean extend) {
+        if (!source.isValid()) { return this; }
         float[] m = frame.val;
-        float x = extreme(m, 0, min, max), y = extreme(m, 1, min, max), z = extreme(m, 2, min, max);
-        max.set(extreme(m, 0, max, min), extreme(m, 1, max, min), extreme(m, 2, max, min));
-        min.set(x, y, z);
+        Vector3 low = source.min, high = source.max;
+        float x0 = extreme(m, 0, low, high), y0 = extreme(m, 1, low, high), z0 = extreme(m, 2, low, high);
+        float x1 = extreme(m, 0, high, low), y1 = extreme(m, 1, high, low), z1 = extreme(m, 2, high, low);
+        if (extend) { return ext(x0, y0, z0).ext(x1, y1, z1); }
+        min.set(x0, y0, z0);
+        max.set(x1, y1, z1);
         return this;
     }
 

@@ -111,7 +111,7 @@ final class VulkanFalls {
             this.parts = parts;
             this.span = span;
             var box = new BoundingBox().inf();
-            for (var part : parts) { VulkanModel.extendBounds(box, part.model().box(), part.pose()); }
+            for (var part : parts) { box.ext(part.model().box(), part.pose()); }
             var tile = scene.tile(key.at());
             wet = tile.water() && !tile.frozen();
             floor = span ? BoardGeometry.groundZ(tile) : Math.min(BoardGeometry.groundZ(tile), box.min.z);

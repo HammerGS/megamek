@@ -219,7 +219,7 @@ final class VulkanProps {
             if (bounds != null) {
                 placed.min.set(bounds[0], bounds[1], bounds[2]);
                 placed.max.set(bounds[3], bounds[4], bounds[5]);
-                VulkanModel.transformBounds(placed.set(placed.min, placed.max), pose);
+                placed.mul(pose);
                 sink.light(at, asset, placed);
                 if (BoardFungus.COVER.contains(asset)) { fungus(at, asset, pose, placed); }
             }
@@ -308,7 +308,7 @@ final class VulkanProps {
                       && key.label().isEmpty() && key.parts() == 0 && GpuTreeInstances.placeable(pose)) {
                     var plant = trees.computeIfAbsent(key.path(), this::tree);
                     if (plant != null) {
-                        sink.tree(at, key.path(), plant.levels(), pose, VulkanModel.transformBounds(placed.set(plant.bounds()), pose));
+                        sink.tree(at, key.path(), plant.levels(), pose, placed.set(plant.bounds()).mul(pose));
                         continue;
                     }
                 }
@@ -328,7 +328,7 @@ final class VulkanProps {
 
     /** Register the near mesh's world dimensions and return the coarsest level its size allows. */
     private int measure(BoardDecoration object, RigidGlb.Data near, Matrix4 pose) {
-        var bounds = VulkanModel.transformBounds(placed.set(sink.localBounds(near)), pose);
+        var bounds = placed.set(sink.localBounds(near)).mul(pose);
         boolean small = TreeLod.small(bounds);
         sink.placed(object.id(), TreeLod.propSide(bounds, true), small);
         return small ? 3 : 2;
@@ -731,7 +731,7 @@ final class VulkanProps {
                     } else {
                         place(owner, feature, support, tree.bounds().getDepth(), false);
                     }
-                    VulkanModel.transformBounds(placed.set(tree.bounds()), world);
+                    placed.set(tree.bounds()).mul(world);
                     if (scatter) {
                         var base = world.getTranslation(new Vector3());
                         if (surface.relief.obstructed(base, Math.max(placed.getWidth(), placed.getHeight()) * .5f,
@@ -925,7 +925,7 @@ final class VulkanProps {
     boolean plant(Coords owner, String asset, Matrix4 transform) {
         var plant = trees.computeIfAbsent(asset, this::tree);
         if (plant == null) { return false; }
-        sink.tree(owner, asset, plant.levels(), transform, VulkanModel.transformBounds(placed.set(plant.bounds()), transform));
+        sink.tree(owner, asset, plant.levels(), transform, placed.set(plant.bounds()).mul(transform));
         return true;
     }
 

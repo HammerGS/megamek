@@ -23,22 +23,6 @@ import org.megamek.render.math.Vector3;
  * Welded model-space geometry. Each range owns the vertices first introduced by its material.
  */
 record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox box, List<Range> ranges) {
-    /** Transform a box in place during parallel scene preparation. */
-    static BoundingBox transformBounds(BoundingBox box, Matrix4 matrix) {
-        extendBounds(box, box, matrix);
-        return box;
-    }
-
-    static void extendBounds(BoundingBox target, BoundingBox source, Matrix4 matrix) {
-        float x0 = source.min.x, y0 = source.min.y, z0 = source.min.z;
-        float x1 = source.max.x, y1 = source.max.y, z1 = source.max.z;
-        if (target == source) { target.inf(); }
-        var p = new Vector3();
-        for (int i = 0; i < 8; i++) {
-            target.ext(p.set((i & 1) == 0 ? x0 : x1, (i & 2) == 0 ? y0 : y1, (i & 4) == 0 ? z0 : z1).mul(matrix));
-        }
-    }
-
     record Range(int first, int end, Material material, float[] facets) { }
 
     /** Model-space geometry only. Glass follows the frame's placements in a separate pass. */
@@ -85,7 +69,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         return size;
     }
 
-    /** OpenGL combines the glTF factor with the material tint before adding the untextured glow. */
+    /** Combine the glTF factor with the material tint before adding the untextured glow. */
     record Light(RigidGlb.Image map, float[] tint, float[] glow, RigidGlb.Emission mode) {
         static Light read(RigidGlb.Data source, ModelMaterial model, RigidGlb.Surface surface) {
             var mode = source.emissions.getOrDefault(model.id, RigidGlb.Emission.ALWAYS);
