@@ -441,8 +441,18 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         }
         if (board.damage().painting()) { throw new AssertionError("Unfinished ground damage"); }
         var image = copyFrame();
-        if (board.combatDraws() != 0 || !image.equals(render(board, target, commands, readback, 0))) {
-            throw new AssertionError("Ground damage did not settle on redraw");
+        int effects = board.combatDraws();
+        var redraw = render(board, target, commands, readback, 0);
+        if (effects != 0 || board.combatDraws() != 0) {
+            throw new AssertionError("Settled ground damage still drew combat effects (" + effects
+                  + " draws, then " + board.combatDraws() + ")");
+        }
+        int mismatch = image.mismatch(redraw);
+        if (mismatch >= 0) {
+            var ground = board.damage().ground;
+            throw new AssertionError("Ground damage redraw changed "
+                  + VulkanBoardPreview.difference(target, image, redraw, mismatch)
+                  + " with " + ground.marks() + " marks across " + ground.tileCount() + " layers");
         }
         return image;
     }

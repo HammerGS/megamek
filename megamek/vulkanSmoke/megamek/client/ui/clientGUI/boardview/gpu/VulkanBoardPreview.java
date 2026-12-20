@@ -1018,6 +1018,15 @@ public final class VulkanBoardPreview {
         return readback.mapped();
     }
 
+    static String difference(VulkanTarget target, ByteBuffer first, ByteBuffer replay, int mismatch) {
+        int width = target.width(), count = width * target.height();
+        int word = mismatch / Integer.BYTES, pixel = word % count;
+        int offset = word * Integer.BYTES, id = (count + pixel) * Integer.BYTES;
+        String plane = word < count ? "color" : word < 2 * count ? "ID" : "depth";
+        return "%s at (%d,%d) from %08x to %08x (ID %d to %d)".formatted(plane, pixel % width, pixel / width,
+              first.getInt(offset), replay.getInt(offset), first.getInt(id), replay.getInt(id));
+    }
+
     /** Cross structure or tree thresholds both ways. Replay at the destination camera to isolate the dissolve. */
     private static void sweep(VulkanBoardRenderer board, VulkanTarget target, VulkanCommands commands,
           VulkanBuffer readback, BoardScene scene, BoardCamera camera, Path path, String name) throws IOException {
@@ -1109,11 +1118,7 @@ public final class VulkanBoardPreview {
             var replay = render(board, target, commands, readback, 0);
             int mismatch = first.mismatch(replay);
             if (mismatch >= 0 && (picks.lava() == 0 || !roundingAtMoltenEdge(scene, first, replay, mismatch))) {
-                int p = mismatch / Integer.BYTES % count;
-                int offset = mismatch & ~3;
-                throw new AssertionError("Replay changed " + path + " at (" + p % WIDTH + "," + p / WIDTH
-                      + "), plane " + offset / (4 * count) + ", ID " + first.getInt(4 * (count + p))
-                      + ", " + Integer.toHexString(first.getInt(offset)) + " to " + Integer.toHexString(replay.getInt(offset)));
+                throw new AssertionError("Replay changed " + path + " " + difference(target, first, replay, mismatch));
             }
         }
         if (board.backdrop() != null) {
