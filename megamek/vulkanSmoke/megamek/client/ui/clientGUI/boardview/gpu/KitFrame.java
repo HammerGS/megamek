@@ -20,7 +20,7 @@ import org.megamek.render.math.Matrix4;
 import org.megamek.render.math.Quaternion;
 import org.megamek.render.math.Vector3;
 
-/** Fixed reference layouts and assets for Vulkan/OpenGL comparison. */
+/** Fixed layouts and assets for the Vulkan draw checks. */
 final class KitFrame {
     private KitFrame() { }
 
