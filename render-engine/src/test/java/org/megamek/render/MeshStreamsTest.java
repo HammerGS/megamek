@@ -3,11 +3,26 @@ package org.megamek.render;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import org.junit.jupiter.api.Test;
 
 class MeshStreamsTest {
+    @Test
+    void placementEqualityIgnoresUnusedCapacityAndTracksEdits() {
+        var first = new FloatArray(new float[] { 1, 2, Float.NaN, -0f });
+        var second = new FloatArray(9);
+        second.addAll(first);
+        second.add(99);
+        assertNotEquals(first, second);
+        second.truncate(first.size);
+        assertEquals(first, second);
+        assertEquals(first.hashCode(), second.hashCode());
+        second.set(3, 0f);
+        assertNotEquals(first, second);
+    }
+
     @Test
     void growingDuringACopyKeepsTheOriginalRangeAndReusesSpaceAfterClear() {
         var vertices = new FloatArray(3);

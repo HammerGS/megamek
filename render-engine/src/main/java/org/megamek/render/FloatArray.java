@@ -91,6 +91,22 @@ public final class FloatArray {
 
     public float[] toArray() { return Arrays.copyOf(items, size); }
 
+    /** Placement records compare their live vertices, independent of growth history or unused capacity. */
+    @Override
+    public boolean equals(Object other) {
+        return this == other || other instanceof FloatArray that && size == that.size
+              && Arrays.equals(items, 0, size, that.items, 0, size);
+    }
+
+    @Override
+    public int hashCode() {
+        int hash = 1;
+        for (int i = 0; i < size; i++) {
+            hash = 31 * hash + Float.hashCode(items[i]);
+        }
+        return hash;
+    }
+
     /** Discards excess capacity before a completed mesh is retained. */
     public float[] shrink() {
         if (items.length != size) { items = toArray(); }
