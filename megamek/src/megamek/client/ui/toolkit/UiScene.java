@@ -172,8 +172,10 @@ public final class UiScene {
         private Program(Class<?> owner, String name) throws IOException {
             this.owner = owner;
             this.name = name;
-            try (var in = new DataInputStream(Objects.requireNonNull(owner.getResourceAsStream(
-                  "spv/" + name + ".layout"), name))) {
+            String path = "spv/" + name + ".layout";
+            var stream = owner.getResourceAsStream(path);
+            if (stream == null) { throw new IOException("Missing " + owner.getPackageName() + "/" + path); }
+            try (var in = new DataInputStream(stream)) {
                 parameters = ByteBuffer.allocate(in.readInt()).order(ByteOrder.nativeOrder());
                 for (int n = in.readInt(); n > 0; n--) { offsets.put(in.readUTF(), in.readInt()); }
                 images = new Texture[in.readInt()];
@@ -273,7 +275,7 @@ public final class UiScene {
         try {
             return new Program(owner, name);
         } catch (IOException ex) {
-            throw new UncheckedIOException(name, ex);
+            throw new UncheckedIOException("Cannot load scene program " + name, ex);
         }
     }
 }

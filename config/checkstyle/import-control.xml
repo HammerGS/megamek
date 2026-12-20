@@ -5,7 +5,8 @@
 
 <!--
     The toolkit accepts game-independent widgets, render math, shared design tokens and table ordering.
-    The host supplies fonts, scale and text. Only cursor capture talks to GLFW.
+    The image and font boundaries accept the JDK's data types. AWT windowing stays outside the toolkit.
+    Only cursor capture talks to GLFW.
 -->
 <import-control pkg="megamek.client.ui.toolkit" strategyOnMismatch="disallowed">
     <disallow pkg="java.awt" />
@@ -27,7 +28,19 @@
     <file name="DisplayScale">
         <allow class="org.megamek.render.WindowMetrics" />
     </file>
+    <file name="UiScene">
+        <allow class="org.megamek.render.math.Matrix3" />
+        <allow class="org.megamek.render.math.Matrix4" />
+        <allow class="org.megamek.render.math.Vector3" />
+    </file>
+    <file name="UiPixels">
+        <allow class="java.awt.image.BufferedImage" />
+    </file>
+    <file name="UiPixelsTest">
+        <allow class="java.awt.image.BufferedImage" />
+    </file>
     <file name="UiTheme">
+        <allow class="java.awt.Font" />
         <allow class="megamek.client.ui.design.HudFonts" />
         <allow class="megamek.client.ui.design.HudFonts.Face" />
     </file>

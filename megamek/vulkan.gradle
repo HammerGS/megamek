@@ -90,7 +90,8 @@ tasks.register('stageVulkanBoardConfig', Copy) {
 
 // Distribution JARs seal their Java packages, so keep the game and board together.
 def includeVulkanBoard = { Jar archive ->
-    archive.from(sourceSets.vulkan.output) { include '**/*.class', '**/*.spv', 'META-INF/services/**' }
+    // The source set already limits resources to the provider and compiled shaders with their layouts.
+    archive.from(sourceSets.vulkan.output)
     // Suite hosts may redistribute only the companion JAR and its runtime libraries.
     archive.from(rootProject.file('LICENSE.third-party')) { into 'META-INF' }
 }
