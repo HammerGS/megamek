@@ -6,9 +6,11 @@ import static org.megamek.render.vulkan.VulkanDevice.check;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -56,7 +58,8 @@ public final class VulkanSprites implements AutoCloseable {
     private Mesh mesh;
     private VulkanBuffer indices;
     private float[] vertices = new float[QUAD * 256];
-    private int count, used, dirtyStart = Integer.MAX_VALUE, dirtyEnd;
+    private final VertexChanges dirty = new VertexChanges();
+    private int count, used;
 
     public VulkanSprites(VulkanDevice gpu, long cache, VulkanTarget target) throws IOException {
         this(gpu, cache, target, VulkanDevice.readShader(VulkanSprites.class, "sprites.vert"),
@@ -338,8 +341,7 @@ public final class VulkanSprites implements AutoCloseable {
         if (end > vertices.length) { vertices = Arrays.copyOf(vertices, Math.max(end, vertices.length * 2)); }
         if (!Arrays.equals(vertices, used, end, data, offset, offset + length)) {
             System.arraycopy(data, offset, vertices, used, length);
-            dirtyStart = Math.min(dirtyStart, used);
-            dirtyEnd = Math.max(dirtyEnd, end);
+            dirty.mark(used, end);
         }
         // Do not merge the quads on either side of a fullscreen composite.
         var run = count == 0 || (background != null && background.position == count) ? null : runs.get(count - 1);
@@ -375,13 +377,9 @@ public final class VulkanSprites implements AutoCloseable {
     }
 
     private Slot prepare(VkCommandBuffer cmd) {
-        if (dirtyStart < dirtyEnd) {
-            for (var slot : slots.values()) {
-                slot.start = Math.min(slot.start, dirtyStart);
-                slot.end = Math.max(slot.end, dirtyEnd);
-            }
-            dirtyStart = Integer.MAX_VALUE;
-            dirtyEnd = 0;
+        if (!dirty.blocks.isEmpty()) {
+            for (var slot : slots.values()) { slot.pending.include(dirty); }
+            dirty.clear();
         }
         var slot = slots.computeIfAbsent(cmd, ignored -> new Slot());
         slot.retire();
@@ -563,10 +561,53 @@ public final class VulkanSprites implements AutoCloseable {
         }
     }
 
+    /**
+     * Track changed sprite runs across frames in flight. One bit per 512 bytes coalesces nearby edits while
+     * keeping distant edits (for example the clock and the bottom card) off the unchanged middle of the HUD.
+     */
+    static final class VertexChanges {
+        private static final int BLOCK = 128;
+        private final BitSet blocks = new BitSet();
+        private int first = Integer.MAX_VALUE, end;
+
+        void mark(int from, int to) {
+            blocks.set(from / BLOCK, Math.ceilDiv(to, BLOCK));
+            first = Math.min(first, from);
+            end = Math.max(end, to);
+        }
+
+        void include(VertexChanges changes) {
+            blocks.or(changes.blocks);
+            first = Math.min(first, changes.first);
+            end = Math.max(end, changes.end);
+        }
+
+        void upload(FloatBuffer destination, float[] source, int valid, int used) {
+            if (valid < used) { mark(valid, used); }
+            int limit = Math.min(end, used);
+            for (int block = blocks.nextSetBit(0); block >= 0 && block * BLOCK < limit;) {
+                int next = blocks.nextClearBit(block);
+                int start = Math.max(first, block * BLOCK);
+                int stop = Math.min(limit, next * BLOCK);
+                if (start < stop) { destination.put(start, source, start, stop - start); }
+                block = blocks.nextSetBit(next);
+            }
+            clear();
+        }
+
+        private void clear() {
+            blocks.clear();
+            first = Integer.MAX_VALUE;
+            end = 0;
+        }
+    }
+
     private final class Slot {
         final List<Texture> pages = new ArrayList<>();
         VulkanBuffer buffer, staging;
-        int start = Integer.MAX_VALUE, end, valid;
+        final VertexChanges pending = new VertexChanges();
+        FloatBuffer mapped;
+        int valid;
 
         void retire() {
             for (int i = 0; i < pages.size(); i++) { pages.get(i).release(); }
@@ -578,17 +619,11 @@ public final class VulkanSprites implements AutoCloseable {
             int bytes = Math.multiplyExact(used, Float.BYTES);
             if (bytes > 0 && (buffer == null || buffer.size() < bytes)) {
                 buffer = VulkanBuffer.fit(gpu, buffer, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+                mapped = buffer.mapped().asFloatBuffer();
                 valid = 0;
             }
-            if (valid < used) {
-                start = Math.min(start, valid);
-                end = used;
-            }
-            end = Math.min(end, used);
-            if (start < end) { buffer.mapped().asFloatBuffer().put(start, vertices, start, end - start); }
+            pending.upload(mapped, vertices, valid, used);
             valid = used;
-            start = Integer.MAX_VALUE;
-            end = 0;
 
             // A font page can be created or updated while widgets emit their quads. Resolve IDs after layout.
             sequence++;
