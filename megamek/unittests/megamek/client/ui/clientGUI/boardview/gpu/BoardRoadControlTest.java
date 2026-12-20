@@ -4,8 +4,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +28,24 @@ import org.junit.jupiter.api.Test;
 
 class BoardRoadControlTest {
     private static final Coords AT = new Coords(3, 3);
+
+    /** Features that reach the ordinary Vulkan collector, outside route previews. */
+    private static List<BoardScene.Feature> collected(BoardScene scene, BoardPlanting planting) {
+        int x = AT.getX(), y = AT.getY();
+        var terrain = PreparedTerrain.preparePersistent(scene, x, y, x + 1, y + 1, BoardGeometry.floor(scene), TerrainLod.MEDIUM,
+              Map.of(), TerrainSettings.capture(), Map.of(), () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks(),
+              planting, Set.of(), null);
+        var sink = mock(VulkanProps.Sink.class);
+        List<BoardScene.Feature> shown = new ArrayList<>();
+        doAnswer(call -> {
+            var feature = call.getArgument(1, BoardScene.Feature.class);
+            if (feature != null) { shown.add(feature); }
+            return null;
+        }).when(sink).feature(any(), any());
+        var props = new VulkanProps(sink, null);
+        props.collect(scene, terrain, List.of(AT), new VulkanProps.Planting(scene, planting), new GpuAssets(), null);
+        return shown;
+    }
 
     private static Hex support(Hex hex, Coords at) {
         return at.equals(AT) ? hex : new Hex(0, "", "");
@@ -145,6 +167,8 @@ class BoardRoadControlTest {
         var shown = BoardFeatures.fittedControls(scene, tile);
         assertEquals(tile.features().stream().filter(feature -> !feature.equals(removed)).toList(), shown,
               "Only the generated ground control whose fitted stop bar disappeared is removed");
+        assertEquals(shown, collected(scene, new BoardPlanting(scene)), "Battle props follow fitted stop bars");
+        assertEquals(shown, collected(scene, null), "The editor places the same controls as battle");
 
         var road = BoardRoad.of(scene, tile);
         assertEquals(List.of(2, 3), road.stopApproaches(tile.roadExits()).stream()
@@ -492,6 +516,9 @@ class BoardRoadControlTest {
               .filter(feature -> BoardFeatures.submergedControl(tile, feature)).toList();
         assertFalse(furniture.isEmpty(), "Under open water the road keeps its furniture; Classic filters it by this test");
         assertTrue(furniture.stream().noneMatch(feature -> BoardFeatures.columnFeature(tile, feature, ignored -> false)));
+        var frozen = BoardScene.Landscape.of(scene, BoardScene.Environment.VACUUM, null).shown();
+        assertTrue(frozen.tile(AT).features().containsAll(furniture), "The atmosphere changes after feature capture");
+        assertTrue(collected(frozen, null).stream().noneMatch(furniture::contains), "No signs poke through vacuum ice");
         var iced = waterRoad("road:1:27;water:1;ice:1");
         assertFalse(BoardRoad.rendered(iced.tile(AT)));
         assertTrue(BoardFeatures.fittedControls(iced, iced.tile(AT)).stream()

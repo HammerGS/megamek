@@ -635,7 +635,8 @@ final class VulkanProps {
                 }
             }
             BoardPlantColony colony = null;
-            for (var feature : routes ? BoardFeatures.fittedControls(scene, tile) : planting.features(tile)) {
+            var features = routes ? tile.features() : planting.features(tile);
+            for (var feature : BoardFeatures.fittedControls(scene, tile, features)) {
                 if (routes && !TerrainRoutes.routeFeature(tile, feature)) { continue; }
                 if (feature.decoration() != null && feature.decoration().kind().equals("decal")) { continue; }
                 if (surface.columns() && !BoardFeatures.columnFeature(tile, feature, this::foliage)) { continue; }

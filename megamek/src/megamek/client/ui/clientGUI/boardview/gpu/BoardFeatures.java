@@ -976,21 +976,32 @@ final class BoardFeatures {
 
     /** Apply the completed scene's fitted entrance clearance to captured controls, shared by every graphics mode. */
     static List<BoardScene.Feature> fittedControls(BoardScene scene, BoardScene.Tile tile) {
-        if (tile.features().stream().noneMatch(feature -> groundControl(feature) >= 0 || laneSign(feature))) {
-            return tile.features();
-        }
-        // Ice hides the road under it, whose furniture would stand through the sheet.
+        return fittedControls(scene, tile, tile.features());
+    }
+
+    /** Filter the retained features as well as route previews. Derive the stop directions only when needed. */
+    static List<BoardScene.Feature> fittedControls(BoardScene scene, BoardScene.Tile tile, List<BoardScene.Feature> features) {
+        // roadControls emits ground controls only on paved roads. Elevated controls stay with their deck.
+        if (tile.road() != BoardRoad.Kind.PAVED) { return features; }
         boolean iced = tile.liquid().present() && tile.frozen();
-        if (tile.features().stream().noneMatch(feature -> groundControl(feature) >= 0)) {
-            return iced ? tile.features().stream().filter(feature -> !laneSign(feature)).toList() : tile.features();
-        }
-        var road = BoardRoad.of(scene, tile);
-        var approaches = road.stopApproaches(tile.roadExits(), road.crossing(tile, false));
-        return tile.features().stream().filter(feature -> {
-            if (laneSign(feature)) { return !iced; }
+        int stops = iced ? 0 : -1;
+        var shown = features;
+        for (int i = features.size() - 1; i >= 0; i--) {
+            var feature = features.get(i);
             int direction = groundControl(feature);
-            return direction < 0 || !iced && approaches.stream().anyMatch(approach -> approach.direction() == direction);
-        }).toList();
+            if (direction >= 0 && stops < 0) {
+                var road = BoardRoad.of(scene, tile);
+                stops = 0;
+                for (var approach : road.stopApproaches(tile.roadExits(), road.crossing(tile, false))) {
+                    stops |= 1 << approach.direction();
+                }
+            }
+            boolean hidden = direction < 0 ? iced && laneSign(feature) : (stops & 1 << direction) == 0;
+            if (!hidden) { continue; }
+            if (shown == features) { shown = new ArrayList<>(features); }
+            shown.remove(i);
+        }
+        return shown == features ? features : List.copyOf(shown);
     }
 
     /** Classic draws only structures, infrastructure and objects that its tileset does not already depict. */
@@ -1003,7 +1014,7 @@ final class BoardFeatures {
               || asset.equals(BoardBillboard.ASSET) || !foliage.test(asset));
     }
 
-    /** A scatter plant's shade by its turn, as the bake shaded each bush: 0.88 to 1.12 (tree-instances.glsl). */
+    /** A scatter plant's turn varies its brightness from 0.88 to 1.12. */
     static final float SCATTER_TINT = .12f;
 
     /** The normal represents a crown envelope independent of the card carrying its cutout. */
