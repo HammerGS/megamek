@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import org.megamek.render.math.Vector2;
 
 /** Dispatch pointer input in the listener's coordinates, even when a child was hit. */
 public class InputListener implements EventListener {

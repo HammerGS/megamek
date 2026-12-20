@@ -8,9 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Rectangle;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 
 class BoardShadowTest {
     private static final int SIZE = 2048;

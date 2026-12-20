@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.collision.BoundingBox;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
 
 /**
  * Screen-pixel budgets for the shared orthographic board, independent of orbit and camera distance: the one rule every

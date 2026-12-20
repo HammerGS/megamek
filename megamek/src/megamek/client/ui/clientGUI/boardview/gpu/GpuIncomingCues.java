@@ -13,15 +13,15 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * Walk-on deployment: the units still waiting to walk on, marked at the board edge they enter from with how many and

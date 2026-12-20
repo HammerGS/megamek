@@ -5,9 +5,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Vector3;
 
 /** Sweeps the free-flight eye against the same finished terrain triangles used by rendering and picking. */
 final class BoardCameraCollision {

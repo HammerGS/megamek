@@ -4,9 +4,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.lang.ref.WeakReference;
 import java.util.List;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** World-space cloud layer shared by both renderers. Each view owns its wind timeline across board edits. */
 final class BoardClouds {
@@ -26,7 +26,7 @@ final class BoardClouds {
     void strength(float strength) { parameters[10] = strength; }
 
     static float shadowStrength(float cover, float min, float max) {
-        return cover <= 0 ? 0 : MathUtils.lerp(min, Math.max(min, max), MathUtils.clamp(cover, 0, 1));
+        return cover <= 0 ? 0 : MathUtils.lerp(min, Math.max(min, max), Math.clamp(cover, 0, 1));
     }
 
     void configure(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting lighting, BoardScene scene, float strength) {
@@ -96,7 +96,7 @@ final class BoardClouds {
         }
 
         void advance(BoardAtmosphere.Effects effects, float delta, float seconds) {
-            float step = Float.isFinite(delta) ? MathUtils.clamp(delta, 0, 0.1f) : 0;
+            float step = Float.isFinite(delta) ? Math.clamp(delta, 0, 0.1f) : 0;
             if (step == 0) { return; }
             BoardWind.sample(effects, seconds, wind);
             float distance = MathUtils.lerp(MIN_MOTION_STRENGTH, MAX_MOTION_STRENGTH, wind.z) * step * 0.18f;

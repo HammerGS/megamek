@@ -7,11 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
 
 /** A speaker's voice trace and the comm feed it drives, on the widget batch. */
 class UiVoiceTraceTest {

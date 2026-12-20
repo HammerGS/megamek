@@ -27,7 +27,6 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
 import megamek.client.ui.gdx.UiTheme.HudFrame;
 import megamek.client.ui.widgets.CheckBox;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;
@@ -38,6 +37,7 @@ import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TiledDrawable;
 import megamek.client.ui.widgets.UiFont;
 import megamek.common.Configuration;
+import org.megamek.render.math.Color;
 
 /**
  * The battle window's skin: the toolkit's UiTheme, plus the battle HUD's own drawables and enemy icon, the 3D hex

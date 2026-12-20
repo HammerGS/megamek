@@ -32,7 +32,6 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
@@ -46,9 +45,10 @@ import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Board;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's left column, as the briefing room's roster and chat dock: the players by team, each team under a header

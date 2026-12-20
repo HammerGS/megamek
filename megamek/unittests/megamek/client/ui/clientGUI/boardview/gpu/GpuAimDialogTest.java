@@ -26,7 +26,6 @@ import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.rolls.TargetRoll;
@@ -34,6 +33,7 @@ import megamek.common.units.Entity;
 import megamek.common.units.Mek;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.megamek.render.math.Vector2;
 
 /**
  * The aimed shot dialog (H36, R4): a weapon row's toggle, filled while its attack is aimed, opens the dialog for the

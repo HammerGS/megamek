@@ -3,13 +3,13 @@ package megamek.client.ui.gdx;
 
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.TextArea;
 import megamek.client.ui.widgets.TextField;
+import org.megamek.render.math.Color;
 
 /**
  * A token text input ({@link UiKit#input} builds it): the {@code input} styles of {@link UiTheme}, with the strong edge

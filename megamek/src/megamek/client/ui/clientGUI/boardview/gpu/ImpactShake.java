@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** The strongest visible impulse this frame. Its age always belongs to the attack or blast it came from. */
 record ImpactShake(float strength, float age, int seed) {

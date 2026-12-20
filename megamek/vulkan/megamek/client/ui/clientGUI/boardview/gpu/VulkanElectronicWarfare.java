@@ -6,14 +6,14 @@ import java.util.BitSet;
 import java.util.List;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.widgets.Color;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanCellDrape;
 import org.megamek.render.vulkan.VulkanTarget;
 

@@ -1,10 +1,10 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /**
  * Animated light along the plotted route. The HUD draws the projected quads, and the destination ghost brightens
@@ -160,7 +160,7 @@ final class GpuRoutePulse {
         if (!active) {
             return;
         }
-        clock += MathUtils.clamp(seconds, 0, .1f);
+        clock += Math.clamp(seconds, 0, .1f);
         float cycle = travel() + SURGE + REST;
         if (clock >= cycle) {
             clock %= cycle;
@@ -215,7 +215,7 @@ final class GpuRoutePulse {
     /** The head's travel time at the speed in use; none for a route that stays in its hex. */
     private float travel() {
         return length() <= 0 ? 0
-              : MathUtils.clamp(hexes * SECONDS_PER_HEX, MIN_TRAVEL, MAX_TRAVEL) / Math.max(speed, .05f);
+              : Math.clamp(hexes * SECONDS_PER_HEX, MIN_TRAVEL, MAX_TRAVEL) / Math.max(speed, .05f);
     }
 
     /**
@@ -398,7 +398,7 @@ final class GpuRoutePulse {
             return;
         }
         float size = HEAD_SIZE * radius * grow;
-        float pool = strength * MathUtils.clamp(1 - (point.z - pointGround) / radius / 2.4f, 0, 1);
+        float pool = strength * Math.clamp(1 - (point.z - pointGround) / radius / 2.4f, 0, 1);
         flat(point.x, point.y, pointGround + .02f * radius, 2.4f * size, glow(pointColour, .45f * pool, .18f * pool));
         facing(point.x, point.y, point.z, 2 * size, glow(pointColour, .35f * strength, .14f * strength));
         facing(point.x, point.y, point.z, size, glow(pointColour, .85f * strength, .45f * strength));
@@ -493,7 +493,7 @@ final class GpuRoutePulse {
         int a = j * SAMPLE;
         int b = a + SAMPLE;
         float span = sample[b + 4] - sample[a + 4];
-        float t = span <= 0 ? 1 : MathUtils.clamp((distance - sample[a + 4]) / span, 0, 1);
+        float t = span <= 0 ? 1 : Math.clamp((distance - sample[a + 4]) / span, 0, 1);
         point.set(sample[a] + (sample[b] - sample[a]) * t, sample[a + 1] + (sample[b + 1] - sample[a + 1]) * t,
               sample[a + 2] + (sample[b + 2] - sample[a + 2]) * t);
         pointGround = sample[a + 3] + (sample[b + 3] - sample[a + 3]) * t;
@@ -571,10 +571,10 @@ final class GpuRoutePulse {
      * on bright ground.
      */
     private float glow(Color colour, float light, float cover) {
-        float shine = MathUtils.clamp(light, 0, 1);
+        float shine = Math.clamp(light, 0, 1);
         // The sprite target blends linear light. Keep emission independent of background attenuation.
         return Color.toFloatBits(GpuColor.linear(colour.r) * shine, GpuColor.linear(colour.g) * shine,
-              GpuColor.linear(colour.b) * shine, MathUtils.clamp(cover, 0, 1));
+              GpuColor.linear(colour.b) * shine, Math.clamp(cover, 0, 1));
     }
 
     static float glowAlpha(int x, int y) {

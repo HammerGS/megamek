@@ -8,13 +8,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.FloatArray;
 import org.megamek.render.InstancePass;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.BoundingBox;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 
 /** Tactical view hides the whole occupied shell before either light or camera culls its instances. */

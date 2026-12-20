@@ -1,9 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Label;
+import org.megamek.render.math.Color;
 
 /**
  * A paragraph of inline text runs, each in its own hud font and color, that wraps between words as a browser wraps

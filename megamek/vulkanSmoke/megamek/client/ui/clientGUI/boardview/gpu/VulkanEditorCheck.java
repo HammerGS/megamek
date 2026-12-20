@@ -12,8 +12,6 @@ import java.util.Objects;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -22,6 +20,8 @@ import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 

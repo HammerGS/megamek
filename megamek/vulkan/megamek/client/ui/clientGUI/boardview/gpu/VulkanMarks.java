@@ -6,12 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Skin;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanCellDrape;
 import org.megamek.render.vulkan.VulkanShapes;
 import org.megamek.render.vulkan.VulkanTarget;

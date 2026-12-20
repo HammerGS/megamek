@@ -12,12 +12,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.client.ui.util.UIUtil;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.common.board.Coords;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /** Editor-only stacks of terrain badges. Both cameras share the captured state, anchor and cached artwork. */
 final class GpuEditorBadges {

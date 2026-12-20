@@ -10,10 +10,10 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /**
  * Sculpted faces split at the drawn water triangles, so absorption cannot escape onto an exposed bank or cliff. An

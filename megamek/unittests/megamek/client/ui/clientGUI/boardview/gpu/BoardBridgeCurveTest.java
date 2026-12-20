@@ -11,16 +11,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardBridgeCurveTest {
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
-
     @Test
     void grasslandTerminalsKeepTheirAuthoredFootprintAndTheRampHasOneLevelRoadSurface() throws Exception {
         var at = new Coords(8, 7);

@@ -13,7 +13,7 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Vector2;
 
 /**
  * A popover (.panel.pop with its .hd): the opaque frame, at least 240 units wide, with an optional header of an

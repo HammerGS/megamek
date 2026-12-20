@@ -5,11 +5,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.Vector3;
 
 /** Exercise window-thread load capture without allocating GPU resources or loading a second map. */
 final class VulkanPlantingCheck {

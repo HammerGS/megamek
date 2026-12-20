@@ -10,14 +10,13 @@ import java.awt.Rectangle;
 import java.util.List;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import megamek.server.SmokeCloud;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardFireSmokeTest {
     @Test
@@ -187,7 +186,6 @@ class BoardFireSmokeTest {
 
     @Test
     void overlappingPlumesKeepTheirPausedWindThroughDepthSorting() {
-        GdxNativesLoader.load();
         var effects = new GpuExplosionEffects();
         var first = new Object();
         effects.begin();
@@ -214,7 +212,6 @@ class BoardFireSmokeTest {
 
     @Test
     void smokeDriftsOverItsOwnLifetimeAndReplaysAcrossPausesAndFrameRates() {
-        GdxNativesLoader.load();
         var effects = new GpuExplosionEffects();
         var event = new Object();
         var first = plume(effects, event, 2, 1);

@@ -5,10 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 class TreeLodTest {
     @Test

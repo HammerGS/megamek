@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
@@ -29,7 +28,6 @@ import megamek.client.ui.gdx.UiTheme.EdgeBox;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
@@ -37,15 +35,17 @@ import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * Unit nameplates and pips over the board, the lowest HUD layer

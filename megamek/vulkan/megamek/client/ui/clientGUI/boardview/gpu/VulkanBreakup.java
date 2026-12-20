@@ -7,9 +7,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.Vector3;
 
 /** Cut the shared, indexed object once on the terrain worker. Repeated walls use the same cuts and materials. */
 final class VulkanBreakup {

@@ -7,7 +7,6 @@ import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
-import megamek.client.ui.widgets.Color;
 import megamek.common.ToHitData;
 import megamek.common.actions.ChargeAttackAction;
 import megamek.common.actions.DfaAttackAction;
@@ -19,6 +18,7 @@ import megamek.common.moves.MovePath;
 import megamek.common.options.OptionsConstants;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
 
 /** One legal approach to an identified enemy. The mutable path stays with the planner on the EDT. */
 record GpuMoveAttack(int actor, int target, Coords at, int boardId, String name, MoveStepType type,

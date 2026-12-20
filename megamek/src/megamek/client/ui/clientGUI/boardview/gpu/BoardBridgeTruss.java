@@ -9,8 +9,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /** Pony-truss members derived from the same live carriageway as the deck, in local board-model units. */
 final class BoardBridgeTruss {

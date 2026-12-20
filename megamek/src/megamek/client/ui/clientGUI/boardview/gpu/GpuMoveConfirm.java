@@ -7,7 +7,6 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -16,12 +15,13 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.ManeuverType;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * One chip over the planned route's destination: a shortcut that repeats the dock's Confirm move where the player

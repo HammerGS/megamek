@@ -28,7 +28,6 @@ import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.HorizontalGroup;
@@ -42,6 +41,7 @@ import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
 
 /**
  * Weapons panel in the right column during weapon declaration (C.1 G10; r1 3.12, r2 5, plan A.8 H8-H20, H39): the

@@ -3,12 +3,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.event.InputEvent;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession.Snapshot;
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** A ground gesture belongs to the document that received the press, even across terrain installations. */
 final class VulkanEditorStroke {

@@ -12,11 +12,11 @@ import java.util.Map;
 import java.util.TreeSet;
 import java.util.function.UnaryOperator;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /**
  * Concrete ramp blocks and bank landings, with authored entrance wedges seated on the road or actual bank, and the
@@ -510,7 +510,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
                 for (int i = 0; i < 2; i++) {
                     float clear = clear(carriageway, gate, along, across, lane, lane + terminalWidth() * scale,
                           reach + length, 2 * i - 1);
-                    stops[i] = MathUtils.clamp(clear - length, 0, reach);
+                    stops[i] = Math.clamp(clear - length, 0, reach);
                 }
             }
             boolean concreteGrade = !bare && bank.ramps != 0 && next.surface() == BoardScene.Surface.CONCRETE;

@@ -11,14 +11,14 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * Another player's unit arriving during deployment, or ending its move in the movement phase: a pointer in its side's

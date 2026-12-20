@@ -7,11 +7,11 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.WidgetGroup;
+import org.megamek.render.math.Color;
 
 /**
  * A ring of arcs around a centre picture in the Token v0 look (docs/design-system/tokens.md, Charts), such as a unit's

@@ -13,12 +13,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardBackdropTest {
     private static final Coords CENTER = new Coords(2, 2);

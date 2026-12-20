@@ -4,7 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Vector3;
 
 /**
  * The visible mesh inside the terrain-to-grass-top band, projected once for all roots on those surfaces: its clipped

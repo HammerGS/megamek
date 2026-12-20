@@ -21,15 +21,15 @@ import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The battle HUD on the render thread (rebuild plan C.4): its Stage, the layout metrics and layers, the

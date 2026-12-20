@@ -47,7 +47,6 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTree;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
@@ -60,6 +59,7 @@ import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.TextField;
 import megamek.common.Configuration;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
 
 /**
  * The developer gallery of the native side of the design system, opened from Help in the lobby. It shows

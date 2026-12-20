@@ -4,6 +4,8 @@ package megamek.client.ui.widgets;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * One node of the HUD. Geometry is relative to the parent's bottom left.

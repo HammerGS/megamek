@@ -23,7 +23,6 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Interpolation;
 import megamek.client.ui.widgets.Label;
@@ -33,8 +32,9 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.Texture;
-import megamek.client.ui.widgets.Vector2;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * Movement's More menu opens above the dock. Its sections stay together when the list needs a second column,

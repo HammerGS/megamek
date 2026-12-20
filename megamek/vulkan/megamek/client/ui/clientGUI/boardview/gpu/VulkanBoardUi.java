@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.design.HudFonts;
@@ -19,6 +18,7 @@ import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.GlyphAtlas;
+import org.megamek.render.math.Color;
 import org.megamek.render.vulkan.*;
 
 /** The window keeps its text cache and pipeline across scene changes and swaps of the framebuffer. */

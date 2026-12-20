@@ -5,12 +5,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.board.Coords;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Cosmetic spores derived from the installed mushroom props; no independent placement or simulation state. */
 final class GpuFungus {
@@ -88,7 +88,7 @@ final class GpuFungus {
         for (int index = Math.max(0, visible.size() - CAPACITY / PUFFS); index < visible.size(); index++) {
             Emitter source = visible.get(index);
             float pixels = source.radius() * BoardCamera.pixelsPerUnit(camera, source.origin());
-            float detail = MathUtils.clamp((pixels - 1.5f) / 5, 0, 1);
+            float detail = Math.clamp((pixels - 1.5f) / 5, 0, 1);
             float life = 7 + source.phase() * 3;
             for (int puff = 0; puff < PUFFS; puff++) {
                 float seed = source.phase() * 19 + puff * 2.399963f;

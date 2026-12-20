@@ -54,7 +54,6 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputEvent;
@@ -62,14 +61,12 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.UiFont;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
@@ -79,6 +76,9 @@ import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * GpuHud's key dispatch, Esc chain, focus rule, presented units and board-click routing in a window without a
@@ -93,7 +93,7 @@ class GpuHudInputTest {
     private static final GpuMovePlan.Step STEP = new GpuMovePlan.Step(GpuHudFixtures.HEX, 0, 0, 0, GpuMovePlan.Band.WALK, false);
 
     /** A key as the board view passes it: the widget code and the AWT code and modifiers. */
-    private record Key(int gdx, int awt, int modifiers) { }
+    private record Key(int keyCode, int awt, int modifiers) { }
 
     /** One phase of the local player's view: whose turn it is and whether the HUD plans the movement. */
     private record Scenario(GamePhase phase, boolean myTurn, boolean planner) {
@@ -319,7 +319,7 @@ class GpuHudInputTest {
               new Key(Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, 0),
               new Key(Keys.FORWARD_DEL, KeyEvent.VK_DELETE, 0), new Key(Keys.NUM_1, KeyEvent.VK_1, 0),
               new Key(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0))) {
-            assertFalse(press(key.gdx(), key.awt(), key.modifiers()), "key " + key + " was consumed");
+            assertFalse(press(key.keyCode(), key.awt(), key.modifiers()), "key " + key + " was consumed");
         }
         // A hex pick or a gear without a path is MegaMek's to drop as well.
         GpuBattleStatus.Snapshot moving = GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, GpuHudFixtures.FIRST, 1,
@@ -495,7 +495,7 @@ class GpuHudInputTest {
               new Key(Keys.ENTER, KeyEvent.VK_ENTER, 0), new Key(Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0),
               new Key(Keys.UP, KeyEvent.VK_UP, 0), new Key(Keys.DOWN, KeyEvent.VK_DOWN, 0),
               new Key(Keys.LEFT, KeyEvent.VK_LEFT, 0), new Key(Keys.RIGHT, KeyEvent.VK_RIGHT, 0))) {
-            assertTrue(press(key.gdx(), key.awt(), key.modifiers()), "key " + key + " was not consumed");
+            assertTrue(press(key.keyCode(), key.awt(), key.modifiers()), "key " + key + " was not consumed");
         }
         assertTrue(hud.hit(10, 10), "the scrim takes every press");
         hud.boardPress();
@@ -1137,7 +1137,7 @@ class GpuHudInputTest {
         assertFalse(hud.isModal(), "the board stays playable beside the card");
         for (Key key : List.of(new Key(Keys.NUM_1, KeyEvent.VK_1, 0), new Key(Keys.F, KeyEvent.VK_F, 0),
               new Key(Keys.BACKSPACE, KeyEvent.VK_BACK_SPACE, 0), new Key(Keys.W, KeyEvent.VK_W, 0))) {
-            tap(key.gdx(), key.awt(), key.modifiers());
+            tap(key.keyCode(), key.awt(), key.modifiers());
         }
         verifyNoInteractions(moves);
 
@@ -1802,7 +1802,7 @@ class GpuHudInputTest {
         for (KeyCommandBind bind : KeyCommandBind.values()) {
             // Num Lock decides whether the keypad's navigation keys exist.
             IntStream.rangeClosed(1, Keys.MAX_KEYCODE).filter(key -> GpuBoardKeys.awtKey(key) == bind.keyDefault)
-                  .findFirst().ifPresent(gdx -> keys.computeIfAbsent(new Key(gdx, bind.keyDefault,
+                  .findFirst().ifPresent(keyCode -> keys.computeIfAbsent(new Key(keyCode, bind.keyDefault,
                         bind.modifiersDefault), key -> EnumSet.noneOf(KeyCommandBind.class)).add(bind));
         }
         return keys;
@@ -1862,11 +1862,11 @@ class GpuHudInputTest {
         hud.stage.setKeyboardFocus(null);
         hud.boardPress();
         clearInvocations(source);
-        keys.down(key.gdx(), key.modifiers(), source, null, hud, false, false);
+        keys.down(key.keyCode(), key.modifiers(), source, null, hud, false, false);
         boolean held = !keys.held.isEmpty();
         // The HUD answers for the release of a press it consumed.
-        boolean consumed = hud.keyUp(key.gdx(), key.awt());
-        keys.up(key.gdx(), source, hud);
+        boolean consumed = hud.keyUp(key.keyCode(), key.awt());
+        keys.up(key.keyCode(), source, hud);
         if (camera.tactical()) {
             camera.setTactical(false, null);
         }

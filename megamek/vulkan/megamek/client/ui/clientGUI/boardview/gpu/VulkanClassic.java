@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Map;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector3;
 
 /** The Classic tileset occupies the same material array as props. Share a padded atlas slot across identical hexes. */
 final class VulkanClassic {

@@ -10,8 +10,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.math.Matrix4;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Matrix4;
 
 /**
  * One game's original planting: what grew on each hex when the game began, and which hexes have lost it since.

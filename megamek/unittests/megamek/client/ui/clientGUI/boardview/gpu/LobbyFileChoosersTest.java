@@ -27,7 +27,6 @@ import megamek.client.lobby.PlayerSettingsForm;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ScrollPane;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.board.Board;
@@ -42,6 +41,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.megamek.render.math.Vector2;
 
 /**
  * The Save and Load buttons of the lobby's game options and player settings ask the system file dialog: a fake dialog

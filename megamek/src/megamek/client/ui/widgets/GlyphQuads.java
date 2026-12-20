@@ -7,6 +7,7 @@ import java.util.List;
 
 import megamek.client.ui.widgets.UiFont.Glyph;
 import megamek.client.ui.widgets.UiFont.Ink;
+import org.megamek.render.math.Color;
 
 /**
  * Glyphs grouped by atlas page. World labels put the quads as measured in their static meshes. The HUD submits

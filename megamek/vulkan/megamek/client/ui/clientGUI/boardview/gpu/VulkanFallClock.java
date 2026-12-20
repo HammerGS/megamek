@@ -8,11 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
 import megamek.common.NuclearDetonation;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
+import org.megamek.render.math.Vector2;
 
 /** Contact times belong to the playback, independent of which terrain revision the loader is preparing. */
 final class VulkanFallClock {
@@ -125,7 +124,7 @@ final class VulkanFallClock {
         float distance = Vector2.dst(BoardGeometry.centerX(origin), BoardGeometry.centerY(origin),
               BoardGeometry.centerX(at), BoardGeometry.centerY(at));
         float speed = GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
-        float near = 1 - MathUtils.clamp(distance / radius, 0, 1);
+        float near = 1 - Math.clamp(distance / radius, 0, 1);
         boolean explosion = strike.kind() == NuclearDetonation.Kind.EXPLOSION;
         boolean burst = explosion && fall != null && fall.before().cover().structure() == BoardScene.Cover.FUEL_TANK;
         return new Start(clock + GpuArtilleryBlast.shockArrival(distance, radius) / speed, fall, origin,

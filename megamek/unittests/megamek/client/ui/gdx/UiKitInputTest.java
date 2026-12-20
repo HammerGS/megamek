@@ -20,14 +20,14 @@ import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.TextField;
-import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The kit's small input controls through the stage's own input: what a click, a key or a drag does to each, and the

@@ -7,8 +7,8 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview.WIDTH;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-import com.badlogic.gdx.math.Matrix4;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanBuffer;
 
 /** Isolated woods at 1810 in Kozice Valley and the open ground immediately south. */

@@ -23,7 +23,6 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ChangeListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.InputEvent;
@@ -31,10 +30,11 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The combat log and round report in the right column (C.1 G11; r1 3.15, r2 6; shots 08, 10): the round's events as

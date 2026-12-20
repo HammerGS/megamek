@@ -18,7 +18,6 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
@@ -27,8 +26,9 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The unit sheet (unit panel design 3.3, 5.1): the card unit's record in six tabs above the mini card, at the forces

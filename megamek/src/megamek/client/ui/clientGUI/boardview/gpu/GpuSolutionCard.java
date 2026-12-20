@@ -17,11 +17,11 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.rolls.TargetRoll;
+import org.megamek.render.math.Color;
 
 /**
  * Firing solution of the selected weapon (C.1 G10; r1 3.14, r2 5, plan A.8 H21): the weapon and its target with the

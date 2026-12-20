@@ -49,7 +49,6 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stack;
@@ -59,11 +58,12 @@ import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
-import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.WidgetGroup;
 import megamek.common.board.BoardDimensions;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.loaders.MapSettings;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's map setup, in the forces' place: a war table of the map's board slots, drawn as the boards they hold,

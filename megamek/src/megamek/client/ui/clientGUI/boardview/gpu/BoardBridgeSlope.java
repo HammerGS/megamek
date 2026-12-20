@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Vector3;
 
 /** Grade the generated slab and rails together; the installed facets serve drawing, road paint and picking. */
 final class BoardBridgeSlope {

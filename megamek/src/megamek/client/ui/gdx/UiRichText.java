@@ -9,13 +9,13 @@ import java.util.function.Consumer;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Cursor;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.UiFont;
 import megamek.client.ui.widgets.Widget;
+import org.megamek.render.math.Color;
 
 /**
  * Game text in the {@link UiRichDocument} HTML subset, wrapped to the widget's width: mixed bold and italic runs,

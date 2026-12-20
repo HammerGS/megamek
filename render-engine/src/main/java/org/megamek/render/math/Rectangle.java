@@ -1,5 +1,5 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
-package megamek.client.ui.widgets;
+package org.megamek.render.math;
 
 /** A box with its sides along the axes, from its lower left corner. Its holder may change it in place. */
 public final class Rectangle {

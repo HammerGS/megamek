@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /** Ordered children. The last child is drawn last and tested first for input. */
 public class Group extends Actor {

@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import org.megamek.render.math.Color;
 
 /** Text with a fixed-size check mark. */
 public final class CheckBox extends TextButton {

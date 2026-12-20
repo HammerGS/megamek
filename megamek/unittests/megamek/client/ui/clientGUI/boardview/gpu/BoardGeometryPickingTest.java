@@ -15,14 +15,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardGeometryPickingTest {
     @Test
@@ -244,11 +242,6 @@ class BoardGeometryPickingTest {
             }
         }
         return new BoardScene(0, 7, 7, tiles, List.of(), List.of(), -1, "", List.of());
-    }
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
     }
 
     @Test

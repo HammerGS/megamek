@@ -13,9 +13,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.graphics.Color;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.megamek.render.math.Color;
 
 class GpuLightingControlsTest {
     @TempDir Path directory;

@@ -7,9 +7,9 @@ import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBackground;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanComposite;

@@ -10,10 +10,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.Vector3;
 
 /** The solid geometry lost when a span falls, in the installed board's world frame. */
 final class VulkanBridgeFall {

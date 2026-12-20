@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import org.megamek.render.math.Color;
 
 /** A button with a reusable caption. Composite buttons arrange that caption beside their own icons. */
 public class TextButton extends Button {

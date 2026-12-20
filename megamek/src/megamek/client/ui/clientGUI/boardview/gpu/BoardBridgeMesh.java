@@ -12,9 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.RailRoute;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /** Local bridge facets, derived at chunk preparation from the same carriageway that carries roads and rails. */
 final class BoardBridgeMesh {

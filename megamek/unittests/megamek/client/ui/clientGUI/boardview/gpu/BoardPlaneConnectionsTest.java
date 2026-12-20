@@ -10,13 +10,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.TacticalMark;
 import megamek.client.ui.clientGUI.boardview.TacticalStyle;
 import megamek.common.RangeType;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardPlaneConnectionsTest {
     @Test

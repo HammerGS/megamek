@@ -14,9 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.board.Board;
 import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
@@ -26,6 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardNaturalBridgeTest {
 

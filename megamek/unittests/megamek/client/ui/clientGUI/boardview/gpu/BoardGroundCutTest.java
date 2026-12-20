@@ -12,8 +12,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.BoardDecoration;
@@ -21,6 +19,8 @@ import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** Earthworks are dug into their hex's ground, which every view's support and picking share. */
 class BoardGroundCutTest {

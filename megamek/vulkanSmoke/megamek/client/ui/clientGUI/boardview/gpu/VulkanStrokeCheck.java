@@ -16,9 +16,9 @@ import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiHexSides;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.SplitPane;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector2;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** Drive real window input across a scene rebuild while the document is still receiving the same drag. */

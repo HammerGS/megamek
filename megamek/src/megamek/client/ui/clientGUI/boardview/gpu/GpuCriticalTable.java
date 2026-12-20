@@ -17,7 +17,6 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
@@ -25,6 +24,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
+import org.megamek.render.math.Color;
 
 /**
  * The Mek critical table (unit panel design 5.6; user corrections 14c, 15 and 17): the record sheet's slots of every

@@ -3,11 +3,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Locale;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.common.Hex;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.HexTile;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Color;
 
 /**
  * Immutable liquid/crust appearance captured from terrain; depth and elevation stay on the tile. {@code separated}: the

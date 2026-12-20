@@ -3,9 +3,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /** Fading board-space bands, shared by an arrival's additive flash and a minefield's closing stamp. */
 final class BoardRipples {

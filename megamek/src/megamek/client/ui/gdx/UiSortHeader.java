@@ -7,11 +7,11 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
+import org.megamek.render.math.Color;
 
 /**
  * A sortable column's title over a list: the overline name in text.muted, text.secondary under the pointer, and, while

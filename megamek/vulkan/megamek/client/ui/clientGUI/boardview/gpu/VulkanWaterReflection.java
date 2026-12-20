@@ -3,10 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Rectangle;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanTarget;
 

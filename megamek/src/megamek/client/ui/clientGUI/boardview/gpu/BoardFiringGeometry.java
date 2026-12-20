@@ -6,12 +6,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Presentation geometry only: attack legality and the range edges arrive from the Swing board. */
 final class BoardFiringGeometry {
@@ -108,8 +108,7 @@ final class BoardFiringGeometry {
             }
             GpuBattleStatus.UnitStatus attacker = GpuHudState.unit(status, line.attackerId());
             int rgb = attacker == null ? line.rgb()
-                  : Color.rgb888(GpuColor.gdx(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL
-                        : UiTheme.MINT));
+                  : Color.rgb888(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL : UiTheme.MINT);
             shown.add(rgb == line.rgb() ? line : new BoardScene.FiringLine(line.source(), line.target(), rgb,
                   line.indirect(), line.attackerId(), line.targetKey()));
         }

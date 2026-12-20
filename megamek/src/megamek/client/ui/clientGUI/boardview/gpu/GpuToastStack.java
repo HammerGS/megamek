@@ -16,7 +16,6 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Interpolation;
 import megamek.client.ui.widgets.Label;
@@ -24,6 +23,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.VerticalGroup;
+import org.megamek.render.math.Color;
 
 /**
  * Toast stack above the dock (C.1 G15, r1 3.23, plan A.15 O5): the client's toasts (GpuToasts) in MegaMek's stack of

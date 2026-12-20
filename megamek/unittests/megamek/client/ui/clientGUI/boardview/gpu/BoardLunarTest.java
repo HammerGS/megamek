@@ -17,8 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
 import megamek.common.Hex;
@@ -29,6 +27,8 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardLunarTest {
     private static final Coords ORIGIN = new Coords(0, 0);

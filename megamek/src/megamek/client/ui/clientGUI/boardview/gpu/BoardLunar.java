@@ -4,8 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import org.megamek.render.math.Delaunay;
+import org.megamek.render.math.Vector3;
 
 /** Impacts cut into regolith. The board level, unit anchor and the entire shared outline stay fixed. */
 record BoardLunar(TerrainLod detail, Vector3 centre, List<BoardSurface.Face> top, Lighting lighting) {

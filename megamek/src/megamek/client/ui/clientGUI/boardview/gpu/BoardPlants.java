@@ -3,7 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.utils.FloatArray;
+import org.megamek.render.FloatArray;
 
 /**
  * One marsh hex's reeds, planted by a terrain worker; every blade of grass and every crop places itself instead

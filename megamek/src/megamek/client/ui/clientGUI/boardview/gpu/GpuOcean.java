@@ -3,9 +3,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Random;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * Spectral inputs for the Vulkan FFT ocean. The three water cascades share a wind heading and a continuous
@@ -61,7 +61,7 @@ final class GpuOcean {
         final Vector2 slope = new Vector2(1, 0);
 
         void update(Vector3 sea, float seconds) {
-            if (sea.z <= CALM_BREEZE + MathUtils.FLOAT_ROUNDING_ERROR) {
+            if (sea.z <= CALM_BREEZE + MathUtils.EPSILON) {
                 slope.set(1, 0);
                 return;
             }

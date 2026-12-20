@@ -8,10 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.FloatBuffer;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
 
 class BoardLightingSkyTest {
     @Test

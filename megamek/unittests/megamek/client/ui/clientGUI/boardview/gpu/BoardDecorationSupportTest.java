@@ -7,12 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardDecoration.Placement;
 import megamek.common.board.BoardFlag;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardDecorationSupportTest {
     private static final BoardDecorationSupport.ModelHeight NO_MODELS = (receiver, x, y) -> {

@@ -15,10 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.lobby.LobbyGameMaster;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
@@ -28,13 +24,16 @@ import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
 import megamek.common.board.Coords;
 import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 
@@ -212,9 +211,9 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         }
         view.ui().loading(progress, null, 1);
         var next = draw();
-        int ready = tinted(next, GpuColor.gdx(GpuLoadingGrid.READY), 4);
+        int ready = tinted(next, GpuLoadingGrid.READY, 4);
         // The 1/12 meter fill adds only 140 pixels. Require a filled hexagon as well.
-        if (ready - tinted(first, GpuColor.gdx(GpuLoadingGrid.READY), 4) < Math.min(w, 520)) {
+        if (ready - tinted(first, GpuLoadingGrid.READY, 4) < Math.min(w, 520)) {
             throw new AssertionError("Finished map section did not turn mint");
         }
         int changed = 0;
@@ -236,7 +235,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var replacement = new VulkanLoadProgress(1, 1);
         view.ui().loading(replacement, null, 1);
         // The ready legend stays mint even when there are no finished cells.
-        if (tinted(draw(), GpuColor.gdx(GpuLoadingGrid.READY), 4) >= ready) {
+        if (tinted(draw(), GpuLoadingGrid.READY, 4) >= ready) {
             throw new AssertionError("Stale ready section on reload");
         }
         view.ui().clear();
@@ -436,7 +435,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
     }
 
     /** Sample the center of a stroke or the undisturbed board between two dashes. */
-    private void rulerPixel(ByteBuffer pixels, com.badlogic.gdx.math.Vector2 p, int rgba) {
+    private void rulerPixel(ByteBuffer pixels, org.megamek.render.math.Vector2 p, int rgba) {
         int at = 4 * ((int) (view.target().height() - p.y) * view.target().width() + (int) p.x);
         if (rgba == 0) {
             if (pixels.getInt(at) != clean.getInt(at)) { throw new AssertionError("Solid blocked line"); }
@@ -595,14 +594,14 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             physical(clear, state, shot.attacker());
 
             marks(declared, state);
-            int arrows = tinted(draw(), GpuColor.gdx(UiTheme.MINT), 3);
+            int arrows = tinted(draw(), UiTheme.MINT, 3);
             if (arrows < 32) { throw new AssertionError("Firing arrow pixels " + arrows); }
             timeline.playback.review(shot);
             marks(declared, state);
             if (!clean.equals(draw())) { throw new AssertionError("Declared arrow remained during combat"); }
             timeline.playback.review(null);
             marks(declared, state);
-            if (arrows != tinted(draw(), GpuColor.gdx(UiTheme.MINT), 3)) {
+            if (arrows != tinted(draw(), UiTheme.MINT, 3)) {
                 throw new AssertionError("Arrow did not return");
             }
             marks(clear, state);
@@ -812,7 +811,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         view.units().arrivals(cues, frame.panels().move());
         marks(frame, state);
         var arrival = new GpuArrivalCues.Arrival(1, GpuBattleStatus.Side.ENEMY, "Arrival", hex,
-              frame.scene().boardId(), TimeUtils.millis() - 110);
+              frame.scene().boardId(), System.currentTimeMillis() - 110);
         cues.notices().add(arrival);
         if (clean.equals(draw())) { throw new AssertionError("Missing arrival flash"); }
         cues.notices().clear();

@@ -8,10 +8,10 @@ import java.util.Set;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Texture;
 import megamek.logging.MMLogger;
 import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Rectangle;
 
 /**
  * The board editor's trace overlay: a translucent reference image, such as a scanned map to trace, laid over the board

@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.Client;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
@@ -101,7 +100,6 @@ class GpuMoveClickRoutingTest {
 
     @BeforeAll
     static void setUpAll() {
-        GdxNativesLoader.load();
         originalDataDir = Configuration.dataDir();
         Configuration.setDataDir(null);
     }

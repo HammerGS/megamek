@@ -6,11 +6,11 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 
+import org.megamek.render.FloatArray;
 import org.megamek.render.math.ConvexHull;
 import org.megamek.render.math.Delaunay;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import org.megamek.render.FloatArray;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Vector3;
 
 /** Render-only wave sampling. The canonical shoreline, bed, flowing bulge and picking surface remain unchanged. */
 final class GpuWaterWaves {

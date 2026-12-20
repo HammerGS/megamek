@@ -8,9 +8,9 @@ import java.nio.file.Path;
 import java.util.Locale;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.graphics.Color;
 import org.lwjgl.stb.STBImage;
 import org.lwjgl.system.MemoryStack;
+import org.megamek.render.math.Color;
 
 /** A window's lighting panorama. Imported images filter off-thread; small generated skies rebuild on control changes. */
 final class GpuLightingEnvironment {

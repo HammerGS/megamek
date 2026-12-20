@@ -6,8 +6,8 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 
-import com.badlogic.gdx.math.Matrix4;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanSceneSamples;

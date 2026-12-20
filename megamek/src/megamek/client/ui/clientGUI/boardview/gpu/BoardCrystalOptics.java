@@ -3,7 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Vector3;
 
 /** A ruby mesh part is one closed convex volume. Store each outward plane once, including clipped facets. */
 final class BoardCrystalOptics {

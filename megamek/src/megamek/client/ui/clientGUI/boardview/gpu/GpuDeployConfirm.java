@@ -8,9 +8,9 @@ import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay.DeployCommand;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The board chip over the unit the player just placed: a shortcut that repeats the dock's Deploy and Clear where the

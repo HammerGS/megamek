@@ -6,8 +6,8 @@ import java.util.function.IntSupplier;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Widget;
+import org.megamek.render.math.Color;
 
 /**
  * A flight's meter in the dock. THRUST: a cell per thrust point up to the maximum, spent cells filled (mint within the

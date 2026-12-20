@@ -5,10 +5,10 @@ import java.util.ArrayDeque;
 import java.util.BitSet;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /** Shoreline selection and the water heights, depths and tints carried by terrain vertices. */
 final class TerrainShore {

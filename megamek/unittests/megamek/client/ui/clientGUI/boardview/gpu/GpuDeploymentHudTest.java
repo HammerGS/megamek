@@ -18,14 +18,14 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
-import megamek.client.ui.widgets.Rectangle;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /** The deployment HUD: its incoming walk-on edges, the rail's unit names and the chip over a placed unit. */
 class GpuDeploymentHudTest {

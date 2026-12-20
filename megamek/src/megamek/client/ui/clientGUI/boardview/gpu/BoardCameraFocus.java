@@ -3,12 +3,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardFocus;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Vector3;
 
 /** Render-thread camera decisions for each ordered board publication and its animation timeline. */
 final class BoardCameraFocus {

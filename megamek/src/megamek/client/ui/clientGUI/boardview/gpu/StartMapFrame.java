@@ -4,12 +4,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiReveal;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.WidgetGroup;
+import org.megamek.render.math.Color;
 
 /**
  * The briefing's map in its frame, with a muted caption under it. The frame's height follows only the column's width

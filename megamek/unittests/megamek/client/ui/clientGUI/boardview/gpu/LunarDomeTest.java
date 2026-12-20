@@ -16,8 +16,6 @@ import java.util.Map;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.common.Configuration;
 import megamek.common.board.BoardFile;
@@ -25,6 +23,7 @@ import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /** The shipped Lunar Base's different-height corridor joins keep closed walls and complete, non-overlapping caps. */
 class LunarDomeTest {
@@ -32,7 +31,6 @@ class LunarDomeTest {
 
     @BeforeAll
     static void lunarBase() throws Exception {
-        GdxNativesLoader.load();
         var task = new FutureTask<BoardScene>(() -> {
             var editor = new BoardEditorSession();
             editor.open(BoardFile.read(Configuration.boardsDir().toPath().resolve("Alien Worlds/32x17 Lunar Base.board2")), null);

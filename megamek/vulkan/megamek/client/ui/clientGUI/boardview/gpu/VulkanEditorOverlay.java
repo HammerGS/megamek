@@ -3,14 +3,14 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Affine;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanShapes;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -156,7 +156,7 @@ final class VulkanEditorOverlay {
     private void line(float x, float y, float u, float v, float thickness) {
         float size = scale * thickness;
         batch.draw(white, x, y - size / 2, 0, size / 2, (float) Math.hypot(u - x, v - y), size,
-              1, 1, MathUtils.atan2Deg(v - y, u - x));
+              1, 1, MathUtils.atan2(v - y, u - x) * MathUtils.radiansToDegrees);
     }
 
     void rectangle(int x, int y, float u, float v, boolean removing) {

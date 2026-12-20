@@ -31,8 +31,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuCriticalTable.Strike;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
@@ -43,7 +41,6 @@ import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.EventListener;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
@@ -53,7 +50,6 @@ import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.NinePatchDrawable;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -67,6 +63,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The unit panel in the real HUD (unit panel design 14 U3) over records the board source
@@ -86,7 +85,6 @@ class GpuUnitPanelTest {
 
     @BeforeAll
     static void captureUnits() throws Exception {
-        GdxNativesLoader.load();
         fixture = GpuUnitPanelFixture.create();
     }
 

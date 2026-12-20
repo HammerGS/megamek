@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /** The Vulkan effect mask must cover the entire reach of each point and beam. */
 class GpuLavaLightingTest {

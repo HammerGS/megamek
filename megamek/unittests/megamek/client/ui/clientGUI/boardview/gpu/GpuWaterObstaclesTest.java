@@ -9,11 +9,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Sample the rendered current in texel steps about an actual waterline, including both sides of a chunk seam. */
 class GpuWaterObstaclesTest {

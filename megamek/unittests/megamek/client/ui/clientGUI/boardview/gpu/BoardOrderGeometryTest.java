@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.bot.princess.LanceRolePreview;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
@@ -20,6 +18,8 @@ import megamek.common.enums.GamePhase;
 import megamek.common.orders.LanceRole;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 class BoardOrderGeometryTest {
     private static final Coords FROM = new Coords(2, 4);

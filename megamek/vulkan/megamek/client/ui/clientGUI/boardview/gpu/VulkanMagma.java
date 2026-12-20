@@ -4,10 +4,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuMaterialMaps.Layout;
 import megamek.client.ui.clientGUI.boardview.gpu.VulkanSurfaceMaps.Surface;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.BoundingBox;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Full-resolution repeating volcanic materials. When both are present, molten precedes crust in every mip. */

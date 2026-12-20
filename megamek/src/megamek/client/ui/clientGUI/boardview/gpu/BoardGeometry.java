@@ -6,12 +6,12 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Z-up, tightly tiled hex columns. Rendering and picking use these same surfaces. */
 final class BoardGeometry {
@@ -315,37 +315,6 @@ final class BoardGeometry {
         Hit(Coords coords, float distance) { this(coords, distance, false); }
     }
 
-    /** Nearest forward intersection, measured along the ray in the mesh's own frame. */
-    static float meshDistance(Ray ray, List<Vector3> triangles) {
-        float nearest = Float.POSITIVE_INFINITY;
-        for (int i = 0; i < triangles.size(); i += 3) {
-            float t = triangleDistance(ray, triangles.get(i), triangles.get(i + 1), triangles.get(i + 2));
-            if (t < nearest) { nearest = t; }
-        }
-        return nearest;
-    }
-
-    /**
-     * Two-sided Möller–Trumbore. A ray in the plane of a wall must pass through to the roof or floor.
-     * Keep all scratch local because editor placement and live picking can overlap.
-     */
-    static float triangleDistance(Ray ray, Vector3 a, Vector3 b, Vector3 c) {
-        float bx = b.x - a.x, by = b.y - a.y, bz = b.z - a.z;
-        float cx = c.x - a.x, cy = c.y - a.y, cz = c.z - a.z;
-        var d = ray.direction;
-        float px = d.y * cz - d.z * cy, py = d.z * cx - d.x * cz, pz = d.x * cy - d.y * cx;
-        float det = bx * px + by * py + bz * pz;
-        if (Math.abs(det) < 1e-6f) { return Float.POSITIVE_INFINITY; }
-        float x = ray.origin.x - a.x, y = ray.origin.y - a.y, z = ray.origin.z - a.z;
-        float u = (x * px + y * py + z * pz) / det;
-        if (u < 0 || u > 1) { return Float.POSITIVE_INFINITY; }
-        float qx = y * bz - z * by, qy = z * bx - x * bz, qz = x * by - y * bx;
-        float v = (d.x * qx + d.y * qy + d.z * qz) / det;
-        if (v < 0 || u + v > 1) { return Float.POSITIVE_INFINITY; }
-        float t = (cx * qx + cy * qy + cz * qz) / det;
-        return t >= 0 ? t : Float.POSITIVE_INFINITY;
-    }
-
     static Coords pick(BoardScene scene, Ray ray) {
         Hit hit = hit(scene, ray);
         return hit == null ? null : hit.coords();
@@ -471,7 +440,6 @@ final class BoardGeometry {
             // down passes over a hex and its neighbours only.
             bounds.min.set(x - halfWidth, y - halfHeight, floor - .005f);
             bounds.max.set(x + halfWidth, y + halfHeight, 1e9f);
-            bounds.update();
             if (!Intersector.intersectRayBounds(ray, bounds, hit)) {
                 order++;
                 continue;
@@ -487,7 +455,6 @@ final class BoardGeometry {
             }
             high += BoardRelief.decoration(tile);
             bounds.max.z = high + .005f;
-            bounds.update();
             if (Intersector.intersectRayBounds(ray, bounds, hit)) {
                 ordered.add(new PickCandidate(tile, ray.origin.dst2(hit), order));
             }

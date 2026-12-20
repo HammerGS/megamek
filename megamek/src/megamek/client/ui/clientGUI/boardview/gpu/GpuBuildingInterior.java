@@ -11,9 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.FloatArray;
 import org.megamek.render.math.Triangulation;
-import com.badlogic.gdx.utils.FloatArray;
+import org.megamek.render.math.Vector3;
 
 /** The floor slabs within a building's outline, shared by the renderers and picking. */
 final class GpuBuildingInterior {

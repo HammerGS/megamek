@@ -23,11 +23,11 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardRangeBorder;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
+import org.megamek.render.math.Vector3;
 
 /** Tessellation and terrain clipping only; all tactical decisions are supplied by the client state. */
 final class BoardTacticalGeometry {

@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Vector3;
 
 /**
  * The ground carriageways reserve. {@link #mesh} lays each reserved piece of a hex at its road's grade, beside the hex's

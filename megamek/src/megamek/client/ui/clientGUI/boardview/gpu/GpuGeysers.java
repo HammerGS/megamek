@@ -6,10 +6,10 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Water, steam and molten spatter. The server alone changes the state of a geyser. */
 final class GpuGeysers {
@@ -155,7 +155,7 @@ final class GpuGeysers {
         for (int n = Math.max(0, visible.size() - CAPACITY / MAX_PER_SOURCE); n < visible.size(); n++) {
             Emitter source = visible.get(n);
             float scale = source.scale(), seed = source.phase() * 31;
-            float detail = MathUtils.clamp(scale * BoardCamera.pixelsPerUnit(camera, source.origin()) / 2, .25f, 1);
+            float detail = Math.clamp(scale * BoardCamera.pixelsPerUnit(camera, source.origin()) / 2, .25f, 1);
             if (source.magma()) {
                 if (gravity > 0) { spatter(camera, source, magmaSeconds, detail); }
                 if (source.inlet() != null) { continue; }

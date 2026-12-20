@@ -13,12 +13,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.Triangle;
 import megamek.common.board.Coords;
 import megamek.common.enums.MoveStepType;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /**
  * What a flight's plan marks beyond its route, shared by both board views: the hexes its velocity still owes, or the

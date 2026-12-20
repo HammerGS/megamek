@@ -10,9 +10,9 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.utils.IntArray;
 import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.IntArray;
 import org.megamek.render.vulkan.*;
 
 /** A world-aligned growth, owner and height map under the visible ribbons. Owned by one installed board. */

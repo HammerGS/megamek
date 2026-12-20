@@ -5,9 +5,9 @@ import java.util.List;
 import java.util.Map;
 
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Skin;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
 import org.megamek.render.math.MathUtils;
 import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanShapes;

@@ -16,13 +16,13 @@ import megamek.client.ui.panels.phaseDisplay.ReportDisplay.ReportCommand;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.common.enums.GamePhase;
+import org.megamek.render.math.Color;
 
 /**
  * Initiative card, centred in the initiative phase (C.1 G1, plan B5-B7): each side's reported roll with the winner

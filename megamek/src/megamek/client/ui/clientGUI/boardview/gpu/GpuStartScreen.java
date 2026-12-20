@@ -54,7 +54,6 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
@@ -69,9 +68,10 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The start screen: a greeting typed over a dark field, the art revealed over it tile by tile, then the main menu

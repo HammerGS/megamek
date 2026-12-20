@@ -8,7 +8,6 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
@@ -16,6 +15,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Widget;
+import org.megamek.render.math.Color;
 
 /**
  * A card picked from a set, such as a bot's personality (docs/design-system/tokens.md, Trait cards): its name, a line

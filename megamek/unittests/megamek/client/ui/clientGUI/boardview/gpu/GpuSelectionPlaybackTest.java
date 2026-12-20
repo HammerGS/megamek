@@ -8,12 +8,12 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import megamek.common.game.GameTurn;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class GpuSelectionPlaybackTest {
     @Test

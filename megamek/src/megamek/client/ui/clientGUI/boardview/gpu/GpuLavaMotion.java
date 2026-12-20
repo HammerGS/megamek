@@ -7,9 +7,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Vector3;
 
 /** Local pressure on a molten pool. The vertex pass visits only the pulses touching its own patch. */
 final class GpuLavaMotion {

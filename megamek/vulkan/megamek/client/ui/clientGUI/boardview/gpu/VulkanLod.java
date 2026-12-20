@@ -3,7 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Set;
 
-import com.badlogic.gdx.math.collision.BoundingBox;
+import org.megamek.render.math.BoundingBox;
 
 /** Structure levels and field dressing share the draw mask used by the GPU visibility pass. */
 final class VulkanLod {

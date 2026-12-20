@@ -36,7 +36,6 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
@@ -54,7 +53,6 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Configuration;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecalArt;
@@ -67,6 +65,8 @@ import megamek.common.board.Coords;
 import megamek.common.board.HexIssue;
 import megamek.common.board.RailRoute;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /** Native UIKit workspace. All document changes are commands to the EDT-owned editor session. */
 final class GpuBoardEditor {

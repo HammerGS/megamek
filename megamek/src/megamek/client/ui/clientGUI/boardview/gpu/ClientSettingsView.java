@@ -45,7 +45,6 @@ import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
@@ -56,6 +55,7 @@ import megamek.client.ui.widgets.VerticalGroup;
 import megamek.common.preference.ClientPreferences;
 import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
 
 /**
  * The Client Settings on the shared settings screen ({@link GpuSettingsView}): the player's own preferences, which

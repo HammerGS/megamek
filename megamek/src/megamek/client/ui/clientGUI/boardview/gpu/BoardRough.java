@@ -6,8 +6,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Authored rough variants: one placement supplies the visible model, picking and unit support. */
 public final class BoardRough {

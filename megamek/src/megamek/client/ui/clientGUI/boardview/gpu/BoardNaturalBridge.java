@@ -13,12 +13,12 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardBridge.Facet;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardBridge.Part;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardBridge.Shape;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** A separate, hollow rock span. Its shell never replaces the ground, roads or water underneath. */
 final class BoardNaturalBridge {

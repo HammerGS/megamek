@@ -13,13 +13,13 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.enums.GamePhase;
+import org.megamek.render.math.Color;
 
 /**
  * The lower-left card while an allied bot's lance is selected (CASPAR only; Princess takes orders unit by unit): the

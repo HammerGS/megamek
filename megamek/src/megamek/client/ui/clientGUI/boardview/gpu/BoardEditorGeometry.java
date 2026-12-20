@@ -5,10 +5,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.OrientedBoundingBox;
 import megamek.common.board.Coords;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.OrientedBoundingBox;
+import org.megamek.render.math.Vector3;
 
 /** Object bounds, placement changes and picking results shared by editor views. */
 final class BoardEditorGeometry {

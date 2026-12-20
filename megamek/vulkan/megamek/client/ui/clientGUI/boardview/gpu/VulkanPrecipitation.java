@@ -6,8 +6,8 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 
-import com.badlogic.gdx.graphics.Color;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Color;
 import org.megamek.render.vulkan.VulkanBillboards;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanTarget;

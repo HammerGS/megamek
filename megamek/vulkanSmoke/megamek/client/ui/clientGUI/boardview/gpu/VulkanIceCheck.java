@@ -6,12 +6,12 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.BoundingBox;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 

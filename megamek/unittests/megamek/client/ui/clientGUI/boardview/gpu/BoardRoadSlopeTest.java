@@ -14,23 +14,21 @@ import java.util.Map;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardRoadSlopeTest {
     @ParameterizedTest
@@ -395,7 +393,6 @@ class BoardRoadSlopeTest {
               "data/boards/unofficial/SimonLandmine/64x51/64x51 MesaCity1 N - Mesas.board"));
         var tile = scene.tile(new Coords(54, 33));
         assertTrue(BoardRoad.rendered(tile), "Use the same sculpted road metadata as the rendered map");
-        GdxNativesLoader.load();
         var camera = new BoardCamera();
         camera.resize(1440, 1080);
         camera.setIsometric(true);
@@ -1035,9 +1032,6 @@ class BoardRoadSlopeTest {
               BoardFeatures.capture(hex, coords, Map.of()), List.of(), water ? BoardLiquid.WATER : BoardLiquid.NONE, null, tile.road()));
         return new BoardScene(0, scene.width(), scene.height(), tiles, List.of(), List.of(), -1, "", List.of());
     }
-
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     static Stream<Arguments> specimens() {
         var cases = new ArrayList<Arguments>();

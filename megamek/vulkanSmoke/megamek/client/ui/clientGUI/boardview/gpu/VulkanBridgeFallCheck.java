@@ -9,11 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import org.megamek.render.math.Vector3;
 
 /** Compare the cut source against real installed bridge shapes, including the geometry still standing. */
 final class VulkanBridgeFallCheck {

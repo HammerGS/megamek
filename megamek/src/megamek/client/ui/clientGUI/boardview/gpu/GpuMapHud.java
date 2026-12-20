@@ -29,14 +29,14 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Keys;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * Native map workspace: the standalone editor uses UIKit panels; previews use a corner hex card and native LOS.

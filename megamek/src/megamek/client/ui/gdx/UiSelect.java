@@ -7,7 +7,6 @@ import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
@@ -16,6 +15,7 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.UiFont;
+import org.megamek.render.math.Color;
 
 /**
  * A token select (docs/design-system/tokens.md, Select): a face showing the current item or a muted placeholder and a

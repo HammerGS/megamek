@@ -39,7 +39,6 @@ import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Slider;
 import megamek.common.ManeuverType;
 import megamek.common.ResolvedAttack;
@@ -53,6 +52,7 @@ import megamek.common.units.Mek;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.megamek.render.math.Rectangle;
 
 /**
  * The battle HUD's command dock on its own: the controls each phase and turn shows, the commands they post, its

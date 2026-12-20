@@ -4,9 +4,9 @@ package megamek.client.ui.gdx;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.TextureRegion;
+import org.megamek.render.math.Color;
 
 /**
  * A response on a comm channel: a framed row with its hotkey in a box at the left and its content beside it, glowing in

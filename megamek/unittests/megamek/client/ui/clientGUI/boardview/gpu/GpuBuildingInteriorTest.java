@@ -7,17 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class GpuBuildingInteriorTest {
-    @BeforeAll
-    static void loadNatives() {
-        GdxNativesLoader.load();
-    }
-
     @Test
     void lightBuildingFloorsAndRoofCoverItsCentre() {
         var kit = GpuBuilding.kit("buildings/standard/building-light");

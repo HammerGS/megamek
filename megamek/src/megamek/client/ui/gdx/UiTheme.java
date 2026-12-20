@@ -19,7 +19,6 @@ import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.design.HudFonts.Face;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.NinePatchDrawable;
@@ -33,6 +32,7 @@ import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.UiFont;
+import org.megamek.render.math.Color;
 
 /**
  * Theme for every native view: its color tokens, the Roboto type scale, the icon sheet

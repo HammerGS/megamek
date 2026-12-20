@@ -38,7 +38,6 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.InputEvent;
@@ -50,6 +49,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Widget;
+import org.megamek.render.math.Color;
 
 /**
  * A health bar for a number from 0 to its most, such as a location's armor (docs/design-system/tokens.md, Steppers):

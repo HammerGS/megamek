@@ -24,12 +24,12 @@ import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextField;
-import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * UiFileDialog on a stage, over real folders: it lists and validates on workers, so each step waits for the dialog to

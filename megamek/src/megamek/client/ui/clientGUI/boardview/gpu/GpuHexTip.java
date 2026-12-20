@@ -18,8 +18,8 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector2;
 
 /**
  * The hovered hex's card, shown as a tooltip: once the pointer rests on a hex of the board for {@link #DELAY} seconds,

@@ -20,7 +20,6 @@ import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
@@ -30,6 +29,7 @@ import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.compute.Compute;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
 
 /**
  * The aimed shot dialog (H36, R4): a modal over the board for one weapon of the acting unit and the unit it aims at

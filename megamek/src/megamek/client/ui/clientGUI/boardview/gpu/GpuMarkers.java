@@ -26,13 +26,13 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.FontHandler;
 import megamek.client.ui.util.UIUtil;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.common.board.Coords;
 import org.megamek.render.math.BoundingBox;
 import org.megamek.render.math.Color;
 import org.megamek.render.math.MathUtils;
 import org.megamek.render.math.Matrix4;
 import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Rectangle;
 import org.megamek.render.math.Vector3;
 
 /** Shared marker artwork and camera-aware placement. No game rules or entity state live here. */

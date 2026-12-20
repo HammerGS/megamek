@@ -4,7 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Vector3;
 
 /**
  * Shared local light: installed lava, burning hexes and luminous fungi, and each frame's fireballs and weapon fire.

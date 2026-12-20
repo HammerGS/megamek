@@ -10,26 +10,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Check the generated triangles against playable road footprints, including every turn and junction. */
 class BoardBridgeTest {
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
-
     static IntStream masks() { return IntStream.range(0, 64); }
 
     @ParameterizedTest(name = "Bridge exits {0}: connected deck and outside rails")

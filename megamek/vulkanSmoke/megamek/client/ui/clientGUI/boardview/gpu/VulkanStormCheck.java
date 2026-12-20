@@ -7,10 +7,9 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import com.badlogic.gdx.math.Vector3;
-import org.megamek.render.vulkan.VulkanBuffer;
-
 import megamek.common.planetaryConditions.AtmosphericTaint;
+import org.megamek.render.math.Vector3;
+import org.megamek.render.vulkan.VulkanBuffer;
 
 /** Exercise a real storm without a window, an audio device or any game-state changes. */
 record VulkanStormCheck(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Path path) {

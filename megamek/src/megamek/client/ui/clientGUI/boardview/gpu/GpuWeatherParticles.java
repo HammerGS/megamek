@@ -6,9 +6,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** A bounded, GPU-animated particle pool. Blends linear light into the scene and shares its opaque depth. */
 final class GpuWeatherParticles {

@@ -29,7 +29,6 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
@@ -44,6 +43,7 @@ import megamek.client.ui.widgets.Value;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
 
 /**
  * The contacts in the right column (battle HUD layout, zone 4): the forces list's mirror for the enemy. It folds to a

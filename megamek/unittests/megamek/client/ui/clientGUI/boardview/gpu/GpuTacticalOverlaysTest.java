@@ -18,8 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardSource.UiPreferences.Overlays;
@@ -29,14 +27,14 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.TestBatch;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The Tactical View's Overlays panel in the real HUD: the panel shows only in the Tactical View,
@@ -53,11 +51,6 @@ class GpuTacticalOverlaysTest {
     private final GpuBoardSource source = mock(GpuBoardSource.class);
     private GpuBoardSkin theme;
     private GpuHud hud;
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
 
     @BeforeEach
     void createHud() {

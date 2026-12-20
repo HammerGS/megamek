@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Board;
@@ -25,6 +24,7 @@ import megamek.common.units.Terrains;
 import megamek.common.units.UnitLocation;
 import megamek.common.weapons.handlers.AreaEffectHelper.FuelAirStrength;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardScorchTest {
     static final Coords AT = new Coords(3, 3), FAR = new Coords(0, 0);

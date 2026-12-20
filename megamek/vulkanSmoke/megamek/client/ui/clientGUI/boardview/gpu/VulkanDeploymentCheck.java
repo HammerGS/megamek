@@ -14,7 +14,6 @@ import java.util.List;
 
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -24,6 +23,7 @@ import megamek.common.game.GameTurn;
 import megamek.common.net.enums.PacketCommand;
 import megamek.common.net.packets.Packet;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Vector2;
 
 /** Exercise a real deployment turn on the same local client and renderer as the movement check. */
 final class VulkanDeploymentCheck {

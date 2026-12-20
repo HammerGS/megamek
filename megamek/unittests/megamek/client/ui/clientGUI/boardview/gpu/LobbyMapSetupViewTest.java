@@ -38,11 +38,11 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.BoardDimensions;
 import megamek.common.loaders.MapSettings;
 import megamek.common.loaders.MapSetup;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 
 /**
  * The map setup clicked through the stage: its war table, board browser, filters and board inspection, the random map

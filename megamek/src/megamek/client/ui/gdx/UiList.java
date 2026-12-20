@@ -17,8 +17,8 @@ import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.WidgetGroup;
+import org.megamek.render.math.Vector2;
 
 /**
  * A vertical list of rows (.list; the prototype's draggable .or rows): any actors, each as wide as the list at its

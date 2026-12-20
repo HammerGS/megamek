@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /** Rim prominence by drop, concrete slabs, tree pits, joined landforms and compressed elevations. */
 class BoardReliefTest {
@@ -207,7 +207,7 @@ class BoardReliefTest {
                           "Sculpted geometry stays inside the board and ray bounds at minimum level height");
                 }
             }
-            assertNotNull(BoardGeometry.pick(scene, new com.badlogic.gdx.math.collision.Ray(
+            assertNotNull(BoardGeometry.pick(scene, new org.megamek.render.math.Ray(
                   new Vector3(BoardGeometry.center(BoardScenes.RELIEF_CENTER, 3)).add(0, 0, 100), new Vector3(0, 0, -1))));
         } finally { BoardGeometry.tune(previous); }
     }

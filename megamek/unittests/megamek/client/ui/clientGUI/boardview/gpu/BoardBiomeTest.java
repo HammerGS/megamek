@@ -11,13 +11,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardBiomeTest {
     @Test
@@ -127,7 +126,6 @@ class BoardBiomeTest {
 
     @Test
     void lowFlightKeepsTheNearShelfBetweenValleyAndPeak() {
-        GdxNativesLoader.load();
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.GRASS,
               c.getY() == 0 ? 0 : c.getY() == 8 ? 12 : 8, -1, 0));
         var camera = Camera.perspective(60, 1280, 720);

@@ -38,11 +38,11 @@ import java.util.List;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Widget;
+import org.megamek.render.math.Color;
 
 /**
  * A row of level tiles (docs/design-system/tokens.md, Level tiles): one tile per step of a scale, such

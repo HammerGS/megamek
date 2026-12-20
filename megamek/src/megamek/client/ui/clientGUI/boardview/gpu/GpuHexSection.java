@@ -10,8 +10,6 @@ import java.util.Objects;
 import java.util.function.DoubleSupplier;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -23,7 +21,6 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
@@ -32,6 +29,9 @@ import megamek.client.ui.widgets.Widget;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * The side view of the inspected hex: an orthographic side camera over its installed geometry, looking along the main
@@ -69,8 +69,8 @@ final class GpuHexSection extends Widget {
     private long generation;
     private List<BoardEditorGeometry.ObjectShape> objects = List.of();
     interface SideView {
-        BoardEditorGeometry.SectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate);
-        com.badlogic.gdx.math.collision.BoundingBox roof(Coords at);
+        BoardEditorGeometry.SectionHit hit(Coords at, org.megamek.render.math.Ray ray, String isolate);
+        org.megamek.render.math.BoundingBox roof(Coords at);
         void draw(Batch batch, Camera camera, Coords at, String isolate, boolean changed,
               float left, float bottom, float width, float height);
         boolean bed(Batch batch, List<Vector2> cut, float left, float bottom, float margin, float pixelsPerLevel, float alpha);
@@ -191,10 +191,10 @@ final class GpuHexSection extends Widget {
     private Coords shown() { return snapshot == null ? null : snapshot.selected(); }
 
     /** A pill's centre in widget coordinates, or null when no pill shows {@code key}. */
-    megamek.client.ui.widgets.Vector2 pill(String key) {
+    org.megamek.render.math.Vector2 pill(String key) {
         for (Pill pill : pills) {
             if (pill.has(key)) {
-                return new megamek.client.ui.widgets.Vector2(getWidth() - PILLS + pill.width / 2, pill.y + PILL_H / 2);
+                return new org.megamek.render.math.Vector2(getWidth() - PILLS + pill.width / 2, pill.y + PILL_H / 2);
             }
         }
         return null;
@@ -378,8 +378,8 @@ final class GpuHexSection extends Widget {
     private void layoutView() {
         laidOut = snapshot; laidWidth = (int) getWidth(); laidHeight = (int) getHeight(); laidDirection = direction;
         stale = false;
-        float angle = direction * 60 * com.badlogic.gdx.math.MathUtils.degreesToRadians;
-        look.set(com.badlogic.gdx.math.MathUtils.sin(angle), com.badlogic.gdx.math.MathUtils.cos(angle), 0);
+        float angle = direction * 60 * org.megamek.render.math.MathUtils.degreesToRadians;
+        look.set(org.megamek.render.math.MathUtils.sin(angle), org.megamek.render.math.MathUtils.cos(angle), 0);
         right.set(look.y, -look.x, 0);
         float level = BoardGeometry.level(), plot = getHeight() - TOP - BOTTOM, plotWidth = plotRight() - RULER - 6;
         cx = (RULER + 6 + plotRight()) / 2;

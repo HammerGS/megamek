@@ -5,11 +5,11 @@ import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Random;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Lighting controls, weather motion and projection math for the Vulkan board. */
 final class GpuAtmosphere {
@@ -98,22 +98,22 @@ final class GpuAtmosphere {
                   || !Float.isFinite(shadowStrength) || !Float.isFinite(ambientShare) || !Float.isFinite(skyContribution)) {
                 throw new IllegalArgumentException("Atmosphere controls must be finite");
             }
-            rays = MathUtils.clamp(rays, 0, 2);
-            minCloudShadow = MathUtils.clamp(minCloudShadow, 0, 1);
-            maxCloudShadow = MathUtils.clamp(maxCloudShadow, minCloudShadow, 1);
-            sunGlare = MathUtils.clamp(sunGlare, 0, 1);
-            fogHeightVariation = MathUtils.clamp(fogHeightVariation, 0, 4);
-            fogDensityVariation = MathUtils.clamp(fogDensityVariation, 0, 1);
-            moonShadowContrast = MathUtils.clamp(moonShadowContrast, 0, 1);
-            taintStrength = MathUtils.clamp(taintStrength, 0, 10);
-            fogCalmDrift = MathUtils.clamp(fogCalmDrift, 0, 2);
-            whiteBalance = MathUtils.clamp(whiteBalance, -1, 1);
-            tint = MathUtils.clamp(tint, -1, 1);
-            saturation = MathUtils.clamp(saturation, 0, 2);
-            contrast = MathUtils.clamp(contrast, .5f, 1.5f);
-            shadowStrength = MathUtils.clamp(shadowStrength, 0, 1);
-            ambientShare = MathUtils.clamp(ambientShare, 0, 1);
-            skyContribution = MathUtils.clamp(skyContribution, 0, 2);
+            rays = Math.clamp(rays, 0, 2);
+            minCloudShadow = Math.clamp(minCloudShadow, 0, 1);
+            maxCloudShadow = Math.clamp(maxCloudShadow, minCloudShadow, 1);
+            sunGlare = Math.clamp(sunGlare, 0, 1);
+            fogHeightVariation = Math.clamp(fogHeightVariation, 0, 4);
+            fogDensityVariation = Math.clamp(fogDensityVariation, 0, 1);
+            moonShadowContrast = Math.clamp(moonShadowContrast, 0, 1);
+            taintStrength = Math.clamp(taintStrength, 0, 10);
+            fogCalmDrift = Math.clamp(fogCalmDrift, 0, 2);
+            whiteBalance = Math.clamp(whiteBalance, -1, 1);
+            tint = Math.clamp(tint, -1, 1);
+            saturation = Math.clamp(saturation, 0, 2);
+            contrast = Math.clamp(contrast, .5f, 1.5f);
+            shadowStrength = Math.clamp(shadowStrength, 0, 1);
+            ambientShare = Math.clamp(ambientShare, 0, 1);
+            skyContribution = Math.clamp(skyContribution, 0, 2);
         }
 
         float cloudShadowStrength(float cover) {
@@ -154,7 +154,7 @@ final class GpuAtmosphere {
         }
 
         void advance(BoardAtmosphere.Effects effects, float delta, float calmDrift, float seconds) {
-            float elapsed = Float.isFinite(delta) ? MathUtils.clamp(delta, 0, 0.1f) : 0;
+            float elapsed = Float.isFinite(delta) ? Math.clamp(delta, 0, 0.1f) : 0;
             effects.windVector(prevailing);
             if (elapsed == 0) { return; }
             BoardWind.sample(prevailing, seconds, wind);
@@ -162,7 +162,7 @@ final class GpuAtmosphere {
             // Integrate at the frame midpoint, in the existing noise coordinates: no new shader work.
             float angle = 35 + 30 * (float) Math.sin((fogSeconds + elapsed * 0.5) * Math.PI * 2 / 48);
             fogSeconds = (fogSeconds + elapsed) % 48;
-            float windBlend = MathUtils.clamp(wind.z / 0.2f, 0, 1);
+            float windBlend = Math.clamp(wind.z / 0.2f, 0, 1);
             float fogX = MathUtils.lerp(MathUtils.sinDeg(angle) * calmDrift, wind.x * wind.z * FOG_WIND_DRIFT, windBlend);
             float fogY = MathUtils.lerp(MathUtils.cosDeg(angle) * calmDrift, wind.y * wind.z * FOG_WIND_DRIFT, windBlend);
             move(fog, fogX, fogY, elapsed * 0.5f);
@@ -245,10 +245,10 @@ final class GpuAtmosphere {
               ? 2 / camera.projection.val[Matrix4.M11] : 1.7f) * forward;
         float x = 0.5f - glareRight.dot(lighting.direction()) / (projection * aspect);
         float y = 0.5f - camera.up.dot(lighting.direction()) / projection;
-        float facing = MathUtils.clamp((forward - 0.15f) / 0.6f, 0, 1);
+        float facing = Math.clamp((forward - 0.15f) / 0.6f, 0, 1);
         facing *= facing * (3 - 2 * facing);
         float outside = Math.max(Math.max(-x, x - 1) * aspect, Math.max(-y, y - 1));
-        float edge = 1 - MathUtils.clamp(outside / 0.25f, 0, 1);
+        float edge = 1 - Math.clamp(outside / 0.25f, 0, 1);
         edge *= edge * (3 - 2 * edge);
         // Use world-source energy/elevation even in fixed-sun mode, whose surface-light compensation varies with tilt.
         float horizon = 0.35f + 0.65f * (1 - Math.abs(worldLighting.direction().z));

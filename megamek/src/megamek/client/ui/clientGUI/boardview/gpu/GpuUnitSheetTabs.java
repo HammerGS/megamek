@@ -35,7 +35,6 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
@@ -47,6 +46,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.ResolvedAttack;
+import org.megamek.render.math.Color;
 
 /**
  * The unit sheet's tab bodies (unit panel design 5.2 to 5.8), built for the sheet's density from the record and the

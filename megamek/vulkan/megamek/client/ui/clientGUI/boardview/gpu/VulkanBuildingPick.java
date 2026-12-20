@@ -116,7 +116,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
     private float distance(Ray local, Query query) {
         // Placement and live picking can overlap. Avoid Intersector's shared triangle scratch vectors.
         boolean support = query == Query.FLOOR || query == Query.PLACEMENT;
-        float t = support && roof != null ? BoardGeometry.meshDistance(local, roof) : shell.distance(local);
+        float t = support && roof != null ? Intersector.meshDistance(local, roof) : shell.distance(local);
         if (floors != null) { t = Math.min(t, floors.distance(local)); }
         return t;
     }
@@ -158,7 +158,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
             var c = new Vector3();
             float nearest = Float.POSITIVE_INFINITY;
             for (int i = 0; i < indices.length; i += 3) {
-                float t = BoardGeometry.triangleDistance(ray, vertex(i, a), vertex(i + 1, b), vertex(i + 2, c));
+                float t = Intersector.triangleDistance(ray, vertex(i, a), vertex(i + 1, b), vertex(i + 2, c));
                 if (t < nearest) { nearest = t; }
             }
             return nearest;

@@ -8,11 +8,11 @@ import java.util.function.DoubleFunction;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.WidgetGroup;
+import org.megamek.render.math.Color;
 
 /**
  * A step chart in the Token v0 look (docs/design-system/tokens.md, Charts): values by whole step, such as damage by

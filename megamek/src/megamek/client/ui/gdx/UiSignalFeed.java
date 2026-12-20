@@ -4,9 +4,9 @@ package megamek.client.ui.gdx;
 import java.util.Random;
 
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.Widget;
+import org.megamek.render.math.Color;
 
 /**
  * A comm portrait with a voice-driven glow, scanlines, drifting interference, static and displaced bands.

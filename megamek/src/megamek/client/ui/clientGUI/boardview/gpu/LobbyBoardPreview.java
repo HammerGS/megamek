@@ -18,23 +18,23 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /** An embedded, read-only board inspection using the game's terrain, atmosphere and camera implementations. */
 final class LobbyBoardPreview extends Table {

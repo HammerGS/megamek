@@ -22,6 +22,7 @@ import megamek.common.units.IBuilding;
 import megamek.common.weapons.lasers.innerSphere.medium.ISLaserMedium;
 import megamek.server.totalWarfare.TWGameManager;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Intersector;
 import org.megamek.render.math.Matrix4;
 import org.megamek.render.math.Ray;
 import org.megamek.render.math.Vector3;
@@ -165,10 +166,10 @@ class BuildingMountsTest {
                       .rotate(Vector3.Z, -60 * facing);
                 // A frame can touch just one side of a recessed window. Check a small patch at its centre.
                 var ray = new Ray(at.mulAdd(normal, 2), normal.scl(-1));
-                float nearest = BoardGeometry.meshDistance(ray, triangles);
+                float nearest = Intersector.meshDistance(ray, triangles);
                 for (float delta : new float[] { -.025f, .025f }) {
                     ray.origin.set(at).add(normal.y * delta, -normal.x * delta, delta);
-                    nearest = Math.min(nearest, BoardGeometry.meshDistance(ray, triangles));
+                    nearest = Math.min(nearest, Intersector.meshDistance(ray, triangles));
                 }
                 assertEquals(2, nearest, .1f, where);
             }

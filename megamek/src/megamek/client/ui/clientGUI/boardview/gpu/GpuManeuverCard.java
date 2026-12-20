@@ -8,10 +8,10 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Align;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.rolls.TargetRoll;
+import org.megamek.render.math.Color;
 
 /**
  * One maneuver (TW p. 84) as a card in the maneuver picker: its glyph, its name over its thrust and control roll chips,

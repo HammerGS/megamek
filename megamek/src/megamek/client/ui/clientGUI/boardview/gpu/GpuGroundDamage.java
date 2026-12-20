@@ -19,15 +19,15 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import jakarta.annotation.Nullable;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.weapons.handlers.AreaEffectHelper;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Cosmetic ground history on the render thread. Neither marks nor their texture change the board or game rules. */
 final class GpuGroundDamage {

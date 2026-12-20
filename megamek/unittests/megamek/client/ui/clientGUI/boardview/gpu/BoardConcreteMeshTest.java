@@ -15,9 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
@@ -26,6 +23,8 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardConcreteMeshTest {
     @Test
@@ -675,7 +674,6 @@ class BoardConcreteMeshTest {
     @ParameterizedTest
     @ValueSource(strings = { "GrassLands/16x17 Grasslands River CommCenter.board", "Deserts/16x17 AeroBase 1.board" })
     void boardCutsMeetEverySlope(String board) throws Exception {
-        GdxNativesLoader.load();
         BoardScene scene = BoardScenes.capturedScene(board);
         float floor = BoardGeometry.floor(scene);
         for (TerrainLod lod : TerrainLod.values()) {

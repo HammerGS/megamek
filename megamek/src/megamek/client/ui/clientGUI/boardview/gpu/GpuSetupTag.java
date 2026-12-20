@@ -10,7 +10,7 @@ import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Vector2;
 
 /**
  * A unit's changed starting setup on an amber tag. Collapsed, it names the changes in short ("MASC OFF · +1"); while

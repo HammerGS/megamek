@@ -3,8 +3,8 @@ package megamek.client.ui.gdx;
 
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
+import org.megamek.render.math.Color;
 
 /**
  * The design-system segmented control (docs/design-system/tokens.md, Segmented control): two to five short, mutually

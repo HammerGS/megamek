@@ -21,11 +21,11 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
-import megamek.client.ui.widgets.Rectangle;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The board's Move chip on a flat board under an isometric camera: the tag where a flight's owed hexes leave the map,

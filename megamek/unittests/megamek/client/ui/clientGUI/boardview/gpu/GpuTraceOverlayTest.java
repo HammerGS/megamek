@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import megamek.client.ui.widgets.Rectangle;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
 
 /**
  * The board editor's trace overlay: it shows only in the top view, fading out when the camera tilts away and in again

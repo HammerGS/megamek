@@ -7,10 +7,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Shared smoke sources, wind advection and visible volumes. The published board keeps its original hexes. */
 final class BoardPlumes {
@@ -46,7 +46,7 @@ final class BoardPlumes {
         void advance(BoardAtmosphere.Effects weather, float seconds) { advance(weather, seconds, 0); }
 
         void advance(BoardAtmosphere.Effects weather, float seconds, float windSeconds) {
-            float dt = Float.isFinite(seconds) ? MathUtils.clamp(seconds, 0, .1f) : 0;
+            float dt = Float.isFinite(seconds) ? Math.clamp(seconds, 0, .1f) : 0;
             if (initialized && dt == 0) { return; }
             BoardWind.sample(weather, windSeconds, gust);
             float hot = initialized ? 1 - (float) Math.exp(-dt * 6) : 1;

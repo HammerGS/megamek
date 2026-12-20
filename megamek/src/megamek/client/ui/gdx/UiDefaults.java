@@ -2,7 +2,7 @@
 package megamek.client.ui.gdx;
 
 import megamek.client.ui.design.HudPalette;
-import megamek.client.ui.widgets.Color;
+import org.megamek.render.math.Color;
 
 /** HUD colours available without a graphics context. */
 public final class UiDefaults {

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 

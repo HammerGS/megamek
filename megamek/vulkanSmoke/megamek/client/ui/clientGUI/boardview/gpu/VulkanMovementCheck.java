@@ -11,7 +11,6 @@ import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -21,6 +20,7 @@ import megamek.common.net.enums.PacketCommand;
 import megamek.common.net.packets.Packet;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
+import org.megamek.render.math.Vector2;
 
 /** A local client's movement turn. Only the packet transport is replaced. */
 final class VulkanMovementCheck {

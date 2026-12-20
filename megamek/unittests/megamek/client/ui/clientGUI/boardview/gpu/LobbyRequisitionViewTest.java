@@ -66,13 +66,11 @@ import megamek.client.ui.gdx.UiSortHeader;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.alphaStrike.ASUnitType;
@@ -85,6 +83,8 @@ import megamek.common.units.UnitType;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
 
 /**
  * The lobby's Requisition as a Commander uses it, through the stage: the search's order, kept filters and advanced

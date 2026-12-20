@@ -4,11 +4,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.awt.event.InputEvent;
 import java.util.List;
 
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Ray;
 
 /** Resolve a primary board click against the presented frame. The source owns command execution on Swing. */
 final class GpuBoardClicks {
@@ -84,7 +83,7 @@ final class GpuBoardClicks {
 
     /** Two plain left clicks on the same hex of the same board form a pair. A third starts a new pair. */
     boolean doubleClick(Coords coords, boolean plain, long boardGeneration) {
-        return doubleClick(coords, plain, boardGeneration, TimeUtils.millis());
+        return doubleClick(coords, plain, boardGeneration, System.currentTimeMillis());
     }
 
     boolean doubleClick(Coords coords, boolean plain, long boardGeneration, long now) {

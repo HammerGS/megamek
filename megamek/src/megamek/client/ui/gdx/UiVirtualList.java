@@ -14,12 +14,12 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Layout;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.WidgetGroup;
+import org.megamek.render.math.Rectangle;
 
 /**
  * A list of any length whose rows all have one height, made for a {@link ScrollPane}: only the rows in view exist, a

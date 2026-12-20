@@ -1,5 +1,5 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
-package megamek.client.ui.widgets;
+package org.megamek.render.math;
 
 /**
  * A colour a holder may change in place: straight red, green, blue and alpha from 0 to 1. A batch takes it packed
@@ -9,6 +9,12 @@ public final class Color {
     public static final Color WHITE = new Color(1, 1, 1, 1);
     public static final Color BLACK = new Color(0, 0, 0, 1);
     public static final Color CLEAR = new Color(0, 0, 0, 0);
+    public static final Color RED = new Color(1, 0, 0, 1);
+    public static final Color GREEN = new Color(0, 1, 0, 1);
+    public static final Color YELLOW = new Color(1, 1, 0, 1);
+    public static final Color MAGENTA = new Color(1, 0, 1, 1);
+    public static final Color LIGHT_GRAY = new Color(.75f, .75f, .75f, 1);
+    public static final Color GRAY = new Color(.5f, .5f, .5f, 1);
     public static final float WHITE_FLOAT_BITS = WHITE.toFloatBits();
 
     public float r;
@@ -57,6 +63,19 @@ public final class Color {
         this.b = b;
         this.a = a;
         return clamp();
+    }
+
+    public Color set(int rgba) {
+        rgba8888ToColor(this, rgba);
+        return this;
+    }
+
+    public Color add(Color other) {
+        return set(r + other.r, g + other.g, b + other.b, a + other.a);
+    }
+
+    public Color mul(float factor) {
+        return mul(factor, factor, factor, factor);
     }
 
     public Color mul(Color color) {
@@ -133,6 +152,10 @@ public final class Color {
         return Float.intBitsToFloat(abgr8888(r, g, b, a) & 0xfeffffff);
     }
 
+    public int toIntBits() {
+        return abgr8888(r, g, b, a);
+    }
+
     private static int abgr8888(float r, float g, float b, float a) {
         return (int) (255 * a) << 24 | (int) (255 * b) << 16 | (int) (255 * g) << 8 | (int) (255 * r);
     }
@@ -187,12 +210,12 @@ public final class Color {
     /** Colours are equal when they pack to the same bytes. */
     @Override
     public boolean equals(Object other) {
-        return other instanceof Color color && abgr8888(r, g, b, a) == abgr8888(color.r, color.g, color.b, color.a);
+        return other instanceof Color color && toIntBits() == color.toIntBits();
     }
 
     @Override
     public int hashCode() {
-        return abgr8888(r, g, b, a);
+        return toIntBits();
     }
 
     /** Eight hexadecimal digits, {@code rrggbbaa}. */

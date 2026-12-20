@@ -18,8 +18,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.client.ui.tileset.HexTileset;
 import megamek.client.ui.tileset.TilesetManager;
@@ -33,6 +31,8 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Real artwork capture must not let cosmetic terrain transitions replace native ground materials. */
 class BoardGroundCaptureTest {

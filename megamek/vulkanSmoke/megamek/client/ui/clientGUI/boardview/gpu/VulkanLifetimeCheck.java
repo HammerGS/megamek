@@ -17,13 +17,13 @@ import java.util.function.Supplier;
 import java.util.zip.CRC32C;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Matrix4;
 import megamek.client.ui.widgets.Image;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.planetaryConditions.Light;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import megamek.common.planetaryConditions.Weather;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;

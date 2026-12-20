@@ -255,10 +255,6 @@ dependencies {
     // Archives built on Windows or Linux also ship MoltenVK for Intel and Apple Silicon Macs.
     runtimeOnly "org.lwjgl:lwjgl-vulkan:${lwjglVersion}:natives-macos"
     runtimeOnly "org.lwjgl:lwjgl-vulkan:${lwjglVersion}:natives-macos-arm64"
-    def gdxVersion = '1.14.2'
-    implementation "com.badlogicgames.gdx:gdx:${gdxVersion}"
-    implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:${gdxVersion}"
-    runtimeOnly "com.badlogicgames.gdx:gdx-platform:${gdxVersion}:natives-desktop"
     // JAWT gives the native windows of Swing dialogs that the 3D window owns on macOS and Linux.
     implementation "org.lwjgl:lwjgl-jawt:${lwjglVersion}"
     // Native File Dialog: the start screen's file pickers are the system's own on Windows, as the 3D window has no
@@ -276,9 +272,6 @@ dependencies {
 
     implementation 'com.formdev:flatlaf:3.7.1'
     implementation 'com.formdev:flatlaf-extras:3.7.1'
-    // The board's shader editor reuses a full text editor (undo, folding, search and syntax highlighting).
-    implementation 'com.fifesoft:rsyntaxtextarea:3.6.0'
-
     implementation 'com.sun.mail:jakarta.mail:2.0.2'
 
     implementation 'com.thoughtworks.xstream:xstream:1.4.21'
@@ -540,7 +533,6 @@ tasks.register('generateDynamicFiles') {
         new File("${projectDir}/docs/mm-revision.txt").text = versionDetails().gitHashFull
         new File("${projectDir}/MegaMek.l4j.ini").text = """# Launch4j runtime config
 # you can add arguments here that will be processed by the JVM at runtime
-# To override the default renderer, add -Dmegamek.renderer=opengl or -Dmegamek.renderer=vulkan
 ${jvmOptions}
 """
     }
@@ -894,10 +886,6 @@ test {
 
     // The runtime's add-opens, so tests can exercise the XStream save-game path.
     jvmArgs mmAddOpens
-    // Linked GL programs stay under build/, so test runs never evict the player's (mmconf/gpu-program-cache).
-    systemProperty 'megamek.gpu.programCacheDir', layout.buildDirectory.dir('gpu-program-cache').get().asFile.absolutePath
-    // Tests time and capture their own links: no shader warm-up process beside them (GpuShaderWarmup).
-    systemProperty 'megamek.gpu.shaderWarmup', 'false'
 
     finalizedBy jacocoTestReport
 }
@@ -918,9 +906,6 @@ tasks.register('gpuBoardLargeMapTest', Test) {
     jacoco.enabled = false
     systemProperty 'java.awt.headless', 'false'
     systemProperty 'megamek.gpu.screenshots', layout.buildDirectory.dir('gpu-board-review').get().asFile.absolutePath
-    systemProperty 'megamek.gpu.programCacheDir', layout.buildDirectory.dir('gpu-program-cache').get().asFile.absolutePath
-    // Tests time and capture their own links: no shader warm-up process beside them (GpuShaderWarmup).
-    systemProperty 'megamek.gpu.shaderWarmup', 'false'
 }
 
 // Explicit opt-in: times CPU terrain chunk preparation on a region of a real board and digests its output, so a

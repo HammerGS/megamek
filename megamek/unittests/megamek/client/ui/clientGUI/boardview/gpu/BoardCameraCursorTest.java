@@ -10,11 +10,11 @@ import static org.mockito.Mockito.when;
 
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.widgets.Host;
-import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.glfw.GLFW;
+import org.megamek.render.math.Vector2;
 import org.mockito.MockedStatic;
 
 /** Board and widget cursors must retain drag motion across changes in the native cursor's coordinate system. */

@@ -9,9 +9,9 @@ import java.util.Map;
 import java.util.Objects;
 
 import megamek.client.ui.util.KeyCommandBind;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Stage;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
 import org.megamek.render.ui.Button;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanPipelineCache;

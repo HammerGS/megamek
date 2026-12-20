@@ -1,9 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector3;
 
 /** Project the ruler's hex crossings before drawing its screen-space strokes and endpoint markers. */
 final class BoardRulerGeometry {

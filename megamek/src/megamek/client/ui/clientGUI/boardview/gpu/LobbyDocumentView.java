@@ -18,11 +18,11 @@ import megamek.client.ui.gdx.UiReveal;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
+import org.megamek.render.math.Color;
 
 /**
  * A help document or battle report a chapter at a time: the chapters down a rail at the left, the chapter that shows

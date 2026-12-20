@@ -24,7 +24,6 @@ import megamek.client.ui.gdx.UiSliderInput;
 import megamek.client.ui.gdx.UiTree;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
@@ -37,6 +36,7 @@ import megamek.client.ui.widgets.Touchable;
 import megamek.common.battlefieldSupport.OverlayStyle;
 import megamek.common.battlefieldSupport.StripeDirection;
 import megamek.common.icons.Camouflage;
+import org.megamek.render.math.Color;
 
 /**
  * The lobby's camo chooser in a {@link UiDialog}, as the Swing {@code CamoChooserDialog} offers it: the camo

@@ -11,20 +11,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Vector3;
 
 class BoardConcreteShoreTest {
-    @BeforeAll static void natives() { GdxNativesLoader.load(); }
-
     /** Separated sides run straight as a concrete edge does, where the hexes alone would zigzag. */
     @Test void aSeparatedPavementSideFitsStraight() {
         assertStraightCut(11, 3, 8);

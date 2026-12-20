@@ -11,7 +11,6 @@ import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextureRegion;
@@ -23,6 +22,7 @@ import megamek.common.game.Game;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.Entity;
 import megamek.common.units.Mek;
+import org.megamek.render.math.Color;
 
 /**
  * What a unit is set to do beyond its next move, as the HUD tells it: a self-destruct, a shutdown or an abandonment

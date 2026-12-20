@@ -1265,7 +1265,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
 
             float height(float progress) {
                 float eased = progress * progress * (3 - 2 * progress);
-                return com.badlogic.gdx.math.MathUtils.lerp(BoardGeometry.surfaceZ(before), BoardGeometry.surfaceZ(after),
+                return org.megamek.render.math.MathUtils.lerp(BoardGeometry.surfaceZ(before), BoardGeometry.surfaceZ(after),
                       eased);
             }
         }

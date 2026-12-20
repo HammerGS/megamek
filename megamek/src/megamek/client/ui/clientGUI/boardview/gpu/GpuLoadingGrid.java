@@ -4,12 +4,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import megamek.client.ui.gdx.UiDefaults;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.UiFont;
 import megamek.client.ui.widgets.Widget;
+import org.megamek.render.math.Color;
 
 /** One hex per terrain section. Borrows the loading skin's font and white texture; owns no GL resources. */
 final class GpuLoadingGrid extends Widget {

@@ -8,12 +8,12 @@ import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.IntArray;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 import org.megamek.render.vulkan.*;
 
 /** The editor's orthographic side camera borrows the installed mesh arena, textures and shadow map. */
@@ -79,10 +79,10 @@ final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
         this.board = board;
     }
 
-    @Override public com.badlogic.gdx.math.collision.BoundingBox roof(Coords at) { return board.roofBounds(at); }
+    @Override public org.megamek.render.math.BoundingBox roof(Coords at) { return board.roofBounds(at); }
 
     @Override
-    public BoardEditorGeometry.SectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate) {
+    public BoardEditorGeometry.SectionHit hit(Coords at, org.megamek.render.math.Ray ray, String isolate) {
         var picking = board.picking();
         return picking.objects().sectionHit(picking, at, ray, isolate);
     }

@@ -11,9 +11,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
+import org.megamek.render.math.Vector3;
 
 /**
  * Natural ground beside reserved carriageways and building pads (Enhanced). Every relief vertex moves vertically by one

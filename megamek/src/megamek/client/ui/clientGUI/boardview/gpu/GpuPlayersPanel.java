@@ -10,11 +10,11 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.Player;
+import org.megamek.render.math.Color;
 
 /**
  * Players panel (C.1 G14, plan A.15 O3, swing-inventory W3 and W4): the players as the Swing player list shows them,

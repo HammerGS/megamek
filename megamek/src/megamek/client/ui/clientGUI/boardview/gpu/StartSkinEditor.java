@@ -39,7 +39,6 @@ import megamek.client.ui.widget.SkinSpecification;
 import megamek.client.ui.widget.SkinSpecification.UIComponents;
 import megamek.client.ui.widget.SkinXMLHandler;
 import megamek.client.ui.widget.UnitDisplaySkinSpecification;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
@@ -47,6 +46,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.common.Configuration;
 import megamek.common.preference.PreferenceManager;
 import megamek.common.util.fileUtils.MegaMekFile;
+import org.megamek.render.math.Color;
 import org.w3c.dom.Element;
 
 /** Edits the suite's XML widget skins in a start-screen card. */

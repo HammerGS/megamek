@@ -14,9 +14,9 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Touchable;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
 
 class GpuToastsTest {
 

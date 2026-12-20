@@ -83,12 +83,12 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Value;
-import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.WidgetGroup;
 import megamek.common.TechConstants;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.UnitRole;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's Requisition view (gap analysis 7.1 to 7.5): the unit selector in the forces' place. Category tabs over

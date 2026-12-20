@@ -460,7 +460,6 @@ final class BoardObstacles {
                 if (p.y >= bounds.max.y) { bounds.max.y = p.y; }
                 if (p.z >= bounds.max.z) { bounds.max.z = p.z; }
             }
-            bounds.update();
             float ground = BoardGeometry.groundZ(tile), upperGround = ground;
             // Captured dry buildings stand on the exact flat anchor. An offset or wet prop's finished support is
             // not available while dressing is being emitted: bound it conservatively from nearby terrain instead

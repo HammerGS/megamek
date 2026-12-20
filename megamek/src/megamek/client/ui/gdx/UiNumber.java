@@ -20,7 +20,7 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Vector2;
 
 /** Caption scrubbing, a click-open slider, a double-click reset, and direct typing with the same commit boundary. */
 public final class UiNumber extends Table {

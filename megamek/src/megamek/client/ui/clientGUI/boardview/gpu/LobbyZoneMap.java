@@ -14,7 +14,6 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
@@ -26,6 +25,7 @@ import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.board.Board;
+import org.megamek.render.math.Color;
 
 /**
  * The unit bay's deployment zone as a picture of the game's board: its terrain, the chosen zone's hexes tinted over

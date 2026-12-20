@@ -36,7 +36,6 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
@@ -51,6 +50,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.interfaces.IStartingPositions;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
 
 /**
  * Command dock, bottom centre (C.1 G6): a head line, an option row, an action row and a foot line,

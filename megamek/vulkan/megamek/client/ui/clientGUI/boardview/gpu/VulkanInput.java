@@ -9,8 +9,6 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
@@ -21,6 +19,8 @@ import megamek.common.units.Entity;
 import org.lwjgl.system.Callback;
 import org.lwjgl.system.Platform;
 import org.megamek.render.WindowMetrics;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** GLFW gestures for battles, map previews and the standalone viewer. The board camera owns the pose, framing and motion. */

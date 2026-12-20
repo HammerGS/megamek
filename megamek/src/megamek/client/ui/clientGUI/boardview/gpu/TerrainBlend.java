@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Vector3;
 
 /** Resolve the material families and coverage carried by each terrain triangle before packing either mesh. */
 final class TerrainBlend {

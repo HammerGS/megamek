@@ -23,7 +23,6 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.equipment.WeaponMounted;
 import megamek.common.game.Game;
 import megamek.common.loaders.MekFileParser;
@@ -31,6 +30,7 @@ import megamek.common.units.DamageEditSpec;
 import megamek.common.units.Entity;
 import megamek.common.units.Mek;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 
 /**
  * The damage card through the stage: in the lobby a click on any of a Mek's dolls, a list or the chevrons picks the

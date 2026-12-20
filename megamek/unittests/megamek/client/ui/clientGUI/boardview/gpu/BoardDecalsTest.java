@@ -16,12 +16,12 @@ import java.util.Map;
 import java.util.Set;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.BoardDecalArt;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardDecoration.Placement;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardDecalsTest {
     private static final Coords COORDS = new Coords(1, 1);

@@ -15,26 +15,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Shared cliff corners, rims and feet on the shipped map, including the artwork-covered bunker. */
 class BoardCliffTest {
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
-
     @ParameterizedTest(name = "transitions {0}")
     @ValueSource(booleans = { false, true })
     void adjoiningCliffsShareTheirBoundaries(boolean transitions) {

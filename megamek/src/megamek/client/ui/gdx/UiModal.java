@@ -6,7 +6,6 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
@@ -14,6 +13,7 @@ import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
+import org.megamek.render.math.Color;
 
 /**
  * Window-sized modal layer. The owner positions its dialogs inside this group and calls {@link #open} when shown.

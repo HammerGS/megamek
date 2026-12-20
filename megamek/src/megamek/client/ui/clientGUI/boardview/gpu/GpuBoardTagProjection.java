@@ -5,12 +5,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Stage;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Places hex labels in stage units (y up) against the board and camera used to draw the route. */
 record GpuBoardTagProjection(BoardScene scene, Camera camera, float stage) {

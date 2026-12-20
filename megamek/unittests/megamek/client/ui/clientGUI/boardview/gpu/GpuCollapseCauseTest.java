@@ -329,7 +329,7 @@ class GpuCollapseCauseTest {
         var playback = new UnitPlayback();
         playback.accept(frames.initial().timeline(), frames.initial().scene(), ignored -> false);
         playback.accept(events, frames.moved().scene(), ignored -> false);
-        com.badlogic.gdx.math.Vector3 atCollapse = null;
+        org.megamek.render.math.Vector3 atCollapse = null;
         boolean arrived = false;
         for (int tick = 0; tick < 2000 && playback.busy(); tick++) {
             playback.advance(.02, UnitMotion.Speed.NORMAL);
@@ -338,7 +338,7 @@ class GpuCollapseCauseTest {
             assertTrue(there || !arrived, "Once on the structure it stays there");
             arrived |= there;
             if (atCollapse == null && playback.transition() == transition) {
-                atCollapse = new com.badlogic.gdx.math.Vector3(playback.motions.get(MOVER).position());
+                atCollapse = new org.megamek.render.math.Vector3(playback.motions.get(MOVER).position());
             }
         }
         assertFalse(playback.busy());

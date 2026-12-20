@@ -17,23 +17,18 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.IntStream;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Polygon;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.BoardModelBounds;
 import megamek.common.board.Coords;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Polygon;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardTreeCoverageTest {
-    @BeforeAll
-    static void loadNativeTextures() { GdxNativesLoader.load(); }
-
     @Test
     void assetReloadReplacesBothCrownPixelsAndModelBounds(@TempDir Path directory) throws Exception {
         File original = Configuration.dataDir();
@@ -330,7 +325,7 @@ class BoardTreeCoverageTest {
             float[] near = BoardModelBounds.bounds(name);
             for (int lod = 0; lod < 3; lod++) {
                 int triangles = 0;
-                var bounds = new com.badlogic.gdx.math.collision.BoundingBox();
+                var bounds = new org.megamek.render.math.BoundingBox();
                 for (var mesh : levels.get(lod).meshes) {
                     for (var part : mesh.parts) { triangles += part.indices.length / 3; }
                     for (int i = 0; i < mesh.vertices.length; i += RigidGlb.STRIDE) {

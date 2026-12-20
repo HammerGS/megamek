@@ -39,7 +39,6 @@ import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardLocation;
@@ -48,6 +47,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 
 /**
  * The context menus. The hex menu's subtitle (M5) reads MegaMek's own terrain line of the hex tooltip; those cases run

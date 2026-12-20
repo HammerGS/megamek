@@ -55,9 +55,9 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.force.Force;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's centre column at rest: the forces. Its header holds Random army, Add unit and a ⋮ menu of the force

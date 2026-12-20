@@ -6,10 +6,10 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
+import org.megamek.render.math.Color;
 
 /**
  * A collapsible section (docs/design-system/tokens.md, Sections): a {@code control.sm} high header row with the

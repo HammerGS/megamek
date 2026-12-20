@@ -8,13 +8,12 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
-
 import megamek.client.ui.clientGUI.boardview.gpu.GpuMaterialMaps.Layout;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
 import org.megamek.render.InstancePass;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Solid sheets use the shared broken shoreline. Ground and road coats replay their original depth-tested draws. */

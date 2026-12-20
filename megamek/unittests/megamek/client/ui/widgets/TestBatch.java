@@ -4,6 +4,8 @@ package megamek.client.ui.widgets;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
+import org.megamek.render.math.Color;
+
 /** A batch that draws nothing: it keeps the tint and transforms a stage sets and counts the quads of each page. */
 public final class TestBatch implements Batch {
     private final Host window;

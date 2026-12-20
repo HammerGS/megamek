@@ -4,16 +4,16 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
-import megamek.client.ui.boardeditor.BoardEditorSession.Selection;
 import megamek.client.ui.boardeditor.BoardEditorSession.SelectMode;
+import megamek.client.ui.boardeditor.BoardEditorSession.Selection;
 import megamek.client.ui.boardeditor.BoardEditorSession.Snapshot;
 import megamek.common.board.BuildingVolumes;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Resolve a Select press once. A held grab keeps its anchor plane as new geometry arrives underneath it. */
 final class VulkanEditorSelection {

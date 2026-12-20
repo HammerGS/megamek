@@ -18,7 +18,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
 import megamek.common.Hex;
@@ -30,6 +29,7 @@ import megamek.common.board.RailRoute;
 import megamek.common.game.Game;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Vector3;
 
 /** Terrain scenes and checks the board tests share. */
 final class BoardScenes {

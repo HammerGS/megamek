@@ -54,11 +54,11 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.TextField;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.game.BotStatus;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.megamek.render.math.Vector2;
 
 /**
  * The battle HUD's views of the forces and its centred dialogs as a player uses them: the forces list with its rail,

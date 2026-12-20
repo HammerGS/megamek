@@ -15,11 +15,11 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
+import org.megamek.render.math.Color;
 
 /**
  * Hint line above the dock: the mouse gestures of the phase and the view, with the current keys (C.1 G4, L11). A bot

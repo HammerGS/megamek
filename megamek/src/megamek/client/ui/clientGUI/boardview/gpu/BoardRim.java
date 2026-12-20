@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector3;
 
 /** CPU cliff-top lightness masks on the Classic columns, shared by the bounded terrain workers. Art stays immutable. */
 final class BoardRim {

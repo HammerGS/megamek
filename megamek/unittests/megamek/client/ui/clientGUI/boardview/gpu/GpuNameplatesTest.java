@@ -20,7 +20,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.bot.AIType;
 import megamek.client.bot.princess.CardinalEdge;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
@@ -33,10 +32,8 @@ import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.BotStatus;
 import megamek.common.rolls.TargetRoll;
@@ -44,6 +41,9 @@ import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * The nameplates and pips over the board, at the head points the tests give them: which marker every unit gets for

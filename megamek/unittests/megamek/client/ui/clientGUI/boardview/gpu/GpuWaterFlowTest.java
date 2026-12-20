@@ -9,10 +9,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 class GpuWaterFlowTest {
     private static final Coords HIGH = new Coords(3, 3);

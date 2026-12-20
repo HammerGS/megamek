@@ -5,12 +5,12 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuColor.alpha;
 
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.Triangle;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** Firing arcs and physical neighbours on the presented board. Distances are in hex radii. */
 final class BoardActionGeometry {

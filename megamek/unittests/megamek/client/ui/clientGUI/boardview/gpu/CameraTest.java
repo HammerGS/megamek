@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Random;
 
-import com.badlogic.gdx.math.Vector3;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class CameraTest {
     private static final float WIDTH = 1707, HEIGHT = 960;

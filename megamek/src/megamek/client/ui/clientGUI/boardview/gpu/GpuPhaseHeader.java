@@ -12,7 +12,6 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
@@ -20,6 +19,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.enums.GamePhase;
+import org.megamek.render.math.Color;
 
 /**
  * The phase header, top centre over the board as subtitles, in every phase: the phase, the turn order

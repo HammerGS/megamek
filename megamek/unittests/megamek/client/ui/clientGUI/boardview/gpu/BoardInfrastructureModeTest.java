@@ -13,21 +13,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardInfrastructureModeTest {
-    @BeforeAll
-    static void loadNatives() {
-        GdxNativesLoader.load();
-    }
-
     @Test
     void flatRailKeepsTheFullClassicPlateauAndVerticalOuterWalls() {
         var at = new Coords(2, 2);

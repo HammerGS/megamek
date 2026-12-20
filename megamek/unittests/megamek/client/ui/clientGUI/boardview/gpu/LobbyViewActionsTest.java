@@ -56,10 +56,10 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Board;
 import megamek.common.force.Force;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 import org.mockito.InOrder;
 
 /**

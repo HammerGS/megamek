@@ -3,8 +3,8 @@ package megamek.client.ui.gdx;
 
 import megamek.client.ui.widgets.Host;
 import megamek.client.ui.widgets.Stage;
-import megamek.client.ui.widgets.Vector2;
 import org.lwjgl.glfw.GLFW;
+import org.megamek.render.math.Vector2;
 
 /**
  * Hides the pointer for a relative drag. Board orbits use unbounded raw motion where available. Value scrubs and

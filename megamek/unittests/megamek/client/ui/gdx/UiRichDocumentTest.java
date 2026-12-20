@@ -12,8 +12,8 @@ import megamek.client.ui.gdx.UiRichDocument.Align;
 import megamek.client.ui.gdx.UiRichDocument.Block;
 import megamek.client.ui.gdx.UiRichDocument.Kind;
 import megamek.client.ui.gdx.UiRichDocument.Run;
-import megamek.client.ui.widgets.Color;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
 
 class UiRichDocumentTest {
     private static final Color BLUE = new Color(0, 0, 1, 1);

@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import megamek.client.ui.widgets.Color;
+import org.megamek.render.math.Color;
 
 /**
  * The HTML subset that game text is written in, read into blocks of styled runs for {@link UiRichText}: paragraphs and

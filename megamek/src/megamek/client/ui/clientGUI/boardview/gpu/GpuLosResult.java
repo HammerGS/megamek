@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.common.Hex;
@@ -62,7 +61,7 @@ final class GpuLosResult {
      * surface drawn a hair below its level, such as a bridge deck's mesh, still stands at that level.
      */
     static int pointedLevel(float z) {
-        return MathUtils.floor(z / BoardGeometry.level() + .05f);
+        return (int) Math.floor(z / BoardGeometry.level() + .05f);
     }
 
     /**

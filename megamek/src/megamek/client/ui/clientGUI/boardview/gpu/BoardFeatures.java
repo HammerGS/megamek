@@ -14,9 +14,6 @@ import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.common.Hex;
 import megamek.common.WoodsClearingTracker;
@@ -35,10 +32,12 @@ import megamek.common.board.RailRoute;
 import megamek.common.board.SingleLane;
 import megamek.common.board.TilesetScenery;
 import megamek.common.units.AbstractBuildingEntity;
-import megamek.common.units.EntityMovementMode;
 import megamek.common.units.IBuilding;
 import megamek.common.units.MobileStructure;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** Copies terrain appearance on the Swing thread; no game objects cross into the renderer. */
 final class BoardFeatures {

@@ -9,15 +9,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.OrientedBoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession.Selection;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.OrientedBoundingBox;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Editor-only links from the installed pick triangles to the document objects that own them. */
 final class VulkanEditorObjects {
@@ -272,7 +272,7 @@ final class VulkanEditorObjects {
             String id = decal.stamp.object().id();
             if (!decal.stamp.owner().equals(at) || !isolate.isEmpty() && !id.equals(isolate)
                   || !Intersector.intersectRayBoundsFast(ray, decal.world)) { continue; }
-            float t = BoardGeometry.meshDistance(ray, decal.points);
+            float t = Intersector.meshDistance(ray, decal.points);
             if (Float.isFinite(t) && t * t <= nearest) {
                 nearest = t * t;
                 result = new BoardEditorGeometry.SectionHit(id, "");
@@ -286,7 +286,7 @@ final class VulkanEditorObjects {
         float distance = support == null ? Float.POSITIVE_INFINITY : (float) Math.sqrt(support.distance());
         for (var decal : paint) {
             if (!Intersector.intersectRayBoundsFast(ray, decal.world)) { continue; }
-            float depth = BoardGeometry.meshDistance(ray, decal.points);
+            float depth = Intersector.meshDistance(ray, decal.points);
             // Different clips triangulate the same supporting plane differently. Resolve roundoff in painter order.
             if (Float.isFinite(depth) && depth <= distance + 4 * Math.ulp(depth)) {
                 distance = Math.min(distance, depth);

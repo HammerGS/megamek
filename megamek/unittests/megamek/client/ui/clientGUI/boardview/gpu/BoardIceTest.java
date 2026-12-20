@@ -17,8 +17,6 @@ import java.util.concurrent.FutureTask;
 import java.util.stream.Stream;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.tileset.HexTileset;
@@ -28,6 +26,8 @@ import megamek.common.board.Coords;
 import megamek.common.game.Game;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardIceTest {
     @Test

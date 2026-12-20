@@ -9,8 +9,8 @@ import java.util.List;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPlaybackHistory.Step;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuReportLog.Entry;
 import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.widgets.Color;
 import megamek.common.ResolvedAttack;
+import org.megamek.render.math.Color;
 
 /**
  * A playback event's who and what, from its report entry and step: the combat log's

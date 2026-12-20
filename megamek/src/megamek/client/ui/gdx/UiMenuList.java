@@ -13,7 +13,7 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Vector2;
 
 /**
  * A menu's items and separators (.pop .it, .pop .sep), in a popover or a panel. Up and Down (wrapping), Home and End

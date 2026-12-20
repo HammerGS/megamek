@@ -6,9 +6,9 @@ import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.gdx.UiTextField.Status;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
+import org.megamek.render.math.Color;
 
 /**
  * An input with its label above it and a helper or status message below it, the design system's form field

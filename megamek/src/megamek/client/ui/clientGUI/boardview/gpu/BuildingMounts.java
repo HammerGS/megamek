@@ -7,12 +7,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.TilesetScenery;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Places an armed hex's weapons on the same kit as its terrain. Only the finished anchors survive assembly. */
 final class BuildingMounts {
@@ -119,9 +120,9 @@ final class BuildingMounts {
             // The exact middle often falls on a window sill or the seam between two panels. Straddle it.
             var offset = new Vector3(ray.direction.y, -ray.direction.x, 1).scl(.03f);
             ray.origin.add(offset);
-            float distance = BoardGeometry.meshDistance(ray, triangles);
+            float distance = Intersector.meshDistance(ray, triangles);
             ray.origin.mulAdd(offset, -2);
-            distance = Math.min(distance, BoardGeometry.meshDistance(ray, triangles));
+            distance = Math.min(distance, Intersector.meshDistance(ray, triangles));
             if (distance <= 2 * PROBE) {
                 at[0] += n[0] * (PROBE - distance);
                 at[1] += n[1] * (PROBE - distance);

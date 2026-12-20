@@ -4,9 +4,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.Map;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** Terrain and structure heights with the sampling pattern used by the sky visibility volume. */
 final class BoardSkyVisibility {
@@ -141,7 +141,7 @@ final class BoardSkyVisibility {
         }
         // From a level under the lowest surface to two above the highest, where the whole sky shows.
         float bottom = low - BoardGeometry.level(), top = high + 2 * BoardGeometry.level();
-        int layers = MathUtils.clamp((int) Math.ceil((top - bottom) / (BoardGeometry.level() / 2)) + 1, 2, MAX_LAYERS);
+        int layers = Math.clamp((int) Math.ceil((top - bottom) / (BoardGeometry.level() / 2)) + 1, 2, MAX_LAYERS);
         return new Field(width, height, layers, minX + cell / 2, minY + cell / 2, bottom, cell,
               (top - bottom) / (layers - 1), heights, floors);
     }

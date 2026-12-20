@@ -54,7 +54,6 @@ import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Label;
@@ -64,6 +63,7 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
 import megamek.common.game.BotStatus;
+import org.megamek.render.math.Color;
 
 /**
  * The bot sheet (bot sheet plan, artboard 3): a side sheet at the window's right that gives a bot the local player may

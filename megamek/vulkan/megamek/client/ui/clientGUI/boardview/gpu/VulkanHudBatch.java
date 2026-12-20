@@ -6,11 +6,11 @@ import java.util.Objects;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.Widget;
+import org.megamek.render.math.Color;
 import org.megamek.render.vulkan.VulkanSprites;
 
 /** The orthographic HUD stage, in painter's order. The window owns the sprite renderer and its textures. */

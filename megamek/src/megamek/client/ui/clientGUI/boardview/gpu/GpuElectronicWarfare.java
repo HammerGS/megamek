@@ -6,10 +6,10 @@ import java.util.Objects;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.widgets.Color;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
 
 /**
  * The board's E(C)CM, one pass for both views (b11 design section 5). The 3D view shows faint ticks at the middle of

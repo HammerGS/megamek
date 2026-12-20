@@ -20,13 +20,13 @@ import java.util.function.Predicate;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.common.board.Coords;
 import org.lwjgl.glfw.GLFW;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.*;
 
 /** Run a board preview through the real map source. Only the offscreen checks read pixels back. */

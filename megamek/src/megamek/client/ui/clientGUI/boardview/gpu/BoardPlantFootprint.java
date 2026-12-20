@@ -9,11 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.megamek.render.math.ConvexHull;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardModelBounds;
+import org.megamek.render.math.ConvexHull;
+import org.megamek.render.math.Vector3;
 
 /** Conservative cross-sections of solid plants, retaining vertical space and gaps between separate cups or branches. */
 final class BoardPlantFootprint {

@@ -19,10 +19,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardBridge.Facet;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardBridge.Part;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * Where a natural span's top lies on the level of a bank it rests on, the bank owns the top: the span's top facets

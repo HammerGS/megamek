@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
 
-import megamek.client.ui.widgets.Rectangle;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
 
 class GpuAnnotationPlacementTest {
     @Test

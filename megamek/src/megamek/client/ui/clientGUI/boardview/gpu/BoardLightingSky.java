@@ -1,9 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.planetaryConditions.AtmosphericTaint;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /** Incident sky distribution, independent of the illustrative backdrop and the one shadow-casting light. */
 final class BoardLightingSky {

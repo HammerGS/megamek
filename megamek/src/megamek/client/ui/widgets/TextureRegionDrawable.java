@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import org.megamek.render.math.Color;
 
 /** An atlas entry with its own layout and tint. All variants share the texture. */
 public class TextureRegionDrawable extends Drawable implements TransformDrawable {

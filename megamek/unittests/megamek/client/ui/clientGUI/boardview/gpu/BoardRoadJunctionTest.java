@@ -11,11 +11,11 @@ import java.awt.geom.Area;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.RailRoute;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 
 class BoardRoadJunctionTest {
     @Test

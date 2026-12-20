@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import org.megamek.render.math.Color;
 
 /**
  * Where a stage draws: tinted, textured quads in painter's order, between {@link #begin} and {@link #end}. Each

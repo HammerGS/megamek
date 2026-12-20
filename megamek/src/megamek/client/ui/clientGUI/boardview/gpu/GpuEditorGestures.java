@@ -4,8 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.widgets.Keys;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector2;
 
 /** Document gestures shared by the board windows. Only the current window owns the wheel accumulator. */
 final class GpuEditorGestures {

@@ -7,13 +7,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.ToDoubleFunction;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.board.BoardDecalArt;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardFlag;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Shared CPU cloth geometry, artwork and world-space contacts for one flag placement. */
 final class BoardFlagCloth {
@@ -65,7 +64,7 @@ final class BoardFlagCloth {
         float top() { return top; }
 
         @Override public double applyAsDouble(Vector3 point) {
-            float x = MathUtils.clamp((point.x - minX) / cellX, 0, CELLS), y = MathUtils.clamp((point.y - minY) / cellY, 0, CELLS);
+            float x = Math.clamp((point.x - minX) / cellX, 0, CELLS), y = Math.clamp((point.y - minY) / cellY, 0, CELLS);
             int column = Math.min((int) x, CELLS - 1), row = Math.min((int) y, CELLS - 1);
             float u = x - column, v = y - row;
             int at = row * (CELLS + 1) + column;
@@ -131,7 +130,7 @@ final class BoardFlagCloth {
         Vector3 rest = new Vector3(1, 0, 0).rot(transform);
         float segment = rest.len() * WIDTH / COLUMNS;
         rest.nor();
-        float strength = vacuum ? 0 : MathUtils.clamp(wind.z, 0, 1);
+        float strength = vacuum ? 0 : Math.clamp(wind.z, 0, 1);
         float verticalSeam = Math.abs(new Vector3(0, 0, 1).rot(transform).nor().z);
         // A folded sheet hangs in its authored direction at rest. Blend the restoring force into the
         // wind without normalizing their sum, so even a headwind can turn the sheet continuously.

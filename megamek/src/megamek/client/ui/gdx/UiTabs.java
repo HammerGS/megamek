@@ -3,8 +3,8 @@ package megamek.client.ui.gdx;
 
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
+import org.megamek.render.math.Color;
 
 /**
  * Design-system tabs (docs/design-system/tokens.md, Tabs): labels on the window surface that switch between the pages

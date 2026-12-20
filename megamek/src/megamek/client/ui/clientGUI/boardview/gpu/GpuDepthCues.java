@@ -1,8 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.MathUtils;
-
 /** The depth range and temporal response of the board's focus-based distance haze. */
 final class GpuDepthCues {
     /** The Tuning panel's Depth cues: the haze's strength, from Crystalline Canyon reviews. */
@@ -18,7 +16,7 @@ final class GpuDepthCues {
 
     /** Depth across level ground at this tilt, with at least a view height for overhead views. */
     static float inverseSpan(BoardProjectionCamera camera) {
-        float down = MathUtils.clamp(-camera.direction.z, .05f, 1);
+        float down = Math.clamp(-camera.direction.z, .05f, 1);
         float slope = (float) Math.sqrt(1 - down * down) / down;
         return 1 / (SPAN * camera.viewportHeight * camera.zoom * Math.max(MIN_VIEW_DEPTH, slope));
     }

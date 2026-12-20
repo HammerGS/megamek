@@ -16,11 +16,11 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
 import megamek.common.equipment.MiscMounted;
+import org.megamek.render.math.Color;
 
 /**
  * The ground dock's Lay mine form (mock 8, panel 6) in the dock's drawer, in place of MegaMek's mine and setting

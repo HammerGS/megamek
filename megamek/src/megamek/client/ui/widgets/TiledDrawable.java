@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import org.megamek.render.math.Color;
 
 /** Repeat a pattern from the bottom left, cropping incomplete edge tiles in texture space. */
 public final class TiledDrawable extends TextureRegionDrawable {

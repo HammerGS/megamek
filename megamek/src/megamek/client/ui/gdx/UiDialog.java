@@ -23,7 +23,7 @@ import megamek.client.ui.widgets.TemporalAction;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Vector2;
 
 /**
  * The Token v0 dialog (tokens.md "Dialogs"): a card over a {@code surface.scrim} layer ({@link UiModal}) that blocks
