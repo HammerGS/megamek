@@ -110,18 +110,15 @@ final class VulkanMovementCheck {
             }
             case RISK -> {
                 if (plan.rolls().isEmpty()) { break; }
-                Group rolls = session.input().battle().stage().getRoot().findActor("route-rolls");
-                if (rolls.getChildren().isEmpty() || !rolls.getChildren().getFirst().isVisible()) {
-                    throw new AssertionError("Plotted piloting roll has no board label");
-                }
-                var plate = rolls.getChildren().getFirst();
-                var point = plate.localToScreenCoordinates(new Vector2(plate.getWidth() / 2, plate.getHeight() / 2));
-                var metrics = session.window().metrics();
-                session.input().move(point.x / metrics.ratioX(), point.y / metrics.ratioY());
+                hoverRoll(session);
                 step = Step.TIP;
             }
             case TIP -> {
-                if (!session.input().battle().stage().getRoot().findActor("route-rolls-card").isVisible()) { break; }
+                if (!session.input().battle().stage().getRoot().findActor("route-rolls-card").isVisible()) {
+                    // During camera centering a thin label can move out from under the pointer between frames.
+                    hoverRoll(session);
+                    break;
+                }
                 VulkanClientCheck.capture(session, "client-risk");
                 VulkanClientCheck.button(session, "dock-clear-route");
                 step = Step.RESET;
@@ -260,6 +257,17 @@ final class VulkanMovementCheck {
             case DONE -> { }
         }
         return false;
+    }
+
+    private static void hoverRoll(VulkanBoardSession session) {
+        Group rolls = session.input().battle().stage().getRoot().findActor("route-rolls");
+        if (rolls.getChildren().isEmpty() || !rolls.getChildren().getFirst().isVisible()) {
+            throw new AssertionError("Plotted piloting roll has no board label");
+        }
+        var plate = rolls.getChildren().getFirst();
+        var point = plate.localToScreenCoordinates(new Vector2(plate.getWidth() / 2, plate.getHeight() / 2));
+        var metrics = session.window().metrics();
+        session.input().move(point.x / metrics.ratioX(), point.y / metrics.ratioY());
     }
 
     private static void orbit(VulkanBoardSession session, Vector2 point) {
