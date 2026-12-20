@@ -39,6 +39,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanLifetimeCheck {
     private VulkanDevice.MemoryUsage empty;
     private VulkanShadow wide, near;
+    private VulkanBoardRenderer.Time time;
     private VulkanOcclusion ambient;
     private long checksum, colorDepth;
     private int completed;
@@ -155,6 +156,7 @@ final class VulkanLifetimeCheck {
                   var shadows = view.filters().shadows();
                   if (shadows.near != null || shadows.wide != null) { throw new AssertionError("Retained a shadow map"); }
                   check.wide = check.near = null;
+                  check.time = null;
                   check.retired(view.gpu());
                   check.load = true;
                   return check.completed < cycles;
@@ -170,6 +172,7 @@ final class VulkanLifetimeCheck {
     }
 
     private void draw(VulkanBoardSession view) {
+        if (time != null) { view.board().resume(time); }
         var shadows = view.filters().shadows();
         if (shadows.wide == null || wide != null && shadows.wide != wide) {
             throw new AssertionError("Board map absent or recreated on terrain replacement");
@@ -203,6 +206,11 @@ final class VulkanLifetimeCheck {
                 colorDepth = hash.getValue();
             }
             if (checksum != value) { throw new AssertionError("Colour, ID or depth changed after reload " + completed); }
+            var next = view.board().time();
+            if (time != null && time.ocean() != next.ocean()) {
+                throw new AssertionError("Terrain replacement restarted the ocean");
+            }
+            time = next;
         }
         System.out.printf("Installed %d: %s, peak including readback %d bytes, frame %08x, refracted %d pixels%n",
               ++completed, usage, view.gpu().peakAllocationBytes(), checksum, view.board().snapshotPixels());

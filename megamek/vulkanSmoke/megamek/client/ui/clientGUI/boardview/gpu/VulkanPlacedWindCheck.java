@@ -123,12 +123,12 @@ record VulkanPlacedWindCheck(VulkanBoardSession view, VulkanBuffer readback) {
         var saved = board.time();
         try {
             double phase = .13 * BoardGeometry.centerX(TREE) / BoardRelief.metres(1);
-            board.resume(new VulkanBoardRenderer.Time(0, phase, 0));
+            board.resume(new VulkanBoardRenderer.Time(0, phase, 0, saved.ocean()));
             reference.put(0, geometry(0), 0, 2 * BYTES);
             // Bound the noise of small differences in shader and host trigonometry.
-            board.resume(new VulkanBoardRenderer.Time(0, phase + .0001, 0));
+            board.resume(new VulkanBoardRenderer.Time(0, phase + .0001, 0, saved.ocean()));
             int noise = motion(reference, geometry(0), above, TREE);
-            board.resume(new VulkanBoardRenderer.Time(0, phase + Math.PI, 0));
+            board.resume(new VulkanBoardRenderer.Time(0, phase + Math.PI, 0, saved.ocean()));
             int moved = motion(reference, geometry(0), above, TREE);
             if (moved <= noise) {
                 throw new AssertionError("Crown moved as one piece, " + moved + " pixels vs " + noise + " noise");

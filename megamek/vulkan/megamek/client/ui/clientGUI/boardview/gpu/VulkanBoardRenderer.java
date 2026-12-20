@@ -80,7 +80,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private int scatter;
     private final VulkanWaveField waves;
     private final VulkanIcePass ice;
-    private final VulkanOcean ocean;
+    private VulkanOcean ocean;
     private final BoundingBox heatBounds;
     private final float[] heatParams = new float[32];
     private final VulkanMeshPass mesh, roads, models, foliage, impostors, magma, water, fringe, glass, edges, tokens;
@@ -262,7 +262,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         water = passes.liquids.water;
         spray = passes.liquids.spray;
         sprayBounds = spray == null ? null : revision.spray().bounds();
-        ocean = water == null ? null : new VulkanOcean();
         fringe = passes.terrain.fringe;
         glass = passes.glass;
         waterBoxes = revision.waterBoxes();
@@ -611,15 +610,16 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
-    /** Preserve accumulated motion through terrain edits and changes to wind or gravity. */
-    record Time(double seconds, double gust, double magma) { }
+    /** Preserve accumulated motion through a terrain edit, including any wave spectrum blend in progress. */
+    record Time(double seconds, double gust, double magma, VulkanOcean ocean) { }
 
-    Time time() { return new Time(seconds, gust, magmaTime); }
+    Time time() { return new Time(seconds, gust, magmaTime, ocean); }
 
     void resume(Time time) {
         seconds = time.seconds();
         gust = time.gust();
         magmaTime = time.magma();
+        ocean = water == null ? null : time.ocean();
     }
 
     void advance(double elapsed) { advance(elapsed, 1); }
@@ -793,6 +793,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             materials.water(weather.surfaceWind.trail().offsets, waterTime, reflection, wavePixels, waterEffects);
         }
         if (visibleWater) {
+            if (ocean == null) { ocean = new VulkanOcean(); }
             ocean.update(cmd, materials.ocean(), liquidSeconds, waterEffects ? gravity : 0,
                   light[12], light[13], tacticalShadow ? 0 : atmosphere.effects().wind());
             float surfWind = ocean.strength() > GpuOcean.CALM_BREEZE ? ocean.strength() : 0;
