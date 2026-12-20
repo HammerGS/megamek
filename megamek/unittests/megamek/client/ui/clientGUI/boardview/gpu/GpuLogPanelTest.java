@@ -29,10 +29,12 @@ import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
+import megamek.common.Report;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -151,6 +153,100 @@ class GpuLogPanelTest {
             Label who = (Label) ((Table) cards().get(index).getChildren().get(1)).getChildren().getFirst();
             return who.getStyle().fontColor.equals(UiTheme.AMBER);
         }
+    }
+
+    @Test
+    void launchChecksShowDamageAndLocateTheFighterOrTheCarrierWithoutDuplicatingThePhaseReport() {
+        GpuHudTestStage.run(hud -> {
+            Panel panel = new Panel(hud, false);
+            var log = new GpuReportLog();
+            var carrier = GpuReportLogTest.unit(ATLAS, "Okinawa");
+            var fighter = GpuReportLogTest.unit(WARHAMMER, "Cheetah F-11");
+            var lines = new ArrayList<Report>();
+            lines.addAll(GpuReportLogTest.check(-1, new Report(9600).with(fighter).add("safe launch rate exceeded"),
+                  new Report(9611).add(6).add("5 + 1").add(4).choose(false),
+                  new Report(9609).with(fighter).add(20).add(2)));
+            lines.addAll(GpuReportLogTest.check(-2, new Report(9612).with(carrier).add("bay 3, door 1"),
+                  new Report(9613).add(3).add(7).choose(true)));
+            log.movementChecks(lines, 1);
+            var live = log.capture(List.of(), 1, GamePhase.MOVEMENT);
+            play(panel.state.history, List.of(), live);
+            panel.show(hud, live);
+            assertEquals(List.of("Cheetah F-11", "Okinawa"), panel.whos());
+            hud.size(900, 600);
+            panel.show(hud, live);
+            assertTrue(panel.list().containsAll(List.of("LAUNCH CHECKS", "LAUNCH · 20 DAMAGE", "Needed 6+ · rolled 4",
+                  "BAY DOOR INTACT", "Needed 3+ · rolled 7")), panel.list()::toString);
+            hud.click(panel.find("log-locate"));
+            verify(panel.source).locateUnit(ATLAS);
+            hud.click(panel.find("log-filter-2"));
+            panel.show(hud, live);
+            assertEquals(List.of("Cheetah F-11"), panel.whos());
+            hud.click(panel.cards().getFirst());
+            panel.show(hud, live);
+            hud.click(panel.find("log-locate"));
+            verify(panel.source).locateUnit(WARHAMMER);
+            var phase = new ArrayList<>(List.of(new Report(2000), new Report(9380).add("Okinawa").add(1).add("bay 3")));
+            lines.stream().map(Report::new).forEach(phase::add);
+            var end = log.capture(List.of(phase), 1, GamePhase.MOVEMENT_REPORT);
+            assertEquals(live.psr(), end.psr());
+            assertEquals(2, end.entries().stream().filter(entry -> entry.kind() == GpuReportLog.Kind.LAUNCH).count());
+        });
+    }
+
+    @Test
+    void landingRollsAppearInSummaryOnceAndKeepTheirResultsWhenThePhaseReportArrives() {
+        GpuHudTestStage.run(hud -> {
+            Panel panel = new Panel(hud, false);
+            var log = new GpuReportLog();
+            var sparrowhawk = GpuReportLogTest.unit(ATLAS, "Sparrowhawk SPR-H5");
+            var boeing = GpuReportLogTest.unit(WARHAMMER, "Boeing Jump Bomber");
+            List<Report> failed = GpuReportLogTest.check(-1, new Report(9605).with(sparrowhawk).add("Clear terrain"),
+                  new Report(9606).add(6).add("4 + 2").add(3).choose(false),
+                  new Report(9609).indent().with(sparrowhawk).add(30).add(3));
+            List<Report> passed = GpuReportLogTest.check(-2, new Report(9605).with(boeing).add("Clear terrain"),
+                  new Report(9606).add(5).add("4 + 1").add(5).choose(true));
+            List<Report> round = new ArrayList<>();
+            log.capture(List.of(), 1, GamePhase.MOVEMENT);
+            log.movementChecks(failed, 1);
+            log.movementChecks(passed, 1);
+            var live = log.capture(List.of(), 1, GamePhase.MOVEMENT);
+            play(panel.state.history, List.of(), live);
+            hud.size(900, 600);
+            panel.show(hud, live);
+            assertNull(panel.root.findActor("log-totals"), "Empty counters would crowd out the landing rolls");
+            assertEquals(2, panel.state.history.takeShown().size());
+            assertEquals(2, panel.cards().size());
+            assertTrue(panel.list().containsAll(List.of("LANDING FAILED · 30 DAMAGE", "Needed 6+ · rolled 3",
+                  "LANDED", "Needed 5+ · rolled 5")), panel.list()::toString);
+            hud.click(panel.find("log-locate"));
+            verify(panel.source).locateUnit(WARHAMMER);
+            ScrollPane list = panel.find("log-list");
+            list.setScrollY(0);
+            list.updateVisualScroll();
+            hud.draw();
+            UiTestStage.click(hud.stage, panel.cards().getFirst(), Buttons.LEFT);
+            panel.show(hud, live);
+            assertEquals(ATLAS, panel.state.history.current().unitId());
+            assertEquals(1, panel.state.history.takeShown().size(), "Opening the first card reviews its check");
+            hud.click(panel.find("log-locate"));
+            verify(panel.source).locateUnit(ATLAS);
+            hud.click(panel.find("log-filter-2"));
+            panel.show(hud, live);
+            assertEquals(List.of("Sparrowhawk SPR-H5 · piloting roll"), panel.whos());
+
+            round.add(new Report(2000));
+            round.addAll(failed);
+            round.add(new Report(6065).addDesc(sparrowhawk).add(10).add("NOS"));
+            round.addAll(passed);
+            var end = log.capture(List.of(round), 1, GamePhase.MOVEMENT_REPORT);
+            assertEquals(live.psr(), end.psr());
+            assertEquals(2, end.entries().size());
+            assertTrue(end.entries().getFirst().text().contains("NOS"));
+            panel.state.history.accept(List.of(), scene(), end, unit -> false);
+            panel.state.history.advance(0, ignored -> true);
+            assertTrue(panel.state.history.takeShown().isEmpty(), "The phase report does not replay either landing");
+        });
     }
 
     @Test

@@ -83,14 +83,7 @@ final class MobileStructureBayLaunchHandler extends AbstractTWRuleHandler {
                 gameManager.launchUnit(carrier, fighter, position, facing, carrier.delta_distance / 16, altitude,
                       new int[6], Math.max(0, perDoor - 2));
                 if (ordinal / doors >= 2 && !damagedDoors.contains(doorIndex)) {
-                    var roll = Compute.rollD6(2);
-                    var doorReport = new Report(9378);
-                    doorReport.subject = carrier.getId();
-                    doorReport.add(roll);
-                    doorReport.choose(roll.getIntValue() == 2);
-                    doorReport.indent(2);
-                    addReport(doorReport);
-                    if (roll.getIntValue() == 2) {
+                    if (!gameManager.checkLaunchDoor(carrier, bay.getBayNumber(), doorIndex, Compute.rollD6(2))) {
                         damagedDoors.add(doorIndex);
                     }
                 }

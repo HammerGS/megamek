@@ -760,12 +760,18 @@ final class BoardCamera {
 
     /** Keep the chosen viewing angle and zoom, widening only when the selected unit cannot fit. */
     void frameSelection(BoardScene.Unit unit, float availableWidth) {
+        frameSelection(unit, availableWidth, false);
+    }
+
+    /** Locate centres even a unit already inside the top-down viewport, possibly behind a panel. */
+    void frameSelection(BoardScene.Unit unit, float availableWidth, boolean locate) {
         if (firstPerson) { return; }
         viewableWidth(availableWidth);
         clearPlaybackFrame();
         List<Vector3> points = new ArrayList<>();
         addUnit(points, unit);
-        animateTo(fittedPose(points, availableWidth, azimuth, tilt, camera.zoom, tilt > ATTACK_TOP_VIEW_TILT_DEGREES,
+        animateTo(fittedPose(points, availableWidth, azimuth, tilt, camera.zoom,
+                    locate || tilt > ATTACK_TOP_VIEW_TILT_DEGREES,
                     unit.location().elevation() * BoardGeometry.level()),
               unit.location().elevation() * BoardGeometry.level(), animateOnSelectionChange);
     }

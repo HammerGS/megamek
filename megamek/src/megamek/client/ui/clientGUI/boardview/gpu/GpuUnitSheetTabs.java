@@ -469,6 +469,10 @@ final class GpuUnitSheetTabs {
         }
         for (GpuReportLog.PsrItem psr : reports.psr()) {
             if (psr.entityId() == unitId) {
+                if (psr.kind().launch()) {
+                    rounds.add(new Round(GpuEventLine.outcome(psr, false).text(), GpuEventLine.dice(psr)));
+                    continue;
+                }
                 String result = text(psr.passed() ? "GpuBoard.hud.unit.psrPassed" : "GpuBoard.hud.unit.psrFailed",
                       psr.roll());
                 rounds.add(new Round(text("GpuBoard.hud.unit.psr", psr.targetNumber()),

@@ -3335,6 +3335,10 @@ public class ClientGUI extends AbstractClientGUI
 
         @Override
         public void gameReport(GameReportEvent e) {
+            if (e.isMovementCheck() && GpuBoardWindow.isActiveFor(ClientGUI.this)) {
+                // The board shows these checks when the unit's movement finishes.
+                return;
+            }
             // Normally the Report Display is updated when the panel is
             // switched during a phase change.
             // This update is for reports that get sent at odd times,

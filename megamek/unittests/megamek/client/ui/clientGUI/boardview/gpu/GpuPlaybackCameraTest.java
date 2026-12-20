@@ -698,6 +698,23 @@ class GpuPlaybackCameraTest {
     }
 
     @Test
+    void explicitLocateCentersAnAlreadyVisibleUnitWithoutFollowingTheActingUnit() {
+        var view = view(false);
+        var acting = UnitPlaybackFixture.unit(1, 5);
+        var target = UnitPlaybackFixture.unit(2, 7);
+        var scene = scene(acting.id(), acting, target);
+        view.updateCameraFocus(scene, INITIAL_CENTER);
+        view.boardCamera.center(BoardGeometry.center(acting.location().coords(), 0));
+        BoardCameraFramingTest.assertVisible(view.boardCamera, 800, target);
+        var request = new BoardFocus(2, target.location().coords(), target.id());
+        view.userCenterSequence = request.sequence();
+        view.updateCameraFocus(scene, request);
+        view.boardCamera.advance(BoardCamera.CAMERA_FRAMING_SECONDS);
+        view.updateCameraFocus(scene, request);
+        assertFocus(view, 7);
+    }
+
+    @Test
     void idleSelectionChangesAnimateOnceAndExplicitCenterRequestsStillTakeControl() {
         var first = UnitPlaybackFixture.unit(1, 0);
         var next = UnitPlaybackFixture.unit(3, 11);
@@ -777,6 +794,7 @@ class GpuPlaybackCameraTest {
         final UnitPlayback playback = new UnitPlayback();
         final GpuPlaybackHistory history = new GpuPlaybackHistory(playback);
         final BoardCameraFocus focus = new BoardCameraFocus(boardCamera, playback, history);
+        long userCenterSequence;
         Coords expectedMinefield;
 
         void updateCameraFocus(BoardScene scene, BoardFocus request) {
@@ -784,7 +802,8 @@ class GpuPlaybackCameraTest {
         }
 
         void updateCameraFocus(BoardScene scene, BoardFocus request, BoardScene.Animation instant) {
-            focus.update(scene, request, instant, null, 0, playback.minefields.landing(scene, expectedMinefield), null);
+            focus.update(scene, request, instant, null, userCenterSequence,
+                  playback.minefields.landing(scene, expectedMinefield), null);
         }
     }
 

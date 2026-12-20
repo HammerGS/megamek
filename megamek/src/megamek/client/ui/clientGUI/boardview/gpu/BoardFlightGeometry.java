@@ -22,7 +22,7 @@ import org.megamek.render.math.Vector3;
 
 /**
  * What a flight's plan marks beyond its route, shared by both board views: the hexes its velocity still owes, or the
- * ground an armed landing takes. Distances are in hex radii.
+ * ground a previewed or planned landing takes. Distances are in hex radii.
  */
 final class BoardFlightGeometry {
     /** A flight's thrust turns and its way off the map: the HUD's amber. */
@@ -37,16 +37,16 @@ final class BoardFlightGeometry {
         BoardScene.Unit moving = flight != null && GpuMovePlan.drawsRoute(move) ? unit(scene, move.entityId()) : null;
         if (moving == null) { return; }
         GpuFlightActions.Landing landing = flight.actions().landing();
-        if (landing.armed() != null) {
-            strip(scene, surfaces, markers, landing.approach(landing.armed() == MoveStepType.VERTICAL_LAND), tactical);
+        MoveStepType shown = landing.shown();
+        if (shown != null) {
+            strip(scene, surfaces, markers, landing.approach(shown == MoveStepType.VERTICAL_LAND), tactical);
         } else {
             owed(scene, surfaces, sink, markers, moving, move.route(), flight, tactical);
         }
     }
 
     /**
-     * An armed landing's ground (mock 7): one mint outline around the runway it rolls out on, or its own hex for a
-     * vertical landing. It replaces the owed hexes, which it won't fly.
+     * Preview the runway or vertical landing pad instead of the owed hexes. Mark the first obstruction separately.
      */
     private static void strip(BoardScene scene, BoardSurface.Cache surfaces, Triangle markers,
           GpuFlightActions.Approach approach, boolean tactical) {
@@ -57,7 +57,13 @@ final class BoardFlightGeometry {
             }
         }
         if (!hexes.isEmpty()) {
-            outline(scene, surfaces, markers, hexes, tactical ? .03f : .05f, false, alpha(MINT, .9f));
+            boolean clear = approach.able();
+            outline(scene, surfaces, markers, hexes, tactical ? .03f : .05f, false,
+                  alpha(clear ? MINT : AMBER, clear ? .9f : .65f));
+            if (!clear && approach.blocked() != null && hexes.contains(approach.blocked())) {
+                outline(scene, surfaces, markers, Set.of(approach.blocked()), tactical ? .05f : .08f, false,
+                      GpuBoardMarks.CORAL);
+            }
         }
     }
 

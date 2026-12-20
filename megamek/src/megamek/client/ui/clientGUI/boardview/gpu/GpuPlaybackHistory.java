@@ -510,16 +510,19 @@ final class GpuPlaybackHistory {
         for (BoardScene.Animation event : held) {
             if (event instanceof BoardScene.Combat combat) {
                 waiting.add(combat.result().id());
-            } else if (event instanceof BoardScene.Movement move) {
-                moving.add(move.entityId());
+            } else if (UnitPlayback.movesUnit(event)) {
+                moving.add(event.entityId());
             }
         }
         List<Step> next = new ArrayList<>();
         boolean blocked = false;
         for (Step step : steps) {
+            // An interrupted move can resume. Never hide or replay checks already shown for its earlier steps.
+            boolean movingRoll = step.roll() != null && moving.contains(step.roll().entityId());
             boolean waits = step.attack() != null ? waiting.contains(step.attack().id())
-                  : blocked || step.roll() != null && moving.contains(step.roll().entityId());
-            blocked |= step.attack() != null && waits;
+                  : (blocked || movingRoll) && (step.roll() == null || !playedSet.contains(step));
+            // Keep later checks (e.g. the carrier's door roll after a fighter) in resolution order.
+            blocked |= waits;
             if (!waits) {
                 next.add(step);
             }

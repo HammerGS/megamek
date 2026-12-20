@@ -388,6 +388,35 @@ class GpuNameplatesTest {
     }
 
     @Test
+    void onlyAircraftWithPresentedLandingChecksReplaceHeld() {
+        GpuHudTestStage.run(hud -> {
+            var roster = new ArrayList<>(GpuHudFixtures.status().units());
+            change(roster, WARHAMMER, moved("", 0, false));
+            change(roster, WARHAMMER, Map.of("label", "Sparrowhawk SPR-H5"));
+            change(roster, MARAUDER, moved("", 0, false));
+            change(roster, MARAUDER, Map.of("label", "Boeing Jump Bomber"));
+            change(roster, PANTHER, moved("", 0, false));
+            var moving = status(GamePhase.MOVEMENT, roster);
+            var plates = new Plates(hud);
+            plates.state.allNameplates = true;
+            int round = moving.round();
+            var failed = new GpuReportLog.PsrItem(1, round, GamePhase.MOVEMENT, WARHAMMER, 6, 3, false, "",
+                  GpuReportLog.CheckKind.LANDING, 30);
+            var passed = new GpuReportLog.PsrItem(2, round, GamePhase.MOVEMENT, MARAUDER, 5, 5, true, "",
+                  GpuReportLog.CheckKind.LANDING, 0);
+            var log = new GpuReportLog.Snapshot(round, GamePhase.MOVEMENT, List.of(), Map.of(), List.of(),
+                  List.of(failed, passed), List.of(), List.of());
+            plates.state.history.accept(List.of(), UnitPlaybackFixture.scene(), log, unit -> false);
+            plates.state.history.advance(0, ignored -> true);
+            plates.update(hud, moving, NONE, grid(roster), false, Entity.NONE);
+            hud.draw();
+            assertEquals("LANDING FAILED", pill(plates.tag(WARHAMMER)));
+            assertEquals("LANDED", pill(plates.tag(MARAUDER)));
+            assertEquals("HELD", pill(plates.tag(PANTHER)));
+        });
+    }
+
+    @Test
     void theMoveStatusOverlayDotsTheUnitsToMoveAndSaysHowTheOthersMoved() {
         GpuHudTestStage.run(hud -> {
             List<UnitStatus> roster = new ArrayList<>(GpuHudFixtures.status().units());

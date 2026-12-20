@@ -164,6 +164,37 @@ class GpuMoveClickRoutingTest {
         }
     }
 
+    @Test
+    void idleFlightSelectsAnotherOwnUnitInsteadOfFlyingToIt() throws Exception {
+        int first = 50;
+        int second = 51;
+        Coords start = new Coords(4, 12);
+        Coords ahead = start.translated(0, 4);
+        Entity leader = addUnit("Cheetah F-11.blk", first, LOCAL, start);
+        Entity wingman = addUnit("Cheetah F-11.blk", second, LOCAL, ahead);
+        onSwing(() -> {
+            for (Entity fighter : List.of(leader, wingman)) {
+                fighter.setAltitude(5);
+                ((IAero) fighter).setCurrentVelocity(1);
+                ((IAero) fighter).setNextVelocity(1);
+            }
+            return null;
+        });
+        selectAndMode(first, GpuMovePlan.Mode.AUTO);
+        assertNotNull(snapshot().traits().flight());
+        clearInvocations(hudSource);
+        click(ahead, second, 0, Float.NaN);
+        assertEquals(second, actor());
+        verify(hudSource, never()).hover(any(), anyInt());
+        verify(hudSource, never()).click(any(), anyBoolean(), anyInt());
+
+        selectAndMode(first, GpuMovePlan.Mode.AUTO);
+        click(start.translated(0), Entity.NONE, 0, Float.NaN);
+        click(ahead, second, 0, Float.NaN);
+        assertEquals(first, actor(), "a destination click must not discard a plotted flight");
+        assertEquals(ahead, onSwing(() -> moving.display.getPlannedMovement().getFinalCoords()));
+    }
+
     /**
      * Battle armor in jump mode, two hexes from the own Sagittaire and next to an enemy Archer, both in its envelope:
      * a click on the Sagittaire's model plans the jump into the Mek's hex, as the Archer's model or the ground does,

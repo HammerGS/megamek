@@ -3243,6 +3243,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
+        boolean ramming = cmd.contains(MoveStepType.RAM);
         cmd.clipToPossible();
 
         if (mobileAvoidanceEntity != Entity.NONE) {
@@ -3275,6 +3276,22 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (checkNags()) {
+            return;
+        }
+
+        if (ramming && !confirmRam(currentEntity)) {
+            return;
+        }
+        if (currentEntity instanceof IAero aero && game.getBoard(currentEntity).isGround()
+              && (cmd.contains(MoveStepType.LAND) || cmd.contains(MoveStepType.VERTICAL_LAND))) {
+            String blocked = aero.hasRoomForLanding(cmd.contains(MoveStepType.LAND) ? HORIZONTAL : VERTICAL);
+            if (blocked != null) {
+                clientgui.addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.flight.landRefused", blocked));
+                return;
+            }
+        }
+        if (currentEntity.getNPassenger() > 0 && (cmd.contains(MoveStepType.LAUNCH)
+              || cmd.contains(MoveStepType.UNDOCK)) && !offerLaunchPassengers(currentEntity, cmd)) {
             return;
         }
 
@@ -3318,6 +3335,32 @@ public class MovementDisplay extends ActionPhaseDisplay {
             clientgui.getClient().sendEntityWeaponOrderUpdate(currentEntity);
         }
         endMyTurn();
+    }
+
+    private boolean confirmRam(Entity actor) {
+        MovePath draft = cmd;
+        MoveStep ram = draft.getLastStep();
+        if (ram == null || ram.getType() != MoveStepType.RAM || !(ram.getTarget(game) instanceof Entity target)
+              || (game.getBoard(actor).isGround() && !validGroundRam(actor, target, draft))) {
+            clientgui.addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.attack.changed"));
+            return false;
+        }
+        if (declineDishonor(actor, target)) {
+            return false;
+        }
+        return cmd == draft && currentEntity() == actor && clientgui.getClient().isMyTurn()
+              && game.getPhase().isMovement() && game.getEntity(target.getId()) == target;
+    }
+
+    private boolean validGroundRam(Entity actor, Entity target, MovePath draft) {
+        Player player = clientgui.getClient().getLocalPlayer();
+        return target.isDeployed() && target.isAirborne() && !target.isDestroyed() && !target.isHidden()
+              && target.getTransportId() == Entity.NONE && target.getBoardId() == draft.getFinalBoardId()
+              && draft.getFinalCoords().equals(target.getPosition()) && draft.getFinalAltitude() == target.getAltitude()
+              && EntityVisibilityUtils.detectedOrHasVisual(player, game, target)
+              && !EntityVisibilityUtils.onlyDetectedBySensors(player, target)
+              && !new RamAttackAction(actor.getId(), target.getTargetType(), target.getId(), target.getPosition())
+                    .toHit(game, draft.clone()).cannotSucceed();
     }
 
     /** Submit the HUD's reviewed attack through the normal movement checks. A cancelled nag leaves the draft intact. */
@@ -3876,19 +3919,6 @@ public class MovementDisplay extends ActionPhaseDisplay {
                                                                   cmd.getHexesMoved(),
                                                                   targetAero.getCurrentVelocity());
 
-                    // Warn if this ram would dishonor the player in the eyes of a Forced Withdrawal bot.
-                    String ramDishonorWarning = needNagForDishonor()
-                          ? HonorNagHelper.warningFor(game, currentlySelectedEntity, target) : null;
-                    if (ramDishonorWarning != null) {
-                        if (checkNagForDishonor(Messages.getString("HonorNag.title"), ramDishonorWarning)) {
-                            clear();
-                            return;
-                        }
-                        // Player accepted; remember it so the rest of this turn isn't re-warned.
-                        HonorNagHelper.recordDishonor(game, currentlySelectedEntity, target);
-                    }
-
-                    // Ask the player if they want to charge.
                     if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.RamDialog.title",
                                                                    target.getDisplayName()),
                                                 Messages.getString("MovementDisplay.RamDialog.message",
@@ -7020,11 +7050,6 @@ public class MovementDisplay extends ActionPhaseDisplay {
                 int[] unitsLaunched = choiceDialog.getChoices();
                 for (int element : unitsLaunched) {
                     bayChoices.add(currentFighters.get(element).getId());
-                    // Prompt the player to load passengers aboard small craft
-                    Entity en = game.getEntity(currentFighters.get(element).getId());
-                    if (en instanceof SmallCraft) {
-                        loadPassengerAtLaunch((SmallCraft) en);
-                    }
                 }
                 choices.put(i, bayChoices);
                 // now remove them (must be a better way?)
@@ -7106,12 +7131,6 @@ public class MovementDisplay extends ActionPhaseDisplay {
                         int[] unitsLaunched = choiceDialog.getChoices();
                         for (int element : unitsLaunched) {
                             collarChoices.add(currentDropships.get(element).getId());
-                            // Prompt the player to load passengers aboard the launching ship(s)
-                            Entity en = game
-                                    .getEntity(currentDropships.get(element).getId());
-                            if (en instanceof SmallCraft) {
-                                loadPassengerAtLaunch((SmallCraft) en);
-                            }
                         }
                         choices.put(i, collarChoices);
                         // now remove them (must be a better way?)
@@ -7128,38 +7147,59 @@ public class MovementDisplay extends ActionPhaseDisplay {
         return choices;
     }
 
-    /**
-     * Worker function that consolidates code for loading DropShips / Small Craft with passengers
-     *
-     * @param craft The launching entity, which has already been tested to see if it's a small craft
-     */
-    private void loadPassengerAtLaunch(SmallCraft craft) {
-        final Entity currentEntity = currentEntity();
-        if (currentEntity == null) {
-            LOGGER.error("Cannot load passenger at launch for a null current entity.");
-            return;
-        }
-
-        int space = getSpace(craft, currentEntity);
-        if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.FillSmallCraftPassengerDialog.Title"),
-              Messages.getString("MovementDisplay.FillSmallCraftPassengerDialog.message",
-                    craft.getShortName(),
-                    space,
-                    currentEntity.getShortName() + "'",
-                    currentEntity.getNPassenger()))) {
-            // Move the passengers
-            currentEntity.setNPassenger(currentEntity.getNPassenger() - space);
-            if (currentEntity instanceof Aero) {
-                ((Aero) currentEntity).addEscapeCraft(craft.getExternalIdAsString());
+    /** Both movement UIs may undo a launch. Transfer passengers only after the final movement warnings. */
+    private boolean offerLaunchPassengers(Entity carrier, MovePath draft) {
+        List<Integer> launching = draft.getStepVector().stream()
+              .filter(step -> step.getType() == MoveStepType.LAUNCH || step.getType() == MoveStepType.UNDOCK)
+              .flatMap(step -> step.getLaunched().values().stream()).flatMap(Vector::stream).distinct().toList();
+        Map<SmallCraft, Integer> transfers = new LinkedHashMap<>();
+        int aboard = carrier.getNPassenger();
+        int remaining = aboard;
+        for (int id : launching) {
+            if (remaining == 0 || !(game.getEntity(id) instanceof SmallCraft craft)) {
+                continue;
             }
-            clientgui.getClient().sendUpdateEntity(currentEntity);
-            craft.addPassengers(currentEntity.getExternalIdAsString(), space);
-            clientgui.getClient().sendUpdateEntity(craft);
+            int space = getSpace(craft, remaining);
+            if (space <= 0) {
+                continue;
+            }
+            boolean load = clientgui.doYesNoDialog(
+                  Messages.getString("MovementDisplay.FillSmallCraftPassengerDialog.Title"),
+                  Messages.getString("MovementDisplay.FillSmallCraftPassengerDialog.message", craft.getShortName(),
+                        space, carrier.getShortName(), remaining));
+            if (cmd != draft || currentEntity() != carrier || !clientgui.getClient().isMyTurn()
+                  || !game.getPhase().isMovement() || carrier.getNPassenger() != aboard) {
+                return false;
+            }
+            if (load) {
+                transfers.put(craft, space);
+                remaining -= space;
+            }
         }
+        // A prompt runs a nested event loop. Recheck the entire load before sending the first update.
+        for (var transfer : transfers.entrySet()) {
+            SmallCraft craft = transfer.getKey();
+            if (game.getEntity(craft.getId()) != craft || craft.getTransportId() != carrier.getId()
+                  || !carrier.getLoadedUnits().contains(craft) || getSpace(craft, aboard) < transfer.getValue()) {
+                clientgui.addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.flight.launch.changed"));
+                return false;
+            }
+        }
+        if (!transfers.isEmpty()) {
+            carrier.setNPassenger(remaining);
+            transfers.forEach((craft, count) -> {
+                if (carrier instanceof Aero aero) {
+                    aero.addEscapeCraft(craft.getExternalIdAsString());
+                }
+                craft.addPassengers(carrier.getExternalIdAsString(), count);
+            });
+            clientgui.getClient().sendUpdateEntity(carrier);
+            transfers.keySet().forEach(clientgui.getClient()::sendUpdateEntity);
+        }
+        return true;
     }
 
-    private static int getSpace(SmallCraft craft,
-                                Entity currentEntity) {
+    private static int getSpace(SmallCraft craft, int remaining) {
         int space = 0;
         for (Bay b : craft.getTransportBays()) {
             if ((b instanceof CargoBay) || (b instanceof InfantryBay) || (b instanceof BattleArmorBay)) {
@@ -7171,8 +7211,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         // Passengers don't 'load' into bays to consume space, so update what's available for anyone already aboard
         space -= (int) Math.round((craft.getTotalOtherCrew() + craft.getTotalPassengers()) * 0.1);
         // Make sure the text displays either the carrying capacity or the number of passengers left aboard
-        space = Math.min(space, currentEntity.getNPassenger());
-        return space;
+        return Math.min(space, remaining);
     }
 
     /**

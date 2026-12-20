@@ -300,6 +300,11 @@ final class GpuBoardClicks {
             // A flight turns toward the hex at its route's end, a spheroid in atmosphere too, whose MegaMek Turn (and
             // so its Shift+click) is disabled though it turns free.
             source.moves().faceToward(coords, frame.scene().boardId());
+        } else if (phase.isMovement() && modifiers == 0 && own && clicked != status.actorId()
+              && data.move().active() && data.move().traits().flight() != null && !data.move().traits().entering()
+              && !data.move().cancellable()) {
+            // An idle flight has no ground planner. Select before the synthetic drag starts a path to the unit.
+            select(frame, clicked);
         } else {
             // Deployment, the targeting display's phases (D1), non-planner movement and every other tool of the turn.
             if (unit != null && !own) { state.inspected = unit.id(); }

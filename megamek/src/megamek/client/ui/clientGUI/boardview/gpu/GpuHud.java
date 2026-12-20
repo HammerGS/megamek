@@ -1097,7 +1097,7 @@ final class GpuHud implements GpuBoardHud {
 
     /**
      * The local movement turn of a unit the HUD plans for. Other movement (aerospace, vector movement, charge or DFA
-     * gears; plan A.7 G20) keeps MegaMek's own keys, CANCEL and board tool. The hint line and the hex menu read it too.
+     * gears; plan A.7 G20) keeps MegaMek's own keys except for the flight dock's Undo.
      */
     static boolean planning(Inputs inputs) {
         return GpuBoardClicks.planning(inputs.frame());
@@ -1127,6 +1127,8 @@ final class GpuHud implements GpuBoardHud {
         GamePhase phase = status.phase();
         boolean moving = planning(inputs);
         boolean locked = state.turnLocked(status);
+        GpuMovePlan.Snapshot move = inputs.frame().panels().move();
+        boolean flightUndo = !locked && swingMovement(inputs) && move.traits().flight() != null && move.canUndo();
         boolean firing = status.myTurn() && phase.isFiring() && !locked;
         GpuMovePlan.Mode mode = binds.contains(KeyCommandBind.MOVE_MODE_WALK) ? GpuMovePlan.Mode.WALK
               : binds.contains(KeyCommandBind.MOVE_MODE_RUN) ? GpuMovePlan.Mode.RUN
@@ -1198,7 +1200,7 @@ final class GpuHud implements GpuBoardHud {
         } else if (firing
               && (binds.contains(KeyCommandBind.TWIST_LEFT) || binds.contains(KeyCommandBind.TWIST_RIGHT))) {
             dock.twist(binds.contains(KeyCommandBind.TWIST_LEFT) ? -1 : 1);
-        } else if (moving && binds.contains(KeyCommandBind.UNDO_LAST_STEP)) {
+        } else if ((moving || flightUndo) && binds.contains(KeyCommandBind.UNDO_LAST_STEP)) {
             source.moves().undo();
         } else if (firing && binds.contains(KeyCommandBind.UNDO_LAST_STEP)) {
             source.fire().removeLast();
