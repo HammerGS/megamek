@@ -318,7 +318,7 @@ public final class GpuBoardWindow {
         } else if (preview) {
             loadingMessage = Messages.getString("GpuBoard.previewLoading");
         }
-        startupTimer = new Timer(100, event -> initializeSource());
+        startupTimer = new Timer(100, event -> startOnEdt(false));
     }
 
     /** Load a browser entry without changing the lobby's selected boards. */
@@ -589,7 +589,7 @@ public final class GpuBoardWindow {
             if (window.editor != null) { quitHandler(window::requestExit); }
             GpuHost.show(window.scene);
             // Capture map data on its owning EDT while the native thread creates its context and loading UI.
-            if (window.mapGame != null) { SwingUtilities.invokeLater(window::initializeSource); }
+            if (window.mapGame != null) { SwingUtilities.invokeLater(() -> window.startOnEdt(false)); }
         } catch (RuntimeException | LinkageError failure) {
             window.closing = true;
             window.finish(failure);
@@ -662,7 +662,7 @@ public final class GpuBoardWindow {
     /** Keep client and board state on the EDT while the renderer opens its own native window. */
     CompletableFuture<BoardSource> startStandalone(long handle) {
         scene.started(handle);
-        SwingUtilities.invokeLater(this::present);
+        SwingUtilities.invokeLater(() -> startOnEdt(true));
         return opening;
     }
 
@@ -758,10 +758,25 @@ public final class GpuBoardWindow {
             JOptionPane.showMessageDialog(owner, text, title, JOptionPane.INFORMATION_MESSAGE);
         }
     }
-    private void present() {
-        if (closing) {
-            return;
+
+    /** The renderer waits on opening throughout EDT setup, including early map capture and delayed board lookup. */
+    private void startOnEdt(boolean presenting) {
+        if (closing) { return; }
+        try {
+            if (presenting) { preparePresentation(); }
+            if (!closing && source == null) { initializeSource(); }
+            if (presenting && !closing) {
+                presented = true;
+                focus();
+                if (source == null) { startupTimer.start(); }
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            startupFailure = failure;
+            close(false);
         }
+    }
+
+    private void preparePresentation() {
         if (!preview && swingWindow != null) {
             swingWindow.setVisible(false);
             // Dialogs raised while the native window was still opening float; they can belong to it now.
@@ -783,17 +798,9 @@ public final class GpuBoardWindow {
         }
         // A source captured during native startup must publish the now-measured tools inset before camera fitting.
         if (editor != null && source != null) { source.refresh(); }
-        initializeSource();
-        presented = true;
-        focus();
-        if (!closing && source == null) { startupTimer.start(); }
     }
 
     private void initializeSource() {
-        if (closing || source != null) {
-            startupTimer.stop();
-            return;
-        }
         if (!preview && editor == null) {
             String status = GpuBoardActions.phaseStatus(panel.get()).text();
             loadingMessage = status.isBlank() ? Messages.getString("ClientGUI.waitingOnTheServer") : status;
@@ -804,26 +811,20 @@ public final class GpuBoardWindow {
         // The board's first capture finds its plants searched: the search leaves this thread free, and the timer looks again.
         if (mapGame != null && plantsAhead == null) { plantsAhead = BoardTiles.searchAhead(mapGame.getBoard()); }
         if (plantsAhead != null && !plantsAhead.isDone()) { return; }
-        try {
-            source = mapGame == null ? new GpuBoardSource(view, panel, gui instanceof SBFClientGUI sbf ? sbf : null)
-                  : new GpuMapSource(mapGame, swingWindow, editor, this::requestExit,
-                        preview ? this::requestEditor : null);
-            if (source instanceof GpuMapSource map) {
-                map.fileDialogs(() -> nativeOwner, this::fileDialogBusy);
-                map.notices(this::notice);
-                map.settings(this::clientSettings);
-                if (chooseBoardOnStart) { map.openInitialBoard(() -> close(true)); }
-            }
-            startupTimer.stop();
-            opening.complete(source);
-            Game shown = mapGame == null ? view.getGame() : mapGame;
-            shownGame = shown;
-            shown.addGameListener(droppedArtListener);
-            droppedArtDue = true;
-        } catch (RuntimeException | LinkageError failure) {
-            startupFailure = failure;
-            close(false);
+        source = mapGame == null ? new GpuBoardSource(view, panel, gui instanceof SBFClientGUI sbf ? sbf : null)
+              : new GpuMapSource(mapGame, swingWindow, editor, this::requestExit,
+                    preview ? this::requestEditor : null);
+        if (source instanceof GpuMapSource map) {
+            map.fileDialogs(() -> nativeOwner, this::fileDialogBusy);
+            map.notices(this::notice);
+            map.settings(this::clientSettings);
+            if (chooseBoardOnStart) { map.openInitialBoard(() -> close(true)); }
         }
+        startupTimer.stop();
+        shownGame = mapGame == null ? view.getGame() : mapGame;
+        shownGame.addGameListener(droppedArtListener);
+        droppedArtDue = true;
+        opening.complete(source);
     }
 
     /**
@@ -1759,15 +1760,15 @@ public final class GpuBoardWindow {
         LOGGER.error("GPU battle view failed", failure);
         // The game has no other board; the player retries or leaves
         Object[] choices = { Messages.getString("GpuBoard.reopen"), Messages.getString("MegaMek.Quit.label") };
-        int choice = JOptionPane.showOptionDialog(swingWindow, battleFailureMessage(failure),
-              Messages.getString("CommonMenuBar.viewGpuBoard"), JOptionPane.DEFAULT_OPTION, JOptionPane.ERROR_MESSAGE,
-              null, choices, choices[0]);
-        if (choice == 0) {
-            open(gui, initialView, panel);
-        } else if (gui != null && !gui.handleExit()) {
-            // The game stays without a battle view, which nothing would show again; the player retries or leaves
-            reportFailure(failure);
-        }
+        do {
+            int choice = JOptionPane.showOptionDialog(swingWindow, failureMessage("GpuBoard.unavailable", failure),
+                  Messages.getString("CommonMenuBar.viewGpuBoard"), JOptionPane.DEFAULT_OPTION, JOptionPane.ERROR_MESSAGE,
+                  null, choices, choices[0]);
+            if (choice == 0) {
+                open(gui, initialView, panel);
+                return;
+            }
+        } while (gui != null && !gui.handleExit());
     }
 
     private static void reportPreviewFailure(Window owner, Throwable failure) {
@@ -1776,19 +1777,11 @@ public final class GpuBoardWindow {
               Messages.getString("GpuBoard.preview"), JOptionPane.ERROR_MESSAGE);
     }
 
-    private String battleFailureMessage(Throwable failure) {
-        return failureMessage("GpuBoard.unavailable", failure,
-              failure == startupFailure || graphicsFailure(failure));
-    }
-
     private static String failureMessage(String key, Throwable failure) {
-        return failureMessage(key, failure, true);
-    }
-
-    private static String failureMessage(String key, Throwable failure, boolean graphics) {
         String message = Messages.getString(key) + "\n\n" + Messages.getString("GpuBoard.failureDetails",
               failureDetails(failure));
-        if (graphics && GpuGraphicsCard.applied() == GpuGraphicsCard.DISCRETE && !GpuGraphicsCard.cards().isEmpty()) {
+        if (graphicsFailure(failure) && GpuGraphicsCard.applied() == GpuGraphicsCard.DISCRETE
+              && !GpuGraphicsCard.cards().isEmpty()) {
             message += "\n\n" + Messages.getString("GpuBoard.graphicsStartupHint", GpuGraphicsCard.DISCRETE);
         }
         return message;

@@ -1,22 +1,32 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuTestSupport.field;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.imageio.ImageIO;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 
+import megamek.client.ui.clientGUI.ClientGUI;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class GpuHostLifecycleTest {
     @Test
@@ -44,6 +54,30 @@ class GpuHostLifecycleTest {
         assertFalse(GpuHost.isOpen());
         assertFalse(GpuHost.isShowing(scene));
         assertNull(GpuHost.desktopRenderer);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2 })
+    void failedBoardLookupReleasesTheRendererAtPresentationOrOnRetry(int failingLookup) throws Exception {
+        var gui = mock(ClientGUI.class);
+        var failure = new IllegalStateException("Board state is unavailable");
+        var attempts = new AtomicInteger();
+        when(gui.getCurrentBoardState()).thenAnswer(call -> {
+            if (attempts.incrementAndGet() == failingLookup) { throw failure; }
+            return Optional.empty();
+        });
+        var board = GpuDialogFixture.present(gui, null, null);
+        try (var owner = mockStatic(GpuNativeDialogOwner.class)) {
+            var opening = board.startStandalone(42);
+            assertNull(opening.get(5, TimeUnit.SECONDS));
+            assertSame(failure, field(board, "startupFailure"));
+            Timer timer = field(board, "startupTimer");
+            assertFalse(timer.isRunning());
+            assertEquals(failingLookup, attempts.get());
+        } finally {
+            SwingUtilities.invokeAndWait(() -> GpuBoardWindow.closeFor(gui));
+            GpuDialogFixture.dismiss();
+        }
     }
 
     @Test
