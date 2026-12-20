@@ -26,7 +26,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
     /** Positions to the target's pixels from its lower left corner. */
     private final Affine pixels = new Affine();
     private final Affine pose = new Affine();
-    private boolean drawing, clipped;
+    private boolean drawing, clipped, additive;
     private int width, height, clipX, clipY, clipWidth, clipHeight;
     private int textureId, used;
 
@@ -79,6 +79,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
     public void begin() {
         if (drawing) { throw new IllegalStateException("HUD batch already drawing"); }
         updatePixels();
+        additive = false;
         drawing = true;
     }
 
@@ -128,12 +129,20 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         packed = value;
     }
 
+    @Override
+    public void additive(boolean enabled) {
+        if (additive != enabled) {
+            flush();
+            additive = enabled;
+        }
+    }
+
     private void flush() {
         if (used == 0) { return; }
         if (!clipped) {
-            sprites.quads(textureId, vertices, 0, used, 0, 0, width, height);
+            sprites.quads(textureId, vertices, 0, used, 0, 0, width, height, additive);
         } else if (clipWidth > 0 && clipHeight > 0) {
-            sprites.quads(textureId, vertices, 0, used, clipX, clipY, clipWidth, clipHeight);
+            sprites.quads(textureId, vertices, 0, used, clipX, clipY, clipWidth, clipHeight, additive);
         }
         used = 0;
     }

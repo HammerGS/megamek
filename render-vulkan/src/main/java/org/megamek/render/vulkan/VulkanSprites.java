@@ -40,6 +40,7 @@ public final class VulkanSprites implements AutoCloseable {
         }
     }
 
+    private static final int ADDITIVE = 4;
     private static final int VERTEX = 5, QUAD = 4 * VERTEX, INDEX_QUADS = 4096;
     private static final int PAGE = 64, TYPE = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     private static final int LINEAR = 1, REPEAT_U = 2, REPEAT_V = 4;
@@ -324,10 +325,16 @@ public final class VulkanSprites implements AutoCloseable {
      * Positions and clip use bottom-left framebuffer pixels. Offset and length are in floats.
      */
     public void quads(int id, float[] data, int offset, int length, int x, int y, int width, int height) {
+        quads(id, data, offset, length, x, y, width, height, false);
+    }
+
+    /** Additive light uses the same premultiplied pipeline and descriptors as normal sprites. */
+    public void quads(int id, float[] data, int offset, int length, int x, int y, int width, int height,
+          boolean additive) {
         Objects.checkFromIndexSize(offset, length, data.length);
         if (length % QUAD != 0) { throw new IllegalArgumentException("Incomplete sprite quad"); }
         if (length == 0 || width <= 0 || height <= 0) { return; }
-        append(id, data, offset, length, x, y, width, height, 0);
+        append(id, data, offset, length, x, y, width, height, additive ? ADDITIVE : 0);
     }
 
     /** XYZ and UV triples in drawing order, with a linear RGBA8 tint for each run. */
@@ -336,7 +343,7 @@ public final class VulkanSprites implements AutoCloseable {
         if (length > 0) { append(id, data, 0, length, 0, 0, 0, 0, tint); }
     }
 
-    private void append(int id, float[] data, int offset, int length, int x, int y, int width, int height, int tint) {
+    private void append(int id, float[] data, int offset, int length, int x, int y, int width, int height, int ink) {
         int end = Math.addExact(used, length);
         if (end > vertices.length) { vertices = Arrays.copyOf(vertices, Math.max(end, vertices.length * 2)); }
         if (!Arrays.equals(vertices, used, end, data, offset, offset + length)) {
@@ -345,7 +352,7 @@ public final class VulkanSprites implements AutoCloseable {
         }
         // Do not merge the quads on either side of a fullscreen composite.
         var run = count == 0 || (background != null && background.position == count) ? null : runs.get(count - 1);
-        if (run == null || run.id != id || run.tint != tint || run.x != x || run.y != y
+        if (run == null || run.id != id || run.ink != ink || run.x != x || run.y != y
               || run.w != width || run.h != height) {
             if (runs.size() == count) { runs.add(new Run()); }
             run = runs.get(count++);
@@ -355,7 +362,7 @@ public final class VulkanSprites implements AutoCloseable {
             run.w = width;
             run.h = height;
             run.first = used / VERTEX;
-            run.tint = tint;
+            run.ink = ink;
             run.vertices = 0;
         }
         run.vertices += length / VERTEX;
@@ -364,7 +371,8 @@ public final class VulkanSprites implements AutoCloseable {
 
     private static final class Run {
         Texture page;
-        int id, first, vertices, tint, x, y, w, h;
+        // Packed linear tint for projected geometry, blend flags for screen sprites.
+        int id, first, vertices, ink, x, y, w, h;
     }
 
     private void createIndices() {
@@ -405,7 +413,7 @@ public final class VulkanSprites implements AutoCloseable {
                     var run = runs.get(i);
                     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0,
                           set.put(0, run.page.set), null);
-                    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, push.putInt(64, run.tint));
+                    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, push.putInt(64, run.ink));
                     vkCmdDraw(cmd, run.vertices, 1, run.first, 0);
                 }
             }
@@ -444,7 +452,7 @@ public final class VulkanSprites implements AutoCloseable {
         var clip = VkRect2D.calloc(1, stack);
         var sets = stack.mallocLong(1);
         var coverage = stack.mallocInt(1);
-        Format format = null;
+        int mode = -1;
         long bound = 0;
         int lastLeft = 0, lastBottom = 0, lastRight = w, lastTop = h;
         for (int i = first; i < end; i++) {
@@ -462,12 +470,13 @@ public final class VulkanSprites implements AutoCloseable {
                 lastRight = right;
                 lastTop = top;
             }
+            int next = run.page.format.mode | run.ink;
+            if (next != mode) {
+                mode = next;
+                coverage.put(0, mode);
+                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 8, coverage);
+            }
             if (bound != run.page.set) {
-                if (format != run.page.format) {
-                    format = run.page.format;
-                    coverage.put(0, format.mode);
-                    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 8, coverage);
-                }
                 bound = run.page.set;
                 vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets.put(0, bound), null);
             }

@@ -15,6 +15,9 @@ public interface Batch {
 
     void end();
 
+    /** Add light without dimming what is behind it. Each begin starts in normal source-over mode. */
+    void additive(boolean enabled);
+
     /** The size of the surface drawn to, in its own pixels. */
     int width();
 

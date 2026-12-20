@@ -36,6 +36,7 @@ public final class TestBatch implements Batch {
     @Override public void setProjection(Affine value) { projection.set(value); }
     @Override public Affine getTransform() { return transform; }
     @Override public void setTransform(Affine value) { transform.set(value); }
+    @Override public void additive(boolean enabled) { }
     @Override public void clip(int x, int y, int width, int height) { }
     @Override public void unclip() { }
 
