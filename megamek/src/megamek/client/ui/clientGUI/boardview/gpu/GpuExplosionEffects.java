@@ -48,8 +48,8 @@ final class GpuExplosionEffects implements Disposable {
     /** A volume's proxy corners for the layer (#box). */
     private final float[] box = new float[24];
     private final Vector3 sun = new Vector3(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS).direction()).scl(-1);
-    private final GpuEffectDepth ownDepth = new GpuEffectDepth();
-    private final GpuEffectLayer layer = new GpuEffectLayer();
+    private GpuEffectDepth ownDepth;
+    private GpuEffectLayer layer;
     private ShaderProgram shader;
     private Mesh proxy;
     private Texture noise;
@@ -299,6 +299,7 @@ final class GpuExplosionEffects implements Disposable {
     /** Links its program now (GpuBattleView's warm-up), not at the first blast in play. */
     void prepare() {
         // First, so that a link still running (the shader warm-up's) leaves nothing half made here.
+        if (layer == null) { layer = new GpuEffectLayer(); }
         layer.prepare();
         if (shader != null) { return; }
         shader = GpuShaderManager.program(() -> GpuGlsl.compile("GPU explosion",
@@ -316,6 +317,7 @@ final class GpuExplosionEffects implements Disposable {
     }
 
     void render(Camera camera) {
+        if (ownDepth == null) { ownDepth = new GpuEffectDepth(); }
         ownDepth.begin();
         render(camera, ownDepth);
     }
@@ -328,7 +330,6 @@ final class GpuExplosionEffects implements Disposable {
             float reach = volume.radius * (1 + volume.stretch) * (1 + Math.max(0, volume.elongation));
             if (!camera.frustum.sphereInFrustum(volume.center, reach)) { continue; }
             volume.depth = volume.center.dot(camera.direction);
-            volume.sharp = volume.radius * BoardCamera.pixelsPerUnit(camera, volume.center) < SHARP_PIXELS;
             volumes[i] = volumes[visible];
             volumes[visible++] = volume;
         }
@@ -350,7 +351,7 @@ final class GpuExplosionEffects implements Disposable {
             System.arraycopy(v.cloud, 0, out, at + 16, 4);
             put(out, at + 20, v.wind.x, v.wind.y, v.wind.z, v.stretch);
             put(out, at + 24, light.r, light.g, light.b, v.grain);
-            put(out, at + 28, sun.x, sun.y, sun.z, v.sharp ? 1 : 0);
+            put(out, at + 28, sun.x, sun.y, sun.z, 0);
         }
         return visible;
     }
@@ -368,10 +369,13 @@ final class GpuExplosionEffects implements Disposable {
         prepare();
         Texture depth = snapshot.capture();
         int soft = 0;
+        // Only the OpenGL layer splits volumes by screen size. Vulkan draws them in a single pass.
         for (int i = 0; i < visible; i++) {
-            if (volumes[i].sharp) { continue; }
+            var volume = volumes[i];
+            volume.sharp = volume.radius * BoardCamera.pixelsPerUnit(camera, volume.center) < SHARP_PIXELS;
+            if (volume.sharp) { continue; }
             // The layer clears and composites only where the soft volumes' proxies reach.
-            layer.cover(box(volumes[i]));
+            layer.cover(box(volume));
             soft++;
         }
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
@@ -456,8 +460,8 @@ final class GpuExplosionEffects implements Disposable {
 
     @Override
     public void dispose() {
-        ownDepth.dispose();
-        layer.dispose();
+        if (ownDepth != null) { ownDepth.dispose(); ownDepth = null; }
+        if (layer != null) { layer.dispose(); layer = null; }
         if (proxy != null) { proxy.dispose(); proxy = null; }
         if (noise != null) { noise.dispose(); noise = null; }
         if (shader != null) { GpuShaderManager.dispose(shader); shader = null; }

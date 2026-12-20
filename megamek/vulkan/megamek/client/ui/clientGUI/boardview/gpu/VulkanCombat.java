@@ -69,6 +69,8 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (!dynamic && !plumes && !vents) { return false; }
         if (quads == null) { quads = new VulkanEffects(gpu, field); }
         if (dynamic && !quads.modelsReady()) {
+            // Prepare the simulation with its pipelines. The first blast can emit thousands of pieces at once.
+            effects = new GpuAttackEffects();
             var vertex = shader("effect-quads.vert");
             var particles = shader("particles.frag");
             quads.prepareQuad(SMOKE, cache, target, vertex, particles);
@@ -119,38 +121,28 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     void atmosphere(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting sun, float exposure) {
         atmosphere = settings;
         this.exposure = exposure;
-        // Jump smoke and pilot flames need the light before any attack starts the attack effects.
+        // Jump smoke and pilot flames share the attack lighting.
         light = GpuAtmosphere.sceneParticleLight(sun);
         this.sun = sun;
         if (scenery != null) { scenery.lighting(sun, exposure, settings); }
         if (terrain != null) { terrain.lighting(sun); }
-        if (effects != null) { lightEffects(); }
-    }
-
-    private void lightEffects() {
-        effects.setSmokeLight(light);
-        effects.setLightDirection(sun.direction());
-        effects.setFuelAirStrength(AreaEffectHelper.fuelAirStrength(atmosphere.pressure(), false));
-    }
-
-    private void start() {
-        if (effects == null) {
-            effects = new GpuAttackEffects();
-            // The renderer may already have turned the tuned light into camera space for a fixed sun.
-            lightEffects();
+        if (effects != null) {
+            effects.setSmokeLight(light);
+            effects.setLightDirection(sun.direction());
+            effects.setFuelAirStrength(AreaEffectHelper.fuelAirStrength(atmosphere.pressure(), false));
         }
     }
 
     void advance(float seconds, boolean reset, List<BoardScene.Detonation> detonations,
           boolean skipped, VulkanDamage ground) {
-        if (reset && effects != null) {
+        if (effects == null) { return; }
+        if (reset) {
             effects.update(List.of(), List.of(), null, Map.of());
             effects.clearArtilleryBlasts();
             active = false;
         }
-        if (effects != null && seconds > 0) { effects.advance(seconds); }
+        if (seconds > 0) { effects.advance(seconds); }
         if (!detonations.isEmpty()) {
-            start();
             for (var detonation : detonations) { effects.detonate(detonation.result()); }
             if (skipped) {
                 if (ground.acceptsImpacts()) { effects.artilleryScorches(ground::scorch); }
@@ -160,10 +152,9 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     }
 
     boolean shake(BoardProjectionCamera camera, VulkanUnits units) {
-        if (!impactShake) { return false; }
+        if (!impactShake || effects == null) { return false; }
         var attacks = units.attacks();
-        if (effects == null && attacks.isEmpty()) { return false; }
-        start();
+        if (attacks.isEmpty() && effects.artilleryBlastCount() == 0) { return false; }
         return effects.shake(camera, attacks);
     }
 
@@ -198,7 +189,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         var scene = units.scene();
         designationCount = scene != null && quads != null && quads.ready(BEAM)
               ? designators.collect(camera.camera, scene.designations(), windSeconds) : 0;
-        collectAttacks(camera, units, ground, windSeconds);
+        if (effects != null) { collectAttacks(camera, units, ground, windSeconds); }
         spray = null;
         if (scene != null && quads != null && quads.modelsReady()) {
             float elapsed = Float.isNaN(lastTime) ? 0 : Math.max(0, windSeconds - lastTime);
@@ -215,7 +206,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             pilotQuads = pilots.quads();
             // A round can open in the same frame that publishes its flare.
             if (starShells.visible() || !scene.starShells().isEmpty()) {
-                starShells.collect(scene, effects == null ? Map.of() : effects.starShellOpenings(), elapsed,
+                starShells.collect(scene, effects.starShellOpenings(), elapsed,
                       camera.camera, sun.daylight());
             }
         }
@@ -227,7 +218,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         var casualties = units.casualties();
         var clouds = falls == null ? List.<java.util.function.Consumer<GpuExplosionEffects>>of() : falls.clouds();
         if (attacks.isEmpty() && completed.isEmpty() && casualties.isEmpty() && clouds.isEmpty()
-              && (effects == null || effects.artilleryBlastCount() == 0)) {
+              && effects.artilleryBlastCount() == 0) {
             if (active) {
                 effects.update(List.of(), List.of(), null, Map.of());
                 effects.clearArtilleryBlasts();
@@ -235,7 +226,6 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             }
             return;
         }
-        start();
         active = true;
         effects.setWind(atmosphere.effects(), windSeconds);
         effects.update(attacks, completed, null, units.combatInstances());
