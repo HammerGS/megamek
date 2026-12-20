@@ -172,8 +172,24 @@ final class GeneratedKit {
         return footprint.floors.isEmpty() ? null : footprint;
     }
 
+    /** Like a vaulted roof, an occupied deck is a roof choice on the same generated variant. */
+    private static final String TURRET = "~turret";
+
+    static String turretDeck(String asset) {
+        if (!TilesetScenery.generatedKit(asset)) { return asset; }
+        if (asset.endsWith(TilesetScenery.VAULTED)) {
+            asset = asset.substring(0, asset.length() - TilesetScenery.VAULTED.length());
+        }
+        return (asset.contains("@") ? asset : asset + "@") + TURRET;
+    }
+
     /** The spec of {@code variant} in its file, its shared part resolved in (#resolved). */
     private static JsonNode chosen(File spec, String variant) throws IOException {
+        if (variant != null && variant.endsWith(TURRET)) {
+            var deck = (ObjectNode) resolved(JSON.readTree(spec), variant.substring(0, variant.length() - TURRET.length()), false);
+            deck.remove("fittings");
+            return deck;
+        }
         boolean vaulted = variant != null && variant.endsWith(TilesetScenery.VAULTED);
         return resolved(JSON.readTree(spec),
               vaulted ? variant.substring(0, variant.length() - TilesetScenery.VAULTED.length()) : variant, vaulted);

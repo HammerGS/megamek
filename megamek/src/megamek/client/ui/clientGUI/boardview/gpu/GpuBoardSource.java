@@ -91,7 +91,6 @@ import megamek.common.units.EntityVisibilityUtils;
 import megamek.common.units.Infantry;
 import megamek.common.units.LandAirMek;
 import megamek.common.units.Mek;
-import megamek.common.units.MobileStructure;
 import megamek.common.units.QuadVee;
 import megamek.common.units.Targetable;
 import megamek.common.units.Terrain;
@@ -2579,7 +2578,7 @@ final class GpuBoardSource implements BoardSource {
     private BoardScene.Unit wreck(Entity entity, int part, Coords coords, Map<Image, Boolean> usedImages) {
         var captured = unit(entity, part, coords, false, usedImages);
         var model = captured.model();
-        var state = model == null ? UnitModelState.capture(entity, null, part) : model.state();
+        var state = model == null ? UnitModelState.capture(entity, null, part, null) : model.state();
         var pose = state.pose();
         var dead = new UnitModelState(state.structure(), state.appearance(),
               new UnitModelState.Pose(pose.proneCause(), pose.facing(), pose.secondaryFacing(), pose.form(), true,
@@ -2657,11 +2656,16 @@ final class GpuBoardSource implements BoardSource {
         }
         // An armed building's turret stands on its roof, a mobile structure's raised on what it moves on or set in the
         // water (BuildingElevation#roof); its wall casemates hang from there (GpuUnitModel.walls).
-        int elevation = !sensor && entity instanceof AbstractBuildingEntity building
-              && UnitModelEquipment.armedStructure(building)
-              ? building instanceof MobileStructure ? BuildingElevation.roof(building, coords)
-                    : entity.getElevation() + building.getHeight(coords)
-              : entity.getElevation();
+        int elevation = entity.getElevation();
+        BuildingMounts.Hull hull = null;
+        if (!sensor && entity instanceof AbstractBuildingEntity building && UnitModelEquipment.armedStructure(building)) {
+            elevation = BuildingElevation.roof(building, coords);
+            if (!tiles.isEmpty() && building.isIn(coords)) {
+                var terrainScene = new BoardScene(view.getBoardId(), board.getWidth(), board.getHeight(), tiles,
+                      List.of(), List.of(), -1, "", List.of());
+                hull = BuildingMounts.Hull.capture(terrainScene, coords, facing);
+            }
+        }
         BoardScene.Waypoint location = airborne
               ? unitWaypoint(entity, coords, facing)
               : footprint.size() > 1 && UnitFootprint.terrainSupported(entity.getMovementMode())
@@ -2688,7 +2692,7 @@ final class GpuBoardSource implements BoardSource {
               sensor ? 1 : entity.height() + 1, airborne,
               GpuUnitModels.ENABLED
                     ? camouflage.resolve(UnitModelSelection.capture(entity, part, sensor, MMStaticDirectoryManager.getMekTileset(),
-                          sensor ? 0 : UnitModelSelection.twist(entity.getFacing(), facing))) : null,
+                          sensor ? 0 : UnitModelSelection.twist(entity.getFacing(), facing), hull)) : null,
               outline.getRGB(), footprint, null, sensor || !entity.tracksHeat() ? -1 : Math.max(0, entity.heat));
     }
 

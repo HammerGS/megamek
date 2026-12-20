@@ -82,9 +82,8 @@ final class VulkanUnitVisibility implements AutoCloseable {
     void coin(UnitPose pose) { poses[unitSlots + coins++] = pose; }
 
     void add(int id, BoardScene.Unit unit, BoardScene.Tile under, UnitPose pose) {
-        var model = unit.model();
         // Casemates hidden behind their own building have no independent silhouette.
-        if (model != null && model.state() != null && model.state().structure().building() != null) { return; }
+        if (unit.armedBuilding()) { return; }
         int height = under == null ? 0 : Math.round(255 * GpuUnitVisibility.ownHex(under));
         int index = id - firstId;
         data[2 * index] = height << 24 | (unit.outlineRgb() & 0xffffff);

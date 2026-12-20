@@ -308,41 +308,55 @@ final class KitDoors {
         for (int side = 0; side < 6; side++) {
             if (heights[side] <= 0 || (mask & 1 << side) != 0) { continue; }
             if (runs == null) { runs = runs(frame, mask); }
-            double[] a = KitOutline.hexCorner(side + 5), b = KitOutline.hexCorner(side), towards = MIDPOINTS[side];
-            double[][] best = null;
-            double bestLength = 0, bestFacing = 0, bestTurn = 0, from = 0, to = 0;
-            for (double[][] run : runs) {
-                double[] p = run[0], q = run[1], d = { q[0] - p[0], q[1] - p[1] };
-                // Within the sixth: clockwise of the corner before the hexside, counter-clockwise of the one after.
-                double t0 = 0, t1 = 1;
-                double[][] bounds = { { -a[0], -a[1] }, { b[0], b[1] } };
-                for (double[] bound : bounds) {
-                    double fp = KitOutline.cross(bound, p), fd = KitOutline.cross(bound, d);
-                    if (Math.abs(fd) < 1e-12) {
-                        if (fp < 0) { t1 = -1; }
-                    } else if (fd > 0) {
-                        t0 = Math.max(t0, -fp / fd);
-                    } else {
-                        t1 = Math.min(t1, -fp / fd);
-                    }
-                }
-                double whole = Math.hypot(d[0], d[1]), length = (t1 - t0) * whole;
-                if (length < 1e-6) { continue; }
-                double[] n = KitOutline.normal(p, q), middle = KitOutline.lerp(p, q, (t0 + t1) / 2);
-                double facing = n[0] * towards[0] + n[1] * towards[1], turn = KitOutline.cross(towards, middle);
-                if (facing <= 0) { continue; }
-                boolean better = best == null || length > bestLength + 1e-6 || Math.abs(length - bestLength) <= 1e-6
-                      && (facing > bestFacing + 1e-6 || Math.abs(facing - bestFacing) <= 1e-6 && turn < bestTurn);
-                if (better) {
-                    best = run; bestLength = length; bestFacing = facing; bestTurn = turn;
-                    from = t0 * whole <= SHORT ? 0 : t0; to = (1 - t1) * whole <= SHORT ? 1 : t1;
+            Span best = null;
+            for (var span : spans(runs, side)) {
+                if (best == null || span.length() > best.length() + 1e-6 || Math.abs(span.length() - best.length()) <= 1e-6
+                      && (span.facing() > best.facing() + 1e-6 || Math.abs(span.facing() - best.facing()) <= 1e-6
+                            && span.turn() < best.turn())) {
+                    best = span;
                 }
             }
             if (best == null) { continue; }
-            double[] p = KitOutline.lerp(best[0], best[1], from), q = KitOutline.lerp(best[0], best[1], to);
+            double from = best.from() * best.whole() <= SHORT ? 0 : best.from();
+            double to = (1 - best.to()) * best.whole() <= SHORT ? 1 : best.to();
+            double[] p = best.at(from), q = best.at(to);
             // A wall that ends on the hex's outline goes on in the next hex: no corner.
             result.add(new Slice(p, q, Math.min(heights[side], storeys), groups[side], from == 0 && KitOutline.insideHex(p[0], p[1]) > TOUCH * H,
                   to == 1 && KitOutline.insideHex(q[0], q[1]) > TOUCH * H));
+        }
+        return result;
+    }
+
+    /** The part of a straight wall in one hexside's sixth, before any door-specific widening. */
+    record Span(double[] p, double[] q, double from, double to, double whole, double facing, double turn) {
+        double length() { return (to - from) * whole; }
+
+        double[] at(double t) { return KitOutline.lerp(p, q, t); }
+    }
+
+    /** Doors and casemates share the same outward-facing stretches between the rays through a hexside's corners. */
+    static List<Span> spans(List<double[][]> runs, int side) {
+        double[] a = KitOutline.hexCorner(side + 5), b = KitOutline.hexCorner(side), towards = MIDPOINTS[side];
+        double[][] bounds = { { -a[0], -a[1] }, b };
+        List<Span> result = new ArrayList<>();
+        for (double[][] run : runs) {
+            double[] p = run[0], q = run[1], d = { q[0] - p[0], q[1] - p[1] };
+            double t0 = 0, t1 = 1;
+            for (double[] bound : bounds) {
+                double fp = KitOutline.cross(bound, p), fd = KitOutline.cross(bound, d);
+                if (Math.abs(fd) < 1e-12) {
+                    if (fp < 0) { t1 = -1; }
+                } else if (fd > 0) {
+                    t0 = Math.max(t0, -fp / fd);
+                } else {
+                    t1 = Math.min(t1, -fp / fd);
+                }
+            }
+            double whole = Math.hypot(d[0], d[1]);
+            if ((t1 - t0) * whole < 1e-6) { continue; }
+            double[] n = KitOutline.normal(p, q), middle = KitOutline.lerp(p, q, (t0 + t1) / 2);
+            double facing = n[0] * towards[0] + n[1] * towards[1];
+            if (facing > 0) { result.add(new Span(p, q, t0, t1, whole, facing, KitOutline.cross(towards, middle))); }
         }
         return result;
     }
@@ -353,10 +367,15 @@ final class KitDoors {
      * lone hex's, an Angled single link's band, else the six corner pieces'), joined where one goes straight on.
      */
     static List<double[][]> runs(Frame frame, int mask) {
+        return runs(frame, mask, true);
+    }
+
+    /** A stepped floor whose links differ from the ground uses corner pieces even with just one or no links. */
+    static List<double[][]> runs(Frame frame, int mask, boolean groundOutline) {
         Map<String, KitOutline.Piece> pieces = new HashMap<>();
         for (var piece : KitOutline.footprint(frame.square(), frame.bandEnd(), false, frame.scale())) { pieces.put(piece.tags(), piece); }
         List<KitOutline.Piece> standing = new ArrayList<>();
-        if (mask == 0 || !frame.square() && Integer.bitCount(mask) == 1) {
+        if (groundOutline && (mask == 0 || !frame.square() && Integer.bitCount(mask) == 1)) {
             StringBuilder tags = new StringBuilder();
             for (int side = 0; side < 6; side++) { tags.append(tag(mask, side)); }
             standing.add(pieces.get(tags.toString()));

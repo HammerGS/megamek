@@ -52,11 +52,11 @@ final class UnitScreenScale {
 
     /**
      * The growth of {@code unit} at {@code factor}: {@code factor}, but 1 for a sensor contact, one part of a large
-     * unit and a unit across several hexes, which keep their size: their hexes show them. Its animation strides and
+     * unit, an armed building or a unit across several hexes, which keep their size. Its animation strides and
      * turns its wheels over that much more ground.
      */
     static float growth(BoardScene.Unit unit, float factor) {
-        return unit.sensorContact() || unit.part() >= 0 || unit.footprint().size() > 1 ? 1 : factor;
+        return unit.sensorContact() || unit.part() >= 0 || unit.footprint().size() > 1 || unit.armedBuilding() ? 1 : factor;
     }
 
     /**

@@ -68,10 +68,9 @@ final class BuildingTurretVisual {
     }
 
     /**
-     * A roof turret or wall casemate of one building hex, its nodes renamed with {@code prefix} in the merged model; a
-     * casemate is number {@code slot} of the {@code slots} side by side on its wall.
+     * A roof turret or wall casemate of one building hex, its nodes renamed with {@code prefix} in the merged model.
      */
-    private record Piece(String prefix, GpuUnitModel model, UnitModelState.Wall wall, int slot, int slots) { }
+    private record Piece(String prefix, GpuUnitModel model, UnitModelState.Wall wall, BuildingMounts.Seat seat) { }
 
     /**
      * The turret of a gun emplacement or building hex; a building hex with wall weapons adds casemates of up to two
@@ -79,10 +78,12 @@ final class BuildingTurretVisual {
      */
     static GpuUnitModel assemble(GpuUnitModels library, JsonNode recipe, UnitModelState.Structure structure) {
         var building = structure.building();
-        if (building == null || building.walls().isEmpty() && !building.capital() && building.roofX() == 0
-              && building.roofY() == 0) {
+        if (building == null || building.walls().isEmpty() && !building.capital()
+              && (building.hull() == null || building.hull().reach().stream().allMatch(level -> level == 0))) {
             return head(library, recipe, structure);
         }
+        var mounts = new BuildingMounts(building);
+        var spot = mounts.roofSpot();
         List<UnitModelEquipment.Mount> roof = new ArrayList<>();
         Map<UnitModelState.Wall, List<UnitModelEquipment.Mount>> walls = new LinkedHashMap<>();
         for (var mount : structure.equipment()) {
@@ -93,7 +94,7 @@ final class BuildingTurretVisual {
         List<Piece> pieces = new ArrayList<>();
         try {
             if (roof.stream().anyMatch(mount -> mount.policy() == EquipmentModelPolicy.WEAPON)) {
-                pieces.add(new Piece("roof", head(library, recipe, structure.withEquipment(roof)), null, 0, 1));
+                pieces.add(new Piece("roof", head(library, recipe, structure.withEquipment(roof)), null, null));
             }
             for (var entry : walls.entrySet()) {
                 var wall = entry.getKey();
@@ -101,13 +102,14 @@ final class BuildingTurretVisual {
                 var weapons = entry.getValue().stream().filter(mount -> mount.policy() == EquipmentModelPolicy.WEAPON)
                       .sorted(Comparator.comparing(UnitModelEquipment.Mount::internalName)).toList();
                 int slots = (weapons.size() + 1) / 2;
+                var seats = mounts.seats(wall, slots);
                 for (int slot = 0; slot < slots; slot++) {
                     var pair = weapons.subList(2 * slot, Math.min(weapons.size(), 2 * slot + 2));
                     pieces.add(new Piece("wall-" + wall.face() + "-" + wall.floor() + "-" + slot,
-                          casemate(library, recipe, structure.withEquipment(pair)), wall, slot, slots));
+                          casemate(library, recipe, structure.withEquipment(pair)), wall, seats.get(slot)));
                 }
             }
-            return merge(pieces, building);
+            return merge(pieces, building, spot);
         } catch (RuntimeException error) {
             pieces.forEach(piece -> piece.model().dispose());
             throw error;
@@ -315,7 +317,7 @@ final class BuildingTurretVisual {
      * are placed on their walls in world units each time the model is placed ({@link GpuUnitModel#walls}), the roof
      * turret on its spot ({@link GpuUnitModel#roof}); a capital roof turret stands CAPITAL_SCALE times larger.
      */
-    private static GpuUnitModel merge(List<Piece> pieces, UnitModelState.Building building) {
+    private static GpuUnitModel merge(List<Piece> pieces, UnitModelState.Building building, float[] spot) {
         int height = building.height();
         boolean capital = building.capital();
         Model assembled = new Model();
@@ -329,8 +331,8 @@ final class BuildingTurretVisual {
         for (var piece : pieces) {
             var model = piece.model();
             if (piece.wall() != null) {
-                walls.add(new GpuUnitModel.WallAnchor(piece.prefix(), piece.wall().face(), piece.wall().floor(), height,
-                      piece.slot(), piece.slots(), model.instance.calculateBoundingBox(new BoundingBox()), piece.wall().nose()));
+                walls.add(new GpuUnitModel.WallAnchor(piece.prefix(), piece.seat(), piece.wall().floor() - height,
+                      model.instance.calculateBoundingBox(new BoundingBox()).getDimensions(new Vector3())));
             }
             var nested = UnitEquipmentAssembly.nest(model, piece.prefix(), -1, rigs, bindings);
             if (capital && piece.wall() == null) { nested.scale.scl(CAPITAL_SCALE); }
@@ -345,7 +347,7 @@ final class BuildingTurretVisual {
         return new GpuUnitModel(assembled, null, true, bindings, size, rigs, UnitFamilyScale.STATIC)
               .detailLevels(new GpuUnitModel.DetailLevels(meshes.get(0), meshes.get(1), meshes.get(2),
                     FormationLod.MEK_LOD1_PIXELS, FormationLod.MEK_LOD2_PIXELS))
-              .walls(walls).roof(building.roofX(), building.roofY());
+              .walls(walls).roof(spot[0], spot[1]);
     }
 
     /**

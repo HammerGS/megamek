@@ -35,14 +35,15 @@ final class UnitModelSelection {
     }
 
     static BoardScene.UnitModel capture(Entity entity, int part, boolean sensor, MekTileset tileset) {
-        return capture(entity, part, sensor, tileset, 0);
+        return capture(entity, part, sensor, tileset, 0, null);
     }
 
     /**
      * @param twist hexsides the displayed facing is turned clockwise from the unit's own facing, see
      *              {@link #twist(int, int)}
      */
-    static BoardScene.UnitModel capture(Entity entity, int part, boolean sensor, MekTileset tileset, int twist) {
+    static BoardScene.UnitModel capture(Entity entity, int part, boolean sensor, MekTileset tileset, int twist,
+          BuildingMounts.Hull hull) {
         if (sensor) {
             return null;
         }
@@ -51,7 +52,7 @@ final class UnitModelSelection {
         // Support assets may reuse an infantry tileset entry without exposing a personnel count.
         // A QuadVee's icon follows its mode, its model (MekTileset#modelFor) does not: one assembly serves both.
         var icon = entity instanceof megamek.common.units.QuadVee ? null : tileset.entryFor(entity, part);
-        UnitModelState state = UnitModelState.capture(entity, icon == null ? null : icon.getImageFile(), part);
+        UnitModelState state = UnitModelState.capture(entity, icon == null ? null : icon.getImageFile(), part, hull);
         int count = 1;
         String variant = entity instanceof Mek ? UnitModelKey.forEntity(entity) : entity.getShortNameRaw();
         if (entity instanceof BattleArmor) {

@@ -46,7 +46,7 @@ class BoardFeaturesMobileTest {
 
     @Test
     void trackedBodyStandsOnItsTwoLevelUndercarriageTurnedToItsFacing() {
-        var features = BoardFeatures.mobile(building(5), mobile(EntityMovementMode.TRACKED, 2), AT, new Hex(0));
+        var features = BoardFeatures.structure(building(5), mobile(EntityMovementMode.TRACKED, 2), AT, new Hex(0));
         assertEquals(2, features.size());
         assertFeature(BoardFeatures.MOBILE_STRUCTURE, 3, 2, features.get(0));
         assertFeature(BoardFeatures.MOBILE_TRACKS, 2, 0, features.get(1));
@@ -55,10 +55,10 @@ class BoardFeaturesMobileTest {
 
     @Test
     void airborneBodyFliesOverItsJetsAndLandedOneStandsOnTheGround() {
-        var flying = BoardFeatures.mobile(building(7), mobile(EntityMovementMode.VTOL, 0), AT, new Hex(0));
+        var flying = BoardFeatures.structure(building(7), mobile(EntityMovementMode.VTOL, 0), AT, new Hex(0));
         assertFeature(BoardFeatures.MOBILE_STRUCTURE, 3, 4, flying.get(0));
         assertFeature(BoardFeatures.MOBILE_JETS, 1, 3, flying.get(1));
-        var landed = BoardFeatures.mobile(building(3), mobile(EntityMovementMode.VTOL, 0), AT, new Hex(0));
+        var landed = BoardFeatures.structure(building(3), mobile(EntityMovementMode.VTOL, 0), AT, new Hex(0));
         assertEquals(1, landed.size());
         assertFeature(BoardFeatures.MOBILE_STRUCTURE, 3, 0, landed.getFirst());
     }
@@ -66,7 +66,7 @@ class BoardFeaturesMobileTest {
     @Test
     void vesselsHullStandsHalfUnderTheSurfaceOverTheBedWithNothingUnderIt() {
         // Three levels afloat: two under the surface (TO:AUE), so its roof stands one level up; the bed lies 4 down.
-        var features = BoardFeatures.mobile(building(1), mobile(EntityMovementMode.NAVAL, 0), AT, new Hex(0, "water:4", ""));
+        var features = BoardFeatures.structure(building(1), mobile(EntityMovementMode.NAVAL, 0), AT, new Hex(0, "water:4", ""));
         assertEquals(1, features.size());
         assertFeature(BoardFeatures.MOBILE_STRUCTURE, 3, 2, features.getFirst());
     }
@@ -74,6 +74,6 @@ class BoardFeaturesMobileTest {
     @Test
     void otherBuildingsKeepTheirFeatures() {
         var features = building(3);
-        assertSame(features, BoardFeatures.mobile(features, null, AT, new Hex(0)));
+        assertSame(features, BoardFeatures.structure(features, null, AT, new Hex(0)));
     }
 }

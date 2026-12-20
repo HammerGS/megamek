@@ -171,7 +171,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
               hex.containsTerrain(Terrains.WATER) && hex.containsTerrain(Terrains.FIELDS), null);
         var building = buildings.apply(pixels.coords());
         return new Tile(pixels.coords(), ground,
-              BoardFeatures.mobile(BoardFeatures.capture(hex, pixels.coords(), pixels.structureModels(), ways, pixels.scenery(),
+              BoardFeatures.structure(BoardFeatures.capture(hex, pixels.coords(), pixels.structureModels(), ways, pixels.scenery(),
                     megamek.common.board.BoardTreeDistribution.NATURAL, buildingReferences, searchedWoods), building, pixels.coords(), hex),
               Cover.capture(hex, building, pixels.coords()), false,
               hex.containsTerrain(Terrains.BLACK_ICE) && hex.getTerrain(Terrains.BLACK_ICE).isBlackIceDetected(),

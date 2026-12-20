@@ -593,12 +593,12 @@ final class ConnectedKit {
 
     /**
      * The levels from {@code tile}'s ground up to the foot of the structure on it, whose levels its kit counts from: a
-     * mobile structure's body stands on what it moves on, in the air or in the water ({@link BoardFeatures#mobile}),
+     * mobile structure's body stands on what it moves on, in the air or in the water ({@link BoardFeatures#structure}),
      * the cover's height still its roof; every other structure stands on the ground.
      */
     static int foot(BoardScene.Tile tile) {
         for (var feature : tile.features()) {
-            if (feature.asset().equals(BoardFeatures.MOBILE_STRUCTURE)) {
+            if (feature.asset().equals(BoardFeatures.MOBILE_STRUCTURE) || feature.asset().startsWith(BoardFeatures.MOBILE_STRUCTURE + "@")) {
                 return Math.max(1, tile.cover().height()) - Math.round(feature.height());
             }
         }

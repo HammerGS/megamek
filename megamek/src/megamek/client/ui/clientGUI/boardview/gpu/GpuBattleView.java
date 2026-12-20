@@ -1068,8 +1068,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
               .filter(unit -> !unit.sensorContact() || GpuMarkers.outlineEnabled(BoardMarker.Kind.SENSOR_CONTACT))
               // An armed building's turret and casemates are the building's own: where its hull hides them, as on its
               // far walls, there is no unit behind it to outline.
-              .filter(unit -> unit.model() == null || unit.model().state() == null
-                    || unit.model().state().structure().building() == null)
+              .filter(unit -> !unit.armedBuilding())
               .map(unit -> unitInstances.get(unit.id() + ":" + unit.part()))
               .collect(Collectors.toCollection(ArrayList::new));
         outlined.addAll(markers.outlinedInstances());
@@ -1129,7 +1128,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
         List<ModelInstance> occupants = new ArrayList<>(unitInstances.values());
         occupants.removeIf(unitGhosts::containsKey);
         for (var unit : scene.units()) {
-            if (unit.model() != null && unit.model().state() != null && unit.model().state().structure().building() != null) {
+            if (unit.armedBuilding()) {
                 occupants.remove(unitInstances.get(unit.id() + ":" + unit.part()));
             }
         }
