@@ -129,6 +129,8 @@ final class VulkanUnits implements AutoCloseable {
     private GpuBattleCues cues;
     private boolean arriving;
     private BoardScene.Unit placing;
+    private UnitPlacement.StackOffset[] stackOffsets;
+    private float stackWidth;
     private Group preview;
     private VulkanUnitParts.Assembly previewAssembly;
     private final float[] ghostPush = new float[32];
@@ -462,7 +464,9 @@ final class VulkanUnits implements AutoCloseable {
     /** A false result requests new artwork or more slots. Hide the old poses and shadows pending that revision. */
     boolean present(BoardScene presented, UnitPlayback timeline) {
         boolean sameMarkers = captured.equals(presented.markers());
-        boolean ready = sameMarkers && scene.units() == presented.units() || fits(presented);
+        boolean sameUnits = scene.units() == presented.units();
+        boolean ready = sameMarkers && sameUnits || fits(presented);
+        if (!ready || !sameUnits) { stackOffsets = null; }
         scene = ready ? presented : presented.withUnits(List.of());
         if (!ready) {
             loading.clear();
@@ -506,6 +510,7 @@ final class VulkanUnits implements AutoCloseable {
         }
         if (candidate == placing) { return; }
         placing = candidate;
+        stackOffsets = null;
         dirty = true;
         poseRevision++;
     }
@@ -617,8 +622,9 @@ final class VulkanUnits implements AutoCloseable {
         clock += step;
         losses.advance(step, instant);
         if (pages.isEmpty()) { return false; }
-        if (sizeRevision != BoardGeometry.unitRevision) {
+        if (sizeRevision != BoardGeometry.unitRevision || stackWidth != BoardGeometry.width()) {
             sizeRevision = BoardGeometry.unitRevision;
+            stackOffsets = null;
             dirty = true;
         }
         float factor = camera.unitGrowth();
@@ -665,7 +671,16 @@ final class VulkanUnits implements AutoCloseable {
             holograms.clear();
             boolean markPoses = marks != null && (dirty || bob || clearing);
             if (markPoses) { marks.clearPoses(); }
-            var stacks = UnitPlacement.stackOffsets(scene, unit -> unit == placing);
+            // The roster keeps its order through motion. Store shifts by slot to avoid boxing IDs on each frame.
+            var roster = scene.units();
+            if (stackOffsets == null) {
+                stackWidth = BoardGeometry.width();
+                var byId = UnitPlacement.stackOffsets(scene, unit -> unit == placing);
+                stackOffsets = new UnitPlacement.StackOffset[roster.size()];
+                if (!byId.isEmpty()) {
+                    for (int i = 0; i < roster.size(); i++) { stackOffsets[i] = byId.get(roster.get(i).id()); }
+                }
+            }
             var attacks = playback.attacks();
             losses.begin(scene, playback, library, mode, clock, instant);
             combat.clear();
@@ -676,9 +691,9 @@ final class VulkanUnits implements AutoCloseable {
             boolean defer = riders || !attacks.isEmpty() || !tactical && scene.units().stream().anyMatch(UnitAnimator::troops);
             terrain(attacks);
             if (outlines != null) { outlines.begin(scene, coins.size()); }
-            int id = scene.tiles().size();
-            for (var unit : scene.units()) {
-                id++;
+            for (int i = 0; i < roster.size(); i++) {
+                var unit = roster.get(i);
+                int id = scene.tiles().size() + 1 + i;
                 var image = image(unit);
                 if (image == null) { continue; }
                 var death = playback.death(unit);
@@ -687,7 +702,7 @@ final class VulkanUnits implements AutoCloseable {
                 float ghost = destroyed ? playback.ghost(unit, death, rebuilt) : 0;
                 if (destroyed && ghost == 0) { continue; }
                 var group = assigned.get(unit);
-                var shift = stacks.get(unit.id());
+                var shift = stackOffsets[i];
                 var travel = UnitPlacement.travel(scene, unit, playback, shift);
                 if (arriving) { travel = cues.walkOn(scene, unit, travel); }
                 float built = rebuilt ? playback.built() : 1;
@@ -1298,6 +1313,7 @@ final class VulkanUnits implements AutoCloseable {
         previewAssembly = null;
         holograms.clear();
         placing = null;
+        stackOffsets = null;
         plotted = null;
         sensors = null;
         projection = null;

@@ -153,7 +153,7 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
     private final Map<BoardScene.Unit, Vector3> unitAnchors = new HashMap<>();
     private final Map<BoardScene.Unit, UnitFootprint.Pose> unitFootprints = new HashMap<>();
     /** How far each unit sharing its hex stands off its centre this frame ({@link UnitPlacement#stackOffsets}). */
-    private final Map<BoardScene.Unit, Vector2> stackShifts = new HashMap<>();
+    private final Map<BoardScene.Unit, UnitPlacement.StackOffset> stackShifts = new HashMap<>();
     private final Map<String, GpuUnitInstance> unitInstances = new HashMap<>();
     private final Function<BoardScene.Unit, UnitPose> currentPose = unit -> GpuUnitInstance.pose(unitInstances, unit);
     /** The instance the view shows for a scene unit: its 3D model or meeple. */
@@ -1863,11 +1863,11 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
         }
         hits.keySet().retainAll(scene.units().stream().map(BoardScene.Unit::id).collect(Collectors.toSet()));
         hits.values().removeIf(hit -> hoverClock - hit.clock() > UnitHit.MEMORY_SECONDS);
-        Map<Integer, Vector2> stackOffsets = UnitPlacement.stackOffsets(scene,
+        var stackOffsets = UnitPlacement.stackOffsets(scene,
               unit -> UnitPlacement.placingPreview(unit, shownStatus));
         for (BoardScene.Unit unit : scene.units()) {
             var recent = UnitHit.track(hits, playback, currentPose, unit, hoverClock);
-            Vector2 stacked = stackOffsets.get(unit.id());
+            var stacked = stackOffsets.get(unit.id());
             var travel = cues.walkOn(scene, unit, UnitPlacement.travel(scene, unit, playback, stacked));
             Vector3 position = travel.position();
             float facing = travel.facing();
@@ -2115,11 +2115,11 @@ class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
             return unitFootprints;
         }
         Map<BoardScene.Unit, UnitFootprint.Pose> centred = new HashMap<>(unitFootprints);
-        for (Map.Entry<BoardScene.Unit, Vector2> shift : stackShifts.entrySet()) {
+        for (var shift : stackShifts.entrySet()) {
             UnitFootprint.Pose pose = centred.get(shift.getKey());
             if (pose != null) {
                 centred.put(shift.getKey(), new UnitFootprint.Pose(pose.unit(),
-                      pose.position().cpy().sub(shift.getValue().x, shift.getValue().y, 0), pose.facing()));
+                      pose.position().cpy().sub(shift.getValue().x(), shift.getValue().y(), 0), pose.facing()));
             }
         }
         return centred;

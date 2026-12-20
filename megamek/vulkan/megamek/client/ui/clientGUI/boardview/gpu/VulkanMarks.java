@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.Set;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Skin;
@@ -248,9 +247,9 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
         drawn = -1;
     }
 
-    void pose(BoardScene.Unit unit, UnitPlacement travel, Vector2 shift) {
+    void pose(BoardScene.Unit unit, UnitPlacement travel, UnitPlacement.StackOffset shift) {
         var pose = new UnitFootprint.Pose(travel.placement(), travel.position(), travel.facing());
-        if (shift != null) { pose.position().sub(shift.x, shift.y, 0); }
+        if (shift != null) { pose.position().sub(shift.x(), shift.y(), 0); }
         footprints.put(unit, pose);
     }
 

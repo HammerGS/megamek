@@ -952,9 +952,22 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             board.units(icy.withUnits(List.of(friend)), playback);
             board.status(status.preview());
             var occupied = copyFrame();
-            board.units(icy.withUnits(List.of(friend, mover.at(friend.location()))), playback);
+            var pair = icy.withUnits(List.of(friend, mover.at(friend.location())));
+            board.units(pair, playback);
             board.status(status.preview());
             int red = preview(occupied, true);
+            // Same roster, different deployment state. A solid mover shares the hex and both poses are pickable.
+            board.status(status.placed());
+            var solidPair = render(board, target, commands, readback, 0);
+            var shifts = UnitPlacement.stackOffsets(pair, ignored -> false);
+            for (int i = 0; i < pair.units().size(); i++) {
+                var unit = pair.units().get(i);
+                var shift = shifts.get(unit.id());
+                var expected = center(unit.location()).add(shift.x(), shift.y(), 0);
+                footprint(solidPair, pair.tiles().size() + 1 + i, unit, expected);
+            }
+            board.status(status.preview());
+            preview(occupied, true);
             System.out.printf("Verified %d cyan and %d red preview pixels, stack, picks and re-deployment%n", cyan, red);
         } finally {
             board.status(null);
