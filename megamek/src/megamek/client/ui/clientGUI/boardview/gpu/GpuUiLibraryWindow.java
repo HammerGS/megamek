@@ -62,7 +62,7 @@ import megamek.common.Configuration;
 import megamek.logging.MMLogger;
 
 /**
- * The developer gallery of the native (libGDX) side of the design system, opened from Help in the lobby. It shows
+ * The developer gallery of the native side of the design system, opened from Help in the lobby. It shows
  * every hud-v3 toolkit element as the game draws it today, one tab per group, each beside the column where its
  * migrated (Token v0) look will go, so the team can discuss the migration element by element. It is a scene of the one
  * native window ({@link GpuHost}): it replaces a map preview, refuses beside a board or editor, and ends when a board
@@ -161,7 +161,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
 
         @Override
         public String title() {
-            return Messages.getString("UiLibrary.gdx.title");
+            return Messages.getString("UiLibrary.native.title");
         }
 
         @Override
@@ -265,15 +265,15 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         Table head = new Table();
         head.left().pad(20, 24, 10, 24);
         head.defaults().left();
-        head.add(kit.label(text("UiLibrary.gdx.title"), "hud-heading", 20, UiTheme.TEXT)).row();
-        Label note = kit.label(text("UiLibrary.gdx.note"), "hud-small", 11.5f, UiTheme.MUTED);
+        head.add(kit.label(text("UiLibrary.native.title"), "hud-heading", 20, UiTheme.TEXT)).row();
+        Label note = kit.label(text("UiLibrary.native.note"), "hud-small", 11.5f, UiTheme.MUTED);
         note.setWrap(true);
         head.add(note).width(NAME_WIDTH + TODAY_WIDTH + MIGRATED_WIDTH + 2 * COLUMN_GAP).padTop(4).row();
         head.add(presentationSwitch()).padTop(8);
         root.add(head).growX().row();
         String[] labels = new String[TABS.length];
         for (int index = 0; index < TABS.length; index++) {
-            labels[index] = text("UiLibrary.gdx.tab." + TABS[index]);
+            labels[index] = text("UiLibrary.native.tab." + TABS[index]);
         }
         tabs = kit.segmented("hud-tab", false, labels);
         tabs.left().pad(2, 24, 0, 24);
@@ -289,8 +289,8 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         modal = modal(false);
         stage.addActor(modal);
         confirmation = new UiConfirmation(kit, "library-confirm", () -> { });
-        confirmation.text(text("UiLibrary.gdx.confirmHeading"), text("UiLibrary.gdx.confirmDetail"),
-              text("UiLibrary.gdx.confirmYes"), text("UiLibrary.gdx.confirmNo"));
+        confirmation.text(text("UiLibrary.native.confirmHeading"), text("UiLibrary.native.confirmDetail"),
+              text("UiLibrary.native.confirmYes"), text("UiLibrary.native.confirmNo"));
         stage.addActor(confirmation.actor());
         tokenOverlays();
         selectTab(0);
@@ -308,8 +308,8 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         tokenModal = modal(true);
         stage.addActor(tokenModal);
         tokenConfirmation = new UiConfirmation(kit, "library-token-confirm", () -> { }, UiTheme.TOKEN);
-        tokenConfirmation.text(text("UiLibrary.gdx.confirmHeading"), text("UiLibrary.gdx.confirmDetail"),
-              text("UiLibrary.gdx.confirmYes"), text("UiLibrary.gdx.confirmNo"));
+        tokenConfirmation.text(text("UiLibrary.native.confirmHeading"), text("UiLibrary.native.confirmDetail"),
+              text("UiLibrary.native.confirmYes"), text("UiLibrary.native.confirmNo"));
         stage.addActor(tokenConfirmation.actor());
         tokenConfirmation.resize(stage.getWidth(), stage.getHeight());
     }
@@ -371,7 +371,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         // The HUD's glyphs follow a display scale that has held (UiTheme#settle): the stage lays its text out again.
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
         var surface = color(tokens.color("surface.base", Mode.DARK));
-        GpuHost.clear(surface.r, surface.g, surface.b);
+        GpuHost.desktop.clear(surface.r, surface.g, surface.b);
         stage.act(stage.host().delta());
         hud.update(sprite == null ? Set.of() : Set.of(sprite));
         stage.draw();
@@ -420,9 +420,9 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         Table page = new Table();
         page.top().left().pad(16, 24, 40, 24);
         page.defaults().left().top();
-        page.add(columnTitle("UiLibrary.gdx.element")).width(NAME_WIDTH).padRight(COLUMN_GAP);
-        page.add(columnTitle("UiLibrary.gdx.today")).width(TODAY_WIDTH).padRight(COLUMN_GAP);
-        page.add(columnTitle("UiLibrary.gdx.migrated")).width(MIGRATED_WIDTH).row();
+        page.add(columnTitle("UiLibrary.native.element")).width(NAME_WIDTH).padRight(COLUMN_GAP);
+        page.add(columnTitle("UiLibrary.native.today")).width(TODAY_WIDTH).padRight(COLUMN_GAP);
+        page.add(columnTitle("UiLibrary.native.migrated")).width(MIGRATED_WIDTH).row();
         switch (TABS[index]) {
             case "colors" -> colors(page);
             case "buttons" -> buttons(page);
@@ -437,20 +437,20 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     }
 
     private void colors(Table page) {
-        heading(page, "UiLibrary.gdx.colors");
+        heading(page, "UiLibrary.native.colors");
         Set<String> used = new HashSet<>();
         used.add(MINT_SUCCESS);
         for (ColorMove move : COLOR_MOVES) {
             Actor migrated;
             if (move.token() == null) {
-                migrated = kit.label(text("UiLibrary.gdx.gameColor"), "hud-small", 11.5f, UiTheme.MUTED);
+                migrated = kit.label(text("UiLibrary.native.gameColor"), "hud-small", 11.5f, UiTheme.MUTED);
             } else {
                 used.add(move.token());
                 Table token = new Table();
                 token.left().top();
                 token.add(tokenSwatch(move.token())).left().row();
                 if ("MINT".equals(move.name())) {
-                    token.add(kit.label(text("UiLibrary.gdx.successUses", MINT_SUCCESS), "hud-small", 11,
+                    token.add(kit.label(text("UiLibrary.native.successUses", MINT_SUCCESS), "hud-small", 11,
                           UiTheme.MUTED)).left().padTop(6).row();
                     token.add(tokenSwatch(MINT_SUCCESS)).left().padTop(4);
                 }
@@ -466,9 +466,9 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
                 added.add(tokenSwatch(token.name())).row();
             }
         }
-        compare(page, text("UiLibrary.gdx.newTokens"),
-              kit.label(text("UiLibrary.gdx.noHudColor"), "hud-small", 11.5f, UiTheme.MUTED), added);
-        heading(page, "UiLibrary.gdx.fonts");
+        compare(page, text("UiLibrary.native.newTokens"),
+              kit.label(text("UiLibrary.native.noHudColor"), "hud-small", 11.5f, UiTheme.MUTED), added);
+        heading(page, "UiLibrary.native.fonts");
         for (UiTheme.HudFont font : UiTheme.HUD_FONTS) {
             if (font.name().equals(UiTheme.CAPS_FONT)) {
                 continue;
@@ -476,7 +476,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
             UiTheme.HudFont type = typeStyle(FONT_MOVES.get(font.name()));
             String role = FONT_ROLES.get(font.name());
             // Each row shows the kind of text the font carries: short framing labels, or a sentence for body text
-            String line = text("UiLibrary.gdx.fontSample." + font.name());
+            String line = text("UiLibrary.native.fontSample." + font.name());
             String today = HUD_UPPER.contains(font.name()) ? UiTheme.upper(line) : line;
             compare(page, font.name(), fontSample(font.name(), font, font.name(), today, TODAY_WIDTH),
                   role != null ? roleSample(role, line, MIGRATED_WIDTH)
@@ -485,17 +485,17 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         // Game mode's caps font is new: hud-v3 upper-cases its labels in its condensed fonts instead
         UiTheme.HudFont caps = UiTheme.HUD_FONTS.stream().filter(font -> font.name().equals(UiTheme.CAPS_FONT))
               .findFirst().orElseThrow();
-        compare(page, UiTheme.CAPS_FONT, kit.label(text("UiLibrary.gdx.capsToday"), "hud-small", 11.5f,
+        compare(page, UiTheme.CAPS_FONT, kit.label(text("UiLibrary.native.capsToday"), "hud-small", 11.5f,
               UiTheme.MUTED), fontSample(UiTheme.CAPS_FONT, caps, UiTheme.CAPS_FONT,
-              tokens.cased("button", Presentation.GAME, text("UiLibrary.gdx.fontSample.hud-button"),
+              tokens.cased("button", Presentation.GAME, text("UiLibrary.native.fontSample.hud-button"),
                     MegaMek.getMMOptions().getLocale()), MIGRATED_WIDTH));
     }
 
     private void buttons(Table page) {
-        heading(page, "UiLibrary.gdx.buttonStyles");
+        heading(page, "UiLibrary.native.buttonStyles");
         page.add();
-        String[] states = {text("UiLibrary.gdx.rest"), text("UiLibrary.gdx.hover"), text("UiLibrary.gdx.held"),
-              text("UiLibrary.gdx.pressed"), text("UiLibrary.gdx.disabled")};
+        String[] states = {text("UiLibrary.native.rest"), text("UiLibrary.native.hover"), text("UiLibrary.native.held"),
+              text("UiLibrary.native.pressed"), text("UiLibrary.native.disabled")};
         page.add(stateRow(76, 6, states)).left().padRight(COLUMN_GAP);
         page.add(stateRow(70, 6, states)).left().row();
         List<String> styles = new ArrayList<>();
@@ -510,43 +510,43 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         for (String style : styles) {
             compare(page, style, buttonStates(() -> sampleButton(style), 76, 6), migratedButton(style));
         }
-        Label note = kit.label(text("UiLibrary.gdx.shownElsewhere", String.join(", ", elsewhere)), "hud-small",
+        Label note = kit.label(text("UiLibrary.native.shownElsewhere", String.join(", ", elsewhere)), "hud-small",
               11.5f, UiTheme.MUTED);
         note.setWrap(true);
         page.add(note).colspan(3).width(NAME_WIDTH + TODAY_WIDTH + MIGRATED_WIDTH).padTop(4).row();
 
-        heading(page, "UiLibrary.gdx.buttonParts");
+        heading(page, "UiLibrary.native.buttonParts");
         Table badges = new Table();
         badges.defaults().padRight(12);
-        badges.add(kit.button("hud-utility", "report", text("UiLibrary.gdx.sampleLog"), null).badge("3"));
+        badges.add(kit.button("hud-utility", "report", text("UiLibrary.native.sampleLog"), null).badge("3"));
         badges.add(kit.button("hud-icon", "chat", null, null).badge("12"));
         Table tokenBadges = new Table();
         tokenBadges.defaults().padRight(20);
-        tokenBadges.add(kit.button("button-secondary", "report", text("UiLibrary.gdx.sampleLog"), null).badge("3"));
+        tokenBadges.add(kit.button("button-secondary", "report", text("UiLibrary.native.sampleLog"), null).badge("3"));
         tokenBadges.add(kit.button("button-icon", "chat", null, null).badge("12"));
         compare(page, "UiButton.badge", badges, tokenBadges);
         Table dots = new Table();
         dots.defaults().padRight(12);
-        dots.add(kit.button("hud-utility", "settings", text("UiLibrary.gdx.sampleSettings"), null).dot(true));
+        dots.add(kit.button("hud-utility", "settings", text("UiLibrary.native.sampleSettings"), null).dot(true));
         dots.add(kit.button("hud-icon", "chat", null, null).dot(true));
         Table tokenDots = new Table();
         tokenDots.defaults().padRight(20);
-        tokenDots.add(kit.button("button-secondary", "settings", text("UiLibrary.gdx.sampleSettings"), null).dot(true));
+        tokenDots.add(kit.button("button-secondary", "settings", text("UiLibrary.native.sampleSettings"), null).dot(true));
         tokenDots.add(kit.button("button-icon", "chat", null, null).dot(true));
         compare(page, "UiButton.dot", dots, tokenDots);
         compare(page, "UiKit.closeButton", kit.closeButton(() -> { }), kit.closeButton(() -> { }, true));
     }
 
     private void selection(Table page) {
-        String all = text("UiLibrary.gdx.segAll");
-        String mine = text("UiLibrary.gdx.segMine");
-        String critical = text("UiLibrary.gdx.segCritical");
-        String friendly = text("UiLibrary.gdx.tabFriendly");
-        String contacts = text("UiLibrary.gdx.tabContacts");
-        String combat = text("UiLibrary.gdx.tabCombat");
-        String chat = text("UiLibrary.gdx.tabChat");
+        String all = text("UiLibrary.native.segAll");
+        String mine = text("UiLibrary.native.segMine");
+        String critical = text("UiLibrary.native.segCritical");
+        String friendly = text("UiLibrary.native.tabFriendly");
+        String contacts = text("UiLibrary.native.tabContacts");
+        String combat = text("UiLibrary.native.tabCombat");
+        String chat = text("UiLibrary.native.tabChat");
         String compact = UiTheme.COMPACT;
-        heading(page, "UiLibrary.gdx.segmented");
+        heading(page, "UiLibrary.native.segmented");
         compare(page, "hud-seg", kit.segmented("hud-seg", false, all, mine, critical).select(0),
               kit.segmented(UiTheme.TOKEN_SEGMENT, false, all, mine, critical).select(0));
         compare(page, "hud-pill", kit.segmented("hud-pill", false, all, mine, critical).select(1),
@@ -555,15 +555,15 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
               kit.segmented(UiTheme.TOKEN_TAB + compact, false, friendly, contacts).select(0));
         compare(page, "hud-tab-caps", kit.segmented("hud-tab-caps", false, all, combat, chat).select(0),
               kit.segmented(UiTheme.TOKEN_TAB + compact, false, all, combat, chat).select(0));
-        heading(page, "UiLibrary.gdx.selects");
-        String value = text("UiLibrary.gdx.selectValue");
+        heading(page, "UiLibrary.native.selects");
+        String value = text("UiLibrary.native.selectValue");
         compare(page, "hud-select", new Container<>(kit.select(value, false)).width(220),
               new Container<>(kit.select(value, false, true)).width(220));
         compare(page, "hud-select-inline", kit.select(value, true), kit.select(value, true, true));
         compare(page, "UiKit.checkbox", checkboxes(false), checkboxes(true));
         compare(page, "UiChoice", null, choices());
-        compare(page, text("UiLibrary.gdx.onDisabled"), null, disabledOn(all, mine, critical));
-        heading(page, "UiLibrary.gdx.menus");
+        compare(page, text("UiLibrary.native.onDisabled"), null, disabledOn(all, mine, critical));
+        heading(page, "UiLibrary.native.menus");
         compare(page, "hud-menu-row", menuRows("hud-menu-row"), menuRows(UiTheme.TOKEN_MENU_ROW));
         compare(page, "UiMenuList", new Container<>(menuPanel()).width(280),
               new Container<>(tokenMenuPanel()).width(280));
@@ -572,8 +572,8 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     private Table checkboxes(boolean token) {
         Table checks = new Table();
         checks.defaults().padRight(20);
-        checks.add(kit.checkbox(text("UiLibrary.gdx.ticked"), true, token));
-        checks.add(kit.checkbox(text("UiLibrary.gdx.clear"), false, token));
+        checks.add(kit.checkbox(text("UiLibrary.native.ticked"), true, token));
+        checks.add(kit.checkbox(text("UiLibrary.native.clear"), false, token));
         return checks;
     }
 
@@ -582,9 +582,9 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         Table choices = new Table();
         choices.defaults().left().padRight(20).padBottom(8);
         for (boolean disabled : new boolean[] { false, true }) {
-            UiChoice[] row = { kit.check(text("UiLibrary.gdx.ticked"), true),
-                  kit.radio(text("UiLibrary.gdx.radioOn"), true),
-                  kit.toggleSwitch(text("UiLibrary.gdx.switchOn"), true) };
+            UiChoice[] row = { kit.check(text("UiLibrary.native.ticked"), true),
+                  kit.radio(text("UiLibrary.native.radioOn"), true),
+                  kit.toggleSwitch(text("UiLibrary.native.switchOn"), true) };
             for (UiChoice choice : row) {
                 choice.setDisabled(disabled);
                 choices.add(choice);
@@ -600,7 +600,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         samples.defaults().left().padBottom(8);
         Table buttons = new Table();
         buttons.defaults().padRight(12);
-        UiButton toggle = kit.button("button-toggle", null, text("UiLibrary.gdx.sampleAction"), null).pressed(true);
+        UiButton toggle = kit.button("button-toggle", null, text("UiLibrary.native.sampleAction"), null).pressed(true);
         toggle.setDisabled(true);
         UiButton icon = kit.button("button-icon", "search", null, null).pressed(true);
         icon.setDisabled(true);
@@ -620,26 +620,26 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     private Table menuRows(String style) {
         Table rows = new Table();
         rows.defaults().growX().width(280);
-        rows.add(kit.menuRow(style, text("UiLibrary.gdx.menuShortcut"), "Ctrl+K", null, false)).row();
-        rows.add(kit.menuRow(style, text("UiLibrary.gdx.menuChecked"), null, true, false)).row();
-        rows.add(kit.menuRow(style, text("UiLibrary.gdx.menuGroup"), null, null, true)).row();
-        rows.add(kit.menuRow(style, text("UiLibrary.gdx.menuHighlighted"), null, false, false).pressed(true));
+        rows.add(kit.menuRow(style, text("UiLibrary.native.menuShortcut"), "Ctrl+K", null, false)).row();
+        rows.add(kit.menuRow(style, text("UiLibrary.native.menuChecked"), null, true, false)).row();
+        rows.add(kit.menuRow(style, text("UiLibrary.native.menuGroup"), null, null, true)).row();
+        rows.add(kit.menuRow(style, text("UiLibrary.native.menuHighlighted"), null, false, false).pressed(true));
         return rows;
     }
 
     private void inputs(Table page) {
-        heading(page, "UiLibrary.gdx.fields");
-        compare(page, "hud-search", new Container<>(kit.search(text("UiLibrary.gdx.search"))).width(320),
-              new Container<>(kit.search(text("UiLibrary.gdx.search"), true)).width(320));
-        TextField tokenField = new TextField(text("UiLibrary.gdx.fieldValue"), kit.skin, "input");
+        heading(page, "UiLibrary.native.fields");
+        compare(page, "hud-search", new Container<>(kit.search(text("UiLibrary.native.search"))).width(320),
+              new Container<>(kit.search(text("UiLibrary.native.search"), true)).width(320));
+        TextField tokenField = new TextField(text("UiLibrary.native.fieldValue"), kit.skin, "input");
         compare(page, "hud (TextField)",
-              new Container<>(new TextField(text("UiLibrary.gdx.fieldValue"), kit.skin, "hud")).width(220).height(29),
+              new Container<>(new TextField(text("UiLibrary.native.fieldValue"), kit.skin, "hud")).width(220).height(29),
               new Container<>(UiKit.hoverEdge(tokenField, tokenField)).width(220));
         compare(page, "UiNumber", new Container<>(number()).width(340),
               new Container<>(number().tokenLook()).width(340));
         compare(page, "UiKit.sliderStyle", new Container<>(slider(kit.sliderStyle())).width(300),
               new Container<>(slider(kit.tokenSliderStyle())).width(300));
-        heading(page, "UiLibrary.gdx.pickers");
+        heading(page, "UiLibrary.native.pickers");
         compare(page, "UiAngleDial", new Container<>(dial("default")).size(132),
               new Container<>(dial(UiTheme.TOKEN)).size(132));
         compare(page, "UiHexSides", new Container<>(hexSides("default")).size(150),
@@ -647,7 +647,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     }
 
     private UiNumber number() {
-        return new UiNumber(kit, stage, text("UiLibrary.gdx.elevation"), 2, 0, 10, 1, (value, done) -> { });
+        return new UiNumber(kit, stage, text("UiLibrary.native.elevation"), 2, 0, 10, 1, (value, done) -> { });
     }
 
     private Slider slider(Slider.SliderStyle style) {
@@ -672,7 +672,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     }
 
     private void lists(Table page) {
-        heading(page, "UiLibrary.gdx.lists");
+        heading(page, "UiLibrary.native.lists");
         compare(page, "UiList + hud-row", new Container<>(list("hud-row", null)).width(320),
               new Container<>(kit.scrollList(list(UiTheme.TOKEN_ROW, UiTheme.TOKEN), true)).width(320));
         compare(page, "UiTree", new Container<>(tree(null)).width(320),
@@ -680,12 +680,12 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         compare(page, "hud-list (ScrollPane)", new Container<>(kit.scrollList(listItems(false))).size(300, 110),
               new Container<>(kit.scrollList(listItems(true), true)).size(300, 110));
         Table empty = kit.panel();
-        kit.empty(empty, text("UiLibrary.gdx.empty"));
+        kit.empty(empty, text("UiLibrary.native.empty"));
         Table tokenEmpty = new Table();
         tokenEmpty.setBackground(kit.skin.getDrawable("list-frame"));
-        kit.empty(tokenEmpty, text("UiLibrary.gdx.empty"), true);
+        kit.empty(tokenEmpty, text("UiLibrary.native.empty"), true);
         compare(page, "UiKit.empty", new Container<>(empty).width(320), new Container<>(tokenEmpty).width(320));
-        heading(page, "UiLibrary.gdx.grids");
+        heading(page, "UiLibrary.native.grids");
         compare(page, "UiCardGrid", new Container<>(cardGrid(false)).size(420, 330),
               new Container<>(cardGrid(true)).size(400, 330));
         compare(page, "UiChoiceGrid", new Container<>(choiceGrid("hud", 420)).width(420),
@@ -715,10 +715,10 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         items.top().left();
         for (int index = 1; index <= 12; index++) {
             if (token) {
-                items.add(kit.label(text("UiLibrary.gdx.listItem", index), "hud-body", 13,
+                items.add(kit.label(text("UiLibrary.native.listItem", index), "hud-body", 13,
                       UiTheme.tokenColor("text.primary"))).left().growX().height(28).padLeft(8).row();
             } else {
-                items.add(kit.label(text("UiLibrary.gdx.listItem", index), "hud-body", 12.5f, UiTheme.TEXT)).left()
+                items.add(kit.label(text("UiLibrary.native.listItem", index), "hud-body", 12.5f, UiTheme.TEXT)).left()
                       .pad(3, 10, 3, 10).row();
             }
         }
@@ -728,7 +728,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     private UiChoiceGrid choiceGrid(String style, float width) {
         UiChoiceGrid choices = kit.choiceGrid(120, 8);
         for (int index = 1; index <= 5; index++) {
-            choices.addActor(kit.button(style, null, text("UiLibrary.gdx.choice", index), null));
+            choices.addActor(kit.button(style, null, text("UiLibrary.native.choice", index), null));
         }
         choices.fit(width, 200);
         return choices;
@@ -737,23 +737,23 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     private SplitPane split(boolean token) {
         Color ink = token ? UiTheme.tokenColor("text.primary") : UiTheme.TEXT;
         Table top = new Table();
-        top.add(kit.label(text("UiLibrary.gdx.splitTop"), "hud-body", token ? 13 : 12.5f, ink));
+        top.add(kit.label(text("UiLibrary.native.splitTop"), "hud-body", token ? 13 : 12.5f, ink));
         Table bottom = new Table();
-        bottom.add(kit.label(text("UiLibrary.gdx.splitBottom"), "hud-body", token ? 13 : 12.5f, ink));
+        bottom.add(kit.label(text("UiLibrary.native.splitBottom"), "hud-body", token ? 13 : 12.5f, ink));
         return new SplitPane(top, bottom, kit.skin, token ? UiTheme.TOKEN_SPLIT : "hud-split");
     }
 
     private void containers(Table page) {
-        heading(page, "UiLibrary.gdx.panels");
+        heading(page, "UiLibrary.native.panels");
         compare(page, "panel + header + footer", new Container<>(listPanel(false)).width(320),
               new Container<>(listPanel(true)).width(320));
         Table foe = kit.panel();
         foe.setBackground(kit.skin.getDrawable("panel-foe"));
-        foe.add(kit.header(text("UiLibrary.gdx.foePanel"), null)).growX().row();
+        foe.add(kit.header(text("UiLibrary.native.foePanel"), null)).growX().row();
         foe.add(kit.label(text("UiLibrary.sample.row"), "hud-body", 12.5f, UiTheme.TEXT)).left().pad(0, 14, 12, 14);
         Table tokenFoe = kit.panel(true);
         tokenFoe.setBackground(kit.skin.getDrawable(UiTheme.TOKEN_PANEL_DANGER));
-        Table foeHeader = kit.header(text("UiLibrary.gdx.foePanel"), null, true);
+        Table foeHeader = kit.header(text("UiLibrary.native.foePanel"), null, true);
         foeHeader.padBottom(0);
         Table foeTitle = new Table();
         foeTitle.add(kit.icon("error", tokens.size().get("icon.md"), UiTheme.tokenColor("status.danger")))
@@ -764,52 +764,52 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         compare(page, "panel-foe", new Container<>(foe).width(320), new Container<>(tokenFoe).width(320));
         Table rails = new Table();
         rails.setBackground(kit.skin.getDrawable("panel-rails"));
-        rails.add(kit.label(text("UiLibrary.gdx.tacticalView"), "hud-medium", 12, UiTheme.TEXT));
+        rails.add(kit.label(text("UiLibrary.native.tacticalView"), "hud-medium", 12, UiTheme.TEXT));
         Table frame = new Table();
         frame.setBackground(kit.skin.getDrawable(UiTheme.TOKEN_RAILS));
-        frame.add(kit.typeLabel(text("UiLibrary.gdx.tacticalView"), "body", "text.primary"));
+        frame.add(kit.typeLabel(text("UiLibrary.native.tacticalView"), "body", "text.primary"));
         compare(page, "panel-rails", rails, topLeft(frame));
         compare(page, "rule", new Container<>(new Image(kit.skin.getDrawable("rule"))).size(320, 1),
               new Container<>(new Image(kit.skin.getDrawable("token-divider"))).size(320, 1));
-        heading(page, "UiLibrary.gdx.overlays");
+        heading(page, "UiLibrary.native.overlays");
         compare(page, "UiPopover (panel-pop)", popover(false), popover(true));
         compare(page, "UiKit.dialog", new Container<>(dialog(false, () -> { })).width(400),
               new Container<>(dialog(true, () -> { })).width(MIGRATED_WIDTH));
-        UiButton openModal = kit.button("hud", null, text("UiLibrary.gdx.openModal"), null);
+        UiButton openModal = kit.button("hud", null, text("UiLibrary.native.openModal"), null);
         UiKit.onChange(openModal, () -> {
             modal.open(true);
             modal.focus();
         });
-        UiButton openTokenModal = kit.button("button-secondary", null, text("UiLibrary.gdx.openModal"), null);
+        UiButton openTokenModal = kit.button("button-secondary", null, text("UiLibrary.native.openModal"), null);
         UiKit.onChange(openTokenModal, () -> {
             tokenModal.open(true);
             tokenModal.focus();
         });
         compare(page, "UiModal", openModal, topLeft(openTokenModal));
-        UiButton ask = kit.button("hud", null, text("UiLibrary.gdx.askConfirm"), null);
+        UiButton ask = kit.button("hud", null, text("UiLibrary.native.askConfirm"), null);
         UiKit.onChange(ask, () -> confirmation.toggle(ask, () -> { }));
-        UiButton tokenAsk = kit.button("button-secondary", null, text("UiLibrary.gdx.askConfirm"), null);
+        UiButton tokenAsk = kit.button("button-secondary", null, text("UiLibrary.native.askConfirm"), null);
         UiKit.onChange(tokenAsk, () -> tokenConfirmation.toggle(tokenAsk, () -> { }));
         compare(page, "UiConfirmation", ask, topLeft(tokenAsk));
-        UiButton tipped = kit.button("hud", "info", text("UiLibrary.gdx.hoverTip"), null);
-        kit.tip(tipped).setText(text("UiLibrary.gdx.tipText"));
-        UiButton tokenTipped = kit.button("button-secondary", "info", text("UiLibrary.gdx.hoverTip"), null);
-        kit.tip(tokenTipped, true).setText(text("UiLibrary.gdx.tokenTipText"));
+        UiButton tipped = kit.button("hud", "info", text("UiLibrary.native.hoverTip"), null);
+        kit.tip(tipped).setText(text("UiLibrary.native.tipText"));
+        UiButton tokenTipped = kit.button("button-secondary", "info", text("UiLibrary.native.hoverTip"), null);
+        kit.tip(tokenTipped, true).setText(text("UiLibrary.native.tokenTipText"));
         compare(page, "UiKit.tip", tipped, topLeft(tokenTipped));
-        heading(page, "UiLibrary.gdx.text");
+        heading(page, "UiLibrary.native.text");
         UiFlow flow = new UiFlow(kit, 12.5f, 17);
-        flow.run(text("UiLibrary.gdx.flowLead"), "hud-body", UiTheme.MUTED)
-              .run(text("UiLibrary.gdx.flowValue"), "hud-button", UiTheme.TEXT)
-              .run(text("UiLibrary.gdx.flowRest"), "hud-body", UiTheme.MUTED);
+        flow.run(text("UiLibrary.native.flowLead"), "hud-body", UiTheme.MUTED)
+              .run(text("UiLibrary.native.flowValue"), "hud-button", UiTheme.TEXT)
+              .run(text("UiLibrary.native.flowRest"), "hud-body", UiTheme.MUTED);
         UiFlow tokenFlow = new UiFlow(kit, 13, 17.5f);
-        tokenFlow.run(text("UiLibrary.gdx.flowLead"), "hud-body", UiTheme.tokenColor("text.secondary"))
-              .run(text("UiLibrary.gdx.flowValue"), "hud-medium", UiTheme.tokenColor("text.primary"))
-              .run(text("UiLibrary.gdx.flowRest"), "hud-body", UiTheme.tokenColor("text.secondary"));
+        tokenFlow.run(text("UiLibrary.native.flowLead"), "hud-body", UiTheme.tokenColor("text.secondary"))
+              .run(text("UiLibrary.native.flowValue"), "hud-medium", UiTheme.tokenColor("text.primary"))
+              .run(text("UiLibrary.native.flowRest"), "hud-body", UiTheme.tokenColor("text.secondary"));
         compare(page, "UiFlow", new Container<>(flow).width(360), new Container<>(tokenFlow).width(360));
     }
 
     private void status(Table page) {
-        heading(page, "UiLibrary.gdx.chipsBadges");
+        heading(page, "UiLibrary.native.chipsBadges");
         compare(page, "UiKit.chip", chips(false), chips(true));
         Table marks = new Table();
         marks.defaults().padRight(12);
@@ -818,17 +818,17 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         marks.add(new Image(kit.skin.getDrawable("dot")));
         Table tokenMarks = new Table();
         tokenMarks.defaults().padRight(20);
-        tokenMarks.add(kit.button("button-secondary", "report", text("UiLibrary.gdx.sampleLog"), null).badge("3"));
+        tokenMarks.add(kit.button("button-secondary", "report", text("UiLibrary.native.sampleLog"), null).badge("3"));
         tokenMarks.add(kit.button("button-icon", "chat", null, null).badge("128"));
         tokenMarks.add(kit.button("button-icon", "report", null, null).dot(true));
         compare(page, "badge, dot", marks, tokenMarks);
-        heading(page, "UiLibrary.gdx.meters");
+        heading(page, "UiLibrary.native.meters");
         compare(page, "UiKit.meter", meters(false, false), meters(false, true));
         compare(page, "UiKit.meter (compact)", meters(true, false), meters(true, true));
-        compare(page, "UiKit.progress", new Container<>(kit.progress(text("UiLibrary.gdx.progress")).set(.62f))
+        compare(page, "UiKit.progress", new Container<>(kit.progress(text("UiLibrary.native.progress")).set(.62f))
               .width(320), null);
         compare(page, "GpuHudKit.heatBar", heatBars(false), heatBars(true));
-        heading(page, "UiLibrary.gdx.toasts");
+        heading(page, "UiLibrary.native.toasts");
         compare(page, "GpuToastStack", toasts(false), toasts(true));
     }
 
@@ -852,11 +852,11 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         meters.defaults().growX().uniformX().padRight(12);
         Color armor = token ? UiTheme.tokenColor("status.success") : UiTheme.MINT;
         Color structure = token ? UiTheme.tokenColor("status.warning") : UiTheme.AMBER;
-        meters.add(kit.meter(text("UiLibrary.gdx.armor"), compact, token).set("91%", .91f, armor));
-        meters.add(kit.meter(text("UiLibrary.gdx.structure"), compact, token).set("40%", .4f, structure));
+        meters.add(kit.meter(text("UiLibrary.native.armor"), compact, token).set("91%", .91f, armor));
+        meters.add(kit.meter(text("UiLibrary.native.structure"), compact, token).set("40%", .4f, structure));
         if (!compact) {
             Color heat = token ? UiTheme.tokenColor("status.danger") : UiTheme.CORAL;
-            meters.add(kit.meter(text("UiLibrary.gdx.heat"), false, token).set("12", .4f, heat));
+            meters.add(kit.meter(text("UiLibrary.native.heat"), false, token).set("12", .4f, heat));
         }
         return new Container<>(meters).width(compact ? 320 : token ? MIGRATED_WIDTH : 420);
     }
@@ -877,7 +877,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         toasts.defaults().left().padBottom(token ? 8 : 6);
         long id = 0;
         for (ToastLevel level : ToastLevel.values()) {
-            String key = "UiLibrary.gdx.toast." + level.name().toLowerCase(Locale.ROOT);
+            String key = "UiLibrary.native.toast." + level.name().toLowerCase(Locale.ROOT);
             Actor toast = stack.toast(new GpuToasts.Toast(id++, level, text(key),
                   level == ToastLevel.SUCCESS ? sprite : null, 1000));
             toast.clearActions();
@@ -888,10 +888,10 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     }
 
     private void hudParts(Table page) {
-        Label note = kit.label(text("UiLibrary.gdx.hudNote"), "hud-small", 11.5f, UiTheme.MUTED);
+        Label note = kit.label(text("UiLibrary.native.hudNote"), "hud-small", 11.5f, UiTheme.MUTED);
         note.setWrap(true);
         page.add(note).colspan(3).width(NAME_WIDTH + TODAY_WIDTH + MIGRATED_WIDTH).padTop(10).row();
-        heading(page, "UiLibrary.gdx.targets");
+        heading(page, "UiLibrary.native.targets");
         compare(page, "GpuHudKit.letter", letters(false), letters(true));
         Table pills = new Table();
         pills.defaults().padRight(8);
@@ -903,10 +903,10 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         tokenPills.add(tokenPill('B', "-over"));
         tokenPills.add(tokenPill('C', "-on"));
         compare(page, "pill, pill-on", pills, tokenPills);
-        heading(page, "UiLibrary.gdx.units");
+        heading(page, "UiLibrary.native.units");
         compare(page, "GpuHudKit.unitRow", unitRows(false), unitRows(true));
         compare(page, "GpuHudKit.damageTile", damageTiles(false), damageTiles(true));
-        heading(page, "UiLibrary.gdx.hudBoxes");
+        heading(page, "UiLibrary.native.hudBoxes");
         Table discs = new Table();
         discs.defaults().padRight(8);
         discs.add(disc("disc", "3", UiTheme.MINT));
@@ -916,11 +916,11 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         tokenDiscs.add(tokenDisc(GpuBoardSkin.TOKEN_DISC, "3"));
         tokenDiscs.add(tokenDisc(GpuBoardSkin.TOKEN_DISC + "-foe", "4"));
         compare(page, "disc, disc-foe", discs, tokenDiscs);
-        Container<Label> waiting = new Container<>(kit.label(text("UiLibrary.gdx.waiting"), "hud-small", 11.5f,
+        Container<Label> waiting = new Container<>(kit.label(text("UiLibrary.native.waiting"), "hud-small", 11.5f,
               UiTheme.MUTED));
         waiting.setBackground(kit.skin.getDrawable("waiting"));
         waiting.pad(0, 14, 0, 14);
-        Container<Label> tokenWaiting = new Container<>(kit.typeLabel(text("UiLibrary.gdx.waiting"), "body",
+        Container<Label> tokenWaiting = new Container<>(kit.typeLabel(text("UiLibrary.native.waiting"), "body",
               "text.secondary"));
         tokenWaiting.setBackground(kit.skin.getDrawable("token-waiting"));
         compare(page, "waiting", waiting, tokenWaiting);
@@ -943,14 +943,14 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     private Table unitRows(boolean token) {
         Table rows = new Table();
         rows.defaults().width(340).padBottom(6);
-        rows.add(hud.unitRow(40, 34, token).set(sprite, GpuHudKit.FRIEND_SPRITE, text("UiLibrary.gdx.unitModel"),
-              text("UiLibrary.gdx.unitName"), text("UiLibrary.gdx.unitStatus"), Tone.NORMAL)).row();
-        rows.add(hud.unitRow(40, 34, token).set(sprite, GpuHudKit.FRIEND_SPRITE, text("UiLibrary.gdx.unitModel"),
-              text("UiLibrary.gdx.unitName"), text("UiLibrary.gdx.unitStatus"), Tone.NORMAL).pressed(true)).row();
-        rows.add(hud.unitRow(40, 34, token).set(sprite, UiTheme.CORAL, text("UiLibrary.gdx.foeModel"),
-              text("UiLibrary.gdx.foeName"), text("UiLibrary.gdx.foeStatus"), Tone.BAD).inspected(true)).row();
+        rows.add(hud.unitRow(40, 34, token).set(sprite, GpuHudKit.FRIEND_SPRITE, text("UiLibrary.native.unitModel"),
+              text("UiLibrary.native.unitName"), text("UiLibrary.native.unitStatus"), Tone.NORMAL)).row();
+        rows.add(hud.unitRow(40, 34, token).set(sprite, GpuHudKit.FRIEND_SPRITE, text("UiLibrary.native.unitModel"),
+              text("UiLibrary.native.unitName"), text("UiLibrary.native.unitStatus"), Tone.NORMAL).pressed(true)).row();
+        rows.add(hud.unitRow(40, 34, token).set(sprite, UiTheme.CORAL, text("UiLibrary.native.foeModel"),
+              text("UiLibrary.native.foeName"), text("UiLibrary.native.foeStatus"), Tone.BAD).inspected(true)).row();
         rows.add(hud.unitRow(40, 34, token).set(null, UiTheme.BLIP, text("GpuBoard.hud.common.unidentified"),
-              text("GpuBoard.hud.common.sensorContact"), text("UiLibrary.gdx.contactStatus"), Tone.WARN));
+              text("GpuBoard.hud.common.sensorContact"), text("UiLibrary.native.contactStatus"), Tone.WARN));
         return rows;
     }
 
@@ -958,9 +958,9 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     private Table damageTiles(boolean token) {
         Table damage = new Table();
         damage.defaults().left().padBottom(4);
-        damage.add(damageLabel(UiTheme.MINT, "UiLibrary.gdx.damageLight", token)).row();
-        damage.add(damageLabel(UiTheme.AMBER, "UiLibrary.gdx.damageHeavy", token)).row();
-        damage.add(damageLabel(Color.BLACK, "UiLibrary.gdx.damageCrippled", token));
+        damage.add(damageLabel(UiTheme.MINT, "UiLibrary.native.damageLight", token)).row();
+        damage.add(damageLabel(UiTheme.AMBER, "UiLibrary.native.damageHeavy", token)).row();
+        damage.add(damageLabel(Color.BLACK, "UiLibrary.native.damageCrippled", token));
         return damage;
     }
 
@@ -970,8 +970,8 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         return switch (style) {
             case "hud-icon" -> kit.button(style, "search", null, null);
             case "hud-delete-icon" -> kit.button(style, "close", null, null);
-            case "hud-utility", "hud-utility-row" -> kit.button(style, "map", text("UiLibrary.gdx.sampleMap"), null);
-            default -> kit.button(style, null, text("UiLibrary.gdx.sampleAction"), null);
+            case "hud-utility", "hud-utility-row" -> kit.button(style, "map", text("UiLibrary.native.sampleMap"), null);
+            default -> kit.button(style, null, text("UiLibrary.native.sampleAction"), null);
         };
     }
 
@@ -1011,7 +1011,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         String pressed = token.replace("button-secondary", "button-toggle");
         migrated.add(buttonStates(() -> tokenButton(style, token), () -> tokenButton(style, pressed), 70, 6))
               .left().row();
-        String caption = pressed.equals(token) ? token : text("UiLibrary.gdx.heldPressed", token, pressed);
+        String caption = pressed.equals(token) ? token : text("UiLibrary.native.heldPressed", token, pressed);
         migrated.add(kit.label(caption, "hud-small", 11, UiTheme.MUTED)).left().padTop(6);
         return migrated;
     }
@@ -1020,16 +1020,16 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         return switch (style) {
             case "hud-icon" -> kit.button(token, "search", null, null);
             case "hud-delete-icon" -> kit.button(token, "close", null, null);
-            case "hud-utility-row" -> kit.button(token, "map", text("UiLibrary.gdx.sampleMap"), null);
+            case "hud-utility-row" -> kit.button(token, "map", text("UiLibrary.native.sampleMap"), null);
             case "hud-utility" -> {
                 // The icon-above-label layout stays a HUD composition on top of the special kind.
                 UiButton button = kit.button(token, "map", null, null);
                 button.row();
-                button.setText(text("UiLibrary.gdx.sampleMap"));
+                button.setText(text("UiLibrary.native.sampleMap"));
                 button.add(button.getLabel()).padTop(4);
                 yield button;
             }
-            default -> kit.button(token, null, text("UiLibrary.gdx.sampleAction"), null);
+            default -> kit.button(token, null, text("UiLibrary.native.sampleAction"), null);
         };
     }
 
@@ -1055,17 +1055,17 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
 
     private UiMenuList menuList(String style) {
         UiMenuList list = new UiMenuList(kit, style);
-        list.item(text("UiLibrary.gdx.menuShortcut"), "Ctrl+K", false, false, true, () -> { });
-        list.item(text("UiLibrary.gdx.menuChecked"), null, true, false, true, () -> { });
+        list.item(text("UiLibrary.native.menuShortcut"), "Ctrl+K", false, false, true, () -> { });
+        list.item(text("UiLibrary.native.menuChecked"), null, true, false, true, () -> { });
         list.separator();
-        list.item(text("UiLibrary.gdx.menuGroup"), null, false, true, true, () -> { });
-        list.item(text("UiLibrary.gdx.menuDisabled"), null, false, false, false, () -> { });
+        list.item(text("UiLibrary.native.menuGroup"), null, false, true, true, () -> { });
+        list.item(text("UiLibrary.native.menuDisabled"), null, false, false, false, () -> { });
         return list;
     }
 
     private UiPopover popover(boolean token) {
         UiPopover popover = new UiPopover(kit, () -> { }, token ? UiTheme.TOKEN : null);
-        popover.header(text("UiLibrary.gdx.popoverTitle"), text("UiLibrary.gdx.popoverDetail"));
+        popover.header(text("UiLibrary.native.popoverTitle"), text("UiLibrary.native.popoverDetail"));
         popover.content(token ? menuList(UiTheme.TOKEN_MENU_ROW) : menuList());
         popover.setVisible(true);
         return popover;
@@ -1074,13 +1074,13 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     private UiTree tree(String style) {
         UiTree tree = new UiTree(kit, style);
         tree.nodes(List.of(
-              new UiTree.Node("display", text("UiLibrary.gdx.treeDisplay")).icon("tune").children(List.of(
-                    new UiTree.Node("display.labels", text("UiLibrary.gdx.treeLabels")),
-                    new UiTree.Node("display.shadows", text("UiLibrary.gdx.treeShadows"))
-                          .detail(text("UiLibrary.gdx.treeShadowsDetail")))),
-              new UiTree.Node("board", text("UiLibrary.gdx.treeBoard")).icon("map").children(List.of(
-                    new UiTree.Node("board.terrain", text("UiLibrary.gdx.treeTerrain")))),
-              new UiTree.Node("units", text("UiLibrary.gdx.treeUnits")).icon("unit")));
+              new UiTree.Node("display", text("UiLibrary.native.treeDisplay")).icon("tune").children(List.of(
+                    new UiTree.Node("display.labels", text("UiLibrary.native.treeLabels")),
+                    new UiTree.Node("display.shadows", text("UiLibrary.native.treeShadows"))
+                          .detail(text("UiLibrary.native.treeShadowsDetail")))),
+              new UiTree.Node("board", text("UiLibrary.native.treeBoard")).icon("map").children(List.of(
+                    new UiTree.Node("board.terrain", text("UiLibrary.native.treeTerrain")))),
+              new UiTree.Node("units", text("UiLibrary.native.treeUnits")).icon("unit")));
         tree.expand("display", true);
         tree.select("display.labels");
         return tree;
@@ -1089,17 +1089,17 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     /** The card grid; in the token look its captions are overlines and its cards plain token panels. */
     private ScrollPane cardGrid(boolean token) {
         UiCardGrid grid = new UiCardGrid(3, 56, 24, 8);
-        grid.items(List.of(new UiCardGrid.Section(kit.caption(text("UiLibrary.gdx.cardsLight"), token), 4),
-              new UiCardGrid.Section(kit.caption(text("UiLibrary.gdx.cardsHeavy"), token), 5)), index -> {
+        grid.items(List.of(new UiCardGrid.Section(kit.caption(text("UiLibrary.native.cardsLight"), token), 4),
+              new UiCardGrid.Section(kit.caption(text("UiLibrary.native.cardsHeavy"), token), 5)), index -> {
                   Table card;
                   if (token) {
                       card = new Table();
                       card.setBackground(kit.skin.getDrawable("token-card"));
-                      card.add(kit.label(text("UiLibrary.gdx.card", index + 1), "hud-medium", 12.5f,
+                      card.add(kit.label(text("UiLibrary.native.card", index + 1), "hud-medium", 12.5f,
                             UiTheme.tokenColor("text.primary"))).expand();
                   } else {
                       card = kit.panel();
-                      card.add(kit.label(text("UiLibrary.gdx.card", index + 1), "hud-medium", 12, UiTheme.TEXT))
+                      card.add(kit.label(text("UiLibrary.native.card", index + 1), "hud-medium", 12, UiTheme.TEXT))
                             .expand();
                   }
                   return card;
@@ -1110,7 +1110,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
     /** A panel with a header, three rows and a footer; in the token look, token rows in the token panel. */
     private Table listPanel(boolean token) {
         Table panel = kit.panel(token);
-        panel.add(kit.header(text("UiLibrary.gdx.panel"), "3", token, kit.closeButton(() -> { }, token))).growX()
+        panel.add(kit.header(text("UiLibrary.native.panel"), "3", token, kit.closeButton(() -> { }, token))).growX()
               .row();
         Table list = new Table();
         list.top();
@@ -1130,27 +1130,27 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         Table foot = kit.footer(panel, token);
         if (token) {
             foot.add(kit.typeLabel(text("UiLibrary.sample.detail"), "small", "text.secondary")).growX().left();
-            foot.add(kit.button("button-secondary" + UiTheme.COMPACT, null, text("UiLibrary.gdx.sampleAction"),
+            foot.add(kit.button("button-secondary" + UiTheme.COMPACT, null, text("UiLibrary.native.sampleAction"),
                   null));
         } else {
             foot.add(kit.label(text("UiLibrary.sample.detail"), "hud-small", 11.5f, UiTheme.MUTED)).growX().left();
-            foot.add(kit.button("hud-mini", null, text("UiLibrary.gdx.sampleAction"), null));
+            foot.add(kit.button("hud-mini", null, text("UiLibrary.native.sampleAction"), null));
         }
         return panel;
     }
 
     /** The dialog sample; in the token look its footer centres equal buttons, the main (danger) one first. */
     private Table dialog(boolean token, Runnable close) {
-        Table dialog = kit.dialog(text("UiLibrary.gdx.dialogTitle"), close, token);
+        Table dialog = kit.dialog(text("UiLibrary.native.dialogTitle"), close, token);
         if (!token) {
             dialog.add(dialogBody()).growX();
             return dialog;
         }
-        Label message = kit.typeLabel(text("UiLibrary.gdx.dialogBody"), "body", "text.primary");
+        Label message = kit.typeLabel(text("UiLibrary.native.dialogBody"), "body", "text.primary");
         message.setWrap(true);
         dialog.add(message).growX().row();
-        UiButton remove = kit.button("button-danger", null, text("UiLibrary.gdx.confirmYes"), null);
-        UiButton cancel = kit.button("button-secondary", null, text("UiLibrary.gdx.confirmNo"), null);
+        UiButton remove = kit.button("button-danger", null, text("UiLibrary.native.confirmYes"), null);
+        UiButton cancel = kit.button("button-secondary", null, text("UiLibrary.native.confirmNo"), null);
         float width = Math.max(BUTTON_MIN_WIDTH, Math.max(remove.getPrefWidth(), cancel.getPrefWidth()));
         Table footer = new Table();
         footer.add(remove).width(width);
@@ -1161,12 +1161,12 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
 
     private Table dialogBody() {
         Table body = new Table();
-        Label message = kit.label(text("UiLibrary.gdx.dialogBody"), "hud-body", 12.5f, UiTheme.TEXT);
+        Label message = kit.label(text("UiLibrary.native.dialogBody"), "hud-body", 12.5f, UiTheme.TEXT);
         message.setWrap(true);
         body.add(message).growX().colspan(3).padBottom(14).row();
         body.add().expandX();
-        body.add(kit.button("hud-mini", null, text("UiLibrary.gdx.confirmNo"), null)).padRight(8);
-        body.add(kit.button("hud-main", null, text("UiLibrary.gdx.confirmYes"), null));
+        body.add(kit.button("hud-mini", null, text("UiLibrary.native.confirmNo"), null)).padRight(8);
+        body.add(kit.button("hud-main", null, text("UiLibrary.native.confirmYes"), null));
         return body;
     }
 
@@ -1187,7 +1187,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         Table pill = new Table();
         pill.setBackground(kit.skin.getDrawable(background));
         pill.add(hud.letter(letter, false)).padRight(6);
-        pill.add(kit.label(text("UiLibrary.gdx.foeName"), "hud-medium", 12, ink));
+        pill.add(kit.label(text("UiLibrary.native.foeName"), "hud-medium", 12, ink));
         return pill;
     }
 
@@ -1201,7 +1201,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
                   "text.onInverse"))).padRight(DesignTokens.shipped().space().get("xs"));
         }
         pill.add(hud.letter(letter, false, true)).padRight(DesignTokens.shipped().space().get("sm"));
-        pill.add(kit.typeLabel(text("UiLibrary.gdx.foeName"), "label", state.isEmpty() ? "text.secondary"
+        pill.add(kit.typeLabel(text("UiLibrary.native.foeName"), "label", state.isEmpty() ? "text.secondary"
               : on ? "text.onInverse" : "text.primary"));
         return pill;
     }
@@ -1249,7 +1249,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         label.setWrap(true);
         page.add(label).width(NAME_WIDTH).padRight(COLUMN_GAP).padBottom(12);
         page.add(topLeft(today)).width(TODAY_WIDTH).padRight(COLUMN_GAP).padBottom(12);
-        page.add(topLeft(migrated != null ? migrated : kit.label(text("UiLibrary.gdx.notMigrated"), "hud-small", 11.5f,
+        page.add(topLeft(migrated != null ? migrated : kit.label(text("UiLibrary.native.notMigrated"), "hud-small", 11.5f,
               UiTheme.DISABLED))).width(MIGRATED_WIDTH).padBottom(12).row();
     }
 
@@ -1277,7 +1277,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         int value = token.overlay() != null ? token.overlay() : token.dark();
         // Translucent roles show as they sit on a panel.
         int shown = ColorMath.alpha(value) == 0xFF ? value : ColorMath.over(value, panel);
-        String hex = ColorMath.hex(value) + (token.overlay() != null ? "  " + text("UiLibrary.gdx.overlay") : "");
+        String hex = ColorMath.hex(value) + (token.overlay() != null ? "  " + text("UiLibrary.native.overlay") : "");
         return swatch(token.name(), hex, color(shown));
     }
 
@@ -1346,7 +1346,7 @@ public final class GpuUiLibraryWindow implements GpuHost.Screen {
         return arguments.length == 0 ? Messages.getString(key) : Messages.getString(key, arguments);
     }
 
-    /** A libGDX color from a design token's ARGB value. */
+    /** A widget color from a design token's ARGB value. */
     private static Color color(int argb) {
         return new Color((argb << 8) | (argb >>> 24));
     }

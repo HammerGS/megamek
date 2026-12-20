@@ -132,6 +132,7 @@ final class GpuBoardKeys {
     /** The modifier keys held in the window of either renderer, as AWT's masks. */
     static int modifiers() {
         Host window = GpuHost.host();
+        if (window == null) { return 0; }
         int result = 0;
         if (window.keyPressed(Keys.SHIFT_LEFT) || window.keyPressed(Keys.SHIFT_RIGHT)) {
             result |= InputEvent.SHIFT_DOWN_MASK;

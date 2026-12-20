@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
@@ -103,7 +102,7 @@ class LobbyBoardPreviewTest {
                 for (boolean shift : new boolean[] { false, true }) {
                     camera.reset(source.takeFrame().scene());
                     float azimuth = camera.azimuth();
-                    Vector3 focus = camera.focus.cpy();
+                    var focus = camera.focus.cpy();
                     if (shift) { hud.host.held.add(Keys.SHIFT_LEFT); }
                     drag(hud, image, button);
                     hud.host.held.remove(Keys.SHIFT_LEFT);
@@ -124,7 +123,7 @@ class LobbyBoardPreviewTest {
             assertTrue(hud.stage.keyDown(Keys.E));
             hud.click(search);
             bearing = camera.azimuth();
-            Vector3 still = camera.focus.cpy();
+            var still = camera.focus.cpy();
             hud.stage.keyDown(Keys.W);
             hud.stage.keyTyped('w');
             hud.stage.keyDown(Keys.E);

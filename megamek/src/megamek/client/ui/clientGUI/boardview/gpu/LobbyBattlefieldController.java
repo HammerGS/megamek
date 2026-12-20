@@ -9,7 +9,7 @@ import megamek.common.loaders.MapSettings;
 /**
  * The native lobby's battlefield actions, on the Swing thread: the map setup, the planetary conditions, the game
  * options, the victory conditions, the map's files and previews, and auto-resolve. Each runs through the window's Swing dialogs
- * ({@link Lounge}), with their checks; this controller refuses beforehand what may not run now, such as the planetary conditions in space. It needs neither OpenGL nor Swing components, so it can be
+ * ({@link Lounge}), with their checks; this controller refuses beforehand what may not run now, such as the planetary conditions in space. It needs neither a renderer nor Swing components, so it can be
  * tested on its own.
  */
 final class LobbyBattlefieldController {

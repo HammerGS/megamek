@@ -163,7 +163,7 @@ final class GpuStartScreen implements GpuHost.Screen {
     private StartSkinEditor skinEditor;
     /** The menu column's left edge, as last laid out. */
     private float menuLeft;
-    /** The screen's libGDX dialogs, such as the briefing's camo, rules and conditions; null before it is made. */
+    /** The screen's native dialogs, such as the briefing's camo, rules and conditions; null before it is made. */
     LobbyNativeDialogs dialogs;
 
     private BufferedImage art;
@@ -283,18 +283,9 @@ final class GpuStartScreen implements GpuHost.Screen {
         }
         if (command) {
             effects = new StartCommandEffects(mint);
-            if (!effects.ready()) {
-                effects.dispose();
-                effects = null;
-            } else {
-                chartStars();
-            }
+            chartStars();
         } else {
             battle = new StartBattleEffects();
-            if (!battle.ready()) {
-                battle.dispose();
-                battle = null;
-            }
         }
         bottomRow = bottomRow();
         stage.addActor(bottomRow);
@@ -464,7 +455,7 @@ final class GpuStartScreen implements GpuHost.Screen {
     /** Saves the frame just drawn as the developer switch's PNG, then quits when it asks to. */
     private void saveShot() {
         shotSaved = true;
-        GpuHost.capture(probe.shot(), bw, bh, () -> {
+        GpuHost.desktop.capture(probe.shot(), () -> {
             if (probe.quit()) {
                 window.quit();
             }
@@ -1169,9 +1160,6 @@ final class GpuStartScreen implements GpuHost.Screen {
         if (effects != null) {
             effects.resize(bw, bh);
         }
-        if (battle != null) {
-            battle.resize(bw, bh);
-        }
         layoutTiles();
         rebuildBackdrop();
         rebuildGreeting();
@@ -1421,7 +1409,7 @@ final class GpuStartScreen implements GpuHost.Screen {
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
         double t = introTime();
         float dt = Math.min(0.1f, stage.host().delta());
-        GpuHost.clear(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f);
+        GpuHost.desktop.clear(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f);
         if (motion) {
             stepParticles(dt);
         }
@@ -1486,8 +1474,7 @@ final class GpuStartScreen implements GpuHost.Screen {
             batch.setColor(1, 1, 1, 1);
             batch.draw(backdrop, 0, 0, bw, bh);
             batch.end();
-            if (effects != null) { effects.drawAmbience(batch, time, strength, scale); }
-            if (battle != null && motion) { battle.drawAmbience(batch, backdrop, time, strength); }
+            if (effects != null) { effects.drawAmbience(time, strength, scale); }
         }
         drawMotes();
     }
@@ -1501,7 +1488,7 @@ final class GpuStartScreen implements GpuHost.Screen {
             } else if (t >= rs) {
                 // The art boots up as a hologram once the view has dived into the star map
                 double progress = StartTimeline.revealProgress(t);
-                effects.drawHologram(batch, backdrop, (progress - 0.35) / 0.65, (float) t);
+                effects.drawHologram(backdrop, (progress - 0.35) / 0.65, (float) t);
             }
             return;
         }

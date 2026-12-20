@@ -66,7 +66,7 @@ import megamek.common.icons.Portrait;
 import megamek.common.units.Entity;
 
 /**
- * The single entry point of the lobby's libGDX dialogs, as {@link LobbyDialogs} is of its Swing ones: the camo chooser,
+ * The single entry point of the lobby's native dialogs, as {@link LobbyDialogs} is of its Swing ones: the camo chooser,
  * the player settings, the bot setup, the planetary conditions, the game options, the random map settings, the
  * odd-sized board warning, the victory conditions, the random army, skills and names, the unit readout and a help
  * document, the small prompts ({@link LobbyPromptViews}), a message and a confirmation. A

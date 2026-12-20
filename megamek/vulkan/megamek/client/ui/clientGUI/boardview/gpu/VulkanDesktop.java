@@ -258,7 +258,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
             commands.submit();
             commands.await();
-            GpuHost.savePixels(shot, target.width(), target.height(), buffer.mapped(), false);
+            GpuHost.savePixels(shot, target.width(), target.height(), buffer.mapped());
         }
     }
 }

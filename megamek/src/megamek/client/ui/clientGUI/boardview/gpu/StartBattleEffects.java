@@ -1,11 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.clientGUI.boardview.gpu.StartCommandEffects.BATCH_VERTEX;
-import static megamek.client.ui.clientGUI.boardview.gpu.StartCommandEffects.NOISE;
 import static megamek.client.ui.clientGUI.boardview.gpu.StartCommandEffects.boxBlur;
 import static megamek.client.ui.clientGUI.boardview.gpu.StartCommandEffects.byteOf;
-import static megamek.client.ui.clientGUI.boardview.gpu.StartCommandEffects.compile;
 import static megamek.client.ui.clientGUI.boardview.gpu.StartCommandEffects.fill;
 import static megamek.client.ui.clientGUI.boardview.gpu.StartCommandEffects.luminance;
 import static megamek.client.ui.clientGUI.boardview.gpu.StartCommandEffects.smoothstep;
@@ -16,14 +13,6 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.utils.Disposable;
-import megamek.client.ui.gdx.GdxBatch;
-import megamek.client.ui.gdx.GdxTexture;
-import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Texture;
 
 /**
@@ -32,9 +21,9 @@ import megamek.client.ui.widgets.Texture;
  * explosions and tracers flicker and flare at their own times; and the air shimmers above them. The beams and fires
  * are found in the art itself, so any art works, and art with none of them shows plainly.
  *
- * <p>GPU thread only. When a shader does not compile, {@link #ready} is false and the screen shows the art plainly.</p>
+ * <p>GPU thread only.</p>
  */
-final class StartBattleEffects implements Disposable {
+final class StartBattleEffects {
     /** The art is searched at this many times smaller than the window: beams are thin and vanish when smaller. */
     private static final int DETECT_DIVISOR = 2;
     /** The widest the art is searched at, which keeps the search quick on very large windows. */
@@ -126,26 +115,6 @@ final class StartBattleEffects implements Disposable {
           }
           """;
 
-    private static final String GLOW_FRAGMENT = """
-          #define BEAMS %1$d
-          uniform sampler2D u_texture;
-          uniform sampler2D u_blasts;
-          uniform float u_time;
-          uniform float u_strength;
-          uniform vec2 u_size;
-          uniform float u_width;
-          uniform vec4 u_beams[BEAMS];
-          uniform vec4 u_colours[BEAMS];
-          uniform int u_count;
-          varying vec2 v_texCoords;
-          #define beamEnds(i) u_beams[i]
-          #define beamColour(i) u_colours[i]
-          """.formatted(MAX_BEAMS) + NOISE + GLOW + """
-          void main() {
-              gl_FragColor = vec4(battleLight(v_texCoords, texture2D(u_texture, v_texCoords)), 1.0);
-          }
-          """;
-
     /**
      * The art again, shimmering in the hot air over fires: the art's pixels shift a little with rising noise where a
      * fire (the mask's green) lies just below, faded in over the plain art.
@@ -168,53 +137,17 @@ final class StartBattleEffects implements Disposable {
           }
           """;
 
-    private static final String HAZE_FRAGMENT = """
-          uniform sampler2D u_texture;
-          uniform sampler2D u_mask;
-          uniform float u_time;
-          uniform float u_strength;
-          uniform vec2 u_rise;
-          uniform vec2 u_shift;
-          varying vec2 v_texCoords;
-          """ + NOISE + HAZE + """
-          void main() {
-              gl_FragColor = hotAir(v_texCoords);
-          }
-          """;
-
     /**
      * A beam found in the art: its muzzle and far end (fractions of the art, from the top left), its colour (0 to 1
      * each) and its length in pixels of the searched art.
      */
     record Beam(float muzzleU, float muzzleV, float endU, float endV, float[] colour, float length) { }
 
-    private ShaderProgram glow;
-    private ShaderProgram haze;
-    private final GpuHost.Desktop desktop = GpuHost.desktop;
     private Texture mask;
     private Texture blasts;
     private List<Beam> beams = List.of();
     private final float[] beamEnds = new float[MAX_BEAMS * 4];
     private final float[] beamColours = new float[MAX_BEAMS * 4];
-    private int bw;
-    private int bh;
-
-    StartBattleEffects() {
-        if (desktop != null) { return; }
-        glow = compile(BATCH_VERTEX, GLOW_FRAGMENT);
-        haze = compile(BATCH_VERTEX, HAZE_FRAGMENT);
-    }
-
-    /** Whether the effects can draw; when not, the screen shows the art plainly. */
-    boolean ready() {
-        return desktop != null || glow != null && haze != null;
-    }
-
-    /** After the window's size changes. */
-    void resize(int width, int height) {
-        bw = width;
-        bh = height;
-    }
 
     /** The size the art is searched at for a window {@code pixels} wide or high, {@code width} the window's width. */
     static int detectSize(int pixels, int width) {
@@ -510,64 +443,16 @@ final class StartBattleEffects implements Disposable {
         return fires;
     }
 
-    /**
-     * Draws the heat haze over fires and then the light of the fires and beams over the art, at {@code strength} (0
-     * to 1), {@code time} seconds into their motion; {@code backdrop} is the art as the screen shows it.
-     */
-    void drawAmbience(Batch batch, Texture backdrop, float time, float strength) {
-        if (mask == null || strength <= 0) {
-            return;
-        }
-        GdxTexture.gdx(mask).bind(1);
-        Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
-        SpriteBatch sprites = ((GdxBatch) batch).sprites();
-        sprites.setShader(haze);
-        batch.begin();
-        haze.setUniformi("u_mask", 1);
-        haze.setUniformf("u_time", time);
-        haze.setUniformf("u_strength", strength);
-        haze.setUniformf("u_rise", 0, 0.018f);
-        haze.setUniformf("u_shift", 3.5f / Math.max(1, bw), 2.5f / Math.max(1, bh));
-        batch.draw(backdrop, 0, 0, bw, bh);
-        batch.end();
-
-        sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
-        GdxTexture.gdx(blasts).bind(2);
-        Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
-        sprites.setShader(glow);
-        batch.begin();
-        glow.setUniformi("u_blasts", 2);
-        glow.setUniformf("u_time", time);
-        glow.setUniformf("u_strength", strength);
-        glow.setUniformf("u_size", bw, bh);
-        glow.setUniformf("u_width", Math.max(1.5f, bw * 0.0022f));
-        glow.setUniform4fv("u_beams", beamEnds, 0, beamEnds.length);
-        glow.setUniform4fv("u_colours", beamColours, 0, beamColours.length);
-        glow.setUniformi("u_count", beams.size());
-        batch.draw(mask, 0, 0, bw, bh);
-        batch.end();
-        sprites.setShader(null);
-        sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-    }
-
     /** The desktop composites the art and both overlays together, before drawing any menu widgets. */
     boolean drawBackdrop(Texture backdrop, float time, float strength) {
-        if (desktop == null || mask == null || strength <= 0) { return false; }
-        desktop.battle(backdrop, mask, blasts, time, strength, beams.size(), beamEnds, beamColours);
+        if (mask == null || strength <= 0) { return false; }
+        GpuHost.desktop.battle(backdrop, mask, blasts, time, strength, beams.size(), beamEnds, beamColours);
         return true;
     }
 
-    @Override
-    public void dispose() {
-        for (Disposable disposable : new Disposable[] { glow, haze }) {
-            if (disposable != null) {
-                disposable.dispose();
-            }
-        }
+    void dispose() {
         if (mask != null) { mask.dispose(); }
         if (blasts != null) { blasts.dispose(); }
-        glow = null;
-        haze = null;
         mask = null;
         blasts = null;
     }

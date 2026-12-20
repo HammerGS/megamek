@@ -21,7 +21,7 @@ import org.lwjgl.system.windows.WinBase;
  * NVIDIA, such as a laptop with Intel and NVIDIA graphics. It asks for the NVIDIA card unless the integrated one is
  * saved. Optimus's process override, the SHIM_MCCOMPAT environment variable, only says "the NVIDIA card" or "the other
  * card", and only Optimus reads it, so other computers get no choice and draw with the card the system picks. Windows
- * can bind the process to a card as early as the startup hardware scan, before the first OpenGL context. Closing
+ * can bind the process to a card as early as the startup hardware scan, before Vulkan opens the device. Closing
  * and reopening the board keeps that card, so a new choice applies from the next start of MegaMek. Everything here
  * other than the saved choice runs only on Windows.
  */
@@ -80,7 +80,7 @@ public enum GpuGraphicsCard {
 
     /** Whether this start asks which card to draw with: none is {@link #chosen} and this computer has a choice. */
     static boolean asks() {
-        return !chosen() && (GpuHost.desktop == null || !vulkanDeviceOverride()) && !cards().isEmpty();
+        return !chosen() && !vulkanDeviceOverride() && !cards().isEmpty();
     }
 
     static boolean vulkanDeviceOverride() {
@@ -107,9 +107,6 @@ public enum GpuGraphicsCard {
     /** The choice requested for this run, or null before the first call to apply. */
     static GpuGraphicsCard applied() { return applied; }
 
-    /** The Optimus override this run asked for, for a process that must draw on the same card; else null. */
-    static String override() { return applied != null && supported() ? applied.override : null; }
-
     /** Configure LWJGL and choose the Windows adapter before a hardware scan or renderer discovery. */
     public static void prepare() {
         // LWJGL fixes this size at the first native call, including the Optimus request below.
@@ -117,12 +114,10 @@ public enum GpuGraphicsCard {
         if (supported()) { apply(); }
     }
 
-    /** The standalone OpenGL context probe also records its preference on other platforms. */
-    static synchronized void apply() {
+    private static synchronized void apply() {
         if (applied != null) { return; }
         GpuGraphicsCard card = preferred();
         applied = card;
-        if (!supported()) { return; }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Java's own environment is a copy; the driver reads the process's, which only the Windows call changes.
             long function = WinBase.GetProcAddress(WinBase.GetModuleHandle("kernel32.dll"), "SetEnvironmentVariableW");

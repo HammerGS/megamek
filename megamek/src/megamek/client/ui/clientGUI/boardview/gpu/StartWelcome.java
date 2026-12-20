@@ -11,7 +11,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
 
 /**
- * The start screen's welcome, the libGDX form of the Swing {@code LicensingDialog}, for whichever program the screen
+ * The start screen's welcome, the native form of the Swing {@code LicensingDialog}, for whichever program the screen
  * starts (MegaMek or MekHQ); MegaMekLab, and any start without the screen, keep the Swing form. A kit dialog that
  * unfolds over a darkening scrim, its sections then rising in one after another, as MekHQ's immersive transmissions
  * do. An accent callout says the suite is unofficial and fan-made; sections in overline headings cover the licences

@@ -18,7 +18,7 @@ import megamek.logging.MMLogger;
  * The Requisition view's actions, on the Swing thread: adding a unit from the catalogue, as many times as asked, for
  * the local player or one of their bots, with the skills chosen, and taking an added unit back out. Units are read from
  * their files as the unit selector dialog reads them and added through {@link LobbyCommands#addUnits}, the dialog's own
- * path, so the server's checks, C3 and the rest apply as they do there. It needs neither OpenGL nor Swing components, so
+ * path, so the server's checks, C3 and the rest apply as they do there. It needs neither a renderer nor Swing components, so
  * it can be tested on its own.
  */
 final class LobbyRequisitionController {

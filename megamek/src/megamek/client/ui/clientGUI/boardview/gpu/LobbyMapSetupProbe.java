@@ -56,7 +56,7 @@ final class LobbyMapSetupProbe {
      * GPU thread, each frame: opens the view, clicks what is due and logs as it goes.
      *
      * @param open   opens the map setup or the random map settings
-     * @param dialog the lobby's top libGDX dialog, or null
+     * @param dialog the lobby's top native dialog, or null
      * @param server logs the server's map settings, with what happened
      */
     void step(double elapsed, Stage stage, Runnable open, @Nullable LobbyMapSetupView view,

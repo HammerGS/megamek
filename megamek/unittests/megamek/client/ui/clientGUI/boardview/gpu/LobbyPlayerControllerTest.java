@@ -37,7 +37,7 @@ import megamek.common.units.Entity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** The native lobby's player actions, without OpenGL or Swing: who may do what, and what each sends. */
+/** The native lobby's player actions, without rendering or Swing: who may do what, and what each sends. */
 class LobbyPlayerControllerTest {
     private Game game;
     private Client client;

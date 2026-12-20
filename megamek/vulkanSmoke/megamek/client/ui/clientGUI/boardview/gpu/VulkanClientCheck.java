@@ -38,14 +38,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.ServiceLoader;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.VulkanTestClientGUI;
@@ -67,6 +66,8 @@ import megamek.common.game.GameTurn;
 import megamek.common.net.packets.Packet;
 import megamek.common.units.Entity;
 import org.lwjgl.glfw.Callbacks;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -98,25 +99,27 @@ final class VulkanClientCheck {
     }
 
     static void verify(File input, String device, boolean offsets) throws IOException {
+        GpuHost.keepSavedBounds();
+        if (Boolean.getBoolean("checkStartupFailure")) {
+            startupFailure();
+            return;
+        }
+        if (ServiceLoader.load(GpuHost.DesktopRenderer.class).stream().noneMatch(p -> p.type() == VulkanClient.class)) {
+            throw new AssertionError("Missing Vulkan desktop provider");
+        }
         var check = new VulkanClientCheck();
         var complete = new CompletableFuture<Integer>();
-        var previous = GpuHost.desktopRenderer;
-        if (!(previous instanceof VulkanClient)) { throw new AssertionError("Missing Vulkan desktop provider"); }
-        boolean fallback = Boolean.getBoolean("checkFallback");
-        GpuHost.keepSavedBounds();
-        if (!fallback) {
-            GpuHost.desktopRenderer = new GpuHost.DesktopRenderer() {
-                @Override public void render(GpuHost.Root root) { throw new AssertionError("Unexpected desktop"); }
-                @Override public void close() { }
-                @Override public void play(GpuBoardWindow game) {
-                    try {
-                        complete.complete(check.play(game, device, offsets));
-                    } catch (Throwable failure) {
-                        complete.completeExceptionally(failure);
-                    }
+        GpuHost.desktopRenderer = new GpuHost.DesktopRenderer() {
+            @Override public void render(GpuHost.Root root) { throw new AssertionError("Unexpected desktop"); }
+            @Override public void close() { }
+            @Override public void play(GpuBoardWindow game) {
+                try {
+                    complete.complete(check.play(game, device, offsets));
+                } catch (Throwable failure) {
+                    complete.completeExceptionally(failure);
                 }
-            };
-        }
+            }
+        };
         try {
             SwingUtilities.invokeLater(() -> {
                 try {
@@ -128,31 +131,39 @@ final class VulkanClientCheck {
             });
             // A cold software Vulkan run can spend over two minutes preparing the client and map.
             complete.orTimeout(5, TimeUnit.MINUTES);
-            if (fallback) {
-                while (!complete.isDone()) {
-                    GpuHost.post(() -> {
-                        if (GpuHost.screen() instanceof GpuBattleView battle && battle.frames() > 2) {
-                            if (GpuHost.desktopRenderer != null || !battle.cards().isOpen()) {
-                                complete.completeExceptionally(new AssertionError("Missing fallback notice or retry still armed"));
-                            } else {
-                                complete.complete(0);
-                            }
-                        }
-                    });
-                    java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
-                }
-                complete.join();
-                check.verifyActor(check.first);
-                System.out.println("Verified OpenGL recovery on the same client after Vulkan startup failure");
-                return;
-            }
             int installed = complete.join();
             if (installed != 1 || check.step != 14) { throw new AssertionError("Client stopped at " + check.step); }
             System.out.println("Verified Vulkan host, viewport, EID to tactical, unit display, selection, stale and modal guards, "
                   + "Next, phase keys, shared HUD prompt, window gestures, movement, deployment, firing and report phases");
         } finally {
-            GpuHost.desktopRenderer = previous;
             VulkanUiCheck.onSwing(check::close);
+        }
+    }
+
+    /** Open the real provider with an impossible device filter. The owner must see the native error exactly once. */
+    private static void startupFailure() {
+        var complete = new CompletableFuture<Throwable>();
+        String missing = "absent-device-for-startup-check";
+        String previous = System.setProperty(GpuGraphicsCard.VULKAN_DEVICE, missing);
+        try {
+            GpuHost.Scene scene = new GpuHost.Scene() {
+                @Override public String title() { return "Startup failure check"; }
+                @Override public void closeRequested() { GpuHost.end(this); }
+                @Override public void ended(Throwable failure) { complete.complete(failure); }
+            };
+            GpuHost.show(scene);
+            Throwable failure = complete.orTimeout(1, TimeUnit.MINUTES).join();
+            if (!(failure instanceof IllegalStateException) || !failure.getMessage().contains(missing)) {
+                throw new AssertionError("Missing Vulkan device error", failure);
+            }
+            if (GpuHost.isOpen() || GpuHost.isShowing(scene) || GpuHost.hosted()
+                  || GpuHost.desktop != null || GpuHost.desktopRenderer != null) {
+                throw new AssertionError("Failed startup left the GPU host active");
+            }
+            System.out.println("Verified Vulkan startup failure reaches the scene owner and releases the window");
+        } finally {
+            if (previous == null) { System.clearProperty(GpuGraphicsCard.VULKAN_DEVICE); }
+            else { System.setProperty(GpuGraphicsCard.VULKAN_DEVICE, previous); }
         }
     }
 

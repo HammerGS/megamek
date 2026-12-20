@@ -21,7 +21,6 @@ import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
@@ -36,6 +35,7 @@ import megamek.common.planetaryConditions.Light;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import megamek.common.planetaryConditions.Weather;
 import megamek.common.preference.PreferenceManager;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanWindow;
 
@@ -316,13 +316,11 @@ final class VulkanGameCheck {
         static void verify(VulkanUnitFixture fixture, String filter, VulkanWindow window, boolean offsets)
               throws IOException {
             var check = new MapWindows(fixture, filter, window, offsets);
-            var previous = GpuHost.desktopRenderer;
-            GpuHost.desktopRenderer = check;
             try {
                 check.run();
             } finally {
                 check.finished = true;
-                GpuHost.desktopRenderer = previous;
+                GpuHost.desktopRenderer = null;
             }
             System.out.println("Verified map preview of the asked file, browsing and new conditions in the same window"
                   + " without a board or camera reset, 3D editor of a browsed copy and of the file, close box and"
@@ -381,9 +379,10 @@ final class VulkanGameCheck {
         /** Opens the first scene of a chain, plays its scenes and waits until the last has closed. */
         private void chain(Phase first, int firstPlay, int last, Runnable open) throws IOException {
             next(first, firstPlay);
+            GpuHost.desktopRenderer = this;
             VulkanUiCheck.onSwing(open);
             long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(3);
-            while (plays < last || GpuBoardWindow.isActiveFor((ClientGUI) null)) {
+            while (plays < last || GpuHost.isOpen() || GpuBoardWindow.isActiveFor((ClientGUI) null)) {
                 if (System.nanoTime() > deadline) {
                     throw new AssertionError("Map windows stalled at " + phase + " after " + plays + " scenes");
                 }

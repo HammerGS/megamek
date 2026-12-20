@@ -85,8 +85,6 @@ import megamek.server.DedicatedServer;
  * @author mev
  */
 public class MegaMek {
-    public static final String RENDERER_PROPERTY = "megamek.renderer";
-
     private static final SuitePreferences mmPreferences = new SuitePreferences();
     private static final MMOptions mmOptions = new MMOptions();
 
@@ -101,10 +99,6 @@ public class MegaMek {
     public static void main(String... args) {
         // Must run before anything touches fonts or Swing; see FontRenderingDefaults (MekHQ #11387).
         FontRenderingDefaults.apply();
-        if (args.length > 0 && ("--opengl".equalsIgnoreCase(args[0]) || "--vulkan".equalsIgnoreCase(args[0]))) {
-            System.setProperty(RENDERER_PROPERTY, args[0].substring(2));
-            args = Arrays.copyOfRange(args, 1, args.length);
-        }
         Locale.setDefault(Locale.Category.FORMAT, SuiteOptions.getNumberFormatLocale());
         originProject = MMConstants.PROJECT_NAME;
         ObjectInputFilter.Config.setSerialFilter(sanityInputFilter);

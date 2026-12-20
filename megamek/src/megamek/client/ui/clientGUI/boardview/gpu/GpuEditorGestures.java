@@ -14,7 +14,7 @@ final class GpuEditorGestures {
     private float fraction;
 
     static boolean sampling(int modifiers) {
-        return modifiers == 0 && GpuHost.host().keyPressed(Keys.B);
+        return modifiers == 0 && GpuHost.hosted() && GpuHost.host().keyPressed(Keys.B);
     }
 
     static void sample(BoardSource source, Coords at, long generation) {
