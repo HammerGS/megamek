@@ -128,8 +128,8 @@ class BoardConcreteShoreTest {
                             float expected = Float.POSITIVE_INFINITY;
                             for (int k = 0; k < 6; k++) {
                                 int next = (k + 1) % 6;
-                                expected = Math.min(expected, Intersector.distanceSegmentPoint(polygon[k * 2], polygon[k * 2 + 1],
-                                      polygon[next * 2], polygon[next * 2 + 1], x, y));
+                                expected = Math.min(expected, BoardRelief.distance(x, y, polygon[k * 2], polygon[k * 2 + 1],
+                                      polygon[next * 2], polygon[next * 2 + 1]));
                             }
                             if (Intersector.isPointInPolygon(polygon, 0, polygon.length, x, y)) { expected = -expected; }
                             assertEquals(expected, shape.distance(at, x, y), .001f,

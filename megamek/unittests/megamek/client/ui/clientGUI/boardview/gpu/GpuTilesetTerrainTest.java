@@ -4,16 +4,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Board;
@@ -55,29 +50,15 @@ class GpuTilesetTerrainTest {
 
     @Test
     void gradedClassicArtworkUsesSlopeNormalsWhileFlatTopsStayUpward() {
-        var tile = BoardScenes.tile(CENTER, BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.GRASS);
         for (float rise : new float[] { 0, 1, 4 }) {
             var a = new Vector3(0, 0, 0); var b = new Vector3(1, 0, rise);
             var c = new Vector3(1, 1, rise); var d = new Vector3(0, 1, 0);
             var top = List.of(new BoardSurface.Face(a, b, c, BoardSurface.Finish.TOP),
                   new BoardSurface.Face(a, c, d, BoardSurface.Finish.TOP));
-            var surface = new BoardTacticalGeometry.Surface(top, List.of(), top, List.of(), List.of(), List.of());
-            var normals = new ArrayList<Vector3>();
-            var mesh = (MeshPartBuilder) Proxy.newProxyInstance(MeshPartBuilder.class.getClassLoader(),
-                  new Class<?>[] { MeshPartBuilder.class }, (proxy, method, arguments) -> {
-                      if (method.getName().equals("triangle")) {
-                          for (var argument : arguments) {
-                              normals.add(new Vector3(((MeshPartBuilder.VertexInfo) argument).normal));
-                          }
-                      }
-                      return null;
-                  });
-            var art = new TextureRegion();
-            GpuTilesetTerrain.write(tile, surface, BoardFlow.Current.STILL, at -> art, null,
-                  (material, draw) -> draw.accept(mesh), (material, draw) -> { }, new HashMap<>(), new BoundingBox());
-            assertEquals(6, normals.size(), "Exercise the actual Classic artwork mesh emitter");
+            var normals = BoardSurface.vertexNormals(top);
+            assertEquals(4, normals.size());
             var expected = new Vector3(-rise, 0, 1).nor();
-            for (var normal : normals) {
+            for (var normal : normals.values()) {
                 assertEquals(1, normal.len(), .00001f, "Lighting receives a unit normal");
                 assertEquals(1, normal.dot(expected), .00001f,
                       "The same plane must shade continuously across triangles, including steep road banks");

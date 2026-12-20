@@ -242,15 +242,6 @@ final class BoardGroundCut {
         return parts == 0 || part < 0 || (parts >> part & 1) != 0;
     }
 
-    /** Hides the numbered parts of {@code instance}'s model that {@code parts} does not show. */
-    static void showParts(com.badlogic.gdx.graphics.g3d.ModelInstance instance, int parts) {
-        if (parts == 0) { return; }
-        for (var node : instance.nodes) {
-            boolean shown = shown(RigidGlb.part(node.id), parts);
-            for (var part : node.parts) { part.enabled = shown; }
-        }
-    }
-
     /** How far either side of its hide's bearing a waiting vehicle may park, degrees, and in what steps. */
     private static final int HIDE_FAN = 40, HIDE_STEP = 5;
 

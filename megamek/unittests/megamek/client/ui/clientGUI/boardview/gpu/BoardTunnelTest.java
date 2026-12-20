@@ -217,9 +217,16 @@ class BoardTunnelTest {
             var model = bore.model(root, asset);
             var sight = new Ray(new Vector3(2, -1, 5), Vector3.Y);
             boolean blocked = false;
+            Vector3[] vertex = { new Vector3(), new Vector3(), new Vector3() };
             for (var mesh : model.meshes) {
                 for (var part : mesh.parts) {
-                    blocked |= Intersector.intersectRayTriangles(sight, mesh.vertices, part.indices, RigidGlb.STRIDE, null);
+                    for (int i = 0; i < part.indices.length; i += 3) {
+                        for (int k = 0; k < 3; k++) {
+                            int base = Short.toUnsignedInt(part.indices[i + k]) * RigidGlb.STRIDE;
+                            vertex[k].set(mesh.vertices[base], mesh.vertices[base + 1], mesh.vertices[base + 2]);
+                        }
+                        blocked |= Intersector.intersectRayTriangle(sight, vertex[0], vertex[1], vertex[2], null);
+                    }
                 }
             }
             assertEquals(!bore.open(), blocked);

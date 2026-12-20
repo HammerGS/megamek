@@ -281,9 +281,9 @@ final class VulkanEditorObjectCheck {
         publish();
         var outline = picking.objects().get("tank").geometry().outline();
         var pose = new Matrix4().rotate(Vector3.Z, 23).rotate(Vector3.Y, -31).rotate(Vector3.X, 45);
-        var origin = outline.getCorner000(new Vector3());
-        if (!outline.getCorner100(new Vector3()).sub(origin).nor().epsilonEquals(new Vector3(Vector3.X).rot(pose), .001f)
-              || !outline.getCorner001(new Vector3()).sub(origin).nor().epsilonEquals(new Vector3(Vector3.Z).rot(pose), .001f)) {
+        var origin = outline.corner(0, new Vector3());
+        if (!outline.corner(4, new Vector3()).sub(origin).nor().epsilonEquals(new Vector3(Vector3.X).rot(pose), .001f)
+              || !outline.corner(1, new Vector3()).sub(origin).nor().epsilonEquals(new Vector3(Vector3.Z).rot(pose), .001f)) {
             throw new AssertionError("The selection box must follow the object's full pose");
         }
         var handle = GpuEditorRotation.of(source.editorState(), picking.scene(), camera.camera, 1, picking.objects()::at);

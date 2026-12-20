@@ -9,7 +9,7 @@ import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
 /**
- * The horizon search behind the sky occlusion (GpuSkyVisibility), against the contract sky-visibility.glsl reads: RGBA
+ * The horizon search behind the sky occlusion, against the contract sky-visibility.glsl reads: RGBA
  * holds the quarters towards +x+y, -x+y, -x-y and +x-y, a cell inside the ground holds the surface's values, and the
  * sky opens with height.
  */
@@ -34,13 +34,13 @@ class GpuSkyVisibilityTest {
 
     @Test
     void levelGroundSeesTheWholeSky() {
-        byte[] values = GpuSkyVisibility.search(field(0));
+        byte[] values = BoardSkyVisibility.reference(field(0));
         for (byte value : values) { assertEquals(255, value & 255); }
     }
 
     @Test
     void aWallHidesOnlyTheQuartersFacingIt() {
-        byte[] values = GpuSkyVisibility.search(field(BoardRelief.metres(12)));
+        byte[] values = BoardSkyVisibility.reference(field(BoardRelief.metres(12)));
         int i = WALL - 2, j = SIZE / 2;
         // +x+y and +x-y face the wall; -x+y and -x-y look away over level ground.
         assertTrue(value(values, i, j, 1, 0) < 200, "towards the wall, north side");
@@ -51,7 +51,7 @@ class GpuSkyVisibilityTest {
 
     @Test
     void theRockBehindAWallsFootHoldsTheFootsShade() {
-        byte[] values = GpuSkyVisibility.search(field(BoardRelief.metres(12)));
+        byte[] values = BoardSkyVisibility.reference(field(BoardRelief.metres(12)));
         int j = SIZE / 2;
         // The wall's first column at the floor's height, which filtering at the foot reads: shade, not the open top.
         assertTrue(value(values, WALL, j, 1, 0) < 200);
@@ -61,7 +61,7 @@ class GpuSkyVisibilityTest {
 
     @Test
     void theGroundHoldsItsSurfaceValuesAndTheSkyOpensWithHeight() {
-        byte[] values = GpuSkyVisibility.search(field(BoardRelief.metres(12)));
+        byte[] values = BoardSkyVisibility.reference(field(BoardRelief.metres(12)));
         int layer = SIZE * SIZE * 4;
         // Filtering towards the surface never reads rock: under the ground is the surface itself.
         assertTrue(Arrays.equals(values, 0, layer, values, layer, 2 * layer));

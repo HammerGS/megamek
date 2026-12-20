@@ -877,7 +877,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     static VulkanModel.Material boardMaterial(String name) {
         var source = new RigidGlb.Data();
         RigidGlb.boardMaterial(source, name, name);
-        return VulkanModel.Material.read(source, source.materials.first());
+        return VulkanModel.Material.read(source, source.materials.getFirst());
     }
 
     VulkanModel.Material sharedMaterial(String name) {
@@ -1257,7 +1257,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private void terrainPoint(Vector3 p, Vector3 n, Surface layer, int family, float occlusion, float rockTint) {
         // Both sides of a clipped waterline must use the same bedding and mineral tint.
-        if (rockTint >= 0 && VulkanStone.arid(family)) {
+        if (rockTint >= 0 && GpuScatter.arid(family)) {
             // Dust settles on the upper faces of a sandstone fragment.
             float dust = Math.max(0, n == null ? face.z : n.z);
             float pigment = (.57f + .51f * rockTint) * (.79f + .32f * dust);
@@ -1488,7 +1488,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (capture != null) { capture.stones.add(new CachedStone(at, family, pose)); }
         var output = stones.computeIfAbsent(VulkanStone.key(family, pose), key -> {
             var records = new FloatArray();
-            var material = sharedMaterial(VulkanStone.material(key.family()));
+            var material = sharedMaterial(GpuScatter.stoneMaterial(key.family()));
             placements.add(new Group(key.model(material, assets, 0), Map.of(VulkanLod.FINE_STONES, records)));
             placements.add(new Group(key.model(material, assets, 1), Map.of(VulkanLod.STONES, records)));
             return records;
@@ -1507,7 +1507,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private void place(FloatArray output, Coords at, Matrix4 transform) {
-        GpuTreeInstances.append(output, transform, 0);
+        GpuTreeInstances.append(output, transform);
         // The wind lanes are unused before culling. Consume the editor tags at pack time.
         output.add(editor == null ? 0 : editor.identifier(), editor != null && editor.route ? 1 : 0, 0, 0);
         output.add(0, id(scene, at), 0, 0);
@@ -1538,7 +1538,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         // Fit a label to the complete near assembly, independent of the view's current detail level.
         if ((mask & (VulkanLod.NEAR | VulkanLod.authored(VulkanLod.NEAR))) != 0) {
-            VulkanModel.extendBounds(structure, model.box(), transform);
+            structure.ext(model.box(), transform);
         }
     }
 
@@ -1641,8 +1641,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     public void beginStructure(BoardScene.Feature feature) {
         building = feature.kind() == BoardScene.FeatureKind.BUILDING;
         receiver = BoardFeatures.receiver(feature);
-        var packed = RigidGlb.packed(feature.colours());
-        buildingPaint = packed == null || packed[0] < 0 ? 0xffffff : (int) packed[0];
+        buildingPaint = RigidGlb.buildingPaint(feature.colours());
     }
 
     @Override
@@ -2063,7 +2062,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             model.appendTo(textures, vertices, projected);
             // Coalesce adjacent UV meshes in place. Moving the stones would change depth ties and picks.
             if (!projected && modelRanges != null && start < draws.size()) {
-                if (modelRanges.notEmpty() && modelRanges.peek() == start) {
+                if (!modelRanges.isEmpty() && modelRanges.peek() == start) {
                     modelRanges.set(modelRanges.size - 1, draws.size());
                 } else {
                     modelRanges.add(start, draws.size());

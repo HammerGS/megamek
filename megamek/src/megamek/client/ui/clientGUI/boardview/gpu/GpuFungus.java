@@ -10,15 +10,14 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.common.board.Coords;
 
 /** Cosmetic spores derived from the installed mushroom props; no independent placement or simulation state. */
-final class GpuFungus implements Disposable {
+final class GpuFungus {
     private static final int PUFFS = 8;
     private static final float CLOUD_ASPECT = .24f;
     private static final int CAPACITY = 4096;
-    private final GpuEffectBatch mist = new GpuEffectBatch(CAPACITY, "fungus-spores");
+    private final GpuEffectBatch mist = new GpuEffectBatch(CAPACITY);
     private final List<Emitter> visible = new ArrayList<>();
     private final Vector3 point = new Vector3();
     private final Vector3 across = new Vector3(), along = new Vector3();
@@ -75,12 +74,6 @@ final class GpuFungus implements Disposable {
         }
     }
 
-    void render(Camera camera, float seconds, BoardWind.Trail wind) {
-        collect(camera, seconds, wind);
-        mist.render(camera, mist.size());
-    }
-
-    /** Both backends consume the same culled, depth-sorted geometry. No graphics context is needed here. */
     GpuEffectBatch collect(Camera camera, float seconds, BoardWind.Trail wind) {
         mist.begin();
         // The support points of a flattened cloud along the camera axes. Keep the projected
@@ -127,11 +120,4 @@ final class GpuFungus implements Disposable {
         return mist;
     }
 
-    int particles() { return mist.size(); }
-
-    @Override
-    public void dispose() { mist.dispose(); visible.clear(); }
-
-    /** Links its program now (GpuTerrain.prepareEffects), not when spores first come into view. */
-    void prepare() { mist.prepare(); }
 }

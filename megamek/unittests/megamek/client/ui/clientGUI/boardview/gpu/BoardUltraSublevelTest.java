@@ -15,9 +15,6 @@ import java.util.Map;
 import java.util.function.Function;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
@@ -65,9 +62,6 @@ class BoardUltraSublevelTest {
                       "Tactical columns retain the authored pit tile at its game level");
             }
         }
-        var material = GpuTerrain.pitMaterial();
-        assertEquals(Color.BLACK, material.get(ColorAttribute.class, ColorAttribute.Diffuse).color);
-        assertFalse(material.has(BlendingAttribute.Type), "The black cap is opaque, not a window onto the sky");
     }
 
     @Test

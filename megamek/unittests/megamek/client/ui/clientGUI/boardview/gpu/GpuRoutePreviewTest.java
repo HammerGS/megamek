@@ -9,9 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -55,15 +52,6 @@ class GpuRoutePreviewTest {
             session.command(new Command(Action.UNDO), null);
             assertEquals(before, document(session), "The preview adds no undo step");
         }
-    }
-
-    @Test void paintUsesTheMovementDestinationGhostMaterial() {
-        Material expected = new Material(ColorAttribute.createDiffuse(.2f, .3f, .4f, 1));
-        Material actual = expected.copy();
-        GpuBoardOverlay.ghostly(expected);
-        GpuEditorPreview.ghostly(actual, false);
-        assertEquals(expected, actual);
-        assertFalse(actual.get(DepthTestAttribute.class, DepthTestAttribute.Type).depthMask);
     }
 
     @Test void roadComparisonIgnoresPaintOutsideTheReceivingTrianglesButKeepsVisibleColourChanges() {

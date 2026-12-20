@@ -2,13 +2,10 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
-import java.util.List;
 
-import com.badlogic.gdx.graphics.g3d.Environment;
-import com.badlogic.gdx.graphics.g3d.Renderable;
 import megamek.common.board.Coords;
 
-/** One texel per board hex, in the local lights' texture (GpuLavaLighting.setHexes), which owns its GL copy. */
+/** One RGBA8 texel per hex for the board's biome, liquid, elevation and ice masks. */
 final class GpuBiomeSurface {
     /** The biome bits of a texel; R bits 4..7 above them flag the stencil quarters. */
     private static final int BIOME = 0x0f000000;
@@ -25,22 +22,8 @@ final class GpuBiomeSurface {
     private static final int ELEVATION = 0xff;
     private static final int ICE = 0x300;
     private static final Reach[][] STENCIL = { stencil(0), stencil(1) };
-    private List<BoardScene.Tile> previous;
-    private int[] pixels;
-    private int width, height;
-    private final GpuLavaLighting lights;
-    private boolean active, iced;
 
-    /** {@code lights} holds the table, in its texture. */
-    GpuBiomeSurface(GpuLavaLighting lights) { this.lights = lights; }
-
-    GpuLavaLighting lights() { return lights; }
-
-    int width() { return active ? width : 0; }
-    int height() { return active ? height : 0; }
-    /** The board size where any hex shows ice, else zero: ice reads the texture without enabling the biomes. */
-    int iceWidth() { return iced ? width : 0; }
-    int iceHeight() { return iced ? height : 0; }
+    private GpuBiomeSurface() { }
 
     /**
      * Whether a biome hex, a muddy bridge deck (its mud cover, terrain-biome.glsl) or liquids of two palettes are on the
@@ -64,22 +47,7 @@ final class GpuBiomeSurface {
         return tile.liquid().present() && !tile.liquid().molten() && !tile.frozen();
     }
 
-    /**
-     * Whether the environment's sculpted ground compiles the biome stage (biomeMaskFlag): the board is {@link #active},
-     * or the editor changes it. Without biomes the stage changes nothing. It is a feature of the environment's lighting
-     * (GpuEnvironmentLighting.flags), so a board without biomes never shares their programs, and a change is a lighting
-     * change behind the loading stage.
-     */
-    static void mark(Environment environment, boolean present) {
-        GpuEnvironmentLighting.required(environment).biomes = present;
-    }
-
-    static String prefix(Renderable renderable) {
-        var lighting = GpuEnvironmentLighting.of(renderable.environment);
-        return lighting != null && lighting.biomes ? "#define biomeMaskFlag\n" : "";
-    }
-
-    /** Packed RGBA8, row major, shared by the two renderers. */
+    /** Packed RGBA8 in row-major order. */
     record Table(int[] pixels, boolean iced) { }
 
     static Table table(BoardScene scene) {
@@ -111,19 +79,6 @@ final class GpuBiomeSurface {
             if (anyBiome || anyIce || Integer.bitCount(palettes) > 1) { markStencil(next, w, h); }
         }
         return new Table(next, anyIce);
-    }
-
-    void update(BoardScene scene) {
-        if (pixels != null && (scene == null || previous == scene.tiles())) { return; }
-        int w = scene == null ? 1 : scene.width(), h = scene == null ? 1 : scene.height();
-        Table table = table(scene);
-        int[] next = table.pixels();
-        previous = scene == null ? null : scene.tiles();
-        active = scene != null && active(scene);
-        iced = table.iced();
-        if (pixels != null && w == width && h == height && Arrays.equals(next, pixels)) { return; }
-        lights.setHexes(next, w);
-        pixels = next; width = w; height = h;
     }
 
     /** Quarter masks reached by a neighbour's biome and liquid, respectively (terrain-biome-mask.glsl). */

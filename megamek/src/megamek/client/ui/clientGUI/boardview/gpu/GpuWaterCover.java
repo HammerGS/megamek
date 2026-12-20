@@ -9,10 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.Supplier;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
@@ -182,7 +180,7 @@ final class GpuWaterCover {
         return new GpuWaterCover(joined);
     }
 
-    private static GpuWaterCover waterTops(List<BoardSurface> waters) {
+    static GpuWaterCover waterTops(List<BoardSurface> waters) {
         List<WaterTop> result = new ArrayList<>();
         for (BoardSurface water : waters) { waterTops(water, result); }
         return new GpuWaterCover(result);
@@ -309,16 +307,6 @@ final class GpuWaterCover {
     }
 
     /** Split at the drawn water triangles, so absorption cannot escape onto an exposed bank or cliff. */
-    static void coveredFace(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Face face,
-          List<BoardSurface> waters) {
-        coveredFace(() -> mesh, surface, face, waterTops(waters), new GpuTessellation.Written());
-    }
-
-    static void coveredFace(Supplier<MeshPartBuilder> triangles, BoardSurface surface, BoardSurface.Face face,
-          GpuWaterCover waters, GpuTessellation.Written written) {
-        coveredPolygons(surface, face, waters, polygon -> surfacePolygon(triangles, polygon, surface, written));
-    }
-
     static void coveredPolygons(BoardSurface surface, BoardSurface.Face face, GpuWaterCover waters,
           Consumer<List<TerrainVertex>> polygonConsumer) {
         BoardRelief.Shade a = surface.relief.shade(face.a()), b = surface.relief.shade(face.b()), c = surface.relief.shade(face.c());
@@ -555,17 +543,6 @@ final class GpuWaterCover {
 
     private static float planeDistance(Vector3 point, Vector3 origin, float nx, float ny, float nz) {
         return (point.x - origin.x) * nx + (point.y - origin.y) * ny + (point.z - origin.z) * nz;
-    }
-
-    private static void surfacePolygon(Supplier<MeshPartBuilder> triangles, List<TerrainVertex> polygon,
-          BoardSurface surface, GpuTessellation.Written written) {
-        fan(polygon, t -> {
-            MeshPartBuilder mesh = triangles.get();
-            var indices = written.in(mesh);
-            mesh.triangle(GpuTessellation.vertex(mesh, t.get(0), surface, indices),
-                  GpuTessellation.vertex(mesh, t.get(1), surface, indices),
-                  GpuTessellation.vertex(mesh, t.get(2), surface, indices));
-        });
     }
 
     /** A clipped polygon's triangles, as a fan from its first vertex, without the degenerate ones. */

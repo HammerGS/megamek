@@ -32,7 +32,7 @@ class GpuBoardFailureDetailsTest {
         root.setStackTrace(new StackTraceElement[] {
               new StackTraceElement("java.util.HashMap", "get", "HashMap.java", 10),
               new StackTraceElement("megamek.client.ui.clientGUI.boardview.gpu.GpuUnitIcons", "draw", "x.java", 1234),
-              new StackTraceElement("megamek.client.ui.clientGUI.boardview.gpu.GpuBattleView", "render", "y.java", 5)
+              new StackTraceElement("megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardLoop", "render", "y.java", 5)
         });
 
         String details = GpuBoardWindow.failureDetails(new IllegalStateException("wrapped", root));

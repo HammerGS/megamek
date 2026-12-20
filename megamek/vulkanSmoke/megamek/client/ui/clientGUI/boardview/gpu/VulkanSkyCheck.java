@@ -60,7 +60,7 @@ final class VulkanSkyCheck {
             commands.submit();
             commands.await();
         }
-        var expected = GpuSkyVisibility.search(field);
+        var expected = BoardSkyVisibility.reference(field);
         var actual = readback.mapped();
         for (int i = 0; i < expected.length; i++) {
             int ref = expected[i] & 255;

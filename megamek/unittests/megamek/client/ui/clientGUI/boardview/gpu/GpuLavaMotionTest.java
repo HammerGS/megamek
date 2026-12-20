@@ -35,7 +35,7 @@ class GpuLavaMotionTest {
             var batch = geysers.collect(camera, seconds, seconds, 9.81f, wind);
             motion.spatter(geysers, camera);
             assertTrue(batch.size() <= 37);
-            int index = 4 * (int) motion.pulses.first();
+            int index = 4 * (int) motion.pulses.items[0];
             if (index == 0) {
                 if (batch.size() == 0) {
                     quiet = true;

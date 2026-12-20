@@ -22,9 +22,20 @@ final class VulkanCamera {
     void update(BoardCamera board) {
         var view = board.camera;
         project(view, view.perspective, camera);
-        // GpuTactical.renderPlanes shifts clip depth before conversion from [-w,w] to [w,0].
-        annotationLift = -.5f * view.projection.val[10] * GpuTactical.PLANE_SEE_THROUGH_LEVELS * BoardGeometry.level();
-        GpuIndirectInstances.sidePlanes(board.camera, planes);
+        // Convert the annotation offset from clip depth [-w,w] to reversed depth [w,0].
+        annotationLift = -.5f * view.projection.val[10] * VulkanTactical.PLANE_SEE_THROUGH_LEVELS * BoardGeometry.level();
+        sidePlanes(board.camera, planes);
+    }
+
+    /** The instance compute pass clips against the four side planes, excluding near and far. */
+    static void sidePlanes(Camera camera, float[] planes) {
+        for (int side = 0; side < 4; side++) {
+            var plane = camera.frustum.planes[side + 2];
+            planes[side * 4] = plane.normal.x;
+            planes[side * 4 + 1] = plane.normal.y;
+            planes[side * 4 + 2] = plane.normal.z;
+            planes[side * 4 + 3] = plane.d;
+        }
     }
 
     static void project(Camera view, boolean perspective, float[] camera) {
@@ -131,7 +142,7 @@ final class VulkanCamera {
                 camera[20 + row * 4 + col] = sun.combined.val[col * 4 + row];
             }
         }
-        GpuIndirectInstances.sidePlanes(sun, lightPlanes);
+        sidePlanes(sun, lightPlanes);
     }
 
     void shadowArea(BoundingBox box, int size, Rectangle area) {

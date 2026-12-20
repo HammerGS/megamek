@@ -9,9 +9,6 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
@@ -123,35 +120,26 @@ class GpuWaterCoverageTest {
                 int exposed = 0, slopes = 0;
                 for (var face : river.faces) {
                     if (face.finish() != BoardSurface.Finish.TOP && face.finish() != BoardSurface.Finish.SHORE) { continue; }
-                    var mesh = mesh();
-                    GpuWaterCover.coveredFace(mesh, river, face, List.of(river));
-                    assertEquals(3, mesh.getNumVertices(), "An exposed bank needs no additional triangles");
-                    assertEquals(3, mesh.getNumIndices());
-                    int stride = mesh.getAttributes().vertexSize / Float.BYTES;
-                    int colorOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.ColorPacked).offset / Float.BYTES;
-                    int normalOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.Normal).offset / Float.BYTES;
-                    int uvOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.TextureCoordinates).offset / Float.BYTES;
-                    float[] vertices = new float[mesh.getNumVertices() * stride];
-                    mesh.getVertices(vertices, 0);
-                    for (int i = 0; i < vertices.length; i += stride) {
-                        Vector3 point = point(vertices, i);
+                    var vertices = clipped(river, face, List.of(river));
+                    assertEquals(3, vertices.size(), "An exposed bank needs no additional triangles");
+                    for (var vertex : vertices) {
+                        Vector3 point = vertex.position;
                         Vector3 original = List.of(face.a(), face.b(), face.c()).stream().filter(point::equals).findFirst()
                               .orElseThrow(() -> new AssertionError("The bank shape stays unchanged"));
-                        Color color = new Color();
-                        Color.abgr8888ToColor(color, vertices[i + colorOffset]);
+                        Color color = vertex.color;
                         assertTrue(color.b < .125f && color.a < 16f / 255,
                               "Grass, sand and snow banks retain clear-water ownership above the wet footprint");
-                        float encodedWater = groundWaterHeight(vertices[i + colorOffset]);
+                        float encodedWater = groundWaterHeight(vertex.color);
                         assertEquals(waterline, encodedWater, .001f,
                               "The bank transition must use the actual waterline, not its own ground height");
                         var shade = river.relief.shade(original);
                         assertNotNull(shade);
-                        assertEquals(depth == 0, vertices[i + uvOffset + 1] < 0,
+                        assertEquals(depth == 0, vertex.uv.y < 0,
                               "Only depth-zero water carries the shallow material flag");
-                        assertEquals(shade.foot(), vertices[i + uvOffset], .001f);
-                        assertEquals(shade.rim(), shoreRim(vertices[i + uvOffset + 1]), .001f,
+                        assertEquals(shade.foot(), vertex.uv.x, .001f);
+                        assertEquals(shade.rim(), shoreRim(vertex.uv.y), .001f,
                               "The shallow flag preserves the exposed bank's rim distance");
-                        assertEquals(shade.normal(), point(vertices, i + normalOffset),
+                        assertEquals(shade.normal(), vertex.normal,
                               "The existing lighting normals remain intact");
                         if (point.z > waterline + .001f) { exposed++; }
                         if (point.z > waterline + .001f && point.z < -.001f) { slopes++; }
@@ -217,17 +205,11 @@ class GpuWaterCoverageTest {
         for (var face : cliff) {
             if (Math.min(face.a().z, Math.min(face.b().z, face.c().z))
                   <= BoardGeometry.waterZ(lower.tile) + BoardGeometry.hexScale()) { continue; }
-            var mesh = mesh();
-            GpuWaterCover.coveredFace(mesh, pool, face, List.of(pool, lower));
-            int stride = mesh.getAttributes().vertexSize / Float.BYTES;
-            int colorOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.ColorPacked).offset / Float.BYTES;
-            float[] vertices = new float[mesh.getNumVertices() * stride];
-            mesh.getVertices(vertices, 0);
-            for (int i = 0; i < vertices.length; i += stride) {
-                var color = new Color();
-                Color.abgr8888ToColor(color, vertices[i + colorOffset]);
+            var vertices = clipped(pool, face, List.of(pool, lower));
+            for (var vertex : vertices) {
+                var color = vertex.color;
                 assertTrue(color.b >= .125f && color.b < .875f || color.b == 1 || color.a >= .25f,
-                      "The pool must not paint water down the outside of its supporting cliff at " + point(vertices, i));
+                      "The pool must not paint water down the outside of its supporting cliff at " + vertex.position);
                 exposed++;
             }
         }
@@ -274,24 +256,17 @@ class GpuWaterCoverageTest {
             var c = land.relief.shade(face.c());
             if (a == null || b == null || c == null || a.kind() != BoardRelief.Kind.GROUND
                   || b.kind() != a.kind() || c.kind() != a.kind() || area(face.a(), face.b(), face.c()) < .001f) { continue; }
-            var mesh = mesh();
-            GpuWaterCover.coveredFace(mesh, land, face, List.of(water));
-            int stride = mesh.getAttributes().vertexSize / Float.BYTES;
-            int colorOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.ColorPacked).offset / Float.BYTES;
-            int uvOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.TextureCoordinates).offset / Float.BYTES;
-            float[] vertices = new float[mesh.getNumVertices() * stride];
-            mesh.getVertices(vertices, 0);
-            for (int i = 0; i < vertices.length; i += stride) {
-                Vector3 point = point(vertices, i), weights = barycentric(face, point);
+            var vertices = clipped(land, face, List.of(water));
+            for (var vertex : vertices) {
+                Vector3 point = vertex.position, weights = barycentric(face, point);
                 float rim = weights.dot(a.rim(), b.rim(), c.rim()), foot = weights.dot(a.foot(), b.foot(), c.foot());
-                Color color = new Color();
-                Color.abgr8888ToColor(color, vertices[i + colorOffset]);
+                Color color = vertex.color;
                 boolean covered = color.b < .125f && color.a < .25f;
-                assertEquals(covered ? foot : rim, vertices[i + uvOffset], .002f,
+                assertEquals(covered ? foot : rim, vertex.uv.x, .002f,
                       "Clipping must preserve the shader's foot/rim interpretation on both sides of water");
-                assertEquals(covered && depth == 0, vertices[i + uvOffset + 1] < 0,
+                assertEquals(covered && depth == 0, vertex.uv.y < 0,
                       "The shallow flag comes from the covering water, never the dry ground's tile");
-                assertEquals(covered ? rim : foot, shoreRim(vertices[i + uvOffset + 1]), .002f);
+                assertEquals(covered ? rim : foot, shoreRim(vertex.uv.y), .002f);
                 if (Math.abs(rim - foot) > .01f) {
                     if (covered) { wet++; } else { dry++; }
                 }
@@ -362,18 +337,12 @@ class GpuWaterCoverageTest {
         float above = BoardGeometry.waterZ(lower.tile) + BoardGeometry.hexScale();
         for (var face : lower.faces) {
             if (Math.max(face.a().z, Math.max(face.b().z, face.c().z)) <= above) { continue; }
-            var mesh = mesh();
-            GpuWaterCover.coveredFace(mesh, lower, face, List.of(pool, lower));
-            int stride = mesh.getAttributes().vertexSize / Float.BYTES;
-            int colorOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.ColorPacked).offset / Float.BYTES;
-            float[] vertices = new float[mesh.getNumVertices() * stride];
-            mesh.getVertices(vertices, 0);
-            for (int i = 0; i < vertices.length; i += stride) {
-                if (vertices[i + 2] <= above) { continue; }
-                var color = new Color();
-                Color.abgr8888ToColor(color, vertices[i + colorOffset]);
+            var vertices = clipped(lower, face, List.of(pool, lower));
+            for (var vertex : vertices) {
+                if (vertex.position.z <= above) { continue; }
+                var color = vertex.color;
                 assertTrue(color.b >= .125f && color.b < .875f || color.a >= .25f,
-                      "The pool must not paint water down the slope below it at " + point(vertices, i));
+                      "The pool must not paint water down the slope below it at " + vertex.position);
                 exposed++;
             }
         }
@@ -415,24 +384,17 @@ class GpuWaterCoverageTest {
                         rubble++;
                     }
                     if (!bedBoundary(surface, face)) { continue; }
-                    MeshBuilder mesh = mesh();
-                    GpuWaterCover.coveredFace(mesh, surface, face, List.of(surface));
-                    int stride = mesh.getAttributes().vertexSize / Float.BYTES;
-                    int colorOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.ColorPacked).offset / Float.BYTES;
-                    int uvOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.TextureCoordinates).offset / Float.BYTES;
-                    float[] vertices = new float[mesh.getNumVertices() * stride];
-                    mesh.getVertices(vertices, 0);
-                    assertEquals(3, mesh.getNumVertices());
-                    for (int i = 0; i < vertices.length; i += stride) {
-                        assertTrue(List.of(face.a(), face.b(), face.c()).contains(point(vertices, i)),
+                    var vertices = clipped(surface, face, List.of(surface));
+                    assertEquals(3, vertices.size());
+                    for (var vertex : vertices) {
+                        assertTrue(List.of(face.a(), face.b(), face.c()).contains(vertex.position),
                               "Shading must preserve the cliff's geometry");
-                        Color color = new Color();
-                        Color.abgr8888ToColor(color, vertices[i + colorOffset]);
+                        Color color = vertex.color;
                         assertTrue(color.b < .125f && color.a < .25f,
                               "Vertical pool boundaries must keep waterbed shading even on the exact shoreline");
-                        assertTrue(vertices[i + uvOffset] >= 0);
-                        if (vertices[i + uvOffset] == 0) { feet++; }
-                        if (vertices[i + uvOffset] > 2) { high++; }
+                        assertTrue(vertex.uv.x >= 0);
+                        if (vertex.uv.x == 0) { feet++; }
+                        if (vertex.uv.x > 2) { high++; }
                     }
                     Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
                     if (Math.abs(normal.z) < .15f) { sheer++; }
@@ -464,37 +426,29 @@ class GpuWaterCoverageTest {
                 for (BoardSurface.Face face : faces) {
                     if ((surface == land && face.landEdge() != 0)
                           || face.finish() == BoardSurface.Finish.BED) { continue; }
-                    MeshBuilder mesh = mesh();
-                    GpuWaterCover.coveredFace(mesh, surface, face, waters);
-                    int stride = mesh.getAttributes().vertexSize / Float.BYTES;
-                    int colorOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.ColorPacked).offset / Float.BYTES;
-                    float[] vertices = new float[mesh.getNumVertices() * stride];
-                    short[] indices = new short[mesh.getNumIndices()];
-                    mesh.getVertices(vertices, 0);
-                    mesh.getIndices(indices, 0);
-                    int[] channels = clippedRockChannels(surface, face, mesh, vertices, stride, colorOffset);
+                    var vertices = clipped(surface, face, waters);
+                    int[] channels = clippedRockChannels(surface, face, vertices);
                     wetRocks += channels[0];
                     wetCliffs += channels[1];
                     float area = 0, tintedOutside = 0, dryUnderwater = 0;
-                    for (int i = 0; i < indices.length; i += 3) {
-                        int a = Short.toUnsignedInt(indices[i]) * stride;
-                        int b = Short.toUnsignedInt(indices[i + 1]) * stride;
-                        int c = Short.toUnsignedInt(indices[i + 2]) * stride;
-                        Vector3 p = point(vertices, a), q = point(vertices, b), r = point(vertices, c);
+                    for (int i = 0; i < vertices.size(); i += 3) {
+                        var a = vertices.get(i);
+                        var b = vertices.get(i + 1);
+                        var c = vertices.get(i + 2);
+                        Vector3 p = a.position, q = b.position, r = c.position;
                         float pieceArea = area(p, q, r);
                         area += pieceArea;
                         // Coincident cuts can leave rounding slivers with unstable centroids; their area still counts.
                         if (pieceArea < .001f) { continue; }
                         Vector3 middle = new Vector3(p).add(q).add(r).scl(1f / 3);
-                        Color color = new Color();
-                        Color.abgr8888ToColor(color, vertices[a + colorOffset]);
+                        Color color = a.color;
                         boolean wet = color.b >= .875f && color.b < .999f;
                         if (color.b < .125f && color.a < .25f) {
                             // A bank carries its water-height reference above the wet footprint too. Only its
                             // submerged part gets absorption; clipped rock/cliff tags still require full coverage.
-                            float reference = (groundWaterHeight(vertices[a + colorOffset])
-                                  + groundWaterHeight(vertices[b + colorOffset])
-                                  + groundWaterHeight(vertices[c + colorOffset])) / 3;
+                            float reference = (groundWaterHeight(a.color)
+                                  + groundWaterHeight(b.color)
+                                  + groundWaterHeight(c.color)) / 3;
                             wet = middle.z < reference - .003f;
                         }
                         float height = Float.NEGATIVE_INFINITY;
@@ -546,8 +500,8 @@ class GpuWaterCoverageTest {
     }
 
     /** Check the actual clipped vertex channels against the original triangle's affine data. */
-    private static int[] clippedRockChannels(BoardSurface surface, BoardSurface.Face face, MeshBuilder mesh,
-          float[] vertices, int stride, int colorOffset) {
+    private static int[] clippedRockChannels(BoardSurface surface, BoardSurface.Face face,
+          List<TerrainVertex> vertices) {
         var a = surface.relief.shade(face.a());
         var b = surface.relief.shade(face.b());
         var c = surface.relief.shade(face.c());
@@ -555,25 +509,23 @@ class GpuWaterCoverageTest {
               || area(face.a(), face.b(), face.c()) < .001f) { return new int[2]; }
         boolean rock = a.kind() == BoardRelief.Kind.ROCK;
         if (!rock && a.kind() != BoardRelief.Kind.CLIFF) { return new int[2]; }
-        int uvOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.TextureCoordinates).offset / Float.BYTES;
         int wet = 0;
-        for (int i = 0; i < vertices.length; i += stride) {
-            Color color = new Color();
-            Color.abgr8888ToColor(color, vertices[i + colorOffset]);
+        for (var vertex : vertices) {
+            Color color = vertex.color;
             boolean covered = color.b >= .875f && color.b < .999f;
-            Vector3 weights = barycentric(face, point(vertices, i));
+            Vector3 weights = barycentric(face, vertex.position);
             float occlusion = weights.dot(a.occlusion(), b.occlusion(), c.occlusion());
             assertEquals(occlusion, color.r, 1.1f / 255, "Clipping preserves geometric occlusion independently of pigment");
             float rim = weights.dot(a.rim(), b.rim(), c.rim());
-            assertEquals(rim, vertices[i + uvOffset], .001f, "Clipping retains the actual height above the root");
+            assertEquals(rim, vertex.uv.x, .001f, "Clipping retains the actual height above the root");
             if (covered) {
                 float tint = rock ? weights.dot(a.tint(), b.tint(), c.tint()) : 1;
-                assertEquals(tint, vertices[i + uvOffset + 1], .001f,
+                assertEquals(tint, vertex.uv.y, .001f,
                       "Wet rock keeps its pigment; a converted cliff has no extra population tint");
                 wet++;
             } else {
                 float foot = weights.dot(a.foot(), b.foot(), c.foot());
-                assertEquals(foot, vertices[i + uvOffset + 1], .001f,
+                assertEquals(foot, vertex.uv.y, .001f,
                       "Dry pieces retain the below-top coordinate used by bedrock and cliffs");
             }
         }
@@ -595,20 +547,15 @@ class GpuWaterCoverageTest {
         });
     }
 
-    private static MeshBuilder mesh() {
-        var mesh = new MeshBuilder();
-        mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
-              | VertexAttributes.Usage.TextureCoordinates | VertexAttributes.Usage.ColorPacked, GL20.GL_TRIANGLES);
-        return mesh;
+    private static List<TerrainVertex> clipped(BoardSurface surface, BoardSurface.Face face,
+          List<BoardSurface> waters) {
+        var vertices = new ArrayList<TerrainVertex>();
+        GpuWaterCover.coveredPolygons(surface, face, GpuWaterCover.waterTops(waters),
+              polygon -> GpuWaterCover.fan(polygon, vertices::addAll));
+        return vertices;
     }
 
-    private static Vector3 point(float[] vertices, int at) {
-        return new Vector3(vertices[at], vertices[at + 1], vertices[at + 2]);
-    }
-
-    private static float groundWaterHeight(float packedColor) {
-        Color color = new Color();
-        Color.abgr8888ToColor(color, packedColor);
+    private static float groundWaterHeight(Color color) {
         return (Math.round(color.g * 255) - 64 + color.b * 8) * BoardGeometry.level() - BoardGeometry.hexScale();
     }
 

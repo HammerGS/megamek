@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.BoardFile;
@@ -51,7 +50,7 @@ class BoardRiverTest {
                 Vector3 along = new Vector3(last).sub(first).nor();
                 float previous = 0;
                 for (Vector3 point : bank) {
-                    float width = Intersector.distanceSegmentPoint(first.x, first.y, last.x, last.y, point.x, point.y);
+                    float width = BoardRelief.distance(point.x, point.y, first.x, first.y, last.x, last.y);
                     assertTrue(width < BoardRelief.metres(4),
                           "The narrow bank stays near its two mouths instead of forming a long shelf: " + width);
                     float progress = new Vector3(point).sub(first).dot(along);

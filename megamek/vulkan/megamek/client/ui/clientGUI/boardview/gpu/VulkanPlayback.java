@@ -9,7 +9,7 @@ import java.util.Set;
 import megamek.common.board.Coords;
 import megamek.common.weapons.handlers.AreaEffectHelper;
 
-/** Render-thread consumer of the same ordered publications and presentation history as GpuBattleView. */
+/** Consumes ordered board publications and presentation history on the render thread. */
 final class VulkanPlayback {
     final UnitPlayback playback = new UnitPlayback();
     final GpuPlaybackHistory history = new GpuPlaybackHistory(playback);

@@ -2,11 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
-import java.util.List;
 
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.common.board.Coords;
 
 /**
@@ -16,27 +12,19 @@ import megamek.common.board.Coords;
  * across it, never a bank, while a river leaving the board stays as narrow as it was. The lower half of the same
  * texture holds distance offshore (R) and the nearby and distant skyline (GB) for wind shelter.
  */
-final class GpuWaterExposure implements Disposable {
+final class GpuWaterExposure {
+    private GpuWaterExposure() { }
+
     private static final int LAND = Integer.MIN_VALUE;
     /** Metres of open water encoded; water-wave.glsl's WATER_FETCH. Swell needs several hundred metres to grow. */
     static final float FETCH_METRES = 600;
     /** Metres from land encoded; water-wave.glsl's WATER_OFFSHORE. Further out the sea is the open sea. */
     static final float OFFSHORE_METRES = 480;
-    private List<BoardScene.Tile> previous;
-    private Lattice cached;
-    private Texture texture;
-    final float[] mapping = new float[4];
 
     /** Two tightly packed RGBA8 halves, fetch first. Height and world-to-UV mapping span the whole texture. */
     record Prepared(int width, int height, byte[] fetch, byte[] offshore, float[] mapping) { }
 
     private record Lattice(int width, int height, int[] levels, boolean[] land, byte[] skyline) {
-        boolean same(Lattice other) {
-            return other != null && width == other.width && height == other.height
-                  && Arrays.equals(levels, other.levels) && Arrays.equals(land, other.land)
-                  && Arrays.equals(skyline, other.skyline);
-        }
-
         Prepared pixels() {
             float stepX = BoardGeometry.width() * .75f, stepY = BoardGeometry.height() * .5f;
             float dx = stepX / BoardRelief.metres(1), dy = stepY / BoardRelief.metres(1);
@@ -109,26 +97,6 @@ final class GpuWaterExposure implements Disposable {
         return new Lattice(w, h, next, dry, skyline);
     }
 
-    Texture texture() { return texture; }
-
-    void update(BoardScene scene) {
-        if (texture != null && (scene == null || previous == scene.tiles())) { return; }
-        Lattice next = lattice(scene);
-        previous = scene == null ? null : scene.tiles();
-        if (next.same(cached)) { return; }
-        Prepared data = next.pixels();
-        var pixels = new Pixmap(data.width(), data.height(), Pixmap.Format.RGBA8888);
-        try {
-            pixels.getPixels().put(data.fetch()).put(data.offshore()).flip();
-            if (texture != null) { texture.dispose(); }
-            texture = new Texture(pixels);
-            texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-            texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
-        } finally { pixels.dispose(); }
-        System.arraycopy(data.mapping(), 0, mapping, 0, mapping.length);
-        cached = next;
-    }
-
     /**
      * RG fetch from the west/east, BA from the south/north, over {@link #FETCH_METRES}. A sweep that enters the lattice
      * over open water starts at the full fetch, since that water runs on beyond the board; land or a different pool
@@ -183,11 +151,5 @@ final class GpuWaterExposure implements Disposable {
             result[i * 4] = (byte) Math.round(distance[i] * 255 / OFFSHORE_METRES);
         }
         return result;
-    }
-
-    @Override
-    public void dispose() {
-        if (texture != null) { texture.dispose(); }
-        texture = null; previous = null; cached = null;
     }
 }

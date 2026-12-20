@@ -605,8 +605,8 @@ final class GpuBoardLabels implements GpuHud.Component {
     }
 
     /**
-     * The route's own point at a pinned waypoint, as GpuBoardOverlay draws the route: its hex's centre at its floor (the
-     * hex's surface, water included, for a step on the ground), {@link GpuBoardOverlay#ROUTE_LIFT} over it. Null off
+     * The route's own point at a pinned waypoint, as the route is drawn: its hex's centre at its floor (the
+     * hex's surface, water included, for a step on the ground), {@link GpuMoveRoute#LIFT} over it. Null off
      * this board, without a camera or behind it.
      */
     private Vector2 routePoint(BoardScene scene, GpuMovePlan.Step step) {
@@ -614,7 +614,7 @@ final class GpuBoardLabels implements GpuHud.Component {
         if (tile == null || step.boardId() != scene.boardId()) { return null; }
         Vector3 point = BoardGeometry.center(step.coords(), step.level());
         if (step.level() == tile.elevation()) { point.z = BoardGeometry.surfaceZ(tile); }
-        return screen(point.add(0, 0, GpuBoardOverlay.ROUTE_LIFT * BoardGeometry.WIDTH / 2));
+        return screen(point.add(0, 0, GpuMoveRoute.LIFT * BoardGeometry.WIDTH / 2));
     }
 
     /** A hex's visible surface, water included, in this component's units; null without a camera or behind it. */

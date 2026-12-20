@@ -255,7 +255,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
 
     /** Camera motion and spinning sensor icons leave the positions of the rings unchanged. */
     int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, boolean top) {
-        // As GpuTactical, the E(C)CM lies under the other tactical markings.
+        // The E(C)CM lies under the other tactical markings.
         int calls = electronicWarfare.draw(cmd, target, camera, top);
         calls += terrain.draw(cmd, target, camera, top);
         try (var pass = bands.begin(cmd, target)) {
@@ -269,7 +269,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
         int calls = 0;
         float[] view = camera.camera;
         if (top && bases.ground().triangleCount() != 0) {
-            // On the ground's annotation plane, under the units, which cover them, as GpuTactical lifts its planes.
+            // Units cover the ground annotations.
             VulkanTactical.coplanar(view, lifted);
             lifted[14] += camera.annotationLift;
             calls += pass.draw(bases.ground(), lifted);

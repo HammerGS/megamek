@@ -564,20 +564,4 @@ final class GpuWaterfall {
     private static int point(BoardMeshWriter mesh, Vector3 p, Vector3 n, float u, float v, Color data) {
         return mesh.vertex(p.x, p.y, p.z, n.x, n.y, n.z, u, v, data.r, data.g, data.b, data.a);
     }
-
-    /**
-     * The spray's dedicated vertex shader: each vertex flies its particle along its arc and opens the camera-facing
-     * quad around it. The particle's age replaces its vertex colour on the way to the fragment shader.
-     */
-    static String vertex(String source) {
-        String spray = GpuShaderSource.read("water-spray.glsl").replace("@SPRAY_SPEED@", Float.toString(SPRAY_SPEED))
-              .replace("@METRES_PER_LEVEL@", Float.toString(METRES_PER_LEVEL))
-              .replace("@STANDARD_GRAVITY@", Float.toString(BoardAtmosphere.STANDARD_GRAVITY));
-        String main = "void main() {", anchor = "gl_Position = u_projViewTrans * pos;";
-        return insertOnce(insertOnce(source, main, spray + "\n" + main), anchor, "waterSpray(pos);\n" + anchor);
-    }
-
-    private static String insertOnce(String source, String anchor, String replacement) {
-        return GpuShaderSource.replaceOnce(source, anchor, replacement, "water vertex");
-    }
 }

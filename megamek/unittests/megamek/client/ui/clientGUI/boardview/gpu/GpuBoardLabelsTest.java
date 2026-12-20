@@ -526,7 +526,7 @@ class GpuBoardLabelsTest {
         assertTrue(UiTestStage.shown(disc), "Waypoint " + number + " shows");
         assertEquals(List.of(String.valueOf(number)), UiTestStage.texts(disc));
         Vector2 route = GpuNameplates.project(labels.camera.camera, BoardGeometry.center(pin.coords(), pin.level())
-              .add(0, 0, GpuBoardOverlay.ROUTE_LIFT * BoardGeometry.WIDTH / 2));
+              .add(0, 0, GpuMoveRoute.LIFT * BoardGeometry.WIDTH / 2));
         Rectangle bounds = GpuHudTestStage.bounds(disc);
         assertEquals(route.x, bounds.x + bounds.width / 2, 1, "Waypoint " + number + " at " + pin);
         assertEquals(route.y, bounds.y + bounds.height / 2, 1, "Waypoint " + number + " at " + pin);

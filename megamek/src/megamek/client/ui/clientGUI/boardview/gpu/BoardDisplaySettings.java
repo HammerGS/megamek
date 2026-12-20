@@ -14,18 +14,4 @@ record BoardDisplaySettings(BoardSwitches switches, float resolution, boolean an
               "SMAA".equalsIgnoreCase(preferences.getBoardAntiAliasing()), preferences.getBoardNormalMaps(),
               preferences.getBoardDepthCues(), preferences.getBoardVignette());
     }
-
-    /** GPU thread, before terrain preparation: these flags also select the material programs to prepare. */
-    void apply(GpuTerrain terrain, GpuAtmosphere atmosphere, GpuAmbientOcclusion occlusion,
-          int pixelsWide, int pixelsHigh, boolean tactical) {
-        terrain.setSwitches(switches);
-        terrain.setShadowScene(Math.max(pixelsWide, pixelsHigh) * resolution, switches.on(BoardSwitch.HIGH_SHADOWS));
-        terrain.setNormalMaps(normalMaps);
-        terrain.setTessellation(switches.on(BoardSwitch.TESSELLATION));
-        terrain.setWaterEffects(switches.on(BoardSwitch.WATER_EFFECTS));
-        occlusion.configure(terrain.environment(), switches.on(BoardSwitch.AMBIENT_OCCLUSION));
-        atmosphere.setAntiAliasing(antiAliasing);
-        atmosphere.setDepthCues(depthCues && !tactical ? GpuDepthCues.STRENGTH : 0);
-        atmosphere.setVignette(vignette);
-    }
 }

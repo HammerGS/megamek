@@ -205,7 +205,6 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
           megamek.common.board.BuildingInteriors interiors, megamek.common.board.BuildingVolumes.Reference reference,
           int collapsedHeight) {
         Cover {
-            if (!GpuTerrain.VISIBLE_BUILDING_INTERIORS) { interiors = megamek.common.board.BuildingInteriors.NO; }
         }
 
         Cover(int woods, boolean jungle, int structure, int exits, int cf, int wallWeight, int height) {
