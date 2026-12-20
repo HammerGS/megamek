@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.toolkit;
 
+import java.awt.Font;
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
@@ -296,6 +297,9 @@ public final class UiTheme {
     private static final long RASTER_BUDGET_NANOS = 2_000_000L;
     private final GlyphPages worldGlyphs = new GlyphPages(WORLD_GLYPH_PADDING);
     private final GlyphPages textGlyphs = new GlyphPages(GLYPH_PADDING);
+
+    /** The same shipped face for text baked onto a surface in the scene. */
+    public Font face(Face face) { return faces.face(face.path); }
 
     /** Builds the theme from the shipped faces in {@code fonts} (MegaMek's fonts directory), on the GPU thread. */
     public UiTheme(File fonts) {
@@ -2202,6 +2206,11 @@ public final class UiTheme {
      */
     public UiFont font(String name, String path, float size) {
         return font(name, path, size, 0, 0, textGlyphs);
+    }
+
+    /** A shipped face with tracking in ems, on the theme's shared glyph pages. */
+    public UiFont font(String name, Face face, float size, float tracking) {
+        return font(name, face.path, size, tracking, 0, textGlyphs);
     }
 
     /**

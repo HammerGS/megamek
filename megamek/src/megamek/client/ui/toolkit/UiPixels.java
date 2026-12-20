@@ -100,7 +100,7 @@ public final class UiPixels {
      * A page of kept glyph coverage. The board text's pages use trilinear and anisotropic sampling through three
      * smaller copies: deeper ones would average unrelated glyphs together across even their wider margins.
      */
-    static Page coverage(int width, int height, ByteBuffer pixels, boolean boardText) {
+    public static Page coverage(int width, int height, ByteBuffer pixels, boolean boardText) {
         return maker().page(width, height, Format.COVERAGE, pixels,
               boardText ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR, boardText ? 3 : 0, boardText ? 8 : 1, true);
     }

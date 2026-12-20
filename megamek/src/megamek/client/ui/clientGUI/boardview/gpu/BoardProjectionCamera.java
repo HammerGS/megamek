@@ -20,7 +20,7 @@ final class BoardProjectionCamera extends Camera {
     }
 
     @Override
-    void update(boolean updateFrustum) {
+    public void update(boolean updateFrustum) {
         update(updateFrustum, 0, 0);
     }
 
