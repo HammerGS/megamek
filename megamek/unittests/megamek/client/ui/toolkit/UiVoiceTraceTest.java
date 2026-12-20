@@ -4,8 +4,6 @@ package megamek.client.ui.toolkit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.Texture;
@@ -71,12 +69,12 @@ class UiVoiceTraceTest {
 
     @Test
     void staticAndGlitchesUseTheSharedBatchAndRespectReducedMotion() {
-        Texture portrait = mock(Texture.class);
-        when(portrait.getWidth()).thenReturn(100);
-        when(portrait.getHeight()).thenReturn(140);
-        Texture atlas = mock(Texture.class);
-        when(atlas.getWidth()).thenReturn(1);
-        when(atlas.getHeight()).thenReturn(1);
+        record Page(int getWidth, int getHeight) implements Texture {
+            @Override public Filter getFilter() { return Filter.LINEAR; }
+            @Override public void dispose() { }
+        }
+        var portrait = new Page(100, 140);
+        var atlas = new Page(1, 1);
         var signal = new UiSignalFeed.Signal(.2f, 5, .1f, .3f, .4f, 1, 2, 2, 4, 8, 12, .8f);
         for (boolean motion : new boolean[] { true, false }) {
             var feed = new UiSignalFeed(new TextureRegion(portrait), new TextureRegion(atlas),
