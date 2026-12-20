@@ -21,12 +21,16 @@ import java.util.stream.Stream;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardSource.UiPreferences.Overlays;
+import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
@@ -36,11 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.megamek.render.math.Rectangle;
 import org.megamek.render.math.Vector2;
 
-/**
- * The Tactical View's Overlays panel in the real HUD: the panel shows only in the Tactical View,
- * H and the header switch its remembered open state, and the layout places it at the top right, left of the right
- * column's top panel or at the right edge, as the header alone while a card beside the right column needs the room.
- */
+/** The battle HUD's Overlays popover, opened by H or its utility button in both board views. */
 class GpuTacticalOverlaysTest {
     /** The rows' View-menu items, by action command. */
     private static final List<String> VIEW_ITEMS = List.of(ClientGUI.VIEW_TOGGLE_UNIT_LINKS, ClientGUI.VIEW_MOVE_ENV,
@@ -90,8 +90,7 @@ class GpuTacticalOverlaysTest {
             assertEquals(tactical ? 1 : .45f, find("overlay-statusBadges").getColor().a, .01f,
                   view + ": status badges, a Tactical-only setting");
             assertEquals(1, find("overlay-envelope").getColor().a, .01f, view + ": the envelope, a View row");
-            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
-            hud.keyUp(Keys.H, KeyEvent.VK_H);
+            pressH();
             show(1920, 1080, tactical, GamePhase.MOVEMENT, Overlays.DEFAULTS, true);
             assertFalse(shown(panel()), view + ": H closes it");
             click(find("utility-overlays"));
@@ -109,6 +108,57 @@ class GpuTacticalOverlaysTest {
               preferences(Overlays.DEFAULTS, true), GpuHud.Metrics.of(1920, 1080), List.of()));
         int key = hint.indexOf("H");
         assertTrue(key >= 0 && hint.get(key + 1).equals("Overlays"), "the hint line names H Overlays: " + hint);
+    }
+
+    @Test
+    void openingWithHUsesTheLatestRowsBeforeTheFirstDraw() {
+        var preferences = preferences(Overlays.DEFAULTS, true);
+        var summary = (Label) find("overlay-summary");
+        var links = (UiKit.Checkbox) find("overlay-links");
+        var damage = (UiKit.Checkbox) find("overlay-damage");
+        update(1920, 1080, false, GamePhase.MOVEMENT, preferences, viewMenu());
+        assertFalse(shown(panel()));
+        pressH();
+        assertTrue(links.isTicked());
+        assertEquals(Touchable.enabled, damage.getTouchable());
+        assertEquals(UiKit.text("GpuBoard.hud.overlays.summaryKey", 12, "H"), summary.getText());
+        assertEquals(((Table) panel()).getPrefWidth(), panel().getWidth(), .01f);
+
+        pressH();
+        Runnable current = mock(Runnable.class);
+        var menu = List.of(new BoardScene.Command(ClientGUI.VIEW_TOGGLE_UNIT_LINKS + ":Links", "Links", "",
+              true, false, false, List.of(), current, "", false));
+        update(1920, 1080, true, GamePhase.FIRING, preferences, menu);
+        assertFalse(shown(panel()));
+        pressH();
+        assertFalse(links.isTicked());
+        assertEquals(Touchable.disabled, damage.getTouchable());
+        assertEquals(Touchable.disabled, find("overlay-types").getTouchable());
+        assertEquals(1, find("overlay-statusBadges").getColor().a, .01f);
+        assertEquals(UiKit.text("GpuBoard.hud.overlays.summaryKey", 6, "H"), summary.getText());
+        links.toggle();
+        verify(current).run();
+        update(1920, 1080, true, GamePhase.FIRING, preferences, menu);
+        assertFalse(links.isTicked(), "The published setting still wins while a click awaits its new snapshot");
+    }
+
+    @Test
+    void openSummaryTracksKeyChangesAndDamageWithTheSameMenu() {
+        var menu = viewMenu();
+        var preferences = preferences(Overlays.DEFAULTS, true);
+        update(1920, 1080, false, GamePhase.MOVEMENT, preferences, menu);
+        pressH();
+        var summary = (Label) find("overlay-summary");
+        var unbound = GpuHudFixtures.with(preferences, Map.of("binds", List.of(
+              new GpuBoardSource.Bind(KeyCommandBind.TACTICAL_OVERLAYS, 0, 0, "Unbound"))));
+        update(1920, 1080, false, GamePhase.MOVEMENT, unbound, menu);
+        assertEquals(UiKit.text("GpuBoard.hud.overlays.summary", 12), summary.getText());
+        ((UiKit.Checkbox) find("overlay-damage")).toggle();
+        update(1920, 1080, false, GamePhase.MOVEMENT, unbound, menu);
+        assertEquals(UiKit.text("GpuBoard.hud.overlays.summary", 13), summary.getText());
+        update(1920, 1080, false, GamePhase.MOVEMENT, preferences, List.of());
+        assertEquals(UiKit.text("GpuBoard.hud.overlays.summaryKey", 7, "H"), summary.getText());
+        assertEquals(Touchable.disabled, find("overlay-links").getTouchable());
     }
 
     /**
@@ -133,8 +183,7 @@ class GpuTacticalOverlaysTest {
                 show(size[0], size[1], true, phase, Overlays.DEFAULTS, minimap, contacts);
                 String column = phase.isFiring() ? "weapons-panel" : contacts ? "contacts-panel" : null;
                 Rectangle before = column == null ? null : bounds(find(column));
-                assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
-                hud.keyUp(Keys.H, KeyEvent.VK_H);
+                pressH();
                 show(size[0], size[1], true, phase, Overlays.DEFAULTS, minimap, contacts);
                 assertTrue(shown(panel()), "open at " + at);
                 Rectangle button = bounds(find("utility-overlays"));
@@ -149,8 +198,7 @@ class GpuTacticalOverlaysTest {
                 if (before != null) {
                     assertEquals(before, bounds(find(column)), column + " keeps its place at " + at);
                 }
-                assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
-                hud.keyUp(Keys.H, KeyEvent.VK_H);
+                pressH();
             }
         }
     }
@@ -167,14 +215,12 @@ class GpuTacticalOverlaysTest {
             Actor initiative = find("initiative-card");
             assertTrue(shown(initiative), "the initiative card at " + at);
             Rectangle card = bounds(initiative);
-            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
-            hud.keyUp(Keys.H, KeyEvent.VK_H);
+            pressH();
             show(size[0], size[1], true, GamePhase.INITIATIVE_REPORT, Overlays.DEFAULTS, true, true);
             assertTrue(shown(panel()) && expanded("overlay-envelope"), "the popover with its rows at " + at);
             assertEquals(card, bounds(find("initiative-card")), "the card keeps its place at " + at);
             assertTrue(layer(panel()) > layer(initiative), "the popover over the card at " + at);
-            assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
-            hud.keyUp(Keys.H, KeyEvent.VK_H);
+            pressH();
         }
     }
 
@@ -185,6 +231,11 @@ class GpuTacticalOverlaysTest {
             top = top.getParent();
         }
         return hud.stage.getRoot().getChildren().indexOf(top);
+    }
+
+    private void pressH() {
+        assertTrue(hud.keyDown(Keys.H, KeyEvent.VK_H, 0));
+        hud.keyUp(Keys.H, KeyEvent.VK_H);
     }
 
     /** A frame lays the HUD out, then a left click with the pointer on the middle of {@code actor}. */

@@ -330,6 +330,7 @@ final class GpuUtilityBar implements GpuHud.Component {
         dialogAtOpen = state.dialog;
         if (menu != null) {
             menu.setVisible(true);
+            if (menu == overlaysMenu.actor() && inputs != null) { overlaysMenu.update(inputs); }
             if (menu instanceof Table table) {
                 table.pack();
             }
