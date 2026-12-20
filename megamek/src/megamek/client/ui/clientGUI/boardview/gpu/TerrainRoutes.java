@@ -252,7 +252,7 @@ final class TerrainRoutes {
         var before = was.patch();
         var after = shown.patch();
         if (was.flat() != shown.flat() || !before.texture().equals(after.texture()) || before.repeat() != after.repeat()
-              || GpuRoads.finish(before) != GpuRoads.finish(after) || before.lines() != after.lines()
+              || GpuRoads.finish(before) != GpuRoads.finish(after)
               || Float.compare(before.lift(), after.lift()) != 0
               || !Objects.equals(GpuRoads.material(was.source(), was.flat(), before.texture()),
                     GpuRoads.material(shown.source(), shown.flat(), after.texture()))

@@ -10,13 +10,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /** Water is a layer over the same ground: a road under it behaves as a dry road at the water's floor. */
 class BoardRoadUnderWaterTest {
@@ -318,22 +317,19 @@ class BoardRoadUnderWaterTest {
         BoardRoadSlopeTest.assertClosed(scene, road, TerrainLod.FULL);
     }
 
-    /** The tint a road's coat takes at this point of the hex: tenths of a level of water over it. */
-    private static int tint(BoardSurface water, Vector3 at, float z) {
-        return (Float.floatToRawIntBits(GpuRoadMaterial.underWater(Color.WHITE_FLOAT_BITS, at.x, at.y, z, water)) >>> 24) / 2 % 31;
-    }
-
     @Test
-    void aFloodedRoadsTintFollowsTheWaterAndStopsOnABank() {
+    void aFloodedRoadLeavesTheWaterWhereItsRampCrossesTheBank() {
         var scene = raisedRiver(SOUTH);
         var water = new BoardSurface(scene, scene.tile(AT));
         var centre = BoardGeometry.center(AT, 0);
         var road = BoardGeometry.center(AT.translated(SOUTH), 0);
-        float level = BoardGeometry.level(), surface = water.waterHeight(centre.x, centre.y);
-        assertEquals(10, tint(water, centre, surface - level), "A road a level under the deck's water");
-        assertEquals(5, tint(water, centre, surface - level / 2), "A road half a level under it");
-        assertEquals(0, tint(water, centre.cpy().lerp(road, .5f), -level / 2), "The ramp past the receded bank, below the water's level but dry");
-        assertEquals(0, tint(water, road, -level), "The road's own hex");
+        var bank = centre.cpy().lerp(road, .5f);
+        assertFalse(water.overBank(centre.x, centre.y));
+        assertEquals(water.waterHeight(centre.x, centre.y),
+              BoardSurface.sampleHeight(water.waterFaces, centre.x, centre.y, Float.NaN), .001f);
+        assertTrue(water.overBank(bank.x, bank.y));
+        assertTrue(Float.isNaN(BoardSurface.sampleHeight(water.waterFaces, bank.x, bank.y, Float.NaN)),
+              "The road ramp reaches dry land below the water level");
     }
 
     @Test

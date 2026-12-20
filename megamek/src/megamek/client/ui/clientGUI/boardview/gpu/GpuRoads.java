@@ -24,15 +24,15 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.HexTile;
 import megamek.common.board.RailRoute;
 import megamek.common.board.SingleLane;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /** Road material masks on terrain or bridge decks; the supporting surfaces own their physical shape. */
 final class GpuRoads {
@@ -115,8 +115,6 @@ final class GpuRoads {
         }
     }
 
-    /** Road materials, in the order of their maps in {@link GpuAssets#roadArray}. */
-    static final List<String> MATERIALS = List.of("asphalt", "dirt", "gravel", "colony-slabs", "markings");
     static final String MARKINGS = "roads/markings";
     /** A paved road laid in a colony's precast slabs (#material), whose maps follow its course (BoardRoad#slab). */
     static final String SLABS = "roads/colony-slabs";
@@ -165,7 +163,6 @@ final class GpuRoads {
     /** {@code repeat} is a multiple of its material's own repeat (GpuAssets.roadCoverage, GpuAssets.sculptCoverage). */
     record Patch(Area shape, String texture, Color tint, float repeat, float lift, Fade fade) {
         boolean blended() { return fade != null; }
-        boolean lines() { return paint(this) && !tint.equals(CLEAR_BOX); }
         float textureRepeat(float coverage) { return BoardRelief.detailMetres(repeat) * coverage; }
         float endFade() { return fade == null ? 0 : fade.end(); }
     }
@@ -234,19 +231,6 @@ final class GpuRoads {
 
     static List<Patch> patches(BoardScene.Tile tile, BoardRoad road) {
         return patches(tile, road, TerrainLod.FULL);
-    }
-
-    /** The detail scale (BoardSwitch#DETAIL_SCALE) by whose levels every preset drops its roads' lines: Medium's. */
-    private static final float LINE_SCALE = BoardSwitches.of(BoardSwitches.Preset.MEDIUM).get(BoardSwitch.DETAIL_SCALE);
-
-    /**
-     * Whether a paved road's lines and symbols are drawn where a hex is {@code pixels} wide on screen, at every preset:
-     * down to where Low and Medium leave MEDIUM for COARSE (TerrainLod#select; 21.6 px a hex), where a lane line is a
-     * fifth of a pixel and an arrow three pixels long. COARSE builds none (#paint); where a hex keeps MEDIUM further
-     * out, as at High, its chunk draws without them (GpuTerrain#overlayParts).
-     */
-    static boolean linesShown(float pixels) {
-        return paint(TerrainLod.select(pixels, TerrainLod.MEDIUM, LINE_SCALE));
     }
 
     /** Whether this level builds a paved road's lines and symbols (#patches): full and medium detail. */
@@ -1174,25 +1158,22 @@ final class GpuRoads {
         return new MaskData(new BoardScene.Pixels(image).compact(), x, y, w, h);
     }
 
-    /** The two renderers use different vertex layouts. Raised slab walls sample just inside the kerb. */
-    @FunctionalInterface
-    interface Corner {
-        int write(BoardMeshWriter mesh, Vector3 point, Vector3 sample, Vector3 normal, TerrainVertex support);
-    }
+    /** Position, normal, world UVs and local coverage UVs. The atlas is packed after all coats are fitted. */
+    static final int COAT_FLOATS = 10;
 
-    /** Position and normal are first in both layouts. The two UV pairs follow the optional packed color. */
-    static void corner(float[] vertex, int uv, Vector3 p, Vector3 sample, Vector3 normal, float repeat,
-          MaskData mask, Coords at) {
+    private static int corner(BoardMeshWriter mesh, float[] vertex, TerrainRoutes.RoadPatch coat,
+          float repeat, Vector3 p, Vector3 sample, Vector3 normal) {
         vertex[0] = p.x;
         vertex[1] = p.y;
         vertex[2] = p.z;
         vertex[3] = normal.x;
         vertex[4] = normal.y;
         vertex[5] = normal.z;
-        vertex[uv] = p.x / repeat;
-        vertex[uv + 1] = -p.y / repeat;
-        vertex[uv + 2] = maskU(at, mask, sample);
-        vertex[uv + 3] = maskV(at, mask, sample);
+        vertex[6] = p.x / repeat;
+        vertex[7] = -p.y / repeat;
+        vertex[8] = maskU(coat.surface().tile.coords(), coat.mask(), sample);
+        vertex[9] = maskV(coat.surface().tile.coords(), coat.mask(), sample);
+        return mesh.vertex(vertex);
     }
 
     /** Layers of one street share a roadbed. Accumulate its area-weighted normals once, before applying coat lifts. */
@@ -1237,53 +1218,31 @@ final class GpuRoads {
         }
     }
 
-    /** Curved coats follow their support's final triangles after water clipping and material subdivision. */
-    static void write(Supplier<BoardMeshWriter> meshes, List<BoardTacticalGeometry.Triangle> triangles, Patch patch,
-          BoardSurface surface, Coords source, Normals normals, boolean tessellated,
-          Function<BoardSurface.Face, List<TerrainVertex>> supports, Corner corner) {
-        Map<BoardTacticalGeometry.Triangle, BoardSurface.Face> ground = tessellated ? new HashMap<>() : Map.of();
+    /** The prepared triangles already follow their supporting roadbed and include the coat lift. */
+    static void write(Supplier<BoardMeshWriter> meshes, TerrainRoutes.RoadPatch coat, Normals normals,
+          float[] vertex, float repeat) {
+        Patch patch = coat.patch();
         float lift = patch.lift() * BoardGeometry.hexScale();
-        if (tessellated) {
-            // A rim and its top can share a position with different normals. Keep their original corner identities.
-            for (var face : surface.coatingFaces()) { ground.put(lifted(face, lift), face); }
-        } else if (normals != null) {
-            normals.prepare(surface);
-        }
+        if (!coat.flat()) { normals.prepare(coat.surface()); }
         if (slab(patch) && patch.lift() >= SLAB_RISE) {
-            sides(meshes, patch.shape(), source, triangles, surface, lift, corner);
+            sides(meshes, coat, vertex, repeat, lift);
         }
-        for (var t : triangles) {
-            var a = normals == null ? null : normals.at(t.a(), lift);
-            var b = normals == null ? null : normals.at(t.b(), lift);
-            var c = normals == null ? null : normals.at(t.c(), lift);
+        Vector3 fallback = null;
+        for (var t : coat.triangles()) {
+            var a = coat.flat() ? null : normals.at(t.a(), lift);
+            var b = coat.flat() ? null : normals.at(t.b(), lift);
+            var c = coat.flat() ? null : normals.at(t.c(), lift);
             if (a == null || b == null || c == null) {
-                Vector3 fallback = new Vector3(t.b()).sub(t.a()).crs(new Vector3(t.c()).sub(t.a())).nor();
+                if (fallback == null) { fallback = new Vector3(); }
+                fallback.set(t.b()).sub(t.a()).crs(t.c().x - t.a().x, t.c().y - t.a().y, t.c().z - t.a().z).nor();
                 if (a == null) { a = fallback; }
                 if (b == null) { b = fallback; }
                 if (c == null) { c = fallback; }
             }
-            var support = tessellated ? ground.get(t) : null;
-            var pieces = support == null || supports == null ? null : supports.apply(support);
-            if (pieces != null) {
-                // The ground's midpoints may curve where this face's own edges would not; follow them exactly.
-                for (int i = 0; i < pieces.size(); i += 3) {
-                    var pa = pieces.get(i);
-                    var pb = pieces.get(i + 1);
-                    var pc = pieces.get(i + 2);
-                    BoardMeshWriter mesh = meshes.get();
-                    mesh.triangle(corner.write(mesh, pa.position, pa.position, a, pa),
-                          corner.write(mesh, pb.position, pb.position, b, pb),
-                          corner.write(mesh, pc.position, pc.position, c, pc));
-                }
-                continue;
-            }
-            var ga = sculpted(support, 0, surface);
-            var gb = sculpted(support, 1, surface);
-            var gc = sculpted(support, 2, surface);
             BoardMeshWriter mesh = meshes.get();
-            mesh.triangle(corner.write(mesh, t.a(), t.a(), a, ga),
-                  corner.write(mesh, t.b(), t.b(), b, gb),
-                  corner.write(mesh, t.c(), t.c(), c, gc));
+            mesh.triangle(corner(mesh, vertex, coat, repeat, t.a(), t.a(), a),
+                  corner(mesh, vertex, coat, repeat, t.b(), t.b(), b),
+                  corner(mesh, vertex, coat, repeat, t.c(), t.c(), c));
         }
     }
 
@@ -1295,12 +1254,17 @@ final class GpuRoads {
      * receiving hex; shifting the whole outline here would duplicate distant end faces, while adding cut caps would
      * put a wall across the road at every hex boundary.
      */
-    private static void sides(Supplier<BoardMeshWriter> meshes, Area shape, Coords source, List<BoardTacticalGeometry.Triangle> triangles,
-          BoardSurface surface, float lift, Corner corner) {
+    private static void sides(Supplier<BoardMeshWriter> meshes, TerrainRoutes.RoadPatch coat, float[] vertex,
+          float repeat, float lift) {
+        var triangles = coat.triangles();
+        Area shape = coat.patch().shape();
+        Coords source = coat.source().coords();
+        BoardSurface surface = coat.surface();
         if (triangles.isEmpty()) { return; }
         float scale = BoardGeometry.hexScale(), cx = BoardGeometry.centerX(source);
         float cy = BoardGeometry.centerY(source), depth = 1.6f * lift, inside = .4f;
         float[] point = new float[6], start = null, last = null;
+        Vector3 a = new Vector3(), b = new Vector3(), inA = new Vector3(), inB = new Vector3();
         for (var outline = shape.getPathIterator(null, .25); !outline.isDone(); outline.next()) {
             int type = outline.currentSegment(point);
             float[] next = type == java.awt.geom.PathIterator.SEG_CLOSE ? start : new float[] { point[0], point[1] };
@@ -1311,8 +1275,8 @@ final class GpuRoads {
             if (last == null || next == null) { continue; }
             float dx = next[0] - last[0], dy = next[1] - last[1], length = (float) Math.hypot(dx, dy);
             if (length > 1e-4f) {
-                var interval = BoardGeometry.crossing(new Vector3(cx + last[0] * scale, cy + last[1] * scale, 0),
-                      new Vector3(cx + next[0] * scale, cy + next[1] * scale, 0), surface.tile.coords());
+                var interval = BoardGeometry.crossing(a.set(cx + last[0] * scale, cy + last[1] * scale, 0),
+                      b.set(cx + next[0] * scale, cy + next[1] * scale, 0), surface.tile.coords());
                 if (interval == null || interval[1] - interval[0] < 1e-6f) { last = next; continue; }
                 float nx = dy / length, ny = -dx / length;
                 // Out of the coat.
@@ -1323,16 +1287,19 @@ final class GpuRoads {
                     float t0 = interval[0] + (interval[1] - interval[0]) * run / runs;
                     float t1 = interval[0] + (interval[1] - interval[0]) * (run + 1) / runs;
                     float ax = last[0] + dx * t0, ay = last[1] + dy * t0, bx = last[0] + dx * t1, by = last[1] + dy * t1;
-                    Vector3 a = new Vector3(cx + ax * scale, cy + ay * scale, 0), b = new Vector3(cx + bx * scale, cy + by * scale, 0);
+                    a.set(cx + ax * scale, cy + ay * scale, 0);
+                    b.set(cx + bx * scale, cy + by * scale, 0);
                     a.z = deck(triangles, a.x, a.y);
                     b.z = deck(triangles, b.x, b.y);
-                    Vector3 inA = new Vector3(a.x - nx * inside * scale, a.y - ny * inside * scale, a.z);
-                    Vector3 inB = new Vector3(b.x - nx * inside * scale, b.y - ny * inside * scale, b.z);
+                    inA.set(a.x - nx * inside * scale, a.y - ny * inside * scale, a.z);
+                    inB.set(b.x - nx * inside * scale, b.y - ny * inside * scale, b.z);
                     BoardMeshWriter mesh = meshes.get();
-                    int topA = corner.write(mesh, a, inA, normal, null);
-                    int topB = corner.write(mesh, b, inB, normal, null);
-                    int footA = corner.write(mesh, new Vector3(a.x, a.y, a.z - depth), inA, normal, null);
-                    int footB = corner.write(mesh, new Vector3(b.x, b.y, b.z - depth), inB, normal, null);
+                    int topA = corner(mesh, vertex, coat, repeat, a, inA, normal);
+                    int topB = corner(mesh, vertex, coat, repeat, b, inB, normal);
+                    a.z -= depth;
+                    b.z -= depth;
+                    int footA = corner(mesh, vertex, coat, repeat, a, inA, normal);
+                    int footB = corner(mesh, vertex, coat, repeat, b, inB, normal);
                     // Counter-clockwise seen from outside, whichever way the outline runs.
                     if (dx * ny - dy * nx < 0) {
                         mesh.triangle(footA, footB, topB);
@@ -1365,17 +1332,6 @@ final class GpuRoads {
         Vector3 a = nearest.a(), b = nearest.b(), c = nearest.c();
         Vector3 n = new Vector3(b).sub(a).crs(new Vector3(c).sub(a));
         return Math.abs(n.z) < 1e-9f ? a.z : a.z - (n.x * (x - a.x) + n.y * (y - a.y)) / n.z;
-    }
-
-    /**
-     * The ground vertex at a support face's corner, as its own mesh writes it (a water hex's ground carries its water's
-     * palette); null without a support.
-     */
-    private static TerrainVertex sculpted(BoardSurface.Face support, int corner, BoardSurface surface) {
-        if (support == null) { return null; }
-        Vector3 p = corner == 0 ? support.a() : corner == 1 ? support.b() : support.c();
-        float shore = surface.tile.liquid().present() ? WaterField.palette(surface.tile.liquid()) : Float.NaN;
-        return TerrainSculpt.sculptVertex(p, surface.relief.shade(p), shore, surface);
     }
 
     /** Where the point {@code p} of the hex at {@code at} lies across {@code mask}: 0 at its left edge, 1 at its right. */
