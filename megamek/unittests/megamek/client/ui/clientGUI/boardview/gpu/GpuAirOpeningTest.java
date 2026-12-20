@@ -10,12 +10,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.equipment.EquipmentType;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /**
  * A cluster round bursts, and a minefield round's dispenser opens, where the round itself is: its flight ends where it
@@ -98,7 +98,7 @@ class GpuAirOpeningTest {
     void aLongTomClusterShellEndsItsFlightAtItsBurst() {
         var shot = attack("ISLongTom", shell("M_CLUSTER"));
         var effects = new GpuAttackEffects();
-        effects.update(List.of(shot), null, Map.of());
+        effects.update(List.of(shot), Map.of());
         effects.groundImpacts(List.of(), ignored -> { });
         List<GpuAttackEffects.Trace> flights = effects.emissions(shot);
         assertEquals(1, flights.size());
@@ -112,7 +112,7 @@ class GpuAirOpeningTest {
     void aHighExplosiveLongTomShellStillFliesIntoTheGround() {
         var shot = attack("ISLongTom", shell("M_STANDARD"));
         var effects = new GpuAttackEffects();
-        effects.update(List.of(shot), null, Map.of());
+        effects.update(List.of(shot), Map.of());
         effects.groundImpacts(List.of(), ignored -> { });
         assertFalse(effects.emissions(shot).getFirst().opening());
     }
@@ -120,7 +120,7 @@ class GpuAirOpeningTest {
     private static GpuMissileEffects.Launch missileLaunch(String weaponName, ResolvedAttack.Shot round) {
         var shot = attack(weaponName, round);
         var effects = new GpuAttackEffects();
-        effects.update(List.of(shot), null, Map.of());
+        effects.update(List.of(shot), Map.of());
         // The flight is captured when the effects are prepared, as the ground-mark pass does every frame.
         effects.groundImpacts(List.of(), ignored -> { });
         return effects.missileLaunches(shot).getFirst();

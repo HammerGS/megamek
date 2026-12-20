@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.equipment.EquipmentType;
@@ -21,6 +20,7 @@ import megamek.common.units.Entity;
 import megamek.common.units.UnitLocation;
 import megamek.common.weapons.handlers.AreaEffectHelper;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /** Which landings draw an artillery blast, which shape they take, and how long the blasts live. */
 class GpuArtilleryBlastTest {
@@ -107,25 +107,21 @@ class GpuArtilleryBlastTest {
     @Test
     void changingBoardsClearsLiveNuclearEffectsAndPendingScorch() {
         var effects = new GpuAttackEffects();
-        try {
-            var strike = new megamek.common.NuclearDetonation(java.util.UUID.randomUUID(), 0,
-                  new Coords(2, 3), 0, 1000, 23, 86, 1);
-            effects.detonate(strike);
-            effects.advance(.05f);
-            assertEquals(1, effects.artilleryBlastCount());
-            assertTrue(effects.nuclearFlash().intensity() > 0);
-            effects.clearArtilleryBlasts();
-            assertEquals(0, effects.artilleryBlastCount());
-            assertEquals(0, effects.nuclearFlash().intensity());
-            var scorches = new ArrayList<GpuGroundDamage.Scorch>();
-            effects.artilleryScorches(scorches::add);
-            assertTrue(scorches.isEmpty(), "A previous board's strike must not scorch the next one");
-            effects.detonate(strike);
-            effects.artilleryScorches(scorches::add);
-            assertEquals(1, scorches.size(), "The same effects owner remains usable after its board changes");
-        } finally {
-            effects.dispose();
-        }
+        var strike = new megamek.common.NuclearDetonation(java.util.UUID.randomUUID(), 0,
+              new Coords(2, 3), 0, 1000, 23, 86, 1);
+        effects.detonate(strike);
+        effects.advance(.05f);
+        assertEquals(1, effects.artilleryBlastCount());
+        assertTrue(effects.nuclearFlash().intensity() > 0);
+        effects.clearArtilleryBlasts();
+        assertEquals(0, effects.artilleryBlastCount());
+        assertEquals(0, effects.nuclearFlash().intensity());
+        var scorches = new ArrayList<GpuGroundDamage.Scorch>();
+        effects.artilleryScorches(scorches::add);
+        assertTrue(scorches.isEmpty(), "A previous board's strike must not scorch the next one");
+        effects.detonate(strike);
+        effects.artilleryScorches(scorches::add);
+        assertEquals(1, scorches.size(), "The same effects owner remains usable after its board changes");
     }
 
     @Test
@@ -507,7 +503,7 @@ class GpuArtilleryBlastTest {
         var attack = GroundDamagePlaybackTest.shot(weapon, false, profile);
         attack.seconds = attack.contactSeconds + UnitAttack.RECOVERY_SECONDS / 2;
         var effects = new GpuAttackEffects();
-        effects.update(List.of(attack), null, Map.of());
+        effects.update(List.of(attack), Map.of());
         var marks = new ArrayList<GpuGroundDamage.Impact>();
         effects.groundImpacts(List.of(), marks::add);
         return marks.size();

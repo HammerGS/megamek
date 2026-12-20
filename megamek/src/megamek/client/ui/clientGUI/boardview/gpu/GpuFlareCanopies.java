@@ -3,15 +3,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Disposable;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /**
  * The parachutes illumination flares hang from, as real 3D canopies: a shallow dome of alternating panels with a vent
@@ -19,7 +13,7 @@ import com.badlogic.gdx.utils.Disposable;
  * most strongly at the hem nearest it; the night's own light falls on its crown. The whole parachute swings a little
  * about the flare and turns slowly.
  */
-final class GpuFlareCanopies implements Disposable {
+final class GpuFlareCanopies {
     /** Panels around the canopy; each is split down its middle so it can billow between its seams. */
     private static final int GORES = 12;
     private static final int COLUMNS = GORES * 2;
@@ -38,7 +32,6 @@ final class GpuFlareCanopies implements Disposable {
     static final int STRIDE = 7;
     private static final int TRIANGLES_PER_CANOPY = COLUMNS * (RINGS - 1) * 2 + GORES * 2;
     private static final int CANOPY_FLOATS = TRIANGLES_PER_CANOPY * 3 * STRIDE;
-    private static final int CANOPIES_PER_BATCH = 16;
     private static final float[] WHITE = { GpuColor.linear(.92f), GpuColor.linear(.91f), GpuColor.linear(.88f) };
     private static final float[] GREY = { GpuColor.linear(.70f), GpuColor.linear(.70f), GpuColor.linear(.67f) };
     private static final float[] LINE = { GpuColor.linear(.82f), GpuColor.linear(.81f), GpuColor.linear(.78f) };
@@ -50,8 +43,6 @@ final class GpuFlareCanopies implements Disposable {
     private final Matrix4 transform = new Matrix4();
     private final Vector3 a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3();
     private final Vector3 side = new Vector3(), toCamera = new Vector3();
-    private GpuShaderManager.Shared shader;
-    private Mesh mesh;
     private float[] vertices = new float[0];
     private int offset;
 
@@ -122,7 +113,7 @@ final class GpuFlareCanopies implements Disposable {
                 vertex(d, panel, hemColumnShade, glow, ring + 1, opacity);
             }
         }
-        float lineLight = MathUtils.clamp(ambient * .6f + glow * .9f, 0, 1);
+        float lineLight = Math.clamp(ambient * .6f + glow * .9f, 0, 1);
         float lineWidth = BoardGeometry.height() * LINE_WIDTH_HEXES;
         for (int seam = 0; seam < COLUMNS; seam += 2) {
             corner(a, RINGS - 1, seam, breathe);
@@ -196,64 +187,5 @@ final class GpuFlareCanopies implements Disposable {
 
     int floats() {
         return offset;
-    }
-
-    /** Draws the parachutes added since {@link #begin()}, depth tested against the scene, both faces of the cloth. */
-    void render(Camera camera) {
-        if (offset == 0) {
-            return;
-        }
-        if (mesh == null) {
-            create();
-        }
-        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-        Gdx.gl.glDepthMask(true);
-        Gdx.gl.glDisable(GL20.GL_CULL_FACE);
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFuncSeparate(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA,
-              GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        try {
-            ShaderProgram program = shader.program();
-            program.bind();
-            program.setUniformMatrix("u_projView", camera.combined);
-            for (int first = 0; first < offset; first += CANOPIES_PER_BATCH * CANOPY_FLOATS) {
-                int count = Math.min(offset - first, CANOPIES_PER_BATCH * CANOPY_FLOATS);
-                mesh.setVertices(vertices, first, count);
-                mesh.render(program, GL20.GL_TRIANGLES, 0, count / STRIDE);
-            }
-        } finally {
-            Gdx.gl.glDisable(GL20.GL_BLEND);
-        }
-        offset = 0;
-    }
-
-    /** Triangles in one parachute: the dome's panels and its shroud lines. */
-    static int trianglesPerCanopy() {
-        return TRIANGLES_PER_CANOPY;
-    }
-
-    /** Links its program now (GpuBattleView's warm-up), not at the first flare in play. */
-    void prepare() {
-        if (mesh == null) { create(); }
-    }
-
-    private void create() {
-        // The missile program draws coloured triangles as they come, which is all a canopy needs.
-        shader = GpuShaderManager.shared(GpuMissileEffects.PROGRAM, GpuMissileEffects::colouredTriangles);
-        mesh = new Mesh(false, CANOPIES_PER_BATCH * CANOPY_FLOATS / STRIDE, 0, VertexAttribute.Position(),
-              VertexAttribute.ColorUnpacked());
-    }
-
-    @Override
-    public void dispose() {
-        if (mesh != null) {
-            mesh.dispose();
-            mesh = null;
-        }
-        if (shader != null) {
-            shader.dispose();
-            shader = null;
-        }
-        offset = 0;
     }
 }

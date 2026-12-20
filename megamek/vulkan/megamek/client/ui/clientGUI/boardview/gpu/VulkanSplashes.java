@@ -3,10 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** Short-lived, sampled from posture playback. No particle state to advance, rewind or retire. */
 final class VulkanSplashes {

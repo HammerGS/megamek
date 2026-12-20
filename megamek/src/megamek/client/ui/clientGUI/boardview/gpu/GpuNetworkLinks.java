@@ -9,9 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 
 /**
  * C3 networks as faint light over the board (View > Unit Links): an arc from each C3 unit to its master, and over a
@@ -142,7 +141,7 @@ final class GpuNetworkLinks {
     /** Links fade out where a hex shrinks to a few pixels, before they would crowd the whole board. */
     private static float fade(Camera camera, Vector3 at) {
         float pixels = BoardGeometry.width() / BoardCamera.worldUnitsPerPixel(camera, at);
-        return MathUtils.clamp((pixels - FADE_PIXELS) / (WHOLE_PIXELS - FADE_PIXELS), 0, 1);
+        return Math.clamp((pixels - FADE_PIXELS) / (WHOLE_PIXELS - FADE_PIXELS), 0, 1);
     }
 
     /** Where a unit's link leaves it, high on its {@code posed} model; false without one. */

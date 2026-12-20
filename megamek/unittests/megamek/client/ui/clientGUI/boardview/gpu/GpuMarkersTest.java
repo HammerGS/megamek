@@ -10,24 +10,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.TacticalMark;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 class GpuMarkersTest {
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
-
     /**
      * The board prepares a coin for every marker kind that stands as one when it loads, so each must have artwork: a
      * kind without it stops the 3D board from opening at all.

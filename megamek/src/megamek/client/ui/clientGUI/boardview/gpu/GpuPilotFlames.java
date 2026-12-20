@@ -1,15 +1,14 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Disposable;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /**
  * The pilot flame a working flamer keeps burning at its nozzle, ready to fire: a small blue gas core and tongues of
  * fire licking up from it. Borrows the posed flame emitters each frame and draws with the flamer stream's own shader.
  */
-final class GpuPilotFlames implements Disposable {
+final class GpuPilotFlames {
     static final int MAX_PILOTS = 256;
     private static final int TONGUES = 3;
     /** One tongue's life from the nozzle until it fades above it. */
@@ -59,14 +58,6 @@ final class GpuPilotFlames implements Disposable {
     }
 
     int pilotCount() { return count; }
-
-    void render(Camera camera) {
-        int tongues = collect(camera);
-        if (batch.size() > 0) {
-            // Tongues blend over the scene like the flame stream; the blue core adds its light.
-            batch.render(camera, tongues);
-        }
-    }
 
     /**
      * Queues the tongues, then the blue cores; the Vulkan board draws the queue ({@link #vertices}) in its own effects
@@ -121,12 +112,4 @@ final class GpuPilotFlames implements Disposable {
     float[] vertices() { return batch.vertices(); }
 
     int quads() { return batch.size(); }
-
-    /** Links its program now (GpuBattleView's warm-up), not at the first flamer in view. */
-    void prepare() { batch.prepare(); }
-
-    @Override
-    public void dispose() {
-        batch.dispose();
-    }
 }

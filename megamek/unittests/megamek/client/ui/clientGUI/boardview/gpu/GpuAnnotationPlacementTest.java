@@ -6,15 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.widgets.Rectangle;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class GpuAnnotationPlacementTest {
-    @BeforeAll
-    static void loadMathNatives() { GdxNativesLoader.load(); }
-
     @Test
     void rearLabelOverlapResolutionStaysOnTheBottomEdge() {
         Rectangle first = new Rectangle(500, 0, 120, 40);

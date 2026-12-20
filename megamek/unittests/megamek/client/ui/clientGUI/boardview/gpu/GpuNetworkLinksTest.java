@@ -7,12 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /**
  * C3 links over the board: a network whose members all link to one another draws one relay over it with one arc to
@@ -20,9 +18,6 @@ import org.junit.jupiter.api.Test;
  */
 class GpuNetworkLinksTest {
     private static final float WIDTH = BoardGeometry.width();
-
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     @Test
     void meshedPairsDrawOneRelayWithASpokePerMemberAndASlaveArcsToItsMaster() {
@@ -40,7 +35,7 @@ class GpuNetworkLinksTest {
         camera.position.set(WIDTH * 8, 0, 1000);
         camera.direction.set(0, 0, -1);
         camera.up.set(0, 1, 0);
-        var batch = new GpuEffectBatch(GpuNetworkLinks.CAPACITY, "beams");
+        var batch = new GpuEffectBatch(GpuNetworkLinks.CAPACITY);
 
         int quads = new GpuNetworkLinks().collect(batch, camera, status,
               (id, result) -> shown.containsKey(id) && result.set(shown.get(id)) != null, 0);

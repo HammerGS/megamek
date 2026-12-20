@@ -845,10 +845,6 @@ final class UnitMotion {
     record WaterImpact(Vector3 position, float age, float drop, float facing, long sequence) { }
 
     /** A fall's splash is sampled from the posture clock, so pausing, skipping and low frame rates agree. */
-    WaterImpact waterImpact(BoardScene scene) {
-        return waterImpact(scene, GpuWaterImpacts.LIFETIME);
-    }
-
     WaterImpact waterImpact(BoardScene scene, float lifetime) {
         Playback playback = isMoving() ? remaining.getFirst() : arrivedPlayback;
         if (playback == null) { return null; }

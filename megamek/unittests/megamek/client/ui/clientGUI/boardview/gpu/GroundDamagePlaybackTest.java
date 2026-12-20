@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.equipment.EquipmentType;
@@ -26,6 +25,7 @@ import megamek.common.weapons.handlers.AreaEffectHelper.FuelAirStrength;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.megamek.render.math.Vector3;
 
 class GroundDamagePlaybackTest {
     @ParameterizedTest
@@ -132,7 +132,7 @@ class GroundDamagePlaybackTest {
             var attack = expected.attack();
             var marks = new ArrayList<GpuGroundDamage.Impact>();
             attack.seconds = attack.contactSeconds;
-            effects.update(List.of(attack), null, Map.of());
+            effects.update(List.of(attack), Map.of());
             effects.groundImpacts(List.of(), marks::add);
             assertEquals(1, marks.size());
             assertEquals(GpuGroundDamage.Style.PLASMA, marks.getFirst().style());
@@ -207,7 +207,7 @@ class GroundDamagePlaybackTest {
         var effects = new GpuAttackEffects();
         var marks = new ArrayList<GpuGroundDamage.Impact>();
         attack.seconds = attack.contactSeconds - .01f;
-        effects.update(List.of(attack), null, Map.of());
+        effects.update(List.of(attack), Map.of());
         effects.groundImpacts(List.of(), marks::add);
         assertTrue(marks.isEmpty());
         attack.seconds = attack.contactSeconds;
@@ -218,7 +218,7 @@ class GroundDamagePlaybackTest {
         marks.clear();
         var hit = shot("Flamer", true, flame.shot());
         hit.seconds = hit.contactSeconds;
-        effects.update(List.of(hit), null, Map.of());
+        effects.update(List.of(hit), Map.of());
         effects.groundImpacts(List.of(), marks::add);
         assertTrue(marks.isEmpty());
     }
@@ -355,7 +355,7 @@ class GroundDamagePlaybackTest {
         var effects = new GpuAttackEffects();
         var marks = new ArrayList<GpuGroundDamage.Impact>();
         shot.seconds = shot.contactSeconds - .01f;
-        effects.update(List.of(shot), null, Map.of());
+        effects.update(List.of(shot), Map.of());
         effects.groundImpacts(List.of(), marks::add);
         assertTrue(marks.isEmpty());
         shot.seconds = shot.contactSeconds;
@@ -365,7 +365,7 @@ class GroundDamagePlaybackTest {
         assertEquals(point, marks.getFirst().point());
         marks.clear();
         shot.seconds = shot.duration;
-        effects.update(List.of(), List.of(shot), null, Map.of());
+        effects.update(List.of(), List.of(shot), Map.of());
         effects.groundImpacts(List.of(shot), marks::add);
         assertTrue(marks.isEmpty(), "Recovery/completion must not repeatedly collect a finished impact");
         assertEquals(point, effects.emissions(shot).getFirst().target());
@@ -380,7 +380,7 @@ class GroundDamagePlaybackTest {
         var marks = new ArrayList<GpuGroundDamage.Impact>();
         for (var shot : List.of(hit, sky)) {
             shot.seconds = shot.contactSeconds;
-            effects.update(List.of(shot), null, Map.of());
+            effects.update(List.of(shot), Map.of());
             effects.groundImpacts(List.of(), marks::add);
         }
         assertTrue(marks.isEmpty());
@@ -393,7 +393,7 @@ class GroundDamagePlaybackTest {
         var shot = shot("ISLRM20", true, profile);
         shot.seconds = shot.contactSeconds;
         var effects = new GpuAttackEffects();
-        effects.update(List.of(shot), null, Map.of());
+        effects.update(List.of(shot), Map.of());
         var marks = new ArrayList<GpuGroundDamage.Impact>();
         effects.groundImpacts(List.of(), marks::add);
         assertEquals(4, marks.size(), "Four hit units and four are destroyed in the air; four reach the ground");
@@ -429,7 +429,7 @@ class GroundDamagePlaybackTest {
         };
         round.seconds = round.duration;
         var effects = new GpuAttackEffects();
-        effects.update(List.of(round), null, Map.of());
+        effects.update(List.of(round), Map.of());
         var marks = new ArrayList<GpuGroundDamage.Impact>();
         effects.groundImpacts(List.of(), marks::add);
 
@@ -480,7 +480,7 @@ class GroundDamagePlaybackTest {
         var shot = shot(new UUID(0, 1), "ISLRM20", true, new ResolvedAttack.Shot("", Set.of(), false, false, 1, 20, false, 19));
         shot.seconds = shot.contactSeconds;
         var effects = new GpuAttackEffects();
-        effects.update(List.of(shot), null, Map.of());
+        effects.update(List.of(shot), Map.of());
         var marks = new ArrayList<GpuGroundDamage.Impact>();
         effects.groundImpacts(List.of(), marks::add);
         assertEquals(1, marks.size());
@@ -491,7 +491,7 @@ class GroundDamagePlaybackTest {
         var shot = shot(new UUID(0, 2), "ISLRM20", false, new ResolvedAttack.Shot("", Set.of(), false, false, 1, 20, false, 0));
         shot.seconds = shot.contactSeconds;
         var effects = new GpuAttackEffects();
-        effects.update(List.of(shot), null, Map.of());
+        effects.update(List.of(shot), Map.of());
         var marks = new ArrayList<GpuGroundDamage.Impact>();
         effects.groundImpacts(List.of(), marks::add);
         assertEquals(20, effects.missileLaunches(shot).getFirst().missiles());
@@ -530,7 +530,7 @@ class GroundDamagePlaybackTest {
         completed.getFirst().landscape = observed.landscape;
         var effects = new GpuAttackEffects();
         effects.setFuelAirStrength(strength);
-        effects.update(List.of(), completed, null, Map.of());
+        effects.update(List.of(), completed, Map.of());
         var marks = new ArrayList<GpuGroundDamage.Impact>();
         effects.groundImpacts(completed, marks::add);
         assertEquals(expected, marks.size());

@@ -3,34 +3,20 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Disposable;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
-/** Shared bounded quad batching; particle and beam shaders own their distinct appearances. At most two draws. */
-final class GpuEffectBatch implements Disposable {
+/** Bounded, reusable quad stream for the Vulkan effects passes. */
+final class GpuEffectBatch {
     private static final int STRIDE = 8;
     private static final float[] EMPTY = new float[0];
     private final int capacity;
-    private final String fragment;
-    private final Color smokeLight = new Color(Color.WHITE);
     private final Vector3 quadWidth = new Vector3(), quadLength = new Vector3(), quadOrigin = new Vector3();
     private float[] vertices = EMPTY;
-    private Mesh mesh;
-    private GpuShaderManager.Shared program;
     private int offset;
 
-    GpuEffectBatch(int capacity) { this(capacity, "particles"); }
-
-    GpuEffectBatch(int capacity, String fragment) {
-        if (capacity < 1 || capacity > 16383) { throw new IllegalArgumentException("Effect capacity"); }
+    GpuEffectBatch(int capacity) {
         this.capacity = capacity;
-        this.fragment = fragment;
     }
 
     void begin() { offset = 0; }
@@ -93,66 +79,4 @@ final class GpuEffectBatch implements Disposable {
 
     /** Borrowed until the next begin. Each quad uses four vertices of xyz, uv, kind, alpha and packed tint. */
     float[] vertices() { return vertices; }
-
-    /** Linear light on smoke; flames and jets stay emissive. White draws smoke as authored. */
-    void setSmokeLight(Color light) { smokeLight.set(light); }
-
-    void render(Camera camera, int smokeCount) {
-        if (offset == 0) { return; }
-        prepare();
-        mesh.setVertices(vertices, 0, offset);
-        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-        Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
-        Gdx.gl.glDepthMask(false);
-        Gdx.gl.glDisable(GL20.GL_CULL_FACE);
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        try {
-            ShaderProgram shader = program.program();
-            shader.bind();
-            shader.setUniformMatrix("u_projView", camera.combined);
-            if (shader.hasUniform("u_light")) {
-                shader.setUniformf("u_light", smokeLight.r, smokeLight.g, smokeLight.b);
-            }
-            int smoke = Math.min(smokeCount, size());
-            // The atmosphere uses alpha as coverage when replacing the uncovered clear sky.
-            Gdx.gl.glBlendFuncSeparate(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA,
-                  GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
-            if (smoke > 0) { mesh.render(shader, GL20.GL_TRIANGLES, 0, smoke * 6); }
-            // Emission adds radiance without removing any of the background or changing its coverage.
-            Gdx.gl.glBlendFuncSeparate(GL20.GL_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ZERO, GL20.GL_ONE);
-            if (size() > smoke) { mesh.render(shader, GL20.GL_TRIANGLES, smoke * 6, (size() - smoke) * 6); }
-        } finally {
-            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-            Gdx.gl.glDepthMask(true);
-            Gdx.gl.glDisable(GL20.GL_BLEND);
-        }
-    }
-
-    /** Links its program now (GpuBattleView's warm-up), not at its first quad in play. */
-    void prepare() {
-        if (mesh != null) { return; }
-        // One program a fragment for the view's batches (particles: flames, jets, missile exhaust, pilots; beams).
-        program = GpuShaderManager.shared("effects.vert+" + fragment + ".frag", () -> GpuGlsl.compile(fragment,
-              GpuShaderSource.read("effects.vert"), fragment(fragment + ".frag")));
-        short[] indices = new short[capacity * 6];
-        int[] corners = { 0, 1, 2, 2, 3, 0 };
-        for (int quad = 0; quad < capacity; quad++) {
-            for (int index = 0; index < corners.length; index++) { indices[quad * 6 + index] = (short) (quad * 4 + corners[index]); }
-        }
-        mesh = new Mesh(false, capacity * 4, indices.length, VertexAttribute.Position(), VertexAttribute.TexCoords(0), VertexAttribute.TexCoords(1),
-              VertexAttribute.ColorPacked());
-        mesh.setIndices(indices);
-    }
-
-    static String fragment(String file) {
-        return GpuSceneRadiance.fragment(GpuShaderSource.read(file));
-    }
-
-    @Override
-    public void dispose() {
-        if (mesh != null) { mesh.dispose(); mesh = null; }
-        if (program != null) { program.dispose(); program = null; }
-        vertices = EMPTY;
-        offset = 0;
-    }
 }

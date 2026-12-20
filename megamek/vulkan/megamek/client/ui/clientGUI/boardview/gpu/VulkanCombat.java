@@ -8,12 +8,12 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.weapons.handlers.AreaEffectHelper;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanEffects;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -42,12 +42,12 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     /** View > Unit Links: the C3 networks' arcs between the units, in the beam pass. */
     boolean unitLinks = true;
     private final GpuNetworkLinks network = new GpuNetworkLinks();
-    private final GpuEffectBatch links = new GpuEffectBatch(GpuNetworkLinks.CAPACITY, "beams");
+    private final GpuEffectBatch links = new GpuEffectBatch(GpuNetworkLinks.CAPACITY);
     private int linkCount;
     /** The TAGs that hit, held on their targets for semi-guided and homing rounds until the Firing phase ends. */
     private final GpuDesignators designators = new GpuDesignators();
     private int designationCount;
-    /** The jump exhaust and the flamers' pilot flames, fed from the posed units as the OpenGL board feeds them. */
+    /** The jump exhaust and the flamers' pilot flames, fed from the posed units. */
     private final GpuJumpJets jets = new GpuJumpJets();
     private final GpuPilotFlames pilots = new GpuPilotFlames();
     private int jetSmoke, jetQuads, pilotTongues, pilotQuads;
@@ -137,7 +137,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
           boolean skipped, VulkanDamage ground) {
         if (effects == null) { return; }
         if (reset) {
-            effects.update(List.of(), List.of(), null, Map.of());
+            effects.update(List.of(), List.of(), Map.of());
             effects.clearArtilleryBlasts();
             active = false;
         }
@@ -185,7 +185,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         var status = units.status();
         linkCount = unitLinks && status != null && quads != null && quads.ready(BEAM)
               ? network.collect(links, camera.camera, status,
-                    (id, at) -> GpuNetworkLinks.anchor(GpuUnitInstance.pose(units.posed(id)), at), windSeconds) : 0;
+                    (id, at) -> GpuNetworkLinks.anchor(units.posed(id), at), windSeconds) : 0;
         var scene = units.scene();
         designationCount = scene != null && quads != null && quads.ready(BEAM)
               ? designators.collect(camera.camera, scene.designations(), windSeconds) : 0;
@@ -220,7 +220,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (attacks.isEmpty() && completed.isEmpty() && casualties.isEmpty() && clouds.isEmpty()
               && effects.artilleryBlastCount() == 0) {
             if (active) {
-                effects.update(List.of(), List.of(), null, Map.of());
+                effects.update(List.of(), List.of(), Map.of());
                 effects.clearArtilleryBlasts();
                 active = false;
             }
@@ -228,7 +228,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         }
         active = true;
         effects.setWind(atmosphere.effects(), windSeconds);
-        effects.update(attacks, completed, null, units.combatInstances());
+        effects.update(attacks, completed, units.combatInstances());
         if (ground.acceptsImpacts() && (!attacks.isEmpty() || !completed.isEmpty())) {
             effects.groundImpacts(completed, ground.impacts);
         }
@@ -248,10 +248,10 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection) {
         if (!starShells.visible()) { return effects(cmd, target, camera, projection, 0); }
-        // As in the OpenGL board, the flares light the opaque scene before smoke and fire are drawn over it.
+        // The flares light the opaque scene before smoke and fire are drawn over it.
         int calls = starShells.drawPools(cmd, target, projection);
         calls += effects(cmd, target, camera, projection, starShells.flareQuads());
-        // The parachutes cover the glow behind them, as their depth does in the OpenGL board.
+        // The parachutes cover the glow behind them.
         return calls + starShells.drawCanopies(cmd, target, projection);
     }
 
@@ -338,11 +338,6 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     public void close() {
         if (arrow != null) { arrow.close(); }
         if (missile != null) { missile.close(); }
-        if (effects != null) { effects.dispose(); }
-        links.dispose();
-        designators.dispose();
-        jets.dispose();
-        pilots.dispose();
         starShells.close();
         if (quads != null) { quads.close(); }
     }

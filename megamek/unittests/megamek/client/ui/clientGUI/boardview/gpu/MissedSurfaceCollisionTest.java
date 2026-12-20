@@ -11,12 +11,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class MissedSurfaceCollisionTest {
     @ParameterizedTest
@@ -29,7 +29,7 @@ class MissedSurfaceCollisionTest {
         attack.landscape = ray -> wall(ray, wall);
         attack.seconds = attack.contactSeconds;
         var effects = new GpuAttackEffects();
-        effects.update(List.of(attack), null, Map.of());
+        effects.update(List.of(attack), Map.of());
         var scars = new ArrayList<GpuGroundDamage.Impact>();
         effects.groundImpacts(List.of(), scars::add);
         assertFalse(scars.isEmpty(), weapon);
@@ -72,7 +72,7 @@ class MissedSurfaceCollisionTest {
         attack.landscape = ray -> wall(ray, -BoardGeometry.height());
         attack.seconds = UnitAttack.ANTICIPATION_SECONDS + attack.flightSeconds * .5f;
         var effects = new GpuAttackEffects();
-        effects.update(List.of(attack), null, Map.of());
+        effects.update(List.of(attack), Map.of());
         var scars = new ArrayList<GpuGroundDamage.Impact>();
         effects.groundImpacts(List.of(), scars::add);
         assertEquals(1, scars.size(), "An earlier wall hit must not wait for the former ground arrival");

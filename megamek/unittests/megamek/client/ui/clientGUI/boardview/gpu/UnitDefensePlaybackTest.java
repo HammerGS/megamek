@@ -105,7 +105,7 @@ class UnitDefensePlaybackTest {
             motion.advance(.01, 1);
             var posture = motion.sample().posture();
             falling |= posture != null && posture.fallen() > 0 && posture.fallen() < 1;
-            var impact = motion.waterImpact(water);
+            var impact = motion.waterImpact(water, 1.1f);
             if (impact != null) {
                 splash = true;
                 assertEquals(BoardGeometry.waterZ(water.tile(end.location().coords())) + .25, impact.position().z, .001);
@@ -115,7 +115,7 @@ class UnitDefensePlaybackTest {
         assertTrue(falling);
         assertTrue(splash);
         motion.finish();
-        assertNull(motion.waterImpact(water));
+        assertNull(motion.waterImpact(water, 1.1f));
     }
 
     @Test

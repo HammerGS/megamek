@@ -8,13 +8,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Disposable;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** Visible jump exhaust only. Borrowed posed emitters feed a bounded world-space trail on the unit timeline. */
-final class GpuJumpJets implements Disposable {
+final class GpuJumpJets {
     static final int MAX_EMITTERS = 128;
     static final int PUFFS_PER_EMITTER = 64;
     private static final float EMISSION_STEP = .0125f;
@@ -79,7 +77,7 @@ final class GpuJumpJets implements Disposable {
                 float strength = power.smoke(birth);
                 int random = seed + tick++ * 7919;
                 if (noise(random) < strength && time - birth < SMOKE_LIFE) {
-                    float fraction = time == previousTime ? 1 : MathUtils.clamp((birth - previousTime) / (time - previousTime), 0, 1);
+                    float fraction = time == previousTime ? 1 : Math.clamp((birth - previousTime) / (time - previousTime), 0, 1);
                     var origin = new Vector3(previous).lerp(position, fraction);
                     var velocity = new Vector3(noise(random + 1) - .5f, noise(random + 2) - .5f, .25f)
                           .scl(width * 3).mulAdd(direction, width * 20 + carriedSpeed);
@@ -104,7 +102,7 @@ final class GpuJumpJets implements Disposable {
         if (model.meeple()) {
             if (!unit.sensorContact() && motion.jets() != null) {
                 var bounds = pose.local();
-                var scale = UnitAttachments.scale(pose.transform);
+                var scale = pose.transform.getScale(new Vector3());
                 var direction = new Vector3(0, 0, -1).rot(pose.transform).nor();
                 for (int side = -1; side <= 1; side += 2) {
                     emit(key + "/meeple/" + side, MeepleVisual.nozzle(bounds, pose.transform, side), direction, motion,
@@ -167,26 +165,9 @@ final class GpuJumpJets implements Disposable {
         sortedSmoke.clear();
     }
 
-    int emitterCount() {
-        return jets.size();
-    }
-
-    int smokeCount() {
-        return jets.values().stream().mapToInt(jet -> jet.smoke.size()).sum();
-    }
-
     void clear() {
         jets.clear();
         sortedSmoke.clear();
-    }
-
-    void setSmokeLight(Color light) { batch.setSmokeLight(light); }
-
-    void render(Camera camera) {
-        int smoke = collect(camera);
-        if (batch.size() > 0) {
-            batch.render(camera, smoke);
-        }
     }
 
     /**
@@ -243,14 +224,5 @@ final class GpuJumpJets implements Disposable {
         value *= 0x45d9f3b;
         value ^= value >>> 16;
         return (value & 0xFFFFFF) / 16777216f;
-    }
-
-    /** Links its program now (GpuBattleView's warm-up), not at the first jump in play. */
-    void prepare() { batch.prepare(); }
-
-    @Override
-    public void dispose() {
-        clear();
-        batch.dispose();
     }
 }
