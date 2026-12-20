@@ -167,16 +167,14 @@ final class GpuTuningPanel implements GpuHud.Component {
         // The frame rate beside the title, in the count's smaller type.
         Label fps = header.findActor(UiKit.HEADER_COUNT);
         fps.setName("tuning-fps");
-        if (tuning.frameRate != null) {
-            ui.tip(fps).setText(text("GpuBoard.hud.tuning.fpsHelp", GpuFrameRate.LOW_SECONDS));
-        }
+        ui.tip(fps).setText(text("GpuBoard.hud.tuning.fpsHelp", GpuFrameRate.LOW_SECONDS));
         shows.add(() -> {
-            int rate = GpuHost.host().framesPerSecond();
-            int low = tuning.frameRate == null ? -1 : tuning.frameRate.low();
+            int rate = tuning.frameRate.fps();
+            int low = tuning.frameRate.low();
             if (rate != fpsShown || low != lowShown) {
                 fpsShown = rate;
                 lowShown = low;
-                String current = tuning.frameRate != null && low < 0 ? "—" : String.valueOf(rate);
+                String current = low < 0 ? "—" : String.valueOf(rate);
                 fps.setText(low < 0 ? text("GpuBoard.hud.tuning.fps", current)
                       : text("GpuBoard.hud.tuning.fpsLow", current, GpuFrameRate.LOW_SECONDS, String.valueOf(low)));
             }
@@ -238,7 +236,6 @@ final class GpuTuningPanel implements GpuHud.Component {
             file.setText(tuning.assetReloadFile());
             fileTip.setText(tuning.assetReloadFile());
         });
-        // The model's footer buttons: Defaults, Reload assets with its outcome, and the shader editor (M1 rows 8, 9).
         Table foot = ui.footer(frame);
         foot.add(button(tuning.defaults(), "hud-mini")).left();
         foot.add(button(tuning.reloadAssets(), "hud-mini")).padLeft(6);
@@ -246,7 +243,6 @@ final class GpuTuningPanel implements GpuHud.Component {
         reloaded.setEllipsis(true);
         shows.add(() -> reloaded.setText(tuning.assetReloadPhase().isEmpty() ? tuning.assetReloadStatus().getText() : ""));
         foot.add(reloaded).minWidth(0).growX().left().padLeft(6);
-        foot.add(button(tuning.editShaders(), "hud-mini")).right();
         panelCell = root.add(frame);
         choices = new UiPopover(ui);
         choices.setName("tuning-choices");

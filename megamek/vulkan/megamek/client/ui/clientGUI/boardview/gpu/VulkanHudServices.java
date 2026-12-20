@@ -283,9 +283,6 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     @Override
     public float delta() { return delta; }
 
-    @Override
-    public int framesPerSecond() { return frameRate.fps(); }
-
     /** The desktop's loop paces itself by it; a board presents with its own vertical sync choice. */
     @Override
     public void frameCap(int framesPerSecond) { foregroundFps = framesPerSecond; }

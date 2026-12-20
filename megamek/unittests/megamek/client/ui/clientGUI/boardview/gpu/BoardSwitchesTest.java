@@ -33,17 +33,11 @@ class BoardSwitchesTest {
     }
 
     @Test
-    void eachRendererOffersOnlyItsSupportedQualityControls() {
-        for (BoardSwitch s : BoardSwitch.values()) {
-            boolean unsupported = switch (s) {
-                case TESSELLATION, TERRAIN_PARALLAX, DETAILED_GROUND, LAYERED_COVER, RELIEF_PREPASS -> true;
-                default -> false;
-            };
-            assertEquals(!unsupported, s.available(true), s.name());
-            assertEquals(s != BoardSwitch.GROUND_SECOND_LAYER && s != BoardSwitch.GROUND_WEAR_THROUGH
-                  && s != BoardSwitch.WATER_REFLECTIONS,
-                  s.available(false), s.name());
-        }
+    void retiredControlsInSavedSettingsLeaveTheVulkanPresetIntact() {
+        var settings = BoardSwitches.parse("HIGH;TESSELLATION=1;TERRAIN_PARALLAX=0;RELIEF_PREPASS=1");
+        assertEquals(BoardSwitches.Preset.HIGH, settings.preset());
+        assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH), settings);
+        assertFalse(settings.format().contains("TESSELLATION"));
     }
 
     @Test
@@ -59,22 +53,16 @@ class BoardSwitchesTest {
         assertTrue(high.on(BoardSwitch.WATER_REFLECTIONS));
 
         var custom = medium.with(BoardSwitch.WATER_REFLECTIONS, true).with(BoardSwitch.WATER_EFFECTS, false);
-        assertEquals(medium.programKey(), custom.programKey());
         BoardSwitches.save(preferences, custom, custom);
         assertEquals(custom, BoardSwitches.saved(preferences));
     }
 
     @Test
-    void qualityFollowsVisibleValuesWithoutResettingTheOtherRenderer() {
-        var high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
-        var tessellated = high.with(BoardSwitch.TESSELLATION, true);
-        assertEquals(BoardSwitches.Preset.HIGH, tessellated.displayedPreset(true));
-        assertEquals(BoardSwitches.Preset.CUSTOM, tessellated.displayedPreset(false));
-        var unworn = high.with(BoardSwitch.GROUND_WEAR_THROUGH, false);
-        assertEquals(BoardSwitches.Preset.HIGH, unworn.displayedPreset(false));
-        assertEquals(BoardSwitches.Preset.CUSTOM, unworn.displayedPreset(true));
-        BoardSwitches.save(preferences, tessellated, tessellated);
-        assertEquals(tessellated, BoardSwitches.saved(preferences));
+    void changingGroundWearRestoresACustomChoice() {
+        var unworn = BoardSwitches.of(BoardSwitches.Preset.HIGH).with(BoardSwitch.GROUND_WEAR_THROUGH, false);
+        assertEquals(BoardSwitches.Preset.CUSTOM, unworn.preset());
+        BoardSwitches.save(preferences, unworn, unworn);
+        assertEquals(unworn, BoardSwitches.saved(preferences));
     }
 
     @Test
@@ -112,17 +100,5 @@ class BoardSwitchesTest {
         assertEquals(BoardSwitches.Preset.CUSTOM, medium.with(BoardSwitch.MEADOW_SHARE, .65f).preset());
         assertEquals(BoardSwitches.Preset.MEDIUM, medium.with(BoardSwitch.MEADOW_SHARE, .65f)
               .with(BoardSwitch.MEADOW_SHARE, .6f).preset(), "back to Medium's value is Medium again");
-        assertEquals(BoardSwitches.of(BoardSwitches.Preset.LOW).programKey(), medium.programKey(),
-              "Low and Medium share their programs");
-        assertTrue(medium.programKey() != BoardSwitches.of(BoardSwitches.Preset.HIGH).programKey());
-        // Two sets that differ only in a keyed switch never share programs.
-        for (BoardSwitch s : BoardSwitch.values()) {
-            if (s.keyed()) {
-                assertTrue(medium.with(s, true).programKey() != medium.with(s, false).programKey(), s + " changes the key");
-            } else {
-                assertEquals(medium.with(s, true).programKey(), medium.with(s, false).programKey(),
-                      s + " leaves OpenGL programs unchanged");
-            }
-        }
     }
 }

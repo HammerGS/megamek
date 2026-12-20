@@ -193,8 +193,11 @@ class GpuMenuCoverageTest {
           throws Exception {
         GpuBoardSource.Frame frame = localTurn(settled(source));
         GpuHudTestStage.run(harness -> {
-            GpuHud hud = new GpuHud(source, harness.theme.skin, new TestBatch(harness.host), new BoardCamera(),
-                  new GpuBoardTuning(harness.theme.skin), new GpuPlaybackHistory(new UnitPlayback()));
+            BoardCamera camera = new BoardCamera();
+            GpuBoardTuning tuning = new GpuBoardTuning(harness.theme.skin, source, camera, "1.1", "test",
+                  new GpuFrameRate());
+            GpuHud hud = new GpuHud(source, harness.theme.skin, new TestBatch(harness.host), camera, tuning,
+                  new GpuPlaybackHistory(new UnitPlayback()));
             try {
                 hud.resize(harness.width(), harness.height(), 1);
                 for (int pass = 0; pass < 2; pass++) {

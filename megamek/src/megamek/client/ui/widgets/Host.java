@@ -34,9 +34,6 @@ public interface Host {
     /** Seconds the last frame took. */
     float delta();
 
-    /** Frames the window drew in the last second. */
-    int framesPerSecond();
-
     /** The most frames the window draws in a second from now on; 0 leaves the pace to vertical sync. */
     void frameCap(int framesPerSecond);
 

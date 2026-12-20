@@ -3,7 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.function.Predicate;
 
 import megamek.client.ui.clientGUI.GUIPreferences;
 
@@ -40,13 +39,6 @@ final class BoardSwitches {
      */
     static final String PROPERTY = "megamek.gpu.switches";
     private static final BoardSwitch[] SWITCHES = BoardSwitch.values();
-    /**
-     * The program key's bits for keyed switches: the key rides in the top of an int above the lighting's own feature bits
-     * (GpuEnvironmentLighting.flags), which keeps the bottom 8.
-     */
-    static final int KEY_BITS = 24;
-    /** Each keyed switch's bit in {@link #programKey}, in registry order; -1 for the others. */
-    private static final int[] KEY_BIT = keyBits();
     /** Read only: the set of a terrain given none (High, as before a view applies its own), or the test override. */
     static final BoardSwitches BASE = override() != null ? override() : of(Preset.HIGH);
 
@@ -80,17 +72,12 @@ final class BoardSwitches {
 
     BoardSwitches with(BoardSwitch s, boolean on) { return with(s, on ? 1 : 0); }
 
-    /** Saving a preset by name is lossless only if the hidden settings match too. */
-    Preset preset() { return matching(s -> true); }
-
-    Preset displayedPreset(boolean vulkan) { return matching(s -> s.available(vulkan)); }
-
-    private Preset matching(Predicate<BoardSwitch> include) {
+    Preset preset() {
         for (Preset preset : Preset.values()) {
             if (preset == Preset.CUSTOM) { continue; }
             boolean match = true;
             for (BoardSwitch s : SWITCHES) {
-                if (include.test(s) && get(s) != snap(s, s.presets[preset.ordinal()])) {
+                if (get(s) != snap(s, s.presets[preset.ordinal()])) {
                     match = false;
                     break;
                 }
@@ -100,31 +87,7 @@ final class BoardSwitches {
         return Preset.CUSTOM;
     }
 
-    /** One bit per switch that selects programs (BoardSwitch#keyed) and is on: sets with the same key share programs. */
-    int programKey() {
-        int key = 0;
-        for (BoardSwitch s : SWITCHES) {
-            if (s.keyed() && on(s)) { key |= 1 << KEY_BIT[s.ordinal()]; }
-        }
-        return key;
-    }
-
-    /** A keyed switch's bit in {@link #programKey}. */
-    static int keyBit(BoardSwitch s) { return KEY_BIT[s.ordinal()]; }
-
-    /** The keyed switches' bits, one after another; more than {@link #KEY_BITS} of them fails here, at class load. */
-    private static int[] keyBits() {
-        int[] bits = new int[SWITCHES.length];
-        int next = 0;
-        for (BoardSwitch s : SWITCHES) { bits[s.ordinal()] = s.keyed() ? next++ : -1; }
-        if (next > KEY_BITS) {
-            throw new IllegalStateException(next + " keyed switches: the program key holds at most " + KEY_BITS
-                  + " (GpuEnvironmentLighting.flags packs them into an int above its own feature bits)");
-        }
-        return bits;
-    }
-
-    /** "NAME=value;..." for every switch, in order: what a Custom set and the shader warm-up's settings store. */
+    /** Named switch values stored for the Custom preset. */
     String format() {
         StringBuilder text = new StringBuilder();
         for (BoardSwitch s : SWITCHES) {

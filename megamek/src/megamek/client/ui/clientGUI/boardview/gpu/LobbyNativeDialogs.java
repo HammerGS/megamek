@@ -108,7 +108,6 @@ final class LobbyNativeDialogs {
     private LobbyNetworkInfoView networkInfoView;
     private LobbyNovaNetworkView novaNetworkView;
     private LobbyConditionsView conditionsView;
-    private GpuMaterialPalette paletteView;
     private LobbyGameOptionsView optionsView;
     private ClientSettingsView clientSettingsView;
     private LobbyRandomMapView randomMapView;
@@ -281,23 +280,6 @@ final class LobbyNativeDialogs {
         conditionsView = new LobbyConditionsView(kit, dialog, form, host, this::close);
         show(dialog);
         return conditionsView;
-    }
-
-    /**
-     * Opens the Tuning's material palette, a gallery of every board material drawn as the game draws it.
-     *
-     * @param reloadAssets the board's Reload assets, on this thread; null without a board
-     */
-    GpuMaterialPalette materialPalette(Runnable reloadAssets) {
-        UiDialog dialog = begin(Messages.getString("GpuBoard.palette.title"), GpuMaterialPalette.WIDTH, false,
-              () -> {
-                  paletteView.dispose();
-                  paletteView = null;
-              });
-        paletteView = new GpuMaterialPalette(kit, dialog, bodyWidth(dialog, GpuMaterialPalette.WIDTH), reloadAssets,
-              this::close, GpuHost.host().tasks()::execute);
-        show(dialog);
-        return paletteView;
     }
 
     /**

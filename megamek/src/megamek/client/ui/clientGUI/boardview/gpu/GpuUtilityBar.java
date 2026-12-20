@@ -456,7 +456,6 @@ final class GpuUtilityBar implements GpuHud.Component {
             layoutViewMenu(tacticalView);
         }
         viewMode.select(tacticalView ? 1 : 0);
-        wireframe.setDisabled(!tuning.supportsWireframe());
         wireframeMark.setVisible(tuning.wireframe());
         // A dialog opened over the row closes the popover; one already open when it opened (Tuning) keeps it.
         if (openMenu != null && state.dialog != dialogAtOpen) {

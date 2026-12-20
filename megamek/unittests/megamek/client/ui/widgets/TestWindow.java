@@ -48,7 +48,6 @@ public final class TestWindow implements Host {
     @Override public int pixelHeight() { return height; }
     @Override public float contentScale() { return 1; }
     @Override public float delta() { return 0; }
-    @Override public int framesPerSecond() { return 0; }
     @Override public void frameCap(int framesPerSecond) { }
 
     @Override

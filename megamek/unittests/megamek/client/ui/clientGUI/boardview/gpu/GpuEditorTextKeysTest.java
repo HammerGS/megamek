@@ -128,10 +128,10 @@ class GpuEditorTextKeysTest {
               /* "Neither" */ label("Shown text"); key("Prefix." + id + "Field.suffix");
               throw new IllegalStateException("Developer text");
               char quote = '"'; text("Escaped \\" quote"); join(" \\u00B7 ");
-              GpuShaderManager.provider("Shader diagnostic", factory);
+              logger.error("Diagnostic text");
               """);
         assertEquals(List.of("Shown text", "Prefix.", "Field.suffix", "Developer text", "Escaped \\\" quote", " · ",
-              "Shader diagnostic"),
+              "Diagnostic text"),
               found.stream().map(Literal::text).toList());
         assertTrue(readsAsText("Shown text") && readsAsText("Undo") && !readsAsText("editor-tool-select") && !readsAsText(" · "));
         assertEquals('+', found.get(1).after());
@@ -161,10 +161,9 @@ class GpuEditorTextKeysTest {
               && (literal.chars().anyMatch(Character::isWhitespace) || literal.matches("\\p{Lu}\\p{Ll}.*"));
     }
 
-    /** Developer diagnostics, including the shader provider's first argument naming its program. */
+    /** Developer diagnostics in exceptions and log statements. */
     private static boolean developerText(Literal literal) {
-        return literal.statement().contains("Exception(") || literal.statement().matches("(?s).*\\b(LOGGER|logger)\\..*")
-              || literal.statement().matches("(?s).*\\bGpuShaderManager\\s*\\.\\s*provider\\s*\\(\\s*");
+        return literal.statement().contains("Exception(") || literal.statement().matches("(?s).*\\b(LOGGER|logger)\\..*");
     }
 
     /** The string literals of {@code source} outside comments, in order. Text blocks are not expected here. */
