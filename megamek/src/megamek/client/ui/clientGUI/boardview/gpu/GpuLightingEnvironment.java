@@ -54,16 +54,20 @@ final class GpuLightingEnvironment {
                 checkSize(width.get(0), height.get(0));
                 FloatBuffer data = STBImage.stbi_loadf(path.toString(), width, height, channels, 3);
                 if (data == null) { throw new IOException("Cannot read HDR image: " + STBImage.stbi_failure_reason()); }
+                float[] linear;
                 try {
-                    float[] linear = new float[data.remaining()];
-                    data.get(linear);
-                    for (float value : linear) {
-                        if (!Float.isFinite(value) || value < 0 || value > 65504) {
-                            throw new IOException("HDR radiance must be finite, nonnegative and fit RGBA16F (maximum 65504).");
-                        }
+                    linear = new float[data.remaining()];
+                    // STB frees the buffer at its current position, which must stay at the allocation base.
+                    data.get(0, linear);
+                } finally {
+                    STBImage.stbi_image_free(data);
+                }
+                for (float value : linear) {
+                    if (!Float.isFinite(value) || value < 0 || value > 65504) {
+                        throw new IOException("HDR radiance must be finite, nonnegative and fit RGBA16F (maximum 65504).");
                     }
-                    return new GpuLightingEnvironment(path.getFileName().toString(), linear, width.get(0), height.get(0));
-                } finally { STBImage.stbi_image_free(data); }
+                }
+                return new GpuLightingEnvironment(path.getFileName().toString(), linear, width.get(0), height.get(0));
             }
         }
         BufferedImage image = ImageIO.read(path.toFile());

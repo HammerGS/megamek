@@ -66,15 +66,26 @@ class GpuLightingControlsTest {
     }
 
     @Test void hdrKeepsRadianceAboveOne() throws Exception {
-        Path file = directory.resolve("constant.hdr");
-        var bytes = new java.io.ByteArrayOutputStream();
-        bytes.write("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 4\n".getBytes(StandardCharsets.US_ASCII));
-        for (int i = 0; i < 8; i++) { bytes.write(new byte[] { (byte) 128, 32, 16, (byte) 130 }); }
-        Files.write(file, bytes.toByteArray());
+        Path file = constantHdr(130);
         Color color = GpuLightingEnvironment.load(file).upwardIrradiance();
         assertEquals(2, color.r, 2e-5);
         assertEquals(.5, color.g, 2e-5);
         assertEquals(.25, color.b, 2e-5);
+    }
+
+    @Test void rejectsRadianceAboveHalfFloatRangeAndCanReload() throws Exception {
+        Path file = constantHdr(146);
+        assertThrows(java.io.IOException.class, () -> GpuLightingEnvironment.load(file));
+        assertEquals(2, GpuLightingEnvironment.load(constantHdr(130)).upwardIrradiance().r, 2e-5);
+    }
+
+    private Path constantHdr(int exponent) throws Exception {
+        Path file = directory.resolve("constant.hdr");
+        var bytes = new java.io.ByteArrayOutputStream();
+        bytes.write("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 4\n".getBytes(StandardCharsets.US_ASCII));
+        for (int i = 0; i < 8; i++) { bytes.write(new byte[] { (byte) 128, 32, 16, (byte) exponent }); }
+        Files.write(file, bytes.toByteArray());
+        return file;
     }
 
     @Test void rejectsAnOrdinaryNonPanoramicImage() throws Exception {
