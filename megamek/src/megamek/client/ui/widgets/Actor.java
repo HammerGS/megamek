@@ -199,6 +199,11 @@ public class Actor {
     }
 
     protected boolean clipBegin() {
+        return clipBegin(x, y, width, height);
+    }
+
+    /** Clip to a region in the same coordinates as this actor's bounds. Pair a successful call with clipEnd. */
+    protected boolean clipBegin(float x, float y, float width, float height) {
         return stage != null && stage.clip(x, y, width, height);
     }
 

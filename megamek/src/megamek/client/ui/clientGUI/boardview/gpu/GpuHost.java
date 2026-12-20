@@ -15,6 +15,7 @@ import javax.swing.SwingUtilities;
 
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.util.LauncherReadySignal;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Host;
@@ -101,7 +102,7 @@ public final class GpuHost {
     static Host window;
 
     /** The active stage host, absent during headless work and between scenes. */
-    static Host host() { return window; }
+    public static Host host() { return window; }
 
     static boolean hosted() { return window != null; }
 
@@ -118,6 +119,7 @@ public final class GpuHost {
 
     interface Desktop {
         Batch batch();
+        long gpuNanos();
         void clear(float r, float g, float b);
         /** Saves the frame being drawn once it is presented, then runs {@code then} on the GPU thread. */
         void capture(File destination, Runnable then);
@@ -130,7 +132,17 @@ public final class GpuHost {
         LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences);
     }
 
-    static Stage stage(boolean focusScroll) {
+    /** Shared window theme. Scenes on the GPU thread borrow its fonts and skin until the scene ends. */
+    public static UiTheme theme() { return skin().uiTheme(); }
+
+    /** Clear the scene behind the stage on this frame. */
+    public static void clear(float r, float g, float b) { desktop.clear(r, g, b); }
+
+    /** Request timing for this frame and return the last completed draw in nanoseconds, or zero if unavailable. */
+    public static long gpuNanos() { return desktop.gpuNanos(); }
+
+    /** Make a scene stage on the GPU thread using the window's batch and input services. */
+    public static Stage stage(boolean focusScroll) {
         if (!focusScroll) { return new Stage(desktop.batch(), host()); }
         return new Stage(desktop.batch(), host()) {
             @Override

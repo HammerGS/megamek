@@ -130,6 +130,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
         return Math.round(values[offset] * 65535) | Math.round(values[offset + 1] * 65535) << 16;
     }
 
+    @Override public long gpuNanos() { return chain.gpuNanos(); }
     @Override public Batch batch() { return batch; }
     @Override public void clear(float r, float g, float b) { red = r; green = g; blue = b; }
     @Override public void capture(File destination, Runnable then) {
