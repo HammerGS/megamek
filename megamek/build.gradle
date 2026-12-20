@@ -246,8 +246,9 @@ dependencies {
     runtimeOnly project(':render-vulkan')
     // The Vulkan window and shared image codecs use LWJGL directly, including in the standalone viewer.
     def lwjglVersion = '3.3.3'
+    def windowsNatives = ['natives-windows', 'natives-windows-x86', 'natives-windows-arm64']
     def desktopNatives = ['natives-linux', 'natives-linux-arm32', 'natives-linux-arm64',
-                          'natives-macos', 'natives-macos-arm64', 'natives-windows', 'natives-windows-x86']
+                          'natives-macos', 'natives-macos-arm64'] + windowsNatives
     ['lwjgl', 'lwjgl-glfw', 'lwjgl-stb'].each { module ->
         implementation "org.lwjgl:${module}:${lwjglVersion}"
         desktopNatives.each { natives -> runtimeOnly "org.lwjgl:${module}:${lwjglVersion}:${natives}" }
@@ -260,7 +261,7 @@ dependencies {
     // Native File Dialog: the start screen's file pickers are the system's own on Windows, as the 3D window has no
     // Swing look to match. Same LWJGL version; elsewhere, and where its natives can't load, Swing's chooser stands in.
     implementation "org.lwjgl:lwjgl-nfd:${lwjglVersion}"
-    ['natives-windows', 'natives-windows-x86', 'natives-windows-arm64'].each { natives ->
+    windowsNatives.each { natives ->
         runtimeOnly "org.lwjgl:lwjgl-nfd:${lwjglVersion}:${natives}"
     }
     // CPU-only glTF decoding; terrain workers and unit validation share the same mesh data.
