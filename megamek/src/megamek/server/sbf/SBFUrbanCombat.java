@@ -113,7 +113,7 @@ final class SBFUrbanCombat {
 
     /**
      * p. 217 "Climbing and Standing on Buildings": the MP to reach the roofs where the route ends, or -1 when this
-     * Formation cannot. Infantry and ProtoMechs climb inside the buildings at 1 MP per level of building height; 'Mechs
+     * Formation cannot. Infantry and ProtoMeks climb inside the buildings at 1 MP per level of building height. Meks
      * climb the outside at 2 MP per level and "may not change levels once they are inside a building". A Formation
      * heavier than the weight capacity would collapse the buildings; until collapses are played it may not climb.
      */

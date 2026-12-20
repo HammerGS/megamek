@@ -89,7 +89,7 @@ class SBFAdvancedInitiativeTest {
 
     @Test
     void designQuirksAddTheCommandBattleMechsMhqToTheForce() {
-        // Design Quirks Table, IO:BF p. 228: Command BattleMech "Unit with this Element adds MHQ3"; MHQ 3 gives +1
+        // The Command BattleMek quirk adds MHQ3, giving +1 (Design Quirks Table, IO:BF p. 228).
         enable(INIT_MODIFIERS);
         var element = element(false, false);
         element.getQuirks().getOption(OptionsConstants.QUIRK_POS_COMMAND_MEK).setValue(true);

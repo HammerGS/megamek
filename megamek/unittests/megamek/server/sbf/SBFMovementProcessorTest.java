@@ -338,8 +338,8 @@ class SBFMovementProcessorTest {
 
     @Test
     void aMekFormationClimbsTheRoofsAtTwoMovePerLevelWithinTheWeightCapacity() {
-        // Urban Hexes, IO:BF p. 217: "'Mechs can climb up and down the structures' face ... at a cost of 2 MP per level";
-        // "a Medium Urban hex has an individual building weight capacity of 2".
+        // Urban Hexes, IO:BF p. 217. Meks climb a building's face at 2 MP per level.
+        // Each building in a Medium Urban hex has a weight capacity of 2.
         formation.setMovement(8);
         formation.setSize(3);
         Hex urban = game.getHex(BoardLocation.of(new Coords(2, 1), 0));

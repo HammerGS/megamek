@@ -101,8 +101,8 @@ class SBFDetectionHelperTest {
 
     @Test
     void observersOnTheRoofsSeeFartherAndInfantryUseTheBattleMekVehicleColumn() {
-        // Urban Hexes, IO:BF p. 217: "For every 4 levels of building height, Visual Range ... is increased by 1 hex to a
-        // maximum of 2 hexes. Additionally, infantry units use the visual ranges for BattleMechs and Vehicles."
+        // Urban Hexes, IO:BF p. 217. Every four levels of building height add one hex of visual range, up to two
+        // extra hexes. Infantry use the BattleMek/Vehicle column.
         var game = new SBFGame();
         game.setBoard(0, Board.createEmptyBoard(2, 2));
         game.getPlanetaryConditions().setLight(Light.DAY);

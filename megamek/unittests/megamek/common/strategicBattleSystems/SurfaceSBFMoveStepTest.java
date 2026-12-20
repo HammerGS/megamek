@@ -206,7 +206,7 @@ class SurfaceSBFMoveStepTest {
     @Test
     void aMixedFormationGainsNoBonusThatOnlySomeOfItsMoversHave() {
         // Terrain Modifiers on Movement, p. 166: "all Elements in the Formation must have this mode or type ... to gain
-        // the bonus". Infantry and an LG 'Mech each reduce woods by 1 under advanced terrain; together neither does.
+        // the bonus". Infantry and an LG Mek each reduce woods by 1 under advanced terrain. Together neither does.
         game.getOptions().getOption(SBFRuleOptions.MOVE_ADVANCED_TERRAIN).setValue(true);
         var infantry = new SBFUnit();
         infantry.setType(SBFElementType.CI);
