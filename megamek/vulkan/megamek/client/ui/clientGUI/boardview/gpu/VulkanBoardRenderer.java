@@ -56,6 +56,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final Vector3 prevailing = new Vector3(), breeze = new Vector3(), surfaceBreeze = new Vector3();
     private boolean sunMoved;
     private boolean geometryMoved;
+    private int wideShadowPasses;
     private final VulkanBackdrop background;
     /** A print tile's left and top edge and its size as shares of the print, and the print's aspect; null on screen. */
     private float[] printTile;
@@ -216,7 +217,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                       renderer.worldLight, BoardRelief.metres(1), -1, null);
             }
             var cmd = uploads.finish();
-            renderer.shadow(cmd);
+            // The first playback sample positions the falling pieces and lowers the settled piles.
+            // Casting before that would draw an obsolete map and immediately replace it.
+            if (!renderer.falls.present()) { renderer.shadow(cmd); }
             uploads.submit();
             renderer.weather.volumes.geometryShadow(renderer.shadow);
             return renderer;
@@ -466,6 +469,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (cover != null) { cover.setGrass(enabled, height); }
     }
 
+    int wideShadowPasses() { return wideShadowPasses; }
     int coverRedraws() { return cover == null ? 0 : cover.redraws(); }
     int stagingBytes() { return stagingBytes; }
     int snapshotPixels() { return regions.pixels(); }
@@ -587,6 +591,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         geometryMoved = false;
         shadowCrop[2] = 0;
         cast(cmd, camera, shadow);
+        wideShadowPasses++;
     }
 
     private void cast(VkCommandBuffer cmd, VulkanCamera light, VulkanShadow map) {
@@ -724,7 +729,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         boolean sway = !eid && !board.tactical() && shocks > 0 && trees.casterCount() > 0;
         geometryMoved |= trees.fronts(cmd, totalDraws + groups.length, fronts, sway);
         // Tactical has its own fixed sun even on bare boards with no scatter.
-        boolean refit = !eid && (geometryMoved || tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
+        // Initialize a deferred map even if playback was skipped or the first frame is wireframe.
+        boolean refit = wideShadowPasses == 0 || !eid
+              && (geometryMoved || tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
         if (refit) { shadow(cmd); }
         if (eid) { shadowCrop[2] = shadowCrop[3] = 0; }
         boolean nearRefit = !eid && nearLight.fitShadow(board, camera, shadow.size(),

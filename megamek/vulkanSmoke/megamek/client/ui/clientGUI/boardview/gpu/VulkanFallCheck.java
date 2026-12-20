@@ -124,7 +124,13 @@ final class VulkanFallCheck {
         int depth = Float.BYTES * (2 * count + pixel);
         try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
               VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            if (step == 1 && board.wideShadowPasses() != 0) {
+                throw new AssertionError("Cast a board shadow before placing the falling pieces");
+            }
             var initial = render(view, buffer);
+            if (step == 1 && board.wideShadowPasses() != 1) {
+                throw new AssertionError("Expected one board shadow on the first collapse frame");
+            }
             if (initial.getInt(Integer.BYTES * (count + pixel)) != VulkanScene.id(board.scene(), CENTER)) {
                 throw new AssertionError("Wrong owner at collapse step " + step);
             }
