@@ -48,6 +48,31 @@ class BoardScorchTest {
     }
 
     @Test
+    void aLargeScorchUpdatesBothDirectoryPagesOnlyOnce() {
+        var damage = new GpuGroundDamage();
+        try {
+            damage.update(BoardScenes.sandScene(100, 0, Map.of(), Map.of(), false), 256);
+            damage.write(false, (layer, bytes) -> { });
+            // Centre the blast on the first cell of the second page. The row above it is on the first.
+            int page = GpuGroundDamage.TILE_SIZE * GpuGroundDamage.TILE_SIZE;
+            int columns = damage.tileColumns();
+            float cell = damage.tileWorldSize();
+            var centre = new Vector3((page % columns + .5f) * cell, -(page / columns + .5f) * cell, 0);
+            var blast = new GpuGroundDamage.Scorch(centre, 4 * cell, 1.5f * cell);
+            damage.scorch(blast);
+            assertEquals(2, damage.dirtyLayers());
+            damage.write(false, (layer, bytes) -> {
+                int index = layer == 0 ? page - columns : 0;
+                assertEquals(0x0000FF00, bytes.getInt(index * 4));
+            });
+            damage.scorch(blast);
+            assertEquals(0, damage.dirtyLayers());
+        } finally {
+            damage.dispose();
+        }
+    }
+
+    @Test
     void aLaterScorchReusesClearedTilesAndRetainsTheirFootingUntilBoardReset() throws Exception {
         var source = BoardScenes.scene(board());
         var dressing = new GpuGroundDamage.Dressing();

@@ -145,7 +145,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (!detonations.isEmpty()) {
             for (var detonation : detonations) { effects.detonate(detonation.result()); }
             if (skipped) {
-                if (ground.acceptsImpacts()) { effects.artilleryScorches(ground::scorch); }
+                if (ground.acceptsImpacts()) { effects.artilleryScorches(ground.scorches); }
                 effects.clearArtilleryBlasts();
             }
         }
@@ -229,8 +229,11 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         active = true;
         effects.setWind(atmosphere.effects(), windSeconds);
         effects.update(attacks, completed, null, units.combatInstances());
-        if (ground.acceptsImpacts()) { effects.groundImpacts(completed, ground::impact); }
+        if (ground.acceptsImpacts() && (!attacks.isEmpty() || !completed.isEmpty())) {
+            effects.groundImpacts(completed, ground.impacts);
+        }
         effects.collect(camera.camera, this, casualties, clouds);
+        if (effects.artilleryBlastCount() == 0) { return; }
         if (strikes != null && units.scene() != null) {
             effects.artilleryStrikes((result, at) -> {
                 var strike = GpuArtilleryBlast.strike(units.scene(), result, at);
@@ -238,8 +241,8 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             });
         }
         if (ground.acceptsImpacts()) {
-            effects.artilleryGroundMarks(ground::impact);
-            effects.artilleryScorches(ground::scorch);
+            effects.artilleryGroundMarks(ground.impacts);
+            effects.artilleryScorches(ground.scorches);
         }
     }
 

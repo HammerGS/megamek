@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -14,6 +15,8 @@ import org.megamek.render.vulkan.VulkanMaterials;
 /** Ground marks survive a terrain rebuild, but never a new board generation. Owned by one render session. */
 final class VulkanDamage implements AutoCloseable {
     final GpuGroundDamage ground = new GpuGroundDamage();
+    final Consumer<GpuGroundDamage.Impact> impacts = this::impact;
+    final Consumer<GpuGroundDamage.Scorch> scorches = this::scorch;
     private final GpuScarPainter surfaces = new GpuScarPainter(ground);
     private static final int ENTRY = 5;
     private static final int[] EMPTY = new int[0];

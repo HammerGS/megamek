@@ -425,18 +425,24 @@ final class GpuGroundDamage implements Disposable {
         int firstY = Math.max(0, (int) Math.floor((centreY - radius) / tileWorldSize));
         int lastY = Math.min(tileRows - 1, (int) Math.floor((centreY + radius) / tileWorldSize));
         int pageSize = TILE_SIZE * TILE_SIZE;
+        int lastDirty = -1;
         for (int y = firstY; y <= lastY; y++) {
+            float dy = (y + .5f) * tileWorldSize - centreY;
             for (int x = firstX; x <= lastX; x++) {
-                float distance = Vector2.len((x + .5f) * tileWorldSize - centreX, (y + .5f) * tileWorldSize - centreY);
+                float distance = Vector2.len((x + .5f) * tileWorldSize - centreX, dy);
                 if (distance >= radius) { continue; }
                 int value = Math.round((distance <= blast.crater() ? 1 : 1 - distance / radius) * 255);
                 int key = y * tileColumns + x;
-                var page = directory.get(key / pageSize);
-                int address = key % pageSize;
-                int pixel = page.getInt(address * 4);
-                if ((pixel >>> 8 & 255) >= value) { continue; }
-                page.putInt(address * 4, pixel & 0xFFFF00FF | value << 8);
-                dirtyDirectory.set(key / pageSize);
+                int index = key / pageSize;
+                var page = directory.get(index);
+                // Only the blue byte changes. A large blast can visit tens of thousands of pixels on one page.
+                int address = (key % pageSize) * 4 + 2;
+                if (Byte.toUnsignedInt(page.get(address)) >= value) { continue; }
+                page.put(address, (byte) value);
+                if (index != lastDirty) {
+                    dirtyDirectory.set(index);
+                    lastDirty = index;
+                }
             }
         }
         scorched = true;
