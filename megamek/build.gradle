@@ -244,24 +244,31 @@ tasks.register('validateSuiteRecord', JavaExec) {
 dependencies {
     implementation project(':render-engine')
     runtimeOnly project(':render-vulkan')
-    // Desktop archives built on Windows or Linux also run on Intel and Apple Silicon Macs.
-    runtimeOnly 'org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos'
-    runtimeOnly 'org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos-arm64'
+    // The Vulkan window and shared image codecs use LWJGL directly, including in the standalone viewer.
+    def lwjglVersion = '3.3.3'
+    def desktopNatives = ['natives-linux', 'natives-linux-arm32', 'natives-linux-arm64',
+                          'natives-macos', 'natives-macos-arm64', 'natives-windows', 'natives-windows-x86']
+    ['lwjgl', 'lwjgl-glfw', 'lwjgl-stb'].each { module ->
+        implementation "org.lwjgl:${module}:${lwjglVersion}"
+        desktopNatives.each { natives -> runtimeOnly "org.lwjgl:${module}:${lwjglVersion}:${natives}" }
+    }
+    // Archives built on Windows or Linux also ship MoltenVK for Intel and Apple Silicon Macs.
+    runtimeOnly "org.lwjgl:lwjgl-vulkan:${lwjglVersion}:natives-macos"
+    runtimeOnly "org.lwjgl:lwjgl-vulkan:${lwjglVersion}:natives-macos-arm64"
     def gdxVersion = '1.14.2'
     implementation "com.badlogicgames.gdx:gdx:${gdxVersion}"
     implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:${gdxVersion}"
-    // JAWT gives the native windows of Swing dialogs that the 3D window owns on macOS and Linux. Pure Java (its
-    // natives are in LWJGL's core), it must match the LWJGL version libGDX brings.
-    implementation 'org.lwjgl:lwjgl-jawt:3.3.3'
+    runtimeOnly "com.badlogicgames.gdx:gdx-platform:${gdxVersion}:natives-desktop"
+    // JAWT gives the native windows of Swing dialogs that the 3D window owns on macOS and Linux.
+    implementation "org.lwjgl:lwjgl-jawt:${lwjglVersion}"
     // Native File Dialog: the start screen's file pickers are the system's own on Windows, as the 3D window has no
     // Swing look to match. Same LWJGL version; elsewhere, and where its natives can't load, Swing's chooser stands in.
-    implementation 'org.lwjgl:lwjgl-nfd:3.3.3'
+    implementation "org.lwjgl:lwjgl-nfd:${lwjglVersion}"
     ['natives-windows', 'natives-windows-x86', 'natives-windows-arm64'].each { natives ->
-        runtimeOnly "org.lwjgl:lwjgl-nfd:3.3.3:${natives}"
+        runtimeOnly "org.lwjgl:lwjgl-nfd:${lwjglVersion}:${natives}"
     }
     // CPU-only glTF decoding; terrain workers and unit validation share the same mesh data.
     implementation 'de.javagl:jgltf-model:2.0.4'
-    runtimeOnly "com.badlogicgames.gdx:gdx-platform:${gdxVersion}:natives-desktop"
 
     implementation 'com.fasterxml.jackson.core:jackson-core:2.21.7'
     implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.21.2'
