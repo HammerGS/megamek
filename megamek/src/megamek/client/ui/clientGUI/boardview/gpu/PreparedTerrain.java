@@ -89,7 +89,7 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
           Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks) {
         return prepare(scene, chunkTiles(scene, startX, startY, startX + CHUNK_SIZE, startY + CHUNK_SIZE, Set.of()),
               floor, lod, currents, settings, Set.of(), Map.of(), check, progress, masks, paint, Map.of(), null,
-              Map.of(), lod, null);
+              lod, null);
     }
 
     static PreparedTerrain prepare(BoardScene scene, List<BoardScene.Tile> chunkTiles, float floor, TerrainLod lod,
@@ -97,7 +97,7 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
           Map<Coords, BoardSurface.WaterGeometry> waterShapes, Runnable check, TerrainLoadProgress progress,
           GpuRoads.Masks masks, Map<Coords, List<BoardDecals.Stamp>> paint,
           Map<Coords, BoardTacticalGeometry.Surface> paintSurfaces, BoardPlanting planting,
-          Map<Coords, BoardPlants> keptPlants, TerrainLod reedLod, Function<BoardSurface, BoardScene> keptRoads) {
+          TerrainLod reedLod, Function<BoardSurface, BoardScene> keptRoads) {
         var obstacles = new BoardObstacles.Cache(scene.groundScene());
         check.run();
         // Sculpting is pure CPU work per hex: prepare the chunk's surfaces and cliffs in parallel, then build meshes.
@@ -149,8 +149,9 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
         Map<Coords, BoardPlants> plants;
         progress.begin("vegetation", planting == null ? plantingTiles.size() : 1);
         if (planting != null) {
-            // A game's original roots: the ones this chunk drew already, the rest planted as at the game's start.
-            plants = planting.roots(plantingTiles, reedLod, surfaces, keptPlants, settings, check);
+            // The support depends on neighbouring ground too, even when the marsh itself is unchanged.
+            var medium = lod == TerrainLod.MEDIUM && scene.ground() == planting.scene.ground() ? topography : null;
+            plants = planting.roots(plantingTiles, medium, settings, check);
             progress.advance();
         } else {
             plants = new ConcurrentHashMap<>();
@@ -171,12 +172,9 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
         var lava = obstacles.call(() -> WaterField.prepare(scene, currents, surfaces, true));
         progress.advance();
         progress.begin("masks", 3);
-        // Persistent meshes take field stones and shrubs from their own relief. Only the separate
-        // scatter pass needs the original field surface after a ground change.
-        boolean separateFields = keptRoads == null;
         return new PreparedTerrain(surfaces, water, lava, topography, plants, sculpts, currents, infrastructure.roads(),
               infrastructure.bridges(), infrastructure.bridgeShapes(), walls, reused, paint, false, infrastructure.authored(),
-              plantSupports(scene, chunkTiles, lod, surfaces, reused, settings, check, planting, separateFields));
+              plantSupports(scene, chunkTiles, lod, surfaces, reused, settings, check, planting));
     }
 
     /** One installation serves all zoom levels. Keep the full reed lattice for camera-selected density prefixes. */
@@ -185,7 +183,7 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
           Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting, Set<Coords> retained,
           Function<BoardSurface, BoardScene> keptRoads) {
         return prepare(scene, chunkTiles(scene, startX, startY, endX, endY, retained), floor, lod, currents, settings,
-              Set.of(), Map.of(), check, progress, masks, paint, Map.of(), planting, Map.of(), TerrainLod.FULL, keptRoads);
+              Set.of(), Map.of(), check, progress, masks, paint, Map.of(), planting, TerrainLod.FULL, keptRoads);
     }
 
     static List<BoardScene.Tile> chunkTiles(BoardScene scene, int startX, int startY, int endX, int endY,
@@ -207,18 +205,15 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
      */
     static Map<Coords, BoardSurface> plantSupports(BoardScene scene, List<BoardScene.Tile> chunkTiles, TerrainLod lod,
           Map<Coords, BoardSurface> surfaces, Set<Coords> reused, TerrainSettings settings, Runnable check,
-          BoardPlanting planting, boolean separateFields) {
-        boolean original = planting == null || scene.ground().tiles() == planting.scene.tiles();
-        boolean restoreFields = separateFields && !original && lod != TerrainLod.FAR;
+          BoardPlanting planting) {
+        boolean original = planting == null || scene.ground() == planting.scene.ground();
         Map<Coords, BoardScene.Tile> needed = new HashMap<>();
         for (var tile : chunkTiles) {
-            if (planting != null && planting.cleared(tile.coords()) && tile.features().isEmpty()) { continue; }
-            if (restoreFields && planting.retainsField(tile.coords())) {
-                needed.put(tile.coords(), tile);
-            }
+            if (tile.features().isEmpty()) { continue; }
             for (var feature : BoardMultiHexBuilding.withTrees(scene, tile, tile.features())) {
-                if (!BoardPlanting.naturalPlant(feature) && (feature.kind() != BoardScene.FeatureKind.SCATTER || tile.liquid().present()
-                      || surfaces.get(tile.coords()) == null || surfaces.get(tile.coords()).ramps != 0)) { continue; }
+                if (feature.kind() == BoardScene.FeatureKind.SCATTER) {
+                    if (!BoardScatter.plantable(tile, surfaces.get(tile.coords()), feature)) { continue; }
+                } else if (!BoardPlanting.naturalPlant(feature)) { continue; }
                 // A game's tree placed before stands on its saved pose at every detail: its support is not read again.
                 if (planting != null && feature.kind() == BoardScene.FeatureKind.TREE
                       && planting.posed(tile.coords(), feature)) { continue; }
@@ -232,6 +227,7 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
                 }
             }
         }
+        if (needed.isEmpty()) { return Map.of(); }
         Map<Coords, BoardSurface> result = new ConcurrentHashMap<>();
         needed.values().parallelStream().forEach(tile -> settings.run(() -> {
             check.run();

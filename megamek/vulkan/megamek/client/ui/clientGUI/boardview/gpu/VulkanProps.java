@@ -666,15 +666,15 @@ final class VulkanProps {
                     pending.add(new Pending(owner, feature));
                     continue;
                 }
+                boolean scatter = feature.kind() == BoardScene.FeatureKind.SCATTER;
+                if (scatter && !BoardScatter.plantable(tile, surface, feature)) { continue; }
                 if (feature.buildingRubble()) {
                     place(owner, feature, surface, 1, true);
                     modular(scene, tile, feature, KitDoors.Layout.NONE, section);
-                } else if (feature.kind() == BoardScene.FeatureKind.SCATTER && feature.asset().equals("scatter-plant")) {
-                    if (!tile.liquid().present() && surface.ramps == 0) {
-                        var support = prepared.plantSupports().getOrDefault(owner, surface);
-                        var transform = GpuScatter.bush(tile, support, feature);
-                        if (transform != null) { complete &= plant(owner, BoardScatter.plantAsset(tile.surface()), transform); }
-                    }
+                } else if (scatter && feature.asset().equals("scatter-plant")) {
+                    var support = prepared.plantSupports().getOrDefault(owner, surface);
+                    var transform = GpuScatter.bush(tile, support, feature);
+                    if (transform != null) { complete &= plant(owner, BoardScatter.plantAsset(tile.surface()), transform); }
                 } else if (BoardIndustrial.supports(feature)) {
                     complete = false;
                     sink.beginStructure(feature);
@@ -709,12 +709,7 @@ final class VulkanProps {
                       && BoardMetalDeposits.accepts(scene, tile, surface, feature))) {
                     complete = false;
                     rigid(tile, feature, surface);
-                } else if (feature.kind() == BoardScene.FeatureKind.TREE
-                      || (feature.kind() == BoardScene.FeatureKind.SCATTER && BoardFungus.asset(feature.asset()))) {
-                    boolean scatter = feature.kind() == BoardScene.FeatureKind.SCATTER;
-                    if (scatter && (!BoardScatter.allowed(tile) || tile.liquid().present() || surface.ramps != 0)) {
-                        continue;
-                    }
+                } else if (feature.kind() == BoardScene.FeatureKind.TREE || scatter) {
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
                     if (tree == null) { complete = false; continue; }
                     var support = prepared.plantSupports().getOrDefault(owner, surface);

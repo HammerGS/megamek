@@ -134,6 +134,13 @@ final class BoardScatter {
               && !BoardFeatures.shaft(tile) && (!tile.liquid().present() || tile.waterDepth() == 0);
     }
 
+    /** Only live scatter needs a separate plant support. Stones and dry grass use the displayed terrain. */
+    static boolean plantable(BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
+        return (feature.asset().equals("scatter-plant") || BoardFungus.asset(feature.asset()))
+              && !feature.authoredPlacement() && feature.decoration() == null
+              && !tile.liquid().present() && surface.ramps == 0 && allowed(tile);
+    }
+
     /** Scatter never enters a pit; dry-bank placements stay above water and shallow stones break its surface. */
     static boolean visible(BoardScene scene, BoardScene.Tile owner, Vector3 base, float height) {
         if (!allowed(owner)) { return false; }

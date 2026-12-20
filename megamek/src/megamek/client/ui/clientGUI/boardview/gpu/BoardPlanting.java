@@ -17,9 +17,8 @@ import org.megamek.render.math.Matrix4;
  * One game's original planting: what grew on each hex when the game began, and which hexes have lost it since.
  * Terrain detail and destruction cannot sow new roots on newly exposed ground, because every root is planted here,
  * on the original board, at the medium-detail support (the first tier carrying grass); drawing thins that set for the
- * camera, and refining the ground never changes these anchors. Planting a hex again gives the same roots, so none are
- * kept here: the chunk that draws a hex owns its roots ({@code GpuTerrain.TileMesh#plants}) and hands them to its
- * replacement, and memory follows the view instead of the board. Kept for the whole game are only the hexes that lost
+ * camera, and refining the ground never changes these anchors. Vulkan retains complete terrain sections. When a
+ * section must be rebuilt, planting a hex again gives the same roots. Kept for the whole game are only the hexes that lost
  * their plants and the poses of the models already placed. The editor does not use this. No GPU resources or
  * authoritative game state are owned here.
  */
@@ -133,38 +132,33 @@ final class BoardPlanting {
     }
 
     /**
-     * The original roots of {@code tiles}, by hex, for a chunk drawn at {@code lod}: where its chunk holds a hex's roots
-     * already ({@code kept}) those, else the hex planted again on its original support. The supports of one call are
-     * finished in a batch, so adjacent hexes do not each rebuild the same banks and walls; {@code installed} are the
-     * chunk's own surfaces, which stand in for the original ones where a hex's geometry never changed. A hex that lost
-     * its plants, or whose chunk is too far to draw any, has no entry. {@code settings} are the build's, which every
-     * task of the batch runs under.
+     * Plant full-density reeds on the original medium-detail ground. Reuse the finished topography when building
+     * that ground. Otherwise finish the marsh supports in a batch, so adjoining hexes share banks and walls.
      */
-    Map<Coords, BoardPlants> roots(List<BoardScene.Tile> tiles, TerrainLod lod, Map<Coords, BoardSurface> installed,
-          Map<Coords, BoardPlants> kept, TerrainSettings settings, Runnable check) {
-        Map<Coords, BoardPlants> result = new ConcurrentHashMap<>();
+    Map<Coords, BoardPlants> roots(List<BoardScene.Tile> tiles, Map<Coords, BoardTacticalGeometry.Surface> medium,
+          TerrainSettings settings, Runnable check) {
         List<BoardScene.Tile> needed = new ArrayList<>();
         for (var current : tiles) {
             var tile = scene.tile(current.coords());
-            if (removed.contains(tile.coords()) || lod.distant()
-                  || BoardBiome.plantKind(scene, tile) != BoardScene.Biome.MARSH) { continue; }
-            BoardPlants held = kept.get(tile.coords());
-            if (held != null) { result.put(tile.coords(), held); } else { needed.add(tile); }
+            if (!removed.contains(tile.coords()) && BoardBiome.plantKind(scene, tile) == BoardScene.Biome.MARSH) {
+                needed.add(tile);
+            }
         }
-        if (needed.isEmpty()) { return result; }
-        float floor = floor(settings);
-        Map<Coords, BoardSurface> surfaces = new ConcurrentHashMap<>();
+        if (needed.isEmpty()) { return Map.of(); }
         var obstacles = new BoardObstacles.Cache(scene);
+        float floor = medium == null ? floor(settings) : 0;
+        Map<Coords, BoardSurface> surfaces = medium == null ? new ConcurrentHashMap<>() : Map.of();
+        if (medium == null) {
+            needed.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
+                check.run();
+                surfaces.put(tile.coords(), new BoardSurface(scene, tile, TerrainLod.MEDIUM));
+            })));
+        }
+        Map<Coords, BoardPlants> result = new ConcurrentHashMap<>();
         needed.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
             check.run();
-            var existing = lod == TerrainLod.MEDIUM ? installed.get(tile.coords()) : null;
-            surfaces.put(tile.coords(), existing != null && tile.sameGeometry(existing.tile) ? existing
-                  : new BoardSurface(scene, tile, TerrainLod.MEDIUM));
-        })));
-        needed.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
-            check.run();
-            var support = BoardTacticalGeometry.Surface.of(surfaces.get(tile.coords()), scene, floor, surfaces);
-            // The map fixes every candidate at load: the full root set, whatever detail asked first.
+            var support = medium != null ? medium.get(tile.coords())
+                  : BoardTacticalGeometry.Surface.of(surfaces.get(tile.coords()), scene, floor, surfaces);
             BoardPlants planted = BoardPlants.plant(scene, tile, support, TerrainLod.FULL,
                   paint.getOrDefault(tile.coords(), List.of()));
             if (planted != null) { result.put(tile.coords(), planted); }

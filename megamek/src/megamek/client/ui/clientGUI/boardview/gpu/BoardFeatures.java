@@ -352,7 +352,7 @@ final class BoardFeatures {
                   body, feature.elevation() + drawnFoot, feature.kind(), feature.connections(), feature.authoredPlacement(),
                   null, feature.stretch(), feature.colours(), feature.parts(), feature.ruin()));
             if (gear != null && foot >= gearLevels) {
-                // Under the body, not on the highest support as placed scenery stands (GpuTerrain).
+                // The landing gear stands directly under the body.
                 result.add(new BoardScene.Feature(gear, 0, 0, -60 * mobile.getFacing(), 1, gearLevels,
                       feature.elevation() + foot - gearLevels, BoardScene.FeatureKind.PROP));
             }
@@ -1234,7 +1234,11 @@ final class BoardFeatures {
 
     /** Whether {@code tile} is a Solaris elevator's: a flat lift in a shaft whose straight walls are steel. */
     static boolean shaft(BoardScene.Tile tile) {
-        return tile.features().stream().anyMatch(feature -> feature.kind() == BoardScene.FeatureKind.SHAFT);
+        var features = tile.features();
+        for (int i = 0; i < features.size(); i++) {
+            if (features.get(i).kind() == BoardScene.FeatureKind.SHAFT) { return true; }
+        }
+        return false;
     }
 
     /**
