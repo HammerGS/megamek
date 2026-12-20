@@ -813,15 +813,20 @@ final class VulkanClientCheck {
     private static Vector2 unitPoint(VulkanBoardSession session, int id) {
         var board = session.board();
         var unit = board.scene().units().stream().filter(u -> u.id() == id).findFirst().orElseThrow();
-        var at = unit.location();
-        var projection = new Matrix4(board.projection());
-        var metrics = session.window().metrics();
-        int w = metrics.pixelWidth(), h = metrics.pixelHeight();
-        for (float height : new float[] { 1, .5f, 1.5f }) {
-            var p = BoardGeometry.center(at.coords(), at.elevation() + height).prj(projection);
-            int x = (int) ((1 + p.x) * w / 2), y = (int) ((1 - p.y) * h / 2);
-            if (!session.input().battle().hud.hit(x, y) && unit.equals(board.pickUnit(x, y, w, h))) {
-                return new Vector2(x, y);
+        var battle = session.input().battle();
+        var stage = battle.stage();
+        // The model grows as the board zooms out. Aim between its displayed feet and head, then test the mesh.
+        var rect = session.units().hudView(battle.camera, stage.getWidth(), battle.camera.displayScale(), false,
+              GpuBoardClicks.Pick.NONE, Entity.NONE, GpuFireOrders.Snapshot.EMPTY).unitRects().get(id);
+        if (rect != null) {
+            for (float height : new float[] { .5f, .25f, .75f }) {
+                var point = new Vector2(rect.x + rect.width / 2, rect.y + rect.height * height);
+                stage.stageToScreenCoordinates(point);
+                int x = (int) point.x, y = (int) point.y;
+                if (!battle.hud.hit(x, y)
+                      && unit.equals(board.pickUnit(x, y, stage.screenWidth(), stage.screenHeight()))) {
+                    return new Vector2(x, y);
+                }
             }
         }
         throw new AssertionError("No exposed unit pick for " + id);

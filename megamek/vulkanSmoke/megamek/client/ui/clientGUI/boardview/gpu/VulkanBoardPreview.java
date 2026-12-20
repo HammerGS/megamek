@@ -706,6 +706,7 @@ public final class VulkanBoardPreview {
         if (Boolean.getBoolean("checkLevels")) {
             var transition = new KitTransition(WIDTH, HEIGHT);
             int changed = 0;
+            // Keep the water at the initial pose so the depth comparison isolates the changing model detail.
             // Only the eye moves. The saved orbit's zoom stays fixed, so using it for detail cannot pass.
             for (int replay = 0; replay < 2; replay++) {
                 if (replay != 0) {
@@ -718,7 +719,7 @@ public final class VulkanBoardPreview {
                 for (int i = 0; i <= 4; i += replay == 0 ? 4 : 1) {
                     float progress = i * .25f;
                     var pixels = render(view.board(), view.target(), view.commands(), readback,
-                          1 + TreeLod.DISSOLVE * progress);
+                          1 + TreeLod.DISSOLVE * progress, 0);
                     if (replay == 0) {
                         transition.endpoint(pixels);
                     } else {
@@ -1059,15 +1060,17 @@ public final class VulkanBoardPreview {
                 camera.camera.zoom = BoardGeometry.width() / to;
                 camera.update();
                 if (replay == 0) {
-                    transition.endpoint(render(board, target, commands, readback, 1));
-                    var end = render(board, target, commands, readback, 1 + TreeLod.DISSOLVE);
+                    // Water moves independently of the detail transition and writes depth on river boards.
+                    transition.endpoint(render(board, target, commands, readback, 1, 0));
+                    var end = render(board, target, commands, readback, 1 + TreeLod.DISSOLVE, 0);
                     transition.endpoint(end);
                     drewImpostors |= board.drawsImpostors();
                     save(end, path.resolve(name + "-" + to + "px.png"));
                 } else {
                     for (int i = 0; i <= 4; i++) {
                         float progress = i * .25f;
-                        var pixels = render(board, target, commands, readback, 1 + TreeLod.DISSOLVE * progress);
+                        var pixels = render(board, target, commands, readback,
+                              1 + TreeLod.DISSOLVE * progress, 0);
                         if (transition.check(pixels, progress) == 0) {
                             throw new AssertionError("No ID or depth change from " + from + " to " + to + " px per hex");
                         }
