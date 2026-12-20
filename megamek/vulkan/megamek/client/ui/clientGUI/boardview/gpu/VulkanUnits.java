@@ -768,11 +768,13 @@ final class VulkanUnits implements AutoCloseable {
                 page.draws = 0;
                 for (var run : page.runs) {
                     if (run.used > 0) { page.draws = modelsDrawn == 0 ? page.symbolsAndTokens : page.runs.size(); }
-                    if ((!rebuild && !run.symbol) || !run.changed()) { continue; }
+                    if (!rebuild && !run.symbol) { continue; }
+                    int change = run.firstChange();
+                    if (change < 0) { continue; }
                     if (!patched) { page.batch.beginUpdates(cmd); }
-                    if (!relight && !run.symbol) { relight = run.shadowChanged(); }
+                    if (!relight && !run.symbol) { relight = run.shadowChanged(change); }
                     if (!run.symbol && wake != null) { wake.invalidate(run); }
-                    run.write(cmd);
+                    run.write(cmd, change);
                     uploadedRuns++;
                     patched = true;
                 }

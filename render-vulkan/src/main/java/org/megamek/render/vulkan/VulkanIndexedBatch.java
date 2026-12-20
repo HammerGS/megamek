@@ -299,7 +299,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         }
         updateBarrier(cmd, meshData, start, bytes, VK_PIPELINE_STAGE_TRANSFER_BIT | stages, VK_ACCESS_TRANSFER_WRITE_BIT | reads,
               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-        updateFloats(cmd, meshData, start, vertices, vertices.length);
+        updateFloats(cmd, meshData, start, vertices, 0, vertices.length);
         updateBarrier(cmd, meshData, start, bytes, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, stages, reads);
     }
 
@@ -330,8 +330,15 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         if (records.length % InstancePass.INSTANCE_FLOATS != 0) {
             throw new IllegalArgumentException("Expected complete instances");
         }
-        Objects.checkFromIndexSize(firstInstance, records.length / InstancePass.INSTANCE_FLOATS, firstInstances[count]);
-        updateFloats(cmd, arena, sourceOffset(firstInstance), records, records.length);
+        updateInstances(cmd, firstInstance, records, 0, records.length / InstancePass.INSTANCE_FLOATS);
+    }
+
+    /** Copy a window of complete instances from a reusable CPU run. Both offsets are in instances. */
+    public void updateInstances(VkCommandBuffer cmd, int firstInstance, float[] records, int firstRecord, int instances) {
+        Objects.checkFromIndexSize(firstRecord, instances, records.length / InstancePass.INSTANCE_FLOATS);
+        Objects.checkFromIndexSize(firstInstance, instances, firstInstances[count]);
+        updateFloats(cmd, arena, sourceOffset(firstInstance), records,
+              firstRecord * InstancePass.INSTANCE_FLOATS, instances * InstancePass.INSTANCE_FLOATS);
     }
 
     /**
@@ -348,7 +355,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         if (floats % InstancePass.INSTANCE_FLOATS != 0) {
             throw new IllegalArgumentException("Incomplete instance update for draw " + draw);
         }
-        updateFloats(cmd, arena, sourceOffset(first + offset), records, floats);
+        updateFloats(cmd, arena, sourceOffset(first + offset), records, 0, floats);
         // The fixed source, destination and mask remain intact, including when clearing a run.
         long countOffset = layout.runs + ((long) draw * InstancePass.JOB_WORDS + 2) * Integer.BYTES;
         vkCmdUpdateBuffer(cmd, arena.handle(), countOffset, scratch.clear().putInt(instances).flip());
@@ -360,13 +367,14 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             throw new IllegalArgumentException("Expected complete culling vectors");
         }
         Objects.checkFromIndexSize(firstVector, values.length / 4, boundVectors);
-        updateFloats(cmd, arena, layout.spheres + (long) firstVector * 4 * Float.BYTES, values, values.length);
+        updateFloats(cmd, arena, layout.spheres + (long) firstVector * 4 * Float.BYTES, values, 0, values.length);
     }
 
-    private void updateFloats(VkCommandBuffer cmd, VulkanBuffer buffer, long start, float[] values, int floats) {
+    private void updateFloats(VkCommandBuffer cmd, VulkanBuffer buffer, long start, float[] values,
+          int source, int floats) {
         for (int at = 0; at < floats; ) {
             int n = Math.min(floats - at, updates.capacity());
-            updates.clear().put(values, at, n).flip();
+            updates.clear().put(values, source + at, n).flip();
             vkCmdUpdateBuffer(cmd, buffer.handle(), start + (long) at * Float.BYTES, updates);
             at += n;
         }

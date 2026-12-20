@@ -9,7 +9,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.math.Matrix4;
 import org.megamek.render.math.Vector3;
 
-/** One indexed indirect command. Only changed prefixes of its instance records cross the device boundary. */
+/** One indexed indirect draw with its current and last submitted instance records. */
 final class VulkanUnitRun {
     final VulkanUnitPage page;
     boolean symbol;
@@ -50,15 +50,18 @@ final class VulkanUnitRun {
         records[at + 11] = tintOrHeat;
     }
 
-    boolean changed() {
+    /** First changed instance, or -1 for a clean run. Resize always publishes the complete live prefix. */
+    int firstChange() {
+        if (used != submitted) { return 0; }
         int floats = used * INSTANCE_FLOATS;
-        return used != submitted || !Arrays.equals(records, 0, floats, uploaded, 0, floats);
+        int mismatch = Arrays.mismatch(records, 0, floats, uploaded, 0, floats);
+        return mismatch < 0 ? -1 : mismatch / INSTANCE_FLOATS;
     }
 
     /** Only pose and participation affect a caster. Color, heat and picking IDs never reach the shadow shader. */
-    boolean shadowChanged() {
+    boolean shadowChanged(int change) {
         if (used != submitted) { return true; }
-        for (int i = 0; i < used * INSTANCE_FLOATS; i += INSTANCE_FLOATS) {
+        for (int i = change * INSTANCE_FLOATS; i < used * INSTANCE_FLOATS; i += INSTANCE_FLOATS) {
             if (poseChanged(i)) { return true; }
         }
         return false;
@@ -88,10 +91,20 @@ final class VulkanUnitRun {
         return false;
     }
 
-    void write(VkCommandBuffer cmd) {
-        int floats = used * INSTANCE_FLOATS;
-        page.batch.patchRun(cmd, draw, 0, used, records, floats);
-        System.arraycopy(records, 0, uploaded, 0, floats);
-        submitted = used;
+    void write(VkCommandBuffer cmd, int change) {
+        int start = change * INSTANCE_FLOATS;
+        int end = used * INSTANCE_FLOATS;
+        if (used != submitted) {
+            page.batch.patchRun(cmd, draw, 0, used, records, end);
+            submitted = used;
+        } else {
+            // Pose changes leave the job count intact. Keep the update contiguous even for scattered movers.
+            while (end - start > INSTANCE_FLOATS
+                  && Arrays.equals(records, end - INSTANCE_FLOATS, end, uploaded, end - INSTANCE_FLOATS, end)) {
+                end -= INSTANCE_FLOATS;
+            }
+            page.batch.updateInstances(cmd, first + change, records, change, (end - start) / INSTANCE_FLOATS);
+        }
+        System.arraycopy(records, start, uploaded, start, end - start);
     }
 }
