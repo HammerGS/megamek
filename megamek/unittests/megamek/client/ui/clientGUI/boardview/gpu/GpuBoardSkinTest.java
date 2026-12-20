@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import megamek.client.ui.design.HudFonts;
@@ -47,8 +48,11 @@ class GpuBoardSkinTest {
     void everyFontHasItsOwnGlyphForTheHudsCharactersAndTheSkinFreesItsPages() {
         // Closing the window fails when a page the skin made is left.
         try (GpuHudTestStage.Window window = new GpuHudTestStage.Window()) {
-            GpuBoardSkin theme = new GpuBoardSkin();
+            var fonts = GpuBoardSkin.loadFonts();
+            var loadingFace = fonts.face(HudFonts.Face.REGULAR.path);
+            GpuBoardSkin theme = new GpuBoardSkin(false, fonts);
             try {
+                assertSame(loadingFace, theme.uiTheme().face(HudFonts.Face.REGULAR));
                 theme.skin.getAll(UiFont.class).forEach((name, font) -> {
                     font.layout(HUD_CHARACTERS);
                     for (char character : HUD_CHARACTERS.toCharArray()) {

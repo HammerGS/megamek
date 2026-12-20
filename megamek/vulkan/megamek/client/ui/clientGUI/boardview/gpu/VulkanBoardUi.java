@@ -13,7 +13,6 @@ import java.util.Set;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.design.HudFonts;
-import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -34,7 +33,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private VulkanSprites sprites;
     private boolean pulseReady;
     private VulkanHudRenderer renderer;
-    private final HudFonts fonts = new HudFonts(Configuration.fontsDir());
+    private final HudFonts fonts = GpuBoardSkin.loadFonts();
     private VulkanLoadingPanel loading;
     private long lastLoadingFrame;
     private final BoardCamera camera;
@@ -163,7 +162,7 @@ final class VulkanBoardUi implements AutoCloseable {
 
     private VulkanHudRenderer renderer() {
         if (renderer == null) {
-            renderer = new VulkanHudRenderer(sprites(), target, window);
+            renderer = new VulkanHudRenderer(sprites(), target, window, fonts);
             if (loading != null) { renderer.loading(0, loading.scale, null); }
         }
         return renderer;

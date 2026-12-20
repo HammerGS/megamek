@@ -66,12 +66,17 @@ final class GpuBoardSkin {
     /** The palette its token styles are in. */
     private Palette palette = DesignTokens.palette();
 
+    /** A board may need the typefaces for its loading screen before creating any widgets or textures. */
+    static HudFonts loadFonts() { return new HudFonts(Configuration.fontsDir()); }
+
     GpuBoardSkin() { this(false); }
 
     /** {@code shared}: GpuHost's skin for every scene of its window ({@link GpuHost#skin}). */
-    GpuBoardSkin(boolean shared) {
+    GpuBoardSkin(boolean shared) { this(shared, loadFonts()); }
+
+    GpuBoardSkin(boolean shared, HudFonts fonts) {
         this.shared = shared;
-        theme = new UiTheme(Configuration.fontsDir());
+        theme = new UiTheme(fonts);
         skin = theme.skin;
         // Noto Sans stays the default font: the 3D hex labels and the window's loading message use it.
         UiFont font = worldFonts(theme);
@@ -289,7 +294,7 @@ final class GpuBoardSkin {
         if (!shared) { dispose(); }
     }
 
-        public void dispose() {
+    public void dispose() {
         theme.dispose();
     }
 }

@@ -301,9 +301,12 @@ public final class UiTheme {
     /** The same shipped face for text baked onto a surface in the scene. */
     public Font face(Face face) { return faces.face(face.path); }
 
-    /** Builds the theme from the shipped faces in {@code fonts} (MegaMek's fonts directory), on the GPU thread. */
-    public UiTheme(File fonts) {
-        faces = new HudFonts(fonts);
+    /** A standalone theme can load its own faces from a fonts directory. */
+    public UiTheme(File fonts) { this(new HudFonts(fonts)); }
+
+    /** Build the theme on the GPU thread, reusing the window's loaded faces. Glyph pages belong to the theme. */
+    public UiTheme(HudFonts faces) {
+        this.faces = faces;
         skin.add("white", UiPixels.rgba(1, 1, ByteBuffer.allocateDirect(4).putInt(0, 0xFFFFFFFF), Texture.Filter.NEAREST));
         for (HudFont hud : HUD_FONTS) {
             UiFont face = font(hud.name(), hud.face().path, hud.size(), hud.tracking(), 0, hudGlyphs);

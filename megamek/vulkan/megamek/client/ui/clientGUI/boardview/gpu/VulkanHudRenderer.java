@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.widgets.Stage;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -18,7 +19,7 @@ final class VulkanHudRenderer implements AutoCloseable {
     private final VulkanHudTextures textures;
     private boolean loading;
 
-    VulkanHudRenderer(VulkanSprites sprites, VulkanTarget target, VulkanWindow window) {
+    VulkanHudRenderer(VulkanSprites sprites, VulkanTarget target, VulkanWindow window, HudFonts fonts) {
         this.target = target;
         this.sprites = sprites;
         VulkanHudServices installed = null;
@@ -27,7 +28,7 @@ final class VulkanHudRenderer implements AutoCloseable {
             textures = new VulkanHudTextures(sprites);
             services = installed = new VulkanHudServices(window, target, textures);
             GpuHost.tooltipDelay();
-            theme = new GpuBoardSkin();
+            theme = new GpuBoardSkin(false, fonts);
         } catch (RuntimeException | Error failure) {
             if (installed != null) { installed.close(); }
             throw failure;
