@@ -149,7 +149,7 @@ final class GpuMapSource implements BoardSource {
     /**
      * Guarded by this, with each {@link #publication}: what Destroyed brought down (editorCommand), as the game's collapse
      * and its checkpoint, which the next frame taken carries once; and whether the tiles changed otherwise since a frame
-     * was last taken: that frame then carries none, and the view shows the change at once (GpuBattleView#renderFrame).
+     * was last taken: that frame then carries none, and the view shows the change at once.
      */
     private final List<BoardScene.Animation> pendingEvents = new ArrayList<>();
     private boolean editedSinceTake;

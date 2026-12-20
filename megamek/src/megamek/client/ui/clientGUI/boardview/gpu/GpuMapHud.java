@@ -29,7 +29,6 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Keys;
-import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Stage;
@@ -80,10 +79,6 @@ final class GpuMapHud implements GpuBoardHud {
     private final Container<Table> menuSlot;
     private final GpuCommandTree tree;
     private final Table bottom = new Table();
-    /** The running print's card at the bottom centre, hidden while nothing prints. */
-    private final Table printSlot = new Table();
-    private UiKit.Progress printProgress;
-    private GpuBoardPrint shownPrint;
     private final GpuLosPanel losPanel;
     private final UiPopover contextMenu;
     private long boardGeneration;
@@ -99,7 +94,7 @@ final class GpuMapHud implements GpuBoardHud {
 
     /** {@code tuningModel} is the model the board view reads; {@code history} the view's (no game plays here). */
     GpuMapHud(BoardSource source, Skin skin, Batch batch, BoardCamera camera, GpuBoardTuning tuningModel,
-          GpuPlaybackHistory history, java.util.function.Supplier<GpuTerrain> terrain) {
+          GpuPlaybackHistory history) {
         this.source = source;
         this.camera = camera;
         this.tuningModel = tuningModel;
@@ -141,11 +136,6 @@ final class GpuMapHud implements GpuBoardHud {
         bottom.setTouchable(Touchable.disabled);
         bottom.bottom().right();
         stage.addActor(bottom);
-        printSlot.setName("map-print-progress");
-        printSlot.setFillParent(true);
-        printSlot.setTouchable(Touchable.childrenOnly);
-        printSlot.setVisible(false);
-        stage.addActor(printSlot);
         losPanel = new GpuLosPanel(ui, stage, source, camera);
         stage.addActor(losPanel.actor());
         contextMenu = new UiPopover(ui);
@@ -163,7 +153,7 @@ final class GpuMapHud implements GpuBoardHud {
         menuLayer.addActor(menuSlot);
         stage.addActor(menuLayer);
         metrics = GpuHud.Metrics.of(stage.getWidth(), stage.getHeight());
-        editor = source.isEditor() ? new GpuBoardEditor(source, ui, stage, terrain, this::frameHex, camera::azimuth) : null;
+        editor = source.isEditor() ? new GpuBoardEditor(source, ui, stage, this::frameHex, camera::azimuth) : null;
         if (editor != null) {
             UiButton settings = utility(GpuUtilityBar.compact(ui, ui.button("hud-utility", "settings",
                   Messages.getString("BoardEditor.settingsButton"), null)));
@@ -224,7 +214,7 @@ final class GpuMapHud implements GpuBoardHud {
         if (!contextMenu.isVisible() && frame.context() != null) { source.inspect(null); }
         isometric.setDisabled(camera.tactical());
         tactical.pressed(camera.tactical());
-        wireframe.pressed(tuningModel.wireframe()).setDisabled(!tuningModel.supportsWireframe());
+        wireframe.pressed(tuningModel.wireframe());
         menu.pressed(state.dialog == Dialog.MENU);
         tuning.update(new GpuHud.Inputs(frame, view, dialog, preferences, metrics, List.of()));
         if (state.dialog == Dialog.TUNING && UiModal.active(stage) == null) { tuningSlot.toFront(); }
@@ -257,35 +247,6 @@ final class GpuMapHud implements GpuBoardHud {
     }
 
     float displayScale() { return scale; }
-
-    private void createPrintCard() {
-        var ui = kit.ui;
-        printProgress = ui.progress(Messages.getString("GpuBoard.print.preparing"));
-        UiButton cancelPrint = ui.button("hud-mini", null, UiKit.text("Cancel"), null);
-        cancelPrint.setName("map-print-cancel");
-        onChange(cancelPrint, () -> { if (shownPrint != null) { shownPrint.cancel(); } });
-        Table printCard = ui.panel();
-        printCard.setTouchable(Touchable.enabled);
-        printCard.add(ui.header(Messages.getString("CommonMenuBar.PrintMenu"), null, cancelPrint)).growX().row();
-        printCard.add(printProgress).growX().pad(0, 14, 6, 14).row();
-        Label printHint = ui.roleTypeLabel("overline", Messages.getString("GpuBoard.print.hint"), "text.muted");
-        printHint.setWrap(true);
-        printCard.add(printHint).growX().pad(0, 14, 14, 14);
-        printSlot.bottom().add(printCard).width(CARD_WIDTH);
-    }
-
-    /** Shows the running print's step and share done, and Cancel for it; {@code null} hides the card. */
-    void print(GpuBoardPrint print) {
-        shownPrint = print;
-        printSlot.setVisible(print != null);
-        if (print == null) { return; }
-        if (printProgress == null) { createPrintCard(); }
-        var progress = print.progress();
-        printProgress.caption(progress.step()).set(progress.done());
-        // Centred in the board area the editor's panels leave free, above its corner panels, as Fit board frames it.
-        float left = framingLeft() / scale;
-        printSlot.pad(0, left, framingBottom() / scale + metrics.gap(), metrics.width() - left - framingWidth() / scale);
-    }
 
     boolean measuring() { return losPanel.pending(); }
 
@@ -386,7 +347,6 @@ final class GpuMapHud implements GpuBoardHud {
     public void draw() {
         showFilePrompt();
         kit.update(Set.of());
-        GpuHost.windowViewport(stage);
         stage.act(Math.min(stage.host().delta(), .1f));
         stage.draw();
     }

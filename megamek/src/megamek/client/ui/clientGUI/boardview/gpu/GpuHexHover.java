@@ -1,10 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 
 /** The same hovered hex and building-floor outline in the game and both map previews. */
@@ -22,36 +18,6 @@ final class GpuHexHover {
         float top = Math.max(base, GpuLosResult.pointedLevel(pointedZ) * BoardGeometry.level()
               + .5f * BoardGeometry.hexScale());
         return top > base + BoardGeometry.hexScale() ? top : Float.NaN;
-    }
-
-    static void render(ShapeRenderer lines, Camera camera, BoardScene scene, Coords coords, float top) {
-        if (coords == null || scene.tile(coords) == null) { return; }
-        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-        Gdx.gl.glDepthMask(false);
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        lines.setProjectionMatrix(camera.combined);
-        try {
-            Gdx.gl.glDepthFunc(GL20.GL_GREATER);
-            lines.begin(ShapeRenderer.ShapeType.Line);
-            draw(lines, scene, coords, top, HOVER_OCCLUDED_ALPHA);
-            lines.end();
-            Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
-            lines.begin(ShapeRenderer.ShapeType.Line);
-            draw(lines, scene, coords, top, 1);
-            lines.end();
-        } finally {
-            Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
-            Gdx.gl.glDepthMask(true);
-            Gdx.gl.glDisable(GL20.GL_BLEND);
-        }
-    }
-
-    static void draw(ShapeRenderer lines, BoardScene scene, Coords coords, float top, float alpha) {
-        outline(scene, coords, top, (x, y, z, endX, endY, endZ, strength) -> {
-            lines.setColor(1, 1, 1, alpha * strength);
-            lines.line(x, y, z, endX, endY, endZ);
-        });
     }
 
     @FunctionalInterface
@@ -78,11 +44,11 @@ final class GpuHexHover {
     private static void column(Coords coords, float base, float top, float lower, Segment lines) {
         boolean raised = !Float.isNaN(top);
         float z = raised ? top : base;
-        Vector3 center = BoardGeometry.center(coords, 0);
-        Vector3 first = BoardGeometry.inset(BoardGeometry.corner(coords, 0, 0), center, HOVER_HEX_INSET);
-        Vector3 a = first;
+        var center = BoardGeometry.center(coords, 0);
+        var first = BoardGeometry.inset(BoardGeometry.corner(coords, 0, 0), center, HOVER_HEX_INSET);
+        var a = first;
         for (int edge = 1; edge <= 6; edge++) {
-            Vector3 b = edge == 6 ? first
+            var b = edge == 6 ? first
                   : BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, HOVER_HEX_INSET);
             lines.line(a.x, a.y, z, b.x, b.y, z, 1);
             if (raised) {

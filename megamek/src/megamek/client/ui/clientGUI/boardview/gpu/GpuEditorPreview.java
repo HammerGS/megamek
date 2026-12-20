@@ -1,43 +1,15 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.GL30;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g3d.Environment;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelBatch;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
-import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
-import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
-import com.badlogic.gdx.graphics.glutils.FrameBuffer;
-import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.BufferUtils;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.common.Hex;
@@ -50,19 +22,17 @@ import megamek.common.board.HexAppearance;
 import megamek.common.enums.BuildingType;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /**
- * The board editor's Paint and Erase preview at the pointer (b10-scope "Paint placement preview" and "Route drawing
- * direction preview"): what the next pointer event would do, as {@link BoardEditorSession#preview} computes it by running
- * that event unseen. Placed objects, stamps' members and decals show as ghosts built by the board's own placement.
- * Wherever the event touches roads, bridges, rails, maglev or walls, the tiles whose pieces change show those pieces as
- * the committed builders make them in the pending neighbourhood, joins included ({@link GpuTerrain#previewRoutes}),
- * in place of the installed ones; a tile left without pieces shows the ones that go. That comparison runs on a worker:
- * the frame never waits for it, and the pieces shown stay until it finishes. Ghosts are the movement destination's
- * blue, what goes red. Terrain cards' results show as tinted stand-ins. Hovering rebuilds no installed terrain. In a
- * game, the same ghosts show the work under way ({@link #work}).
+ * The editor computes the pending brush result on the EDT without changing the document.
+ * Vulkan compares route geometry off-thread and draws changed pieces, ghosts and stand-ins.
+ * In a game the same preview data shows work in progress.
  */
-final class GpuEditorPreview implements Disposable {
+final class GpuEditorPreview {
+    private GpuEditorPreview() { }
+
     /** Capital height of editor readouts in layout units. */
     static final float LABEL_HEIGHT = 11;
 
@@ -99,59 +69,17 @@ final class GpuEditorPreview implements Disposable {
     /** Erase's red: the editor's issue red. */
     private static final Color ERASE = Color.valueOf("FF554C");
     private static final Color ERASE_LINE = new Color(1, .8f, .78f, 1);
-    private static final Color ERASE_GLOW = new Color(ERASE.r * .5f, ERASE.g * .3f, ERASE.b * .3f, 1);
-    private static final float FILL_OPACITY = .38f, HIDDEN = .4f;
-    /** The stand-ins' tops lie this many levels above their level, over the drawn ground's small relief. */
-    private static final float LIFT = .06f;
     /**
      * The most object ghosts, and the most hexes of a route neighbourhood, a preview builds: a hex stamp's objects over
      * a wide brush show by its footprint and stand-ins only, as building a ghost each (a decal's projection, a route's
      * ground) would stall the frame.
      */
     static final int GHOSTS = 200;
-    /** A centreline's half width, in hex widths. */
-    private static final float LINE = .02f;
     /** Height fields that stand as volumes: every blueprint height field but a bridge's deck. */
     private static final Set<Integer> VOLUMES = BoardEditorBlueprint.get().components().stream()
           .flatMap(component -> component.fields().stream()).filter(BoardEditorBlueprint.Field::height)
           .map(field -> Terrains.getType(field.terrain())).filter(type -> type != Terrains.BRIDGE_ELEV)
           .collect(Collectors.toUnmodifiableSet());
-
-    /** Submission order: the stand-ins' hidden pass, then their visible pass, then the ghosts. */
-    private final ModelBatch batch = new ModelBatch(GpuShaderManager.provider("Editor ghosts", GpuUnitShader::linearDisplayProvider),
-          (camera, renderables) -> { });
-    private final Environment light = new Environment();
-    private final GpuLinearOverlay blend = new GpuLinearOverlay();
-    /** What the built geometry shows, for which renderer, and whether that renderer was busy then. */
-    private Data built = Data.NONE;
-    private GpuTerrain builtFor;
-    private boolean builtBusy;
-    private BoardScene builtScene;
-    /** The installed pending infrastructure; it stays until a comparison for a later preview replaces it. */
-    private GpuTerrain.EditorRoutes routes;
-    /** The route comparison under way on a worker ({@link GpuTerrain#compareRoutes}); stale once a later preview is built. */
-    private CompletableFuture<List<TerrainRoutes.RouteChange>> comparing;
-    private boolean stale;
-    private FrameBuffer ghostLayer;
-    private final SpriteBatch composite;
-    private final Matrix4 projection = new Matrix4();
-    private final IntBuffer viewport = BufferUtils.newIntBuffer(4), framebuffer = BufferUtils.newIntBuffer(1);
-    /** What the ghost layer draws: the route pieces, then {@link #objects}. */
-    private final List<ModelInstance> ghosts = new ArrayList<>();
-    /** The built preview's object ghosts: placed objects, stamps' members and decals. */
-    private final List<ModelInstance> objects = new ArrayList<>();
-    /** The models this preview made (decal ghosts, the stand-ins), disposed with the next build. */
-    private final List<Model> owned = new ArrayList<>();
-    private ModelInstance standIns;
-    private final List<BoundingBox> outlines = new ArrayList<>();
-    private final Vector3 labelPoint = new Vector3();
-
-    /** The ghost layer's composite draws with the view's sprite program, which its batch does not own. */
-    GpuEditorPreview(ShaderProgram sprites) {
-        composite = new SpriteBatch(1, sprites);
-        light.set(new ColorAttribute(ColorAttribute.AmbientLight, .65f, .65f, .65f, 1));
-        light.add(new DirectionalLight().set(.5f, .5f, .5f, -.4f, .3f, -1));
-    }
 
     /**
      * {@code preview} as the render thread draws it ({@link Data}); {@code capture} makes a hex the tile it would be at its
@@ -309,183 +237,6 @@ final class GpuEditorPreview implements Disposable {
     }
 
     /**
-     * Prepare before the scene's colour and depth passes so replaced infrastructure is hidden in every pass. Rebuild
-     * when the edit, installed scene or renderer changes, and install a finished route comparison; no authoritative
-     * board state is kept on the render thread.
-     */
-    void prepare(BoardScene scene, GpuTerrain terrain, Data data) {
-        boolean busy = terrain.busy();
-        boolean edited = builtScene == null || scene == null || scene.tiles() != builtScene.tiles();
-        // A release edits the scene: its pieces stay ghosts until the terrain installs them, never the old ones between.
-        boolean installing = busy && edited && routes != null && terrain == builtFor;
-        if (!installing && (data != built || terrain != builtFor || edited || builtBusy && !busy)) { build(scene, terrain, data); }
-        builtBusy = busy;
-        if (comparing != null && comparing.isDone()) { compared(); }
-    }
-
-    /** Draw over the finished frame: the stand-ins, then the ghosts. */
-    void render(Camera camera, BoardScene scene, GpuTerrain terrain, Data data) {
-        prepare(scene, terrain, data);
-        if (standIns == null && ghosts.isEmpty()) { return; }
-        if (!ghosts.isEmpty()) { renderGhostLayer(camera); }
-        blend.begin();
-        try {
-            if (standIns != null) {
-                for (boolean hidden : new boolean[] { true, false }) {
-                    for (Material material : standIns.materials) {
-                        material.set(new DepthTestAttribute(hidden ? GL20.GL_GREATER : GL20.GL_LEQUAL, false));
-                        ((BlendingAttribute) material.get(BlendingAttribute.Type)).opacity = opacity(material) * (hidden ? HIDDEN : 1);
-                    }
-                    batch.begin(GdxCamera.of(camera));
-                    batch.render(standIns, light);
-                    batch.end();
-                }
-            }
-            if (!ghosts.isEmpty()) {
-                // Composite opacity once, so overlapping coats, modules and parts do not make bright blobs.
-                Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
-                composite.setProjectionMatrix(projection.setToOrtho2D(0, 0, ghostLayer.getWidth(), ghostLayer.getHeight()));
-                composite.begin();
-                // This overload takes the bottom-left UV first. Framebuffer and screen share that origin.
-                composite.draw(ghostLayer.getColorBufferTexture(), 0, 0, ghostLayer.getWidth(), ghostLayer.getHeight(), 0, 0, 1, 1);
-                composite.end();
-            }
-        } finally { blend.end(); }
-    }
-
-    /**
-     * The nearest ghost surface per pixel, in its colour and with its opacity in alpha ({@link #layered}), over a clear
-     * layer of its own: ghosts show through the scene, as the movement destination's does.
-     */
-    private void renderGhostLayer(Camera camera) {
-        viewport.clear(); Gdx.gl.glGetIntegerv(GL20.GL_VIEWPORT, viewport);
-        framebuffer.clear(); Gdx.gl.glGetIntegerv(GL30.GL_DRAW_FRAMEBUFFER_BINDING, framebuffer);
-        boolean srgb = Gdx.gl.glIsEnabled(GpuLinearOverlay.FRAMEBUFFER_SRGB);
-        boolean scissor = Gdx.gl.glIsEnabled(GL20.GL_SCISSOR_TEST);
-        int width = viewport.get(2), height = viewport.get(3);
-        if (ghostLayer == null || ghostLayer.getWidth() != width || ghostLayer.getHeight() != height) {
-            if (ghostLayer != null) { ghostLayer.dispose(); }
-            ghostLayer = new FrameBuffer(Pixmap.Format.RGBA8888, width, height, true);
-        }
-        try {
-            ghostLayer.begin();
-            Gdx.gl.glDisable(GpuLinearOverlay.FRAMEBUFFER_SRGB);
-            Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
-            Gdx.gl.glDepthMask(true);
-            Gdx.gl.glClearColor(0, 0, 0, 0);
-            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
-            batch.begin(GdxCamera.of(camera));
-            ghosts.forEach(ghost -> batch.render(ghost, light));
-            batch.end();
-        } finally {
-            Gdx.gl.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer.get(0));
-            Gdx.gl.glViewport(viewport.get(0), viewport.get(1), width, height);
-            if (srgb) { Gdx.gl.glEnable(GpuLinearOverlay.FRAMEBUFFER_SRGB); }
-            if (scissor) { Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST); }
-            Gdx.gl.glDepthMask(false);
-        }
-    }
-
-    /** The erased objects' boxes, which the hover rings outline in red. */
-    List<BoundingBox> outlines() { return outlines; }
-
-    /** Where the label stands: above the labelled hex's stand-in. */
-    Vector3 labelPoint() { return labelPoint; }
-
-    /** A stand-in material's opacity where nothing hides it: the centrelines nearly opaque, the fills faint. */
-    private static float opacity(Material material) { return material.id.equals("lines") ? .9f : FILL_OPACITY; }
-
-    /**
-     * Builds {@code data}'s object ghosts and stand-ins, and starts comparing its route neighbourhood ({@link #compare}).
-     * The route pieces shown stay until that comparison installs the new ones, so the frame never waits for it.
-     */
-    private void build(BoardScene scene, GpuTerrain terrain, Data data) {
-        clear();
-        if (terrain != builtFor || scene == null || data.routes().isEmpty()) { dropRoutes(); }
-        built = data;
-        builtFor = terrain;
-        builtScene = scene;
-        if (comparing != null) { stale = true; }
-        else if (scene != null && !data.routes().isEmpty()) { compare(); }
-        if (data == Data.NONE || scene == null) { collect(); return; }
-        Color tint = new Color(data.tint());
-        // Placed objects, stamps' members and decals; the route pieces are their tiles' (compared).
-        long count = data.objects().entrySet().stream().mapToLong(entry -> {
-            var tile = scene.tile(entry.getKey());
-            return tile == null ? 0 : entry.getValue().stream().filter(feature -> objectGhost(tile, feature, data.erase())).count();
-        }).sum();
-        for (var entry : count > GHOSTS ? Map.<Coords, List<BoardScene.Feature>>of().entrySet() : data.objects().entrySet()) {
-            Coords at = entry.getKey();
-            var tile = scene.tile(at);
-            if (tile == null) { continue; }
-            for (var feature : entry.getValue()) {
-                if (!objectGhost(tile, feature, data.erase())) { continue; }
-                ModelInstance ghost;
-                if (feature.decoration() == null) {
-                    ghost = terrain.sceneryGhost(at, feature);
-                } else if (feature.decoration().kind().equals("decal")) {
-                    Model paint = terrain.decalGhost(at, feature, new Material("paint"));
-                    if (paint != null) { owned.add(paint); }
-                    ghost = paint == null ? null : new ModelInstance(paint);
-                } else {
-                    ghost = terrain.editorGhost(at, feature);
-                }
-                if (ghost == null) { continue; }
-                for (Material material : ghost.materials) { ghostly(material, data.erase()); }
-                layered(ghost);
-                objects.add(ghost);
-                if (data.erase()) { outlines.add(ghost.calculateBoundingBox(new BoundingBox()).mul(ghost.transform)); }
-            }
-        }
-        collect();
-        if (!data.routeBrush() && !data.standIns().isEmpty()) {
-            Model model = standInModel(data.standIns(), tint, data.erase());
-            owned.add(model);
-            standIns = new ModelInstance(model);
-        }
-        labelPoint.set(data.labelPoint(scene));
-    }
-
-    /** Compares the built preview's pending route neighbourhood with the installed scene, on a worker. */
-    private void compare() {
-        var pending = new ArrayList<>(builtScene.tiles());
-        built.routes().forEach((at, tile) -> pending.set(at.getX() * builtScene.height() + at.getY(), tile));
-        comparing = builtFor.compareRoutes(builtScene, builtScene.withTiles(pending), built.routes().keySet());
-    }
-
-    /** A comparison finished: its pieces replace the route ghosts, or for a stale one the latest preview is compared. */
-    private void compared() {
-        var done = comparing;
-        comparing = null;
-        var changes = done.join();
-        if (stale) {
-            stale = false;
-            if (builtScene != null && !built.routes().isEmpty()) { compare(); }
-            return;
-        }
-        dropRoutes();
-        routes = builtFor.previewRoutes(changes);
-        routes.ghosts.forEach((at, pieces) -> pieces.forEach(ghost -> {
-            // What goes is red; so is a piece where a drawn route ends in a new stub (a turn too sharp to lay).
-            boolean goes = routes.removed.contains(at);
-            ghost.materials.forEach(material -> ghostly(material, goes || built.stubs().contains(at)));
-            layered(ghost);
-            if (goes && built.erase()) { outlines.add(ghost.calculateBoundingBox(new BoundingBox()).mul(ghost.transform)); }
-        }));
-        collect();
-    }
-
-    private void collect() {
-        ghosts.clear();
-        if (routes != null) { routes.ghosts.values().forEach(ghosts::addAll); }
-        ghosts.addAll(objects);
-    }
-
-    private void dropRoutes() {
-        if (routes != null) { routes.dispose(); routes = null; }
-    }
-
-    /**
      * Whether the event's object {@code feature} of {@code tile} shows as an object ghost: a placed object or authored
      * scenery, not a route piece, and new or going.
      */
@@ -494,97 +245,5 @@ final class GpuEditorPreview implements Disposable {
               && (erase || !tile.features().contains(feature));
     }
 
-    /** Paint's ghost is the movement destination's ({@link GpuBoardOverlay#ghostly}); what goes is the same in red. */
-    static void ghostly(Material material, boolean erase) {
-        if (erase) { GpuBoardOverlay.ghostly(material, ERASE, ERASE_GLOW); }
-        else { GpuBoardOverlay.ghostly(material); }
-    }
-
-    /** A ghost as {@link #renderGhostLayer} draws it: opaque and depth-tested within the layer, whose composite blends it. */
-    private static void layered(ModelInstance ghost) {
-        for (Material material : ghost.materials) {
-            material.get(BlendingAttribute.class, BlendingAttribute.Type).blended = false;
-            material.set(new DepthTestAttribute(GL20.GL_LEQUAL, true));
-        }
-    }
-
     static Color centerline(boolean erase) { return erase ? ERASE_LINE : Color.WHITE; }
-
-    /** The stand-ins as one mesh: their tinted tops and sides, and their centrelines in white (Erase: pale red). */
-    private static Model standInModel(List<StandIn> standIns, Color tint, boolean erase) {
-        var builder = new ModelBuilder();
-        builder.begin();
-        float level = BoardGeometry.level();
-        Vector3 a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3();
-        // One part after the other (a part takes the vertices built until the next one starts), each its own mesh: a
-        // radius-20 brush's 1,141 volumes need 35,000 vertices, within one mesh's 65,536.
-        MeshPartBuilder fill = builder.part("fill", GL20.GL_TRIANGLES,
-              VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal, material("fill", tint));
-        short[] corners = new short[6];
-        for (StandIn standIn : standIns) {
-            Coords at = standIn.coords();
-            float top = (standIn.high() + LIFT) * level, bottom = standIn.low() * level;
-            Vector3 centre = BoardGeometry.center(at, 0).add(0, 0, top);
-            short middle = fill.vertex(centre, Vector3.Z, null, null);
-            for (int corner = 0; corner < 6; corner++) {
-                corners[corner] = fill.vertex(BoardGeometry.corner(a, at, 0, corner).add(0, 0, top), Vector3.Z, null, null);
-            }
-            for (int corner = 0; corner < 6; corner++) {
-                fill.triangle(middle, corners[corner], corners[(corner + 1) % 6]);
-                if (top - bottom > .01f) {
-                    BoardGeometry.corner(a, at, 0, corner).z = top;
-                    BoardGeometry.corner(b, at, 0, corner + 1).z = top;
-                    c.set(b.x, b.y, bottom);
-                    d.set(a.x, a.y, bottom);
-                    fill.rect(a, d, c, b, new Vector3(a).add(b).scl(.5f).sub(centre.x, centre.y, top).nor());
-                }
-            }
-        }
-        MeshPartBuilder lines = builder.part("lines", GL20.GL_TRIANGLES, VertexAttributes.Usage.Position,
-              material("lines", centerline(erase)));
-        for (StandIn standIn : standIns) {
-            Coords at = standIn.coords();
-            float top = (standIn.high() + LIFT) * level;
-            Vector3 centre = BoardGeometry.center(at, 0).add(0, 0, top);
-            for (int direction = 0; direction < 6; direction++) {
-                if ((standIn.exits() & (1 << direction)) == 0) { continue; }
-                Coords next = at.translated(direction);
-                Vector3 edge = new Vector3((centre.x + BoardGeometry.centerX(next)) / 2, (centre.y + BoardGeometry.centerY(next)) / 2, top + .02f * level);
-                Vector3 across = new Vector3(edge).sub(centre).crs(Vector3.Z).nor().scl(LINE * BoardGeometry.width());
-                Vector3 start = new Vector3(centre).add(0, 0, .02f * level);
-                lines.rect(new Vector3(start).sub(across), new Vector3(edge).sub(across), new Vector3(edge).add(across),
-                      new Vector3(start).add(across), Vector3.Z);
-            }
-        }
-        return builder.end();
-    }
-
-    /**
-     * A stand-in material: flat {@code colour} (emitted, so the light leaves it as it is); {@link #render} sets its depth
-     * test and opacity for each pass.
-     */
-    private static Material material(String id, Color colour) {
-        return new Material(id, ColorAttribute.createDiffuse(Color.BLACK), ColorAttribute.createEmissive(colour),
-              new BlendingAttribute(1), IntAttribute.createCullFace(GL20.GL_NONE), new DepthTestAttribute(GL20.GL_LEQUAL, false));
-    }
-
-    private void clear() {
-        objects.clear();
-        outlines.clear();
-        standIns = null;
-        owned.forEach(Model::dispose);
-        owned.clear();
-    }
-
-    @Override
-    public void dispose() {
-        // A worker's comparison still running is left to finish unseen.
-        if (comparing != null) { comparing.cancel(false); comparing = null; }
-        dropRoutes();
-        clear();
-        batch.dispose();
-        blend.dispose();
-        if (ghostLayer != null) { ghostLayer.dispose(); }
-        composite.dispose();
-    }
 }

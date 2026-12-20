@@ -18,7 +18,6 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -47,7 +46,6 @@ import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.Coords;
 import megamek.common.game.Game;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -58,11 +56,6 @@ import org.junit.jupiter.api.Test;
 class GpuBoardEditorHudTest {
     private static final BoardEditorBlueprint BLUEPRINT = BoardEditorBlueprint.get();
     private static final Supplier<Board> EMPTY = () -> Board.createEmptyBoard(9, 9);
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
 
     @Test
     void thePaletteOpensItsPagesSearchesEveryCategoryAndReopensWhereItWas() throws Exception {
@@ -435,8 +428,8 @@ class GpuBoardEditorHudTest {
             camera.setPerspective(false);
             camera.setIsometric(false);
             hud = new GpuMapHud(source, harness.theme.skin, new TestBatch(harness.host), camera,
-                  new GpuBoardTuning(harness.theme.skin, source, camera, true),
-                  new GpuPlaybackHistory(new UnitPlayback()), () -> null);
+                  new GpuBoardTuning(harness.theme.skin, source, camera, "1.1", "test", new GpuFrameRate()),
+                  new GpuPlaybackHistory(new UnitPlayback()));
             hud.resize(width, height, 1);
         }
 

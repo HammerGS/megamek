@@ -23,7 +23,6 @@ import javax.imageio.ImageIO;
 import javax.imageio.metadata.IIOMetadataNode;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
@@ -148,8 +147,8 @@ class GpuMapSourceTest {
 
     /**
      * Destroyed brings its structure down as a game does: the frame that shows the ruin carries the game's collapse and
-     * its checkpoint, once. Any other change of the tiles, a restore, undo or redo, carries none and shows at once
-     * (GpuBattleView#renderFrame), as does a destroy restored before its frame was taken.
+     * its checkpoint, once. Any other change of the tiles, a restore, undo or redo, carries none and shows at once,
+     * as does a destroy restored before its frame was taken.
      */
     @Test
     void destroyedPlaysTheGamesCollapseOnceAndAnyOtherChangeShowsAtOnce() throws Exception {
@@ -207,7 +206,7 @@ class GpuMapSourceTest {
                     var destroyed = source.takeFrame();
                     playback.accept(destroyed.timeline(), destroyed.scene(), ignored -> false);
                     // The first one's act has been shown for a frame, its structure taken for its pieces
-                    // (GpuTerrain#presentFalls), when the second arrives.
+                    // when the second arrives.
                     playback.advance(1 / 60.0, UnitMotion.Speed.NORMAL);
                     assertSame(destroyed.timeline().getFirst(), playback.transition(),
                           "Hex " + hex + " gives way in the frame after it was destroyed");
@@ -249,7 +248,7 @@ class GpuMapSourceTest {
                     var request = source.takePrintRequest();
                     assertNotNull(request);
                     assertEquals(target, request.target(), "The render thread writes the chosen file");
-                    assertNull(source.takePrintRequest(), "The GL thread consumes a request only once");
+                    assertNull(source.takePrintRequest(), "The print request is consumed once");
                     assertEquals(6, request.scene().tiles().size());
                     for (var tile : request.scene().tiles()) {
                         assertTrue(tile.text().stream().anyMatch(label -> label.text().equals(tile.coords().getBoardNum())));
@@ -725,7 +724,6 @@ class GpuMapSourceTest {
      */
     @Test
     void theRulerCardLocksSetsHeightsFlipsAndShowsTheTargetsModifier() throws Exception {
-        GdxNativesLoader.load();
         Coords woods = new Coords(3, 3), from = new Coords(5, 3);
         GpuMapSource source = onEdt(() -> {
             Game game = new Game();
@@ -739,8 +737,8 @@ class GpuMapSourceTest {
                 var camera = new BoardCamera();
                 camera.resize(harness.width(), harness.height());
                 var hud = new GpuMapHud(source, harness.theme.skin, new TestBatch(harness.host), camera,
-                      new GpuBoardTuning(harness.theme.skin, source, camera, true),
-                      new GpuPlaybackHistory(new UnitPlayback()), () -> null);
+                      new GpuBoardTuning(harness.theme.skin, source, camera, "1.1", "test", new GpuFrameRate()),
+                      new GpuPlaybackHistory(new UnitPlayback()));
                 try {
                     hud.resize(harness.width(), harness.height(), 1);
                     show(hud, source);

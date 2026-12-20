@@ -20,8 +20,6 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.graphics.glutils.FrameBuffer;
-import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuEditorTerrainPreviews.Sample;
 import megamek.common.Configuration;
@@ -75,18 +73,6 @@ record GpuEditorThumbnail(String id, String asset) {
         if (shipped.isFile()) { return shipped; }
         File kept = file(cache(), id);
         return kept.isFile() ? kept : null;
-    }
-
-    /** Keeps the picture the editor drew for the card named, for the next time the card shows. */
-    static void cache(String id, FrameBuffer drawn) {
-        int width = drawn.getWidth(), height = drawn.getHeight();
-        try {
-            drawn.bind();
-            byte[] rgba;
-            try { rgba = ScreenUtils.getFrameBufferPixels(0, 0, width, height, true); }
-            finally { FrameBuffer.unbind(); }
-            cache(id, rgba, width, height);
-        } catch (RuntimeException failure) { LOGGER.warn(failure, "No kept editor picture of {}", id); }
     }
 
     private static volatile int generation;
