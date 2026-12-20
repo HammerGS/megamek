@@ -16,13 +16,14 @@ import org.lwjgl.vulkan.*;
  */
 public final class VulkanTarget implements AutoCloseable {
     /** Mask keeps only sampled object IDs and reversed depth for a subsequent fragment pass. */
-    public enum Mode { COLOR, DISPLAY, READBACK, SAMPLED, MASK }
+    public enum Mode { COLOR, DISPLAY, READBACK, SAMPLED, MASK, TEXTURE }
 
     private static final int[] MASK = { VK_FORMAT_R32_UINT, VK_FORMAT_D32_SFLOAT };
 
     private static final int[] COLOR = { VK_FORMAT_R8G8B8A8_UNORM };
     private static final int[] WITH_IDS = { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32_UINT, VK_FORMAT_D32_SFLOAT };
     private static final int[] DISPLAY = { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT };
+    private static final int[] CANVAS = { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT };
     private static final int[] UI_FORMATS = { VK_FORMAT_R8G8B8A8_SRGB };
     private static final int[] LINE_FORMATS = { VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_D32_SFLOAT };
     private static final int DRAW_STAGES = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
@@ -39,6 +40,8 @@ public final class VulkanTarget implements AutoCloseable {
     private final VulkanImage[] images;
     private long pass, primedPass, framebuffer, uiPass, uiFramebuffer, linePass, lineFramebuffer;
     private long fragmentPass, fragmentFramebuffer;
+    private long canvasPass, canvasFramebuffer;
+    private VulkanImage canvasDepth;
     private long plumePass, plumeFramebuffer;
     private int opacityFormat;
     private VulkanImage opacity;
@@ -57,9 +60,10 @@ public final class VulkanTarget implements AutoCloseable {
 
     private VulkanTarget(VulkanDevice gpu, int width, int height, Mode mode, boolean filtered) {
         this.filtered = filtered;
-        sampled = mode == Mode.SAMPLED || mode == Mode.MASK;
+        sampled = mode == Mode.SAMPLED || mode == Mode.MASK || mode == Mode.TEXTURE;
         formats = switch (mode) {
             case COLOR -> COLOR;
+            case TEXTURE -> CANVAS;
             case DISPLAY -> DISPLAY;
             case MASK -> MASK;
             case READBACK, SAMPLED -> WITH_IDS;
@@ -101,7 +105,7 @@ public final class VulkanTarget implements AutoCloseable {
             check(vkCreateFramebuffer(device, info, null, result), "Create offscreen framebuffer");
             framebuffer = result.get(0);
             if (sampled) {
-                if (formats != MASK) { vertexSamples = new Samples(images, VK_SHADER_STAGE_VERTEX_BIT); }
+                if (formats == WITH_IDS) { vertexSamples = new Samples(images, VK_SHADER_STAGE_VERTEX_BIT); }
             } else {
                 info.renderPass(uiPass).pAttachments(stack.longs(images[0].alternateView()));
                 check(vkCreateFramebuffer(device, info, null, result), "Create UI framebuffer");
@@ -128,6 +132,36 @@ public final class VulkanTarget implements AutoCloseable {
 
     public long uiPass() { requireDisplay(); return uiPass; }
     public long colorImage() { return images[0].handle(); }
+    long colorView() { return images[0].view(); }
+
+    /** A single colour output plus depth, compatible with views rendered directly into a sampled texture. */
+    public long canvasPass() {
+        if (formats == CANVAS) { return pass; }
+        if (formats != COLOR) { throw new IllegalStateException("Expected a desktop or texture"); }
+        if (canvasPass == 0) { canvasPass = createRenderPass(CANVAS, Load.CANVAS); }
+        return canvasPass;
+    }
+
+    /** A desktop only needs a depth attachment if a scene actually draws meshes into it. */
+    public void beginCanvas(VkCommandBuffer cmd) {
+        if (formats == CANVAS) {
+            begin(cmd);
+            return;
+        }
+        long scene = canvasPass();
+        if (canvasFramebuffer == 0) {
+            try (var stack = MemoryStack.stackPush()) {
+                var result = stack.mallocLong(1);
+                canvasDepth = new VulkanImage(gpu, width, height, CANVAS[1],
+                      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+                var info = VkFramebufferCreateInfo.calloc(stack).sType$Default().renderPass(scene)
+                      .pAttachments(stack.longs(colorView(), canvasDepth.view())).width(width).height(height).layers(1);
+                check(vkCreateFramebuffer(device, info, null, result), "Create desktop scene framebuffer");
+                canvasFramebuffer = result.get(0);
+            }
+        }
+        begin(cmd, scene, canvasFramebuffer, true, 0, 0, width, height, 0, 0, 0);
+    }
     VulkanImage color() { requireDisplay(); return images[0]; }
     public boolean hasIds() { return formats == WITH_IDS; }
     VulkanImage ids() { return images[1]; }
@@ -260,11 +294,11 @@ public final class VulkanTarget implements AutoCloseable {
     }
 
     // The board and refraction passes share a framebuffer. UI binds the sRGB view of the same color image.
-    private enum Load { CLEAR, DEPTH, ALL, FRAGMENTS, PLUMES }
+    private enum Load { CLEAR, DEPTH, ALL, FRAGMENTS, PLUMES, CANVAS }
 
     private long createRenderPass(int[] formats, Load load) {
         boolean hasDepth = formats.length > 1;
-        boolean mesh = hasDepth && formats == this.formats;
+        boolean mesh = hasDepth && formats == this.formats && formats != CANVAS;
         boolean plume = load == Load.PLUMES;
         boolean lines = formats == LINE_FORMATS && load == Load.ALL || plume;
         boolean preserve = load == Load.ALL || load == Load.FRAGMENTS || plume;
@@ -279,6 +313,14 @@ public final class VulkanTarget implements AutoCloseable {
                       .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE).stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
                       .initialLayout(preserve ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED)
                       .finalLayout(endLayout);
+            }
+            if (formats == CANVAS) {
+                // Only colour survives a layer. The temporary depth image is never sampled or transferred.
+                attachments.get(depthSlot).storeOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
+                      .finalLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+            }
+            if (load == Load.CANVAS) {
+                attachments.get(0).loadOp(VK_ATTACHMENT_LOAD_OP_LOAD).initialLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
             }
             if (load == Load.DEPTH) {
                 attachments.get(depthSlot).loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
@@ -312,6 +354,11 @@ public final class VulkanTarget implements AutoCloseable {
             int consumer = sampled ? VK_PIPELINE_STAGE_VERTEX_SHADER_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT;
             if (formats == MASK) { consumer = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; }
             int access = sampled ? VK_ACCESS_SHADER_READ_BIT : VK_ACCESS_TRANSFER_READ_BIT;
+            if (formats == CANVAS) {
+                // Use the same dependencies on both sides of a render-to-texture pipeline.
+                consumer = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+                access = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+            }
             if (plume) {
                 consumer |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
                 access |= VK_ACCESS_SHADER_READ_BIT;
@@ -365,7 +412,7 @@ public final class VulkanTarget implements AutoCloseable {
         try (var stack = MemoryStack.stackPush()) {
             var info = VkRenderPassBeginInfo.calloc(stack).sType$Default().renderPass(renderPass).framebuffer(target);
             if (clear) {
-                var values = VkClearValue.calloc(images.length, stack);
+                var values = VkClearValue.calloc(renderPass == canvasPass ? 2 : images.length, stack);
                 // calloc leaves ID, reversed depth and the support map's empty color at zero.
                 if (!sampled) {
                     values.get(0).color().float32(0, red).float32(1, green).float32(2, blue).float32(3, 1f);
@@ -599,6 +646,9 @@ public final class VulkanTarget implements AutoCloseable {
     private void releaseAttachments() {
         releaseSnapshot();
         if (vertexSamples != null) { vertexSamples.close(); vertexSamples = null; }
+        vkDestroyFramebuffer(device, canvasFramebuffer, null);
+        canvasFramebuffer = 0;
+        if (canvasDepth != null) { canvasDepth.close(); canvasDepth = null; }
         vkDestroyFramebuffer(device, lineFramebuffer, null);
         lineFramebuffer = 0;
         vkDestroyFramebuffer(device, fragmentFramebuffer, null);
@@ -619,6 +669,8 @@ public final class VulkanTarget implements AutoCloseable {
     public void close() {
         releaseUnusedPipelines();
         releaseAttachments();
+        vkDestroyRenderPass(device, canvasPass, null);
+        canvasPass = 0;
         vkDestroyRenderPass(device, linePass, null);
         linePass = 0;
         vkDestroyRenderPass(device, fragmentPass, null);

@@ -50,7 +50,7 @@ public final class VulkanBuffer implements AutoCloseable {
     }
 
     /** Reuse a mapped buffer only once the command slot's fence has retired its previous read. */
-    static VulkanBuffer fit(VulkanDevice gpu, VulkanBuffer buffer, int bytes, int usage) {
+    public static VulkanBuffer fit(VulkanDevice gpu, VulkanBuffer buffer, int bytes, int usage) {
         return fit(gpu, buffer, bytes, usage, 0);
     }
 

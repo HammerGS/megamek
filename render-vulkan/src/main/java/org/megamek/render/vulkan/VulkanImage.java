@@ -67,6 +67,15 @@ final class VulkanImage implements AutoCloseable {
               VK_IMAGE_VIEW_TYPE_3D, 1, depth, VK_FORMAT_UNDEFINED);
     }
 
+    /** A shader table populated by a single transfer, optionally followed by a full mip chain. */
+    static VulkanImage table(VulkanDevice gpu, int width, int height, int levels, int slices, int format,
+          boolean volume) {
+        int usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (levels > 1) { usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT; }
+        return new VulkanImage(gpu, width, height, format, usage, VK_IMAGE_ASPECT_COLOR_BIT,
+              volume ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D_ARRAY, levels, slices, VK_FORMAT_UNDEFINED);
+    }
+
     static VulkanImage sprite(VulkanDevice gpu, int width, int height, int levels, int format) {
         int usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         if (levels > 1) { usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT; }
@@ -166,11 +175,15 @@ final class VulkanImage implements AutoCloseable {
      * keep what an earlier copy gave them.
      */
     void copy(MemoryStack stack, VkCommandBuffer cmd, long staging, int stagingOffset, int top, int rows) {
+        copy(stack, cmd, staging, stagingOffset, top, rows, 1);
+    }
+
+    void copy(MemoryStack stack, VkCommandBuffer cmd, long staging, int stagingOffset, int top, int rows, int depth) {
         var barrier = beginCopy(stack, cmd, rows < height);
         var copy = VkBufferImageCopy.calloc(1, stack).bufferOffset(stagingOffset);
-        copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+        copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(layers);
         copy.imageOffset().set(0, top, 0);
-        copy.imageExtent().set(width, rows, 1);
+        copy.imageExtent().set(width, rows, depth);
         vkCmdCopyBufferToImage(cmd, staging, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
         mipmaps(stack, cmd, barrier);
     }
@@ -195,7 +208,7 @@ final class VulkanImage implements AutoCloseable {
               .oldLayout(keep ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED)
               .newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL).dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
         barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-              .layerCount(1).levelCount(levels);
+              .layerCount(layers).levelCount(levels);
         int source = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
         if (uploaded) {
             // A replacement waits for sampling and mip transfers on the same queue.
@@ -242,7 +255,9 @@ final class VulkanImage implements AutoCloseable {
               .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
         int consumers = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         if (format == VK_FORMAT_R16G16B16A16_SFLOAT) { consumers |= VK_PIPELINE_STAGE_VERTEX_SHADER_BIT; }
-        if (format == VK_FORMAT_R8G8_UNORM) { consumers |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT; }
+        if (format == VK_FORMAT_R8G8_UNORM || format == VK_FORMAT_R16_SFLOAT) {
+            consumers |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        }
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, consumers, 0, null, null, barrier);
     }
 

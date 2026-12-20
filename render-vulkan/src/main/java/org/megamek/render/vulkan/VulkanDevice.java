@@ -40,7 +40,7 @@ public final class VulkanDevice implements AutoCloseable {
     private VkDevice device;
     private VkQueue queue;
     private int family;
-    private long alignment;
+    private long alignment, uniformAlignment;
     private String name;
     private int apiVersion, driverVersion;
     private boolean portability;
@@ -100,6 +100,7 @@ public final class VulkanDevice implements AutoCloseable {
     public VkQueue queue() { return queue; }
     public int family() { return family; }
     public long storageAlignment() { return alignment; }
+    public int uniformAlignment() { return (int) uniformAlignment; }
     public String name() { return name; }
     /** Vendor-specific packed version, as reported by the driver. */
     public long driverVersion() { return Integer.toUnsignedLong(driverVersion); }
@@ -242,6 +243,7 @@ public final class VulkanDevice implements AutoCloseable {
                 driverVersion = properties.driverVersion();
                 family = index;
                 alignment = limits.minStorageBufferOffsetAlignment();
+                uniformAlignment = limits.minUniformBufferOffsetAlignment();
                 maxAnisotropy = limits.maxSamplerAnisotropy();
                 maxImageArrayLayers = limits.maxImageArrayLayers();
                 indirectLimit = (int) Math.min(Integer.MAX_VALUE, Integer.toUnsignedLong(limits.maxDrawIndirectCount()));
@@ -350,7 +352,7 @@ public final class VulkanDevice implements AutoCloseable {
     }
 
     /** The caller owns the pipeline. The shader module lives only for the duration of creation. */
-    static long computePipeline(VkDevice device, long cache, long layout, ByteBuffer code) {
+    public static long computePipeline(VkDevice device, long cache, long layout, ByteBuffer code) {
         long module = shaderModule(device, code);
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);

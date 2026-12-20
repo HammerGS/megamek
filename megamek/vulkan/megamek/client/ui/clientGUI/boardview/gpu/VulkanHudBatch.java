@@ -137,7 +137,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         }
     }
 
-    private void flush() {
+    void flush() {
         if (used == 0) { return; }
         if (!clipped) {
             sprites.quads(textureId, vertices, 0, used, 0, 0, width, height, additive);

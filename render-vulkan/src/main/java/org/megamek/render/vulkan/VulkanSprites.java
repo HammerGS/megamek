@@ -29,7 +29,12 @@ public final class VulkanSprites implements AutoCloseable {
         RGBA8(VK_FORMAT_R8G8B8A8_UNORM, 4, 0),
         COVERAGE8(VK_FORMAT_R8_UNORM, 1, 1),
         /** Single-channel mask with premultiplied linear vertex light and separate opacity. */
-        LIGHT8(VK_FORMAT_R8_UNORM, 1, 2);
+        LIGHT8(VK_FORMAT_R8_UNORM, 1, 2),
+        RGBA32F(VK_FORMAT_R32G32B32A32_SFLOAT, 16, 0),
+        RGBA16I(VK_FORMAT_R16G16B16A16_SINT, 8, 0),
+        ARRAY(VK_FORMAT_R8G8B8A8_UNORM, 4, 0),
+        R16F_VOLUME(VK_FORMAT_R16_SFLOAT, 2, 0),
+        RG16F_ARRAY(VK_FORMAT_R16G16_SFLOAT, 4, 0);
 
         private final int vk, bytes, mode;
 
@@ -60,7 +65,10 @@ public final class VulkanSprites implements AutoCloseable {
     private VulkanBuffer indices;
     private float[] vertices = new float[QUAD * 256];
     private final VertexChanges dirty = new VertexChanges();
-    private int count, used;
+    private int count, used, split;
+    private int[] samples = new int[16];
+    private int sampleCount;
+    private long nextVersion;
 
     public VulkanSprites(VulkanDevice gpu, long cache, VulkanTarget target) throws IOException {
         this(gpu, cache, target, VulkanDevice.readShader(VulkanSprites.class, "sprites.vert"),
@@ -159,6 +167,45 @@ public final class VulkanSprites implements AutoCloseable {
         page.top = top;
         page.rows = rows;
         page.pixels = pixels.slice(pixels.position(), bytes);
+    }
+
+    /** A material array has one view, one binding and a mip chain per layer. */
+    public void material(int id, int width, int height, int layers, ByteBuffer pixels) {
+        int levels = Integer.SIZE - Integer.numberOfLeadingZeros(Math.max(width, height));
+        int mode = LINEAR | REPEAT_U | REPEAT_V | ((maxAnisotropy() - 1) << 3);
+        var page = page(id, width, height, Format.ARRAY, levels, mode);
+        page.layers = layers;
+        page.rows = height;
+        page.pixels = pixels.slice(pixels.position(), page.waitingBytes());
+    }
+
+    /** Reserve an image whose texels a compute pass will supply on this queue. */
+    public void table(int id, int size, int layers, Format format) {
+        boolean volume = format == Format.R16F_VOLUME;
+        int levels = volume ? 1 : Integer.SIZE - Integer.numberOfLeadingZeros(size);
+        var page = page(id, size, size, format, levels, volume ? LINEAR | REPEAT_U | REPEAT_V : LINEAR);
+        page.layers = layers;
+        try (var stack = MemoryStack.stackPush()) {
+            page.allocate(stack);
+        }
+    }
+
+    public void fillTable(VkCommandBuffer cmd, int id, long source) {
+        var page = textures.get(id);
+        try (var stack = MemoryStack.stackPush()) {
+            int depth = page.format == Format.R16F_VOLUME ? page.layers : 1;
+            page.image.copy(stack, cmd, source, 0, 0, page.height, depth);
+        }
+    }
+
+    /** The surface is owned by its page and remains alive through the last fence that sampled or wrote it. */
+    public VulkanTarget surface(int id, int width, int height) {
+        var page = page(id, width, height, Format.RGBA8, 1, LINEAR);
+        try (var stack = MemoryStack.stackPush()) {
+            page.surface = new VulkanTarget(gpu, width, height, VulkanTarget.Mode.TEXTURE);
+            page.set = descriptor(stack, page.surface.colorView(), page.mode);
+            return page.surface;
+        }
     }
 
     /** Copy a completed view before the UI pass. No readback or per-frame descriptor allocation. */
@@ -317,7 +364,7 @@ public final class VulkanSprites implements AutoCloseable {
         for (int i = 0; i < count; i++) { runs.get(i).page = null; }
         if (background != null) { Arrays.fill(background.inputs, null); background = null; }
         mesh = null;
-        used = count = 0;
+        used = count = split = sampleCount = 0;
     }
 
     /**
@@ -351,7 +398,7 @@ public final class VulkanSprites implements AutoCloseable {
             dirty.mark(used, end);
         }
         // Do not merge the quads on either side of a fullscreen composite.
-        var run = count == 0 || (background != null && background.position == count) ? null : runs.get(count - 1);
+        var run = count == split || (background != null && background.position == count) ? null : runs.get(count - 1);
         if (run == null || run.id != id || run.ink != ink || run.x != x || run.y != y
               || run.w != width || run.h != height) {
             if (runs.size() == count) { runs.add(new Run()); }
@@ -417,6 +464,43 @@ public final class VulkanSprites implements AutoCloseable {
                     vkCmdDraw(cmd, run.vertices, 1, run.first, 0);
                 }
             }
+            target.end(cmd);
+        }
+    }
+
+    /** Record a boundary between sprites on either side of a scene draw, even when their states match. */
+    public int split() { return split = count; }
+
+    /** Include a scene page in this frame's transfers and fence retention. */
+    public void sample(int id) {
+        if (sampleCount == samples.length) { samples = Arrays.copyOf(samples, samples.length * 2); }
+        samples[sampleCount++] = id;
+    }
+
+    /** Called once, outside a render pass, after any widgets have finished updating their glyphs. */
+    public void prepareLayers(VkCommandBuffer cmd) {
+        prepare(cmd);
+        if (count > 0 && indices == null) { createIndices(); }
+    }
+
+    /** Native handles can be recycled after disposal. This identifies an actual binding. */
+    public long version(int id) { return textures.get(id).version; }
+
+    public long view(int id) {
+        var page = textures.get(id);
+        return page.surface == null ? page.image.view() : page.surface.colorView();
+    }
+
+    public long sampler(int id) { return samplers[textures.get(id).mode]; }
+
+    /** Replay one consecutive range between mesh draws. */
+    public void layer(VkCommandBuffer cmd, VulkanTarget target, int first, int end) {
+        if (first == end) { return; }
+        try (var stack = MemoryStack.stackPush()) {
+            int w = target.width(), h = target.height();
+            target.beginUi(cmd);
+            VulkanGraphicsPipeline.viewport(cmd, w, h, stack);
+            drawRuns(cmd, stack, slots.get(cmd), w, h, first, end);
             target.end(cmd);
         }
     }
@@ -497,6 +581,7 @@ public final class VulkanSprites implements AutoCloseable {
             var info = VkSamplerCreateInfo.calloc(stack).sType$Default().minFilter(filter).magFilter(filter)
                   .addressModeU((mode & REPEAT_U) != 0 ? VK_SAMPLER_ADDRESS_MODE_REPEAT : clamp)
                   .addressModeV((mode & REPEAT_V) != 0 ? VK_SAMPLER_ADDRESS_MODE_REPEAT : clamp)
+                  .addressModeW((mode & REPEAT_U) != 0 ? VK_SAMPLER_ADDRESS_MODE_REPEAT : clamp)
                   .mipmapMode(linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST)
                   .anisotropyEnable(anisotropy > 1).maxAnisotropy(anisotropy)
                   .maxLod(VK_LOD_CLAMP_NONE);
@@ -525,6 +610,7 @@ public final class VulkanSprites implements AutoCloseable {
     }
 
     private final class Texture {
+        final long version = ++nextVersion;
         final int width, height, levels, mode;
         final Format format;
         int stagingOffset;
@@ -534,6 +620,8 @@ public final class VulkanSprites implements AutoCloseable {
         ByteBuffer pixels;
         int top, rows;
         VulkanImage image;
+        VulkanTarget surface;
+        int layers = 1;
         long set;
 
         Texture(int width, int height, Format format, int levels, int mode) {
@@ -545,20 +633,24 @@ public final class VulkanSprites implements AutoCloseable {
         }
 
         void release() {
-            if (--references == 0 && image != null) {
-                image.close();
-                free.add(set);
-            }
+            if (--references != 0) { return; }
+            if (image != null) { image.close(); }
+            if (surface != null) { surface.close(); }
+            if (set != 0) { free.add(set); }
         }
 
         void allocate(MemoryStack stack) {
             if (image == null) {
-                image = VulkanImage.sprite(gpu, width, height, levels, format.vk);
+                image = switch (format) {
+                    case ARRAY, RG16F_ARRAY, R16F_VOLUME ->
+                        VulkanImage.table(gpu, width, height, levels, layers, format.vk, format == Format.R16F_VOLUME);
+                    default -> VulkanImage.sprite(gpu, width, height, levels, format.vk);
+                };
                 set = descriptor(stack, image.view(), mode);
             }
         }
 
-        int waitingBytes() { return rows * width * format.bytes; }
+        int waitingBytes() { return Math.multiplyExact(rows * width * format.bytes, layers); }
 
         void copy(VkCommandBuffer cmd, VulkanBuffer staging) {
             try (var stack = MemoryStack.stackPush()) {
@@ -637,13 +729,17 @@ public final class VulkanSprites implements AutoCloseable {
             // A font page can be created or updated while widgets emit their quads. Resolve IDs after layout.
             sequence++;
             int size = 0;
-            int total = count + (background == null ? 0 : background.ids.length);
+            int end = count + (background == null ? 0 : background.ids.length);
+            int total = end + sampleCount;
             for (int i = 0; i < total; i++) {
-                int id = i < count ? runs.get(i).id : background.ids[i - count];
+                int id = i < count ? runs.get(i).id : i < end ? background.ids[i - count] : samples[i - end];
                 var page = textures.get(id);
-                if (page == null) { throw new IllegalArgumentException("Unknown sprite page " + id); }
+                if (page == null) {
+                    String use = i < count ? "sprite" : i < end ? "background" : "scene";
+                    throw new IllegalArgumentException("Unknown " + use + " page " + id);
+                }
                 if (i < count) { runs.get(i).page = page; }
-                else { background.inputs[i - count] = page; }
+                else if (i < end) { background.inputs[i - count] = page; }
                 if (page.lastDraw == sequence) { continue; }
                 page.lastDraw = sequence;
                 page.references++;
