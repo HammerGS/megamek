@@ -91,6 +91,12 @@ class GpuPhaseHeaderTest {
             assertEquals(List.of("MOVEMENT", upper("GpuBoard.hud.phase.yourTurn"), "You", "· 5 to move", "Enemy",
                   "· 4 to move", "Next:", "Princess"), UiTestStage.texts(header.actor()));
 
+            header.update(inputs(hud, GpuHudFixtures.with(roster, Map.of("phase", GamePhase.FIRING))));
+            assertEquals(List.of(upper("GpuBoard.hud.phase.firing"), upper("GpuBoard.hud.phase.yourTurn")),
+                  UiTestStage.texts(header.actor()));
+            header.update(inputs(hud, roster));
+            assertTrue(UiTestStage.texts(header.actor()).contains("· 5 to move"));
+
             List<GpuBattleStatus.UnitStatus> moved = List.of(GpuHudFixtures.unit(1, OWN, false, false),
                   GpuHudFixtures.unit(2, OWN, false, false), GpuHudFixtures.unit(7, ENEMY, false, true),
                   GpuHudFixtures.unit(9, ENEMY, false, true, 1, true));
