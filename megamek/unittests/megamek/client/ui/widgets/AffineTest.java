@@ -3,41 +3,46 @@ package megamek.client.ui.widgets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.badlogic.gdx.math.Matrix4;
+import java.awt.geom.AffineTransform;
+
 import org.junit.jupiter.api.Test;
 
-/** The OpenGL fallback's sprites still take libGDX matrices: a flat transform has to place points where they do. */
+/** Compare the flat widget transform to Java2D's double precision affine transform. */
 class AffineTest {
-    private static void assertSame(Matrix4 expected, Affine actual, float tolerance) {
-        assertEquals(expected.val[Matrix4.M00], actual.m00, tolerance);
-        assertEquals(expected.val[Matrix4.M01], actual.m01, tolerance);
-        assertEquals(expected.val[Matrix4.M03], actual.m02, tolerance);
-        assertEquals(expected.val[Matrix4.M10], actual.m10, tolerance);
-        assertEquals(expected.val[Matrix4.M11], actual.m11, tolerance);
-        assertEquals(expected.val[Matrix4.M13], actual.m12, tolerance);
+    private static void assertSame(AffineTransform expected, Affine actual) {
+        assertEquals(expected.getScaleX(), actual.m00, 1e-6);
+        assertEquals(expected.getShearX(), actual.m01, 1e-6);
+        assertEquals(expected.getTranslateX(), actual.m02, 1e-6);
+        assertEquals(expected.getShearY(), actual.m10, 1e-6);
+        assertEquals(expected.getScaleY(), actual.m11, 1e-6);
+        assertEquals(expected.getTranslateY(), actual.m12, 1e-6);
     }
 
     @Test
-    void movingScalingAndCombiningGiveLibGdxsValues() {
-        var expected = new Matrix4().setToOrtho2D(0, 0, 1707, 960);
+    void translationScalingAndProjectionComposeInDrawingOrder() {
+        var expected = new AffineTransform(2.0 / 1707, 0, 0, 2.0 / 960, -1, -1);
         var view = new Affine().setToOrtho(1707, 960);
-        assertSame(expected, view, 0);
+        assertSame(expected, view);
 
-        var group = new Matrix4().translate(13.5f, -7, 0).scale(1.5f, .75f, 1).translate(-3, 4.25f, 0);
+        var group = AffineTransform.getTranslateInstance(13.5, -7);
+        group.scale(1.5, .75);
+        group.translate(-3, 4.25);
         var own = new Affine().translate(13.5f, -7).scale(1.5f, .75f).translate(-3, 4.25f);
-        assertSame(group, own, 0);
-        assertSame(new Matrix4(expected).mul(group), new Affine().set(view).mul(own), 0);
-        assertEquals(view.x(40, 60), new com.badlogic.gdx.math.Vector3(40, 60, 0).prj(expected).x);
-        assertEquals(view.y(40, 60), new com.badlogic.gdx.math.Vector3(40, 60, 0).prj(expected).y);
+        assertSame(group, own);
+        expected.concatenate(group);
+        assertSame(expected, new Affine().set(view).mul(own));
+        assertEquals(80.0 / 1707 - 1, view.x(40, 60), 1e-6);
+        assertEquals(120.0 / 960 - 1, view.y(40, 60), 1e-6);
     }
 
     @Test
-    void turningStaysWithinAHairOfLibGdxs() {
+    void rotationPreservesTheOriginAndTurnsTheScaledAxes() {
         for (float degrees : new float[] { -90, 20, 133.5f, 270 }) {
-            var expected = new Matrix4().translate(40, 60, 0).rotate(0, 0, 1, degrees).scale(2, 3, 1);
-            assertSame(expected, new Affine().translate(40, 60).rotate(degrees).scale(2, 3), 1e-6f);
+            var expected = AffineTransform.getTranslateInstance(40, 60);
+            expected.rotate(Math.toRadians(degrees));
+            expected.scale(2, 3);
+            assertSame(expected, new Affine().translate(40, 60).rotate(degrees).scale(2, 3));
         }
-        // A quarter turn is exact here: upright text stays on whole pixels.
         var quarter = new Affine().rotate(-90);
         assertEquals(0, quarter.m00, 1e-7f);
         assertEquals(1, quarter.m01);

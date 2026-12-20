@@ -6,16 +6,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Graphics;
-import com.badlogic.gdx.Input;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Window;
-import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiCursorCapture;
+import megamek.client.ui.widgets.Host;
 import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,11 +17,11 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.glfw.GLFW;
 import org.mockito.MockedStatic;
 
-/** Both board backends must retain drag motion across changes in the native cursor's coordinate system. */
+/** Board and widget cursors must retain drag motion across changes in the native cursor's coordinate system. */
 class BoardCameraCursorTest {
     private static final long WINDOW = 42;
-    private final Graphics graphics = Gdx.graphics;
-    private final Input input = Gdx.input;
+    private interface Window extends Host, UiCursorCapture.Desktop { }
+
     private final UiCursorCapture cursor = new UiCursorCapture();
     private final double[] position = { 160, 120 };
     private MockedStatic<GLFW> glfw;
@@ -55,8 +49,6 @@ class BoardCameraCursorTest {
     void tearDown() {
         cursor.release();
         glfw.close();
-        Gdx.input = input;
-        Gdx.graphics = graphics;
     }
 
     @Test
@@ -74,31 +66,26 @@ class BoardCameraCursorTest {
     }
 
     @Test
-    void queuedOrbitEndsAtTheLastDragAndRestoresThePressAtDoublePixelDensity() {
+    void widgetOrbitUsesTheLastDragAndRestoresThePressAtDoublePixelDensity() {
         glfw.when(() -> GLFW.glfwGetWindowSize(eq(WINDOW), any(int[].class), any(int[].class)))
               .thenAnswer(call -> {
                   call.<int[]>getArgument(1)[0] = 1440;
                   call.<int[]>getArgument(2)[0] = 960;
                   return null;
               });
-        Lwjgl3Window host = mock(Lwjgl3Window.class);
-        Lwjgl3Graphics display = mock(Lwjgl3Graphics.class);
-        when(display.getWindow()).thenReturn(host);
-        when(host.getWindowHandle()).thenReturn(WINDOW);
-        when(display.getWidth()).thenReturn(2880);
-        when(display.getHeight()).thenReturn(1920);
-        Gdx.graphics = display;
-        Gdx.input = mock(Input.class);
-        when(Gdx.input.isTouched()).thenReturn(true);
-        cursor.capture(320, 240, 1, 1, GdxHost.INSTANCE);
+        Window host = mock(Window.class);
+        when(host.cursorWindow()).thenReturn(WINDOW);
+        when(host.width()).thenReturn(2880);
+        when(host.height()).thenReturn(1920);
+        when(host.touched()).thenReturn(true);
+        cursor.capture(320, 240, 1, 1, host);
         cursor.beginOrbitAt(200, 240);
-        assertEquals(new Vector2(320, 240), cursor.trusted(320, 240));
-        // The last drag precedes the release in the queue, but the live mouse has already moved on.
-        when(display.getFrameId()).thenReturn(1L);
-        when(Gdx.input.isTouched()).thenReturn(false);
+        // GLFW moved to the window centre when raw input started. That jump is not user motion.
+        assertEquals(new Vector2(320, 240), cursor.trusted(1440, 960));
+        // Use the last drag event even if the live cursor has moved since it arrived.
         position[0] = 910;
         assertEquals(new Vector2(344, 234), cursor.trusted(1464, 954));
         cursor.release();
-        verify(Gdx.input).setCursorPosition(200, 240);
+        glfw.verify(() -> GLFW.glfwSetCursorPos(WINDOW, 100, 120));
     }
 }

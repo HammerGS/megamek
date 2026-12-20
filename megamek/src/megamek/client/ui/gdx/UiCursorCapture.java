@@ -10,7 +10,7 @@ import org.lwjgl.glfw.GLFW;
  * Hides the pointer for a relative drag. Board orbits use unbounded raw motion where available. Value scrubs and
  * the fallback for orbits wrap the hidden cursor inside the window. Release returns it to the press.
  * <p>
- * The drag's owner reads its pointer through {@link #trusted}. Raw motion uses queued drag events up to release.
+ * The drag's owner reads its pointer through {@link #trusted}. Raw motion follows GLFW events up to release.
  * Wrapping reads and moves the live cursor in the same step so its jumps never reach the drag. A synthetic drag
  * moves no real cursor and is read as it comes.
  * <p>
@@ -27,12 +27,6 @@ public final class UiCursorCapture {
 
         /** The count of frames drawn. */
         long frame();
-
-        /** Whether pointer events wait in a queue for the next frame, which then also remembers the pointer. */
-        boolean queuesInput();
-
-        /** Puts the cursor at a point in the pixels of the window's pointer events. */
-        void warp(int x, int y);
     }
 
     /** The one pointer has one capture at a time, across all windows. */
@@ -58,7 +52,7 @@ public final class UiCursorCapture {
     /** Whether the cursor just jumped, or may have, and its readings are not yet to be believed. */
     private boolean jumped;
     private double startX, startY, lastCursorX, lastCursorY;
-    private long captureFrame, settleUntil, settleFrame;
+    private long settleUntil, settleFrame;
     private float unitsPerPixelX, unitsPerPixelY;
 
     /** Whether a drag holds the pointer now. */
@@ -99,10 +93,7 @@ public final class UiCursorCapture {
         GLFW.glfwGetWindowSize(window, width, height);
         this.unitsPerPixelX *= (float) host.width() / Math.max(1, width[0]);
         this.unitsPerPixelY *= (float) host.height() / Math.max(1, height[0]);
-        long frame = desktop.frame();
-        // Direct events already start at the live cursor, unlike queued ones.
-        captureFrame = desktop.queuesInput() ? frame : -1;
-        hide(frame);
+        hide(desktop.frame());
         startX = lastCursorX;
         startY = lastCursorY;
     }
@@ -114,7 +105,6 @@ public final class UiCursorCapture {
         desktop = null;
         if (GLFW.glfwGetMouseButton(handle, button) != GLFW.GLFW_PRESS) { return; }
         window = handle;
-        captureFrame = -1;
         unitsPerPixelX = unitsPerPixelY = 1;
         startX = pressX;
         startY = pressY;
@@ -145,7 +135,7 @@ public final class UiCursorCapture {
         startY += (y - point.y) / unitsPerPixelY;
         double xBefore = lastCursorX, yBefore = lastCursorY;
         rawOrbit();
-        // LWJGL3 events after this frame are relative to the new virtual cursor origin.
+        // Later GLFW events are relative to the new virtual cursor origin.
         rawOffsetX = (float) (xBefore - lastCursorX) * unitsPerPixelX;
         rawOffsetY = (float) (yBefore - lastCursorY) * unitsPerPixelY;
     }
@@ -165,17 +155,8 @@ public final class UiCursorCapture {
     public Vector2 trusted(float x, float y) {
         // A capture a window began reads through trustedWindow; here its pointer is the event's.
         if (holder != this || window == 0 || desktop == null) { return point.set(x, y); }
-        long frame = desktop.frame();
-        // A queued drag still precedes its release even when the live button is already up.
-        if (raw && frame != captureFrame) { return point.set(x + rawOffsetX, y + rawOffsetY); }
-        if (!host.touched()) { return point; }
-        // Polled before the capture read the cursor: real motion, from a press that lies behind that reading by as much.
-        if (frame == captureFrame) {
-            startX -= (x - point.x) / unitsPerPixelX;
-            startY -= (y - point.y) / unitsPerPixelY;
-            return point.set(x, y);
-        }
-        return read(frame);
+        if (raw) { return point.set(x + rawOffsetX, y + rawOffsetY); }
+        return host.touched() ? read(desktop.frame()) : point;
     }
 
     /** Direct GLFW callbacks are synchronous with the press and release. */
@@ -241,21 +222,12 @@ public final class UiCursorCapture {
             raw = false;
         }
         if (wraps) {
-            if (GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE) { returnToPress(); }
+            if (GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE) {
+                GLFW.glfwSetCursorPos(window, startX, startY);
+            }
             GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_NORMAL);
         }
         window = 0;
         wraps = false;
-    }
-
-    private void returnToPress() {
-        // A queueing window learns of the move before a wheel event in this same queue can read its pointer.
-        if (captureFrame != -1 && desktop.cursorWindow() == window) {
-            int x = (int) Math.round(startX * host.width() / Math.max(1, width[0]));
-            int y = (int) Math.round(startY * host.height() / Math.max(1, height[0]));
-            desktop.warp(x, y);
-        } else {
-            GLFW.glfwSetCursorPos(window, startX, startY);
-        }
     }
 }

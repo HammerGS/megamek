@@ -7,38 +7,30 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
-/** The board cuts the same atlas pages with libGDX regions: a HUD region has to sample the same texels. */
 class TextureRegionTest {
-    private static void assertSame(com.badlogic.gdx.graphics.g2d.TextureRegion expected, TextureRegion actual) {
-        assertEquals(expected.getU(), actual.getU());
-        assertEquals(expected.getV(), actual.getV());
-        assertEquals(expected.getU2(), actual.getU2());
-        assertEquals(expected.getV2(), actual.getV2());
-        assertEquals(expected.getRegionWidth(), actual.getRegionWidth());
-        assertEquals(expected.getRegionHeight(), actual.getRegionHeight());
+    private static void coordinates(TextureRegion region, float left, float top, float right, float bottom) {
+        assertEquals(left / 48, region.getU(), 1e-6f);
+        assertEquals(top / 20, region.getV(), 1e-6f);
+        assertEquals(right / 48, region.getU2(), 1e-6f);
+        assertEquals(bottom / 20, region.getV2(), 1e-6f);
     }
 
     @Test
-    void aRectangleSamplesTheTexelsLibGdxGivesIt() {
+    void onlySingleTexelsAreInsetAndFlipsPreservePixelSize() {
         Texture texture = mock(Texture.class);
         when(texture.getWidth()).thenReturn(48);
         when(texture.getHeight()).thenReturn(20);
-        var gdx = mock(com.badlogic.gdx.graphics.Texture.class);
-        when(gdx.getWidth()).thenReturn(48);
-        when(gdx.getHeight()).thenReturn(20);
-        // The last three are single texels and a single column, which libGDX insets or leaves alone.
-        int[][] rectangles = { { 0, 0, 48, 20 }, { 3, 5, 7, 11 }, { 47, 19, 1, 1 }, { 0, 0, 1, 1 }, { 10, 0, 1, 6 } };
-        for (int[] at : rectangles) {
-            var region = new TextureRegion(texture, at[0], at[1], at[2], at[3]);
-            var expected = new com.badlogic.gdx.graphics.g2d.TextureRegion(gdx, at[0], at[1], at[2], at[3]);
-            assertSame(expected, region);
-            region.flip(false, true);
-            expected.flip(false, true);
-            assertSame(expected, region);
-            region.flip(true, false);
-            expected.flip(true, false);
-            assertSame(expected, region);
-        }
-        assertSame(new com.badlogic.gdx.graphics.g2d.TextureRegion(gdx), new TextureRegion(texture));
+        coordinates(new TextureRegion(texture), 0, 0, 48, 20);
+        coordinates(new TextureRegion(texture, 0, 0, 1, 1), .25f, .25f, .75f, .75f);
+        coordinates(new TextureRegion(texture, 47, 19, 1, 1), 47.25f, 19.25f, 47.75f, 19.75f);
+        coordinates(new TextureRegion(texture, 10, 0, 1, 6), 10, 0, 11, 6);
+        var region = new TextureRegion(texture, 3, 5, 7, 11);
+        coordinates(region, 3, 5, 10, 16);
+        region.flip(false, true);
+        coordinates(region, 3, 16, 10, 5);
+        region.flip(true, false);
+        coordinates(region, 10, 16, 3, 5);
+        assertEquals(7, region.getRegionWidth());
+        assertEquals(11, region.getRegionHeight());
     }
 }

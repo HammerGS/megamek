@@ -272,14 +272,6 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     public long frame() { return frame; }
 
     @Override
-    public boolean queuesInput() { return false; }
-
-    @Override
-    public void warp(int x, int y) {
-        glfwSetCursorPos(window.handle(), x / metrics.ratioX(), y / metrics.ratioY());
-    }
-
-    @Override
     public void input(InputProcessor receiver) { processor = receiver; }
 
     @Override
