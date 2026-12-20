@@ -1110,8 +1110,13 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var dragged = copyFrame();
         for (int y = cy - 2; y <= cy + 2; y++) {
             for (int x = cx - 2; x <= cx + 2; x++) {
-                int at = 4 * (size + x + y * w);
-                if (dragged.getInt(at) == empty && coins.getInt(at) != empty) { carried++; }
+                // The flag and the ground behind its new position can share the home hex's ID.
+                // A visible flag also changes the colour and comes closer in reversed depth.
+                int at = 4 * (x + y * w), bytes = 4 * size;
+                if (dragged.getInt(bytes + at) == empty && dragged.getInt(at) != coins.getInt(at)
+                      && dragged.getFloat(2 * bytes + at) > coins.getFloat(2 * bytes + at)) {
+                    carried++;
+                }
             }
         }
         board.carry(null, null);
