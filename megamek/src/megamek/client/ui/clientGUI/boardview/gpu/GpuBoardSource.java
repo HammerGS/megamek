@@ -2523,7 +2523,7 @@ final class GpuBoardSource implements BoardSource {
      */
     private List<BoardScene.Designation> designations() {
         GamePhase phase = view.game.getPhase();
-        boolean isOffboard = phase.isOffboard() || phase.isOffboardReport();
+        boolean isOffboard = phase.isOffboard() || (phase == GamePhase.OFFBOARD_REPORT);
         boolean isFiring = phase.isFiring() || phase.isFiringReport();
         if (!isOffboard && !isFiring) {
             return List.of();
