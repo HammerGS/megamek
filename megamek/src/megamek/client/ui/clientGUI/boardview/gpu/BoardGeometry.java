@@ -556,15 +556,25 @@ final class BoardGeometry {
               || y < Math.min(a.y, Math.min(b.y, c.y)) || y > Math.max(a.y, Math.max(b.y, c.y)))) {
             return false;
         }
-        if (!Intersector.intersectRayTriangle(ray, a, b, c, hit)) { return false; }
+        float distance = Intersector.triangleDistance(ray, a, b, c);
+        if (!Float.isFinite(distance)) { return false; }
         // A nearly collapsed face can still pass the ray's determinant threshold. Reject those slivers
         // by area only for actual intersections, leaving the common miss path to the ray test.
         float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
         float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
         if (nx * nx + ny * ny + nz * nz <= 1e-10f) { return false; }
-        // On long, thin triangles the ray distance can lose precision through cancellation. A vertical
-        // ray already fixes XY, and a horizontal triangle gives us its exact height.
-        if (vertical && a.z == b.z && a.z == c.z) { hit.z = a.z; }
+        // A distant oblique ray can lose depth precision on a thin triangle. Once inside its
+        // footprint, intersect a horizontal plane directly so adjoining triangles agree on depth.
+        if (a.z == b.z && a.z == c.z) {
+            if (vertical) {
+                hit.set(x, y, a.z);
+            } else {
+                ray.getEndPoint(hit, (a.z - ray.origin.z) / ray.direction.z);
+                hit.z = a.z;
+            }
+        } else {
+            ray.getEndPoint(hit, distance);
+        }
         return true;
     }
 

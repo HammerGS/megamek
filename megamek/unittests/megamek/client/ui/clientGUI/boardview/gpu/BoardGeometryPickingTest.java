@@ -189,6 +189,22 @@ class BoardGeometryPickingTest {
 
     /** The editor's object picks look through water to its bed (GpuTerrain#decorationHit); lava stays opaque. */
     @Test
+    void obliqueRayStaysOnFlatMagmaAcrossALargeMap() {
+        var scene = BoardScenes.scene("Calibration/32x34 Terrain Material Calibration.board");
+        var tile = scene.tile(26, 28);
+        // An isometric pixel near hex 2729's centre crosses a long, thin fan triangle.
+        var ray = new Ray();
+        ray.origin.set(7746.6436f, -8137.5913f, 6191.591f);
+        ray.direction.set(-.57735026f, .57735026f, -.57735026f);
+        var hit = BoardGeometry.hit(scene, ray, List.of(tile), BoardGeometry.floor(scene), new BoardSurface.Cache());
+        assertNotNull(hit);
+        assertEquals(tile.coords(), hit.coords());
+        assertNull(hit.face());
+        var point = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance()));
+        assertEquals(BoardGeometry.waterZ(tile), point.z, .001f);
+    }
+
+    @Test
     void throughWaterLooksPastTheWaterSurfaceToItsBedButNotPastLava() {
         List<BoardScene.Tile> tiles = new ArrayList<>();
         for (int x = 0; x < 5; x++) {
