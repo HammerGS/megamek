@@ -237,13 +237,16 @@ public final class TilesetScenery {
      * The weight of a building or wall of {@code type} (its {@code building} level) on {@code hex}: 0 civilian, 1 light,
      * 2 medium, 3 heavy, 4 hardened, 5 Castle Brian. The rules know the four in the middle ({@link #rulesWeight}), and a
      * building's type is its weight as they see it: a civilian or Castle Brian building says so in its
-     * {@code bldg_weight}, any other has its type's weight. A wall's type is Wall, so its weight is its
+     * {@code bldg_weight}. A deployed Castle Brian identifies itself by class. A wall's type is Wall, so its weight is its
      * {@code bldg_weight}; a wall without one (a legacy board's) has the weight its construction factor belongs to.
      */
     public static int buildingWeight(int type, Hex hex) {
         boolean wall = type == BuildingType.WALL.getTypeValue();
         int stored = hex.terrainLevel(Terrains.BLDG_WEIGHT);
         if (hex.containsTerrain(Terrains.BLDG_WEIGHT) && (wall || rulesWeight(stored) == type)) { return stored; }
+        if (type == BuildingType.HARDENED.getTypeValue() && hex.terrainLevel(Terrains.BLDG_CLASS) == IBuilding.CASTLE_BRIAN) {
+            return 5;
+        }
         if (!wall) { return type; }
         int cf = hex.terrainLevel(Terrains.BLDG_CF);
         return cf <= 10 ? 0 : cf <= 15 ? 1 : cf <= 40 ? 2 : cf <= 90 ? 3 : cf <= 150 ? 4 : 5;

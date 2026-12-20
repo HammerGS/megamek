@@ -170,7 +170,7 @@ class UnitModelSelectionTest {
         MekTileset tileset = mock(MekTileset.class);
         when(tileset.modelFor(infantry, -1)).thenReturn("units/infantry/model.json");
         assertEquals(0, UnitModelSelection.capture(infantry, -1, false, tileset).twist());
-        assertEquals(-1, UnitModelSelection.capture(infantry, -1, false, tileset, -1).twist());
+        assertEquals(-1, UnitModelSelection.capture(infantry, -1, false, tileset, -1, null).twist());
     }
 
     private static Mek bipedWithLocations() {

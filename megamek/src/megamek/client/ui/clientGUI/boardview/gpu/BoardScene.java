@@ -171,7 +171,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
               hex.containsTerrain(Terrains.WATER) && hex.containsTerrain(Terrains.FIELDS), null);
         var building = buildings.apply(pixels.coords());
         return new Tile(pixels.coords(), ground,
-              BoardFeatures.mobile(BoardFeatures.capture(hex, pixels.coords(), pixels.structureModels(), ways, pixels.scenery(),
+              BoardFeatures.structure(BoardFeatures.capture(hex, pixels.coords(), pixels.structureModels(), ways, pixels.scenery(),
                     megamek.common.board.BoardTreeDistribution.NATURAL, buildingReferences, searchedWoods), building, pixels.coords(), hex),
               Cover.capture(hex, building, pixels.coords()), false,
               hex.containsTerrain(Terrains.BLACK_ICE) && hex.getTerrain(Terrains.BLACK_ICE).isBlackIceDetected(),
@@ -919,6 +919,11 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         /** Destroyed, or doomed and about to be: its wreck, or its death playing. */
         boolean dead() {
             return !sensorContact && model != null && model.state() != null && model.state().pose().dead();
+        }
+
+        /** The model is the armament of the building drawn as terrain on this hex. */
+        boolean armedBuilding() {
+            return model != null && model.state() != null && model.state().structure().building() != null;
         }
 
         Unit withAttachment(Attachment value) {

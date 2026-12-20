@@ -17,6 +17,7 @@ import java.util.function.Predicate;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.common.Hex;
 import megamek.common.WoodsClearingTracker;
 import megamek.common.board.BoardBillboard;
@@ -33,6 +34,7 @@ import megamek.common.board.LaneJunction;
 import megamek.common.board.RailRoute;
 import megamek.common.board.SingleLane;
 import megamek.common.board.TilesetScenery;
+import megamek.common.units.AbstractBuildingEntity;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.IBuilding;
 import megamek.common.units.MobileStructure;
@@ -312,7 +314,7 @@ final class BoardFeatures {
     /** The lift jets under each hex of an airborne VTOL mobile structure, one level. */
     static final String MOBILE_JETS = "scenery/military/mobile-jets";
 
-    /** Whether {@code asset} is what a mobile structure moves on ({@link #mobile}), fitted to its levels as a structure is. */
+    /** Whether {@code asset} is what a mobile structure moves on ({@link #structure}), fitted to its levels as a structure is. */
     static boolean mobileGear(String asset) { return asset.equals(MOBILE_TRACKS) || asset.equals(MOBILE_JETS); }
 
     /**
@@ -320,16 +322,20 @@ final class BoardFeatures {
      * as {@link #MOBILE_STRUCTURE}, its body standing where the rules put it (BuildingElevation#roof): a tracked one's on
      * its undercarriage, the two lowest levels (TO:AUE p.78, MobileStructure#getStructureBaseElevation), whose track unit
      * stands under it; an airborne one's at its altitude over its lift jets; a vessel's hull half under the surface, with
-     * nothing under it. What it moves on turns with the structure's facing. Any other hex's features as they are.
+     * nothing under it. What it moves on turns with the structure's facing. Static and mobile structures leave the
+     * deck clear wherever a turret stands.
      */
-    static List<BoardScene.Feature> mobile(List<BoardScene.Feature> features, IBuilding building, Coords coords, Hex hex) {
-        if (!(building instanceof MobileStructure mobile)) { return features; }
-        String gear = switch (mobile.getMovementMode()) {
+    static List<BoardScene.Feature> structure(List<BoardScene.Feature> features, IBuilding building, Coords coords, Hex hex) {
+        if (!(building instanceof AbstractBuildingEntity entity)) { return features; }
+        boolean turret = entity.getWeaponsAt(coords).stream().anyMatch(weapon -> !UnitModelEquipment.wallMounted(entity, weapon));
+        var mobile = entity instanceof MobileStructure structure ? structure : null;
+        if (mobile == null && !turret) { return features; }
+        String gear = mobile == null ? null : switch (mobile.getMovementMode()) {
             case TRACKED -> MOBILE_TRACKS;
             case VTOL -> MOBILE_JETS;
             default -> null;
         };
-        int gearLevels = mobile.getMovementMode() == EntityMovementMode.TRACKED ? mobile.getStructureBaseElevation() : 1;
+        int gearLevels = MOBILE_TRACKS.equals(gear) ? mobile.getStructureBaseElevation() : 1;
         List<BoardScene.Feature> result = new ArrayList<>();
         for (var feature : features) {
             if (feature.kind() != BoardScene.FeatureKind.BUILDING || feature.decoration() != null) {
@@ -338,10 +344,12 @@ final class BoardFeatures {
             }
             // The hex's roof stands the body's height over its foot; a foot under the surface is in the water, over the
             // hex's bed, where the board stands what a water hex holds.
-            int body = Math.max(1, mobile.getHeight(coords));
+            String asset = mobile == null ? feature.asset() : MOBILE_STRUCTURE;
+            float body = mobile == null ? feature.height() : Math.max(1, mobile.getHeight(coords));
             float foot = feature.height() - body;
             float drawnFoot = foot < 0 ? foot + hex.depth() : foot;
-            result.add(new BoardScene.Feature(MOBILE_STRUCTURE, feature.x(), feature.y(), feature.rotation(), feature.scale(),
+            result.add(new BoardScene.Feature(turret ? GeneratedKit.turretDeck(asset) : asset,
+                  feature.x(), feature.y(), feature.rotation(), feature.scale(),
                   body, feature.elevation() + drawnFoot, feature.kind(), feature.connections(), feature.authoredPlacement(),
                   null, feature.stretch(), feature.colours(), feature.parts(), feature.ruin()));
             if (gear != null && foot >= gearLevels) {

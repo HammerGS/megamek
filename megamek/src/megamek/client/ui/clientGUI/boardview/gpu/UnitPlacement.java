@@ -153,7 +153,7 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
     static Map<Integer, Vector2> stackOffsets(BoardScene scene, Predicate<BoardScene.Unit> preview) {
         Map<Coords, List<Integer>> stacks = new HashMap<>();
         for (BoardScene.Unit unit : scene.units()) {
-            if (unit.part() >= 0 || unit.airborne() || unit.attachment() != null || unit.sensorContact()
+            if (unit.part() >= 0 || unit.armedBuilding() || unit.airborne() || unit.attachment() != null || unit.sensorContact()
                   || unit.footprint().size() > 1 || UnitAnimator.troops(unit) || unit.dead() || preview.test(unit)) {
                 continue;
             }
