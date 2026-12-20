@@ -32,6 +32,7 @@ public final class VulkanUi implements AutoCloseable {
     private VulkanSceneSamples scene;
     private long surfaceLayout, surfacePipeline;
     private long uploaded = -1;
+    private int appendRow;
 
     public VulkanUi(VulkanDevice gpu, long cache, VulkanTarget target, GlyphAtlas atlas) throws IOException {
         var vertex = VulkanDevice.readShader(VulkanUi.class, "ui.vert");
@@ -229,8 +230,9 @@ public final class VulkanUi implements AutoCloseable {
         var slot = slots.computeIfAbsent(cmd, ignored -> new Slot());
         try (var stack = MemoryStack.stackPush()) {
             if (uploaded != atlas.revision()) {
-                slot.upload(cmd, stack);
+                slot.upload(cmd, stack, atlas.resetSince(uploaded) ? 0 : appendRow);
                 uploaded = atlas.revision();
+                appendRow = atlas.appendRow();
             }
             if (depth) { target.beginLines(cmd); }
             else { target.beginUi(cmd); }
@@ -285,23 +287,29 @@ public final class VulkanUi implements AutoCloseable {
             return layers.get(index).update(gpu, layer.instances, layer.revision);
         }
 
-        void upload(VkCommandBuffer cmd, MemoryStack stack) {
+        void upload(VkCommandBuffer cmd, MemoryStack stack, int firstRow) {
             int bytes = 0;
             var regions = VkBufferImageCopy.calloc(LEVELS, stack);
             for (int level = 0; level < LEVELS; level++) {
                 var region = regions.get(level).bufferOffset(bytes);
                 region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(level).layerCount(1);
-                region.imageExtent().set(SIZE >> level, atlas.rows(level), 1);
-                bytes += (SIZE >> level) * atlas.rows(level);
+                // The first edited row may share a mip texel with the last retained row.
+                int top = firstRow >> level;
+                int rows = atlas.rows(level) - top;
+                region.imageOffset().y(top);
+                region.imageExtent().set(SIZE >> level, rows, 1);
+                bytes += (SIZE >> level) * rows;
             }
             staging = VulkanBuffer.fit(gpu, staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
             for (int level = 0; level < LEVELS; level++) {
                 var mip = atlas.mask(level);
-                staging.mapped().put((int) regions.get(level).bufferOffset(), mip, 0, mip.remaining());
+                int start = (firstRow >> level) * (SIZE >> level);
+                staging.mapped().put((int) regions.get(level).bufferOffset(), mip, start, mip.remaining() - start);
             }
             var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(masks.handle())
                   .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                  .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                  .oldLayout(firstRow == 0 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                  .newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
                   .srcAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT)
                   .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
             barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(LEVELS).layerCount(1);

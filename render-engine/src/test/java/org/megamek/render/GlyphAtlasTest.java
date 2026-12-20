@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.awt.Font;
 import java.awt.font.FontRenderContext;
 import java.awt.font.TextLayout;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -146,10 +147,41 @@ class GlyphAtlasTest {
         }
     }
 
-    private static long ink(java.nio.ByteBuffer pixels) {
+    private static long ink(ByteBuffer pixels) {
         long sum = 0;
         while (pixels.hasRemaining()) { sum += Byte.toUnsignedInt(pixels.get()); }
         return sum;
+    }
+
+    @Test
+    void appendingMixedGlyphsPreservesClosedShelvesAtEveryMip() {
+        var atlas = new GlyphAtlas();
+        assertTrue(atlas.resetSince(-1));
+        assertEquals(1, atlas.appendRow());
+        var copies = new ByteBuffer[GlyphAtlas.LEVELS];
+        for (int level = 0; level < copies.length; level++) {
+            int side = GlyphAtlas.SIZE >> level;
+            copies[level] = ByteBuffer.allocate(side * side);
+            copies[level].put(0, atlas.mask(level), 0, side);
+        }
+        for (int size : new int[] { 60, 23, 85, 11, 48 }) {
+            long revision = atlas.revision();
+            int firstRow = atlas.appendRow();
+            atlas.layout(FONT.deriveFont((float) size), "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm");
+            assertTrue(atlas.revision() > revision);
+            assertFalse(atlas.resetSince(revision));
+            for (int level = 0; level < copies.length; level++) {
+                var mip = atlas.mask(level);
+                int offset = (firstRow >> level) * (GlyphAtlas.SIZE >> level);
+                copies[level].put(offset, mip, offset, mip.remaining() - offset);
+                assertEquals(mip, copies[level].slice(0, mip.remaining()), "Every edited mip texel must be copied");
+            }
+        }
+        long revision = atlas.revision();
+        assertTrue(atlas.appendRow() > 100);
+        atlas.reset();
+        atlas.layout(FONT, "new");
+        assertTrue(atlas.resetSince(revision));
     }
 
     @Test
