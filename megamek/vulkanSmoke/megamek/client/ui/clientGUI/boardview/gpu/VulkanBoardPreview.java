@@ -974,6 +974,7 @@ public final class VulkanBoardPreview {
         String calls = fewest == most ? Integer.toString(most) : fewest + "-" + most;
         System.out.printf("Profile %s %dx%d, %d/%d GPU samples, %s board draw calls, offscreen, %s camera%n",
               view, target.width(), target.height(), samples, count, calls, motion == null ? "fixed" : "moving");
+        VulkanLifetimeCheck.reportMemory(gpu);
         report("CPU record and submit", cpu, count);
         if (samples == 0) { return; }
         report("GPU cull", cull, samples);

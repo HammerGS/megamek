@@ -239,12 +239,25 @@ final class VulkanLifetimeCheck {
               ++completed, usage, view.gpu().peakAllocationBytes(), checksum, view.board().snapshotPixels());
     }
 
+    private static BufferPoolMXBean directBuffers() {
+        return ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
+              .filter(pool -> pool.getName().equals("direct")).findFirst().orElseThrow();
+    }
+
+    /** Sample outside the timing loop without forcing a collection. Local memory overlaps buffers and images. */
+    static void reportMemory(VulkanDevice gpu) {
+        var memory = gpu.memoryUsage();
+        long heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
+        System.out.printf("Memory bytes heapUsed=%d direct=%d deviceLocal=%d buffers=%d images=%d peakVulkan=%d%n",
+              heap, directBuffers().getMemoryUsed(), memory.localBytes(), memory.bufferBytes(), memory.imageBytes(),
+              gpu.peakAllocationBytes());
+    }
+
     private void retired(VulkanDevice gpu) throws IOException {
         var remaining = gpu.memoryUsage();
         if (empty == null) { empty = remaining; }
         // Diagnostic only. JVM collection is advisory, so report heap and direct memory separately from Vulkan.
-        var direct = ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
-              .filter(pool -> pool.getName().equals("direct")).findFirst().orElseThrow();
+        var direct = directBuffers();
         long before = direct.getMemoryUsed();
         System.gc();
         // The reference handler releases direct buffers asynchronously.
