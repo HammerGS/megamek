@@ -1265,6 +1265,12 @@ class MovePathHandler extends AbstractTWRuleHandler {
 
         processSteps();
 
+        // A cliff or climbing check can end the loop before its usual fall handling. Keep the
+        // direction the fall resolved to when the movement fields are written back below.
+        if (!wasProne && entity.getProneCause() == ProneCause.FORCED) {
+            curFacing = entity.getFacing();
+        }
+
         // If a unit started & ended its turn in magma, let's damage it again (TO:AR 35) TODO: build report for end of move
         if (tookMagmaDamageAtStart && prevHex.terrainLevel(Terrains.MAGMA) == 2 && !(entity.getElevation() > 0
                                                                                      || entity.getMovementMode() == EntityMovementMode.HOVER)) {
@@ -1667,7 +1673,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                     if (diceRoll.getIntValue() >= 4) {
                         // oops!
                         entity.setPosition(curPos);
-                        addReport(gameManager.resolveIceBroken(curPos));
+                        addReport(gameManager.resolveIceBroken(curPos, curBoardId));
                         curPos = entity.getPosition();
                     } else {
                         // TacOps: immediate PSR with +4 for terrain. If you
@@ -1686,7 +1692,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
 
                             if (diceRoll2.getIntValue() == 6) {
                                 entity.setPosition(curPos);
-                                addReport(gameManager.resolveIceBroken(curPos));
+                                addReport(gameManager.resolveIceBroken(curPos, curBoardId));
                                 curPos = entity.getPosition();
                             }
                         }
@@ -2150,6 +2156,9 @@ class MovePathHandler extends AbstractTWRuleHandler {
         // Update the entity's position,
         // unless it is off the game map.
         if (!getGame().isOutOfGame(entity)) {
+            // Terrain checks can interrupt a step before it is recorded. Landing checks can
+            // instead knock the Mek down after the last step. Publish the actual result once.
+            recordFall();
             gameManager.entityUpdate(entity.getId(), movePath, true, losCache);
             if (entity.isDoomed()) {
                 gameManager.send(gameManager.createRemoveEntityPacket(entity.getId(), entity.getRemovalCondition()));
@@ -3840,6 +3849,8 @@ class MovePathHandler extends AbstractTWRuleHandler {
                         skidDirection = (skidDirection + 3) % 6;
                     }
 
+                    // Hit the ground where traction was lost, then slide while prone.
+                    recordFall();
                     if (gameManager.processSkid(entity,
                                                 curPos,
                                                 prevStep.getElevation(),
@@ -4111,6 +4122,8 @@ class MovePathHandler extends AbstractTWRuleHandler {
                             // Update the violating entity's position on the client.
                             gameManager.entityUpdate(violation.getId());
                         }
+                        // Bogging stops the move in the entered hex, usually still upright.
+                        movePath.add(stepLocation(curPos, curFacing, step.getElevation()));
                         break;
                     }
                 }
@@ -4301,12 +4314,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
 
                 // Now do the skill check.
                 entity.setFacing(curFacing);
-                int margin = gameManager.doSkillCheckWhileMoving(entity, lastElevation, lastPos, curPos, rollTarget, true);
-                if (margin > 0 && !wasProne && entity.isProne()) {
-                    // A fall leaves the loop before normal step tracking. Send where the Mek actually landed,
-                    // including its new facing, side and depth, even when this was its first step.
-                    recordStep(entity.getPosition(), entity.getFacing(), entity.getElevation());
-                }
+                gameManager.doSkillCheckWhileMoving(entity, lastElevation, lastPos, curPos, rollTarget, true);
 
                 // Swarming infantry platoons may drown.
                 if (curHex.terrainLevel(Terrains.WATER) > 1) {
@@ -4356,7 +4364,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                 report = new Report(2410);
                 report.addDesc(entity);
                 addReport(report);
-                addReport(gameManager.resolveIceBroken(lastPos));
+                addReport(gameManager.resolveIceBroken(lastPos, curBoardId));
                 // ok now set back
                 entity.setPosition(lastPos);
             }
@@ -4375,7 +4383,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
 
                     if (diceRoll.getIntValue() == 6) {
                         entity.setPosition(curPos);
-                        addReport(gameManager.resolveIceBroken(curPos));
+                        addReport(gameManager.resolveIceBroken(curPos, curBoardId));
                         curPos = entity.getPosition();
                     }
                 }
@@ -4384,7 +4392,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                     report = new Report(2410);
                     report.addDesc(entity);
                     addReport(report);
-                    addReport(gameManager.resolveIceBroken(curPos));
+                    addReport(gameManager.resolveIceBroken(curPos, curBoardId));
                 }
             }
 
@@ -4959,6 +4967,11 @@ class MovePathHandler extends AbstractTWRuleHandler {
                             Terrains.BRIDGE_ELEV) && curElevation > curHex.terrainLevel(Terrains.BRIDGE_ELEV)));
                     boolean collapse = gameManager.checkBuildingCollapseWhileMoving(bldg, entity, curPos);
                     gameManager.addAffectedBldg(bldg, collapse);
+                    if (collapse && !wasProne && entity.isProne() && curElevation > entity.getElevation()) {
+                        // Keep the step onto the roof or span ahead of the fall through it.
+                        movePath.add(new UnitLocation(entity.getId(), curPos, curFacing, curElevation, curBoardId,
+                              ProneCause.NONE, UnitLocation.Form.capture(entity), null, step.isHullDown()));
+                    }
                     // If the building collapses under a WiGE flying over it, the collapse drops the WiGE to one
                     // level above the rubble (TW p.55). This could invalidate the remainder of the movement path,
                     // so we will send it back to the client.
@@ -5371,7 +5384,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
             }
 
             // Track this step's location.
-            recordStep(curPos, curFacing, step.getElevation());
+            movePath.add(stepLocation(curPos, curFacing, step.getElevation()));
 
             // if the lastpos is not the same as the current position
             // then add the current position to the list of places passed
@@ -5401,10 +5414,21 @@ class MovePathHandler extends AbstractTWRuleHandler {
 
     }
 
-    private void recordStep(Coords position, int facing, int elevation) {
-        movePath.add(new UnitLocation(entity.getId(), position, facing, elevation, entity.getBoardId(),
+    private void recordFall() {
+        if (wasProne || !(entity instanceof Mek) || entity.getProneCause() != ProneCause.FORCED
+              || entity.getPosition() == null) {
+            return;
+        }
+        var landing = stepLocation(entity.getPosition(), entity.getFacing(), entity.getElevation());
+        if (movePath.isEmpty() || !movePath.getLast().equals(landing)) {
+            movePath.add(landing);
+        }
+    }
+
+    private UnitLocation stepLocation(Coords position, int facing, int elevation) {
+        return new UnitLocation(entity.getId(), position, facing, elevation, entity.getBoardId(),
               entity instanceof Mek ? entity.getProneCause() : ProneCause.NONE, UnitLocation.Form.capture(entity),
-              entity instanceof Mek ? entity.getFallSide() : null, entity.isHullDown()));
+              entity instanceof Mek ? entity.getFallSide() : null, entity.isHullDown());
     }
 
     /**

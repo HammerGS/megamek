@@ -92,6 +92,7 @@ import megamek.common.units.EntityVisibilityUtils;
 import megamek.common.units.Infantry;
 import megamek.common.units.LandAirMek;
 import megamek.common.units.Mek;
+import megamek.common.units.ProneCause;
 import megamek.common.units.QuadVee;
 import megamek.common.units.Targetable;
 import megamek.common.units.Terrain;
@@ -1433,11 +1434,8 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * The units whose weight brings down the structure they step or jump onto in the movement phase. A walker's path
-     * stops before that step, and the server sends only where it fell (MovePathHandler): it walks on from where it was
-     * last shown onto the structure's deck, or into the building at the height it came from ({@code steps}). A jump's
-     * path lands on the roof, and its walk ends there, before the fall the capture appended to it. Each stands on the
-     * structure as a load of the returned transition and falls with it ({@code falls}).
+     * Split a walk or jump onto a structure at the last upright point on the deck. If the route stops one hex
+     * short, reconstruct the step onto it from the old board. The unit loads the structure before it falls with it.
      */
     private BoardScene.TileTransition stepsOnto(BoardScene.TileTransition transition, Frame next,
           List<BoardScene.Movement> steps, List<BoardScene.Movement> falls) {
@@ -1463,7 +1461,8 @@ final class GpuBoardSource implements BoardSource {
                 int landed = -1;
                 for (int index = 0; index < path.size(); index++) {
                     var point = path.get(index);
-                    if (point.coords().equals(collapse.coords()) && point.elevation() > before.elevation()) { landed = index; }
+                    if (point.coords().equals(collapse.coords()) && point.elevation() > before.elevation()
+                          && point.proneCause() != ProneCause.FORCED) { landed = index; }
                 }
                 if (landed < 1) { continue; }
                 on = path.get(landed);

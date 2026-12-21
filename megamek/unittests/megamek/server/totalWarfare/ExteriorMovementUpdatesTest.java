@@ -370,49 +370,36 @@ class ExteriorMovementUpdatesTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"0, 1, false, true", "1, 1, false, true", "0, 1, true, true", "1, 1, true, true", "1, 2, false, true",
+    @CsvSource({"0, 0, false, true", "0, 0, true, true", "0, 0, false, false", "0, 0, true, false",
+          "0, 1, false, true", "1, 1, false, true", "0, 1, true, true", "1, 1, true, true", "1, 2, false, true",
           "0, 1, false, false", "1, 1, false, false", "0, 1, true, false", "1, 1, true, false"})
-    void waterEntryPublishesTheResolvedStepOnce(int fromDepth, int toDepth, boolean approach, boolean fail)
+    void rubbleAndWaterEntryPublishTheResolvedStepOnce(int fromDepth, int toDepth, boolean approach, boolean fail)
           throws Exception {
         var previousRules = Game.rulesManager;
         try {
-            var manager = spy(new TWGameManager());
+            var manager = spy(TWGameManager.class);
             var updates = captureUpdates(manager);
-            doNothing().when(manager).send(anyInt(), any(Packet.class));
-            doNothing().when(manager).sendNewSpecialReportsTo(anyInt());
             var game = manager.getGame();
-            game.initializeRulesManager(OptionsConstants.RULES_TW);
-            game.addPlayer(0, new Player(0, "Movement review"));
-            game.setPhase(GamePhase.MOVEMENT);
             var board = new Board(9, 9, Stream.generate(Hex::new).limit(81).toArray(Hex[]::new));
             var from = new Coords(4, 4);
             var to = from.translated(0);
             if (fromDepth > 0) { board.getHex(from).addTerrain(new Terrain(Terrains.WATER, fromDepth)); }
-            board.getHex(to).addTerrain(new Terrain(Terrains.WATER, toDepth));
+            board.getHex(to).addTerrain(toDepth == 0 ? new Terrain(Terrains.RUBBLE, 1)
+                  : new Terrain(Terrains.WATER, toDepth));
             game.setBoard(board);
-            var unit = new MekFileParser(new File("testresources/megamek/common/units/Dervish DV-11DK.mtf")).getEntity();
-            unit.setId(1);
-            unit.setOwner(game.getPlayer(0));
-            unit.setPosition(approach ? from.translated(3) : from);
-            unit.setElevation(approach ? 0 : -fromDepth);
-            unit.setFacing(0);
-            unit.setDeployed(true);
-            game.addEntity(unit);
+            var unit = walker(manager, approach ? from.translated(3) : from, 0, approach ? 0 : -fromDepth, 0);
             var path = new MovePath(game, unit);
             if (approach) { path.addStep(MoveStepType.FORWARDS); }
             path.addStep(MoveStepType.FORWARDS);
-            // An interrupted route must omit the untraveled step out of the water.
-            if (fail && !approach && toDepth == 1) { path.addStep(MoveStepType.FORWARDS); }
+            // An interrupted route must omit the untraveled step beyond the fall.
+            if (fail && !approach && toDepth <= 1) { path.addStep(MoveStepType.FORWARDS); }
             assertTrue(path.isMoveLegal());
             // The approach succeeds. Keep subsequent damage and breach rolls away from critical results.
-            var six = mock(Roll.class);
-            when(six.getIntValue()).thenReturn(6);
-            when(six.getReport()).thenReturn("3 + 3");
-            var two = mock(Roll.class);
-            when(two.getIntValue()).thenReturn(2);
-            when(two.getReport()).thenReturn("1 + 1");
+            var six = roll(6);
+            var two = roll(2);
             try (var dice = mockStatic(Compute.class, CALLS_REAL_METHODS)) {
                 dice.when(Compute::d6).thenReturn(3);
+                dice.when(() -> Compute.d6(2)).thenReturn(7);
                 var entry = fail ? two : six;
                 if (approach && fromDepth > 0) {
                     dice.when(() -> Compute.rollD6(2)).thenReturn(six, entry, six);
@@ -433,6 +420,136 @@ class ExteriorMovementUpdatesTest {
             assertEquals(unit.getFacing(), end.facing());
             assertEquals(fail ? ProneCause.FORCED : ProneCause.NONE, end.proneCause());
             assertEquals(unit.getFallSide(), end.fallSide());
+        } finally {
+            Game.rulesManager = previousRules;
+        }
+    }
+
+    private static Entity walker(TWGameManager manager, Coords start, int facing, int elevation, int boardId)
+          throws Exception {
+        doNothing().when(manager).send(anyInt(), any(Packet.class));
+        doNothing().when(manager).sendNewSpecialReportsTo(anyInt());
+        var game = manager.getGame();
+        game.initializeRulesManager(OptionsConstants.RULES_TW);
+        game.addPlayer(0, new Player(0, "Movement review"));
+        game.setPhase(GamePhase.MOVEMENT);
+        var unit = new MekFileParser(new File("testresources/megamek/common/units/Dervish DV-11DK.mtf")).getEntity();
+        unit.setId(1);
+        unit.setOwner(game.getPlayer(0));
+        unit.setBoardId(boardId);
+        unit.setPosition(start);
+        unit.setElevation(elevation);
+        unit.setFacing(facing);
+        unit.setSecondaryFacing(facing);
+        unit.setDeployed(true);
+        game.addEntity(unit);
+        return unit;
+    }
+
+    private static Roll roll(int value) {
+        var roll = mock(Roll.class);
+        when(roll.getIntValue()).thenReturn(value);
+        when(roll.getReport()).thenReturn(Integer.toString(value));
+        return roll;
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+          "cliff,              -1, '',                                   FORCED",
+          "backwards downhill, -1, '',                                   FORCED",
+          "backwards uphill,    1, '',                                   FORCED",
+          "leap,               -3, '',                                   FORCED",
+          "broken ice,          0, ice:1;water:1,                        FORCED",
+          "turn on ice,         0, ice:1,                                FORCED",
+          "turn on black ice,   0, pavement:1;black_ice:1,               FORCED",
+          "reckless,            0, ice:1,                                FORCED",
+          "jump woods,          0, woods:2,                              FORCED",
+          "jump water,          0, water:1,                              FORCED",
+          "jump ice,            0, ice:1;water:1,                        FORCED",
+          "roof,                0, building:1:0;bldg_elev:1;bldg_cf:5,   FORCED",
+          "bog,                 0, swamp:1,                              NONE",
+          "uphill cliff,        1, cliff_top:1:8,                        NONE",
+          "rough,               0, rough:1,                              NONE" })
+    void terrainInterruptionsKeepTheActualLandingAndPosture(String move, int level, String terrain, ProneCause expected)
+          throws Exception {
+        var previousRules = Game.rulesManager;
+        try {
+            var manager = spy(TWGameManager.class);
+            var updates = captureUpdates(manager);
+            var game = manager.getGame();
+            var from = new Coords(4, 4);
+            var to = from.translated(0);
+            var hexes = Stream.generate(Hex::new).limit(81).toArray(Hex[]::new);
+            if (move.equals("cliff")) { hexes[from.getY() * 9 + from.getX()] = new Hex(0, "cliff_top:1:1", ""); }
+            hexes[to.getY() * 9 + to.getX()] = new Hex(level, terrain, "");
+            var board = new Board();
+            board.newData(9, 9, hexes, null);
+            int boardId = move.equals("broken ice") || move.equals("jump ice") ? 1 : 0;
+            if (boardId != 0) {
+                game.setBoard(new Board(9, 9, Stream.generate(Hex::new).limit(81).toArray(Hex[]::new)));
+                game.getBoard().getHex(to).addTerrain(new Terrain(Terrains.ICE, 1));
+            }
+            game.setBoard(boardId, board);
+            boolean backwards = move.startsWith("backwards");
+            boolean jump = move.startsWith("jump");
+            boolean skid = move.startsWith("turn");
+            var unit = walker(manager, from.translated(3), backwards ? 3 : 0, 0, boardId);
+            game.getOptions().getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_WALK_BACKWARDS).setValue(true);
+            game.getOptions().getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_PSR_JUMP_HEAVY_WOODS).setValue(true);
+            game.getOptions().getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_LEAPING)
+                  .setValue(move.equals("leap"));
+            var path = new MovePath(game, unit);
+            if (jump) { path.addStep(MoveStepType.START_JUMP); }
+            if (move.equals("reckless")) { path.setCareful(false); }
+            if (move.equals("roof")) { path.addStep(MoveStepType.CLIMB_MODE_ON); }
+            var direction = backwards ? MoveStepType.BACKWARDS : MoveStepType.FORWARDS;
+            path.addStep(direction);
+            path.addStep(direction);
+            if (skid) {
+                path.addStep(MoveStepType.TURN_RIGHT);
+                path.addStep(MoveStepType.FORWARDS);
+            }
+            assertTrue(path.isMoveLegal());
+            var two = roll(2);
+            var six = roll(6);
+            var twelve = roll(12);
+            try (var dice = mockStatic(Compute.class, CALLS_REAL_METHODS)) {
+                dice.when(Compute::d6).thenReturn(3);
+                dice.when(() -> Compute.d6(2)).thenReturn(7);
+                dice.when(() -> Compute.rollD6(1)).thenReturn(six);
+                if (move.equals("leap")) {
+                    dice.when(() -> Compute.rollD6(2)).thenReturn(twelve, two, six);
+                } else {
+                    dice.when(() -> Compute.rollD6(2)).thenReturn(two, six);
+                }
+                new MovePathHandler(manager, unit, path, null).processMovement();
+            }
+            var steps = updates.getLast().path();
+            var end = steps.getLast();
+            boolean uphill = move.equals("backwards uphill") || move.equals("uphill cliff");
+            boolean falls = expected == ProneCause.FORCED;
+            assertEquals(uphill ? from : skid ? to.translated(0) : to, unit.getPosition());
+            assertEquals(unit.getPosition(), end.coords());
+            assertEquals(unit.getFacing(), end.facing());
+            if (move.equals("cliff")) { assertNotEquals(0, end.facing(), "Preserve the direction rolled on the fall"); }
+            assertEquals(unit.getElevation(), end.elevation());
+            assertEquals(boardId, end.boardId());
+            assertEquals(expected, end.proneCause());
+            assertEquals(unit.getFallSide(), end.fallSide());
+            assertEquals(move.equals("bog"), unit.isStuck());
+            assertEquals(skid ? 2 : falls ? 1 : 0,
+                  steps.stream().filter(p -> p.proneCause() == ProneCause.FORCED).count());
+            if (skid || jump || move.equals("roof")) {
+                var impact = steps.get(steps.size() - 2);
+                assertEquals(to, impact.coords());
+                assertEquals(skid ? ProneCause.FORCED : ProneCause.NONE, impact.proneCause());
+                if (move.equals("roof")) { assertEquals(1, impact.elevation()); }
+            }
+            if (boardId != 0) {
+                assertEquals(-1, end.elevation());
+                assertFalse(board.getHex(to).containsTerrain(Terrains.ICE));
+                assertTrue(game.getBoard().getHex(to).containsTerrain(Terrains.ICE));
+            }
         } finally {
             Game.rulesManager = previousRules;
         }
