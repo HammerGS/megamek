@@ -120,7 +120,7 @@ class BoardSurfaceContactTest {
             if (lod == TerrainLod.FAR) { continue; } // FAR has no cliff between hexes in a chunk
             var surface = new BoardSurface(scene, scene.tile(at), lod);
             Map<String, BoardRelief.Shade> shades = new HashMap<>();
-            Map<String, Integer> edges = new HashMap<>();
+            Map<String, Byte> edges = new HashMap<>();
             int compared = 0;
             for (var face : surface.walls(scene, BoardGeometry.floor(scene))) {
                 for (var p : List.of(face.a(), face.b(), face.c())) {

@@ -277,7 +277,12 @@ final class BoardSurface {
      * landEdge is the edge a bank or wall face stands on (bank artwork takes the hex across it); else -1.
      * Scatter marks cosmetic cover for rendering only; the canonical geometry retains its support/picking behavior.
      */
-    record Face(Vector3 a, Vector3 b, Vector3 c, Finish finish, int landEdge, boolean scatter) {
+    record Face(Vector3 a, Vector3 b, Vector3 c, Finish finish, byte landEdge, boolean scatter) {
+        // Only -1 and the six hex edges occur. Keep this and scatter in the same word on every terrain triangle.
+        Face(Vector3 a, Vector3 b, Vector3 c, Finish finish, int landEdge, boolean scatter) {
+            this(a, b, c, finish, (byte) landEdge, scatter);
+        }
+
         Face(Vector3 a, Vector3 b, Vector3 c, Finish finish, int landEdge) {
             this(a, b, c, finish, landEdge, false);
         }

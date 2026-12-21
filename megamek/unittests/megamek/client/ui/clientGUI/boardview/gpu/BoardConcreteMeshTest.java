@@ -438,7 +438,7 @@ class BoardConcreteMeshTest {
         BoardScene scene = commCenter();
         for (Coords at : List.of(new Coords(0, 10), new Coords(0, 2))) {
             var surface = new BoardSurface(scene, scene.tile(at));
-            Map<Integer, Float> projections = new java.util.HashMap<>();
+            Map<Byte, Float> projections = new java.util.HashMap<>();
             for (var face : surface.walls(scene, BoardGeometry.floor(scene))) {
                 if (scene.tile(at.translated(BoardGeometry.edgeDirection(face.landEdge()))) != null) { continue; }
                 for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
