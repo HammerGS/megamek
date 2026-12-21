@@ -281,7 +281,9 @@ final class VulkanEditorCheck {
               || !cached.picking().bridges().get(span).facets().equals(fresh.picking().bridges().get(span).facets())
               || cached.picking().floor() >= before.floor()
               || cached.picking().buildings().stream().noneMatch(p -> p.owner().equals(remote)
-                    && p != frame && p.shell().indices() == frame.shell().indices())
+                    && p != frame && p.shell().indices() == frame.shell().indices()
+                    && p.shell().stride() == RigidGlb.STRIDE && p.shell().xyz() == frame.shell().xyz())
+              || fresh.picking().buildings().stream().anyMatch(p -> p.owner().equals(remote) && p.shell().stride() != 3)
               || cached.picking().buildings().stream().anyMatch(p -> p.owner().equals(falling))
               || cached.masks() == null || cached.firstRoad() == cached.afterRoad()) {
             throw new AssertionError("City crater reused " + cache.reused() + " sections, with "

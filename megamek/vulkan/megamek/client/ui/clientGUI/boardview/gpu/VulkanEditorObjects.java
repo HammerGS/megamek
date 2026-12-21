@@ -338,7 +338,7 @@ final class VulkanEditorObjects {
             private void extend(VulkanBuildingPick.Faces mesh, Matrix4 toLocal) {
                 var xyz = mesh.xyz();
                 var p = new Vector3();
-                for (int i = 0; i < xyz.length; i += 3) {
+                for (int i = 0; i < xyz.length; i += mesh.stride()) {
                     local.ext(p.set(xyz[i], xyz[i + 1], xyz[i + 2]).mul(toLocal));
                 }
             }

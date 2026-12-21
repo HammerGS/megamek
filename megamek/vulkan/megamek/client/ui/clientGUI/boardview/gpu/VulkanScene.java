@@ -851,6 +851,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         builder.prepareFlags(load.atmosphere);
         // Flags already account for these trunks via the tree stands.
         builder.buildings.addAll(builder.placedPlants);
+        // Terrain takes priority. Only picks backed by this revision's retained models can share full vertices.
+        if (snapshot != null) {
+            snapshot.keepRoofs();
+            snapshot.models = props.retain(Snapshot.LIMIT - snapshot.bytes, builder.pickMeshes.keySet());
+        }
+        builder.pickMeshes.values().forEach(VulkanBuildingPick.Faces::compact);
         var hits = new Picking(scene, Collections.unmodifiableMap(picking), Collections.unmodifiableMap(builder.bridges),
               List.copyOf(builder.buildings), floor, settings, VulkanBuildingPick.groups(builder.buildings),
               builder.editor == null ? null : builder.editor.build(), props.missing(), load.classic, load.hasLimbs);
@@ -859,9 +865,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props, previousGeometry, writable);
         load.check();
         if (cache != null) {
-            // Terrain takes priority. Retain only sky coverage and models used here, within the existing budget.
-            snapshot.keepRoofs();
-            snapshot.models = props.retain(Snapshot.LIMIT - snapshot.bytes);
             snapshot.water = water.layout;
             snapshot.keptRoads = roads.retained();
             cache.last = snapshot;
@@ -1542,7 +1545,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private VulkanBuildingPick pick(Coords at, Matrix4 transform, VulkanModel model) {
-        var faces = pickMeshes.computeIfAbsent(model, VulkanBuildingPick.Faces::of);
+        var faces = pickMeshes.computeIfAbsent(model, VulkanBuildingPick.Faces::borrow);
         var part = new VulkanBuildingPick(at, transform, receiver, model.box(), faces, terrainOwned, placedGroup);
         if (editor != null) { editor.include(part, model.box()); }
         return part;
@@ -1765,7 +1768,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (receiver != null) { placedPlants.add(pick(at, transform, levels[0])); }
         else if (editor != null) {
             editor.plant(new VulkanBuildingPick(at, transform, "vegetation", levels[0].box(),
-                  pickMeshes.computeIfAbsent(levels[0], VulkanBuildingPick.Faces::of), false, null));
+                  pickMeshes.computeIfAbsent(levels[0], VulkanBuildingPick.Faces::borrow), false, null));
         }
         light(at, species, placed);
         treeModels.putIfAbsent(species, levels);

@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import megamek.common.Configuration;
 import megamek.common.board.BoardBillboard;
@@ -508,7 +509,8 @@ final class VulkanProps {
         this.previous = previous == null ? new Models() : previous;
     }
 
-    Models retain(long room) {
+    /** Remove the models we keep from the set of picks that need standalone positions. */
+    Models retain(long room, Set<VulkanModel> standalone) {
         var retained = new Models();
         // A city's floor outlines cost far more to intersect than an equivalent amount of static mesh
         // data costs to decode. Keep those and the clipped facades before larger interchangeable assets.
@@ -521,7 +523,10 @@ final class VulkanProps {
                     if (size <= room) {
                         var kit = retained.kits.computeIfAbsent(entry.getKey(),
                               key -> new KitModels(building.kit, new HashMap<>()));
-                        kit.parts().put(item.getKey(), item.getValue());
+                        var part = item.getValue();
+                        kit.parts().put(item.getKey(), part);
+                        standalone.remove(part.shape());
+                        standalone.remove(part.support());
                         room -= size;
                     }
                 }
@@ -531,6 +536,7 @@ final class VulkanProps {
             long size = entry.getValue().bytes();
             if (size <= room) {
                 retained.trees.put(entry.getKey(), entry.getValue());
+                for (var model : entry.getValue().levels()) { standalone.remove(model); }
                 room -= size;
             }
         }
