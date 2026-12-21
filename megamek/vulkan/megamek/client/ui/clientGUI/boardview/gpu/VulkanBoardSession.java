@@ -400,6 +400,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 units.wake = wake;
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();
+                lava = null;
                 revision = null;
                 LOGGER.debug("{}, {} upload bytes, {} staging bytes", gpu.name(),
                       board.uploadBytes(), board.stagingBytes());

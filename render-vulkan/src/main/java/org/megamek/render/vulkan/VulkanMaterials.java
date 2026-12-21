@@ -506,7 +506,9 @@ public final class VulkanMaterials implements AutoCloseable {
                 if (p == null || borrowed[i]) { continue; }
                 if (cache != null && i < MATERIAL_PLANES) {
                     if (images[i] == null) {
-                        int capacity = VulkanLayerUpdate.capacity(p.layers, gpu.maxImageArrayLayers());
+                        // Only paired palettes grow by single layers. Ice and lava replace complete map sets.
+                        int capacity = textures.colors == textures.data
+                              ? VulkanLayerUpdate.capacity(p.layers, gpu.maxImageArrayLayers()) : p.layers;
                         images[i] = VulkanImage.layerAtlas(gpu, p.width, p.levels, capacity, p.format);
                     }
                 } else {
