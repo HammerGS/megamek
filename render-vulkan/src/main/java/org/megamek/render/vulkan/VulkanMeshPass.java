@@ -125,9 +125,10 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     /** Treat each index as a separate triangle corner. Set 1 supplies the original vertex storage buffer. */
     public static VulkanMeshPass wireframe(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
-          ByteBuffer vertex, ByteBuffer fragment, long vertexLayout) {
+          ByteBuffer vertex, ByteBuffer fragment, long vertexLayout, int... constants) {
         if (vertexLayout == 0) { throw new IllegalArgumentException("Missing wireframe vertex layout"); }
-        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, vertexLayout, Input.WIREFRAME);
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, vertexLayout,
+              Input.WIREFRAME, constants);
     }
 
     /** All four instance columns are needed for tilted units. Their solid shadow uses only the vertex stage. */

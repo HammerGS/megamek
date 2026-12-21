@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
+import static org.lwjgl.vulkan.VK11.VK_TRUE;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -358,6 +359,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         target, materials, vertex, shader("glass.frag"));
                   var edges = !wireframe && !dynamic ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),
                         target.renderPass(), materials, shader("eid.vert"), shader("eid.frag"), visibility.vertexLayout());
+                  var paneEdges = edges == null || revision.translucentDraws() == revision.paintDraws() ? null
+                        : VulkanMeshPass.wireframe(gpu, cache.handle(), target.renderPass(), materials,
+                              shader("eid.vert"), shader("eid.frag"), visibility.vertexLayout(), VK_TRUE);
                   var tokens = !drawTokens ? null : VulkanMeshPass.units(gpu, cache.handle(), target.renderPass(),
                         materials, shader("unit.vert"), shader("unit.frag"));
                   var unitDepth = !dynamic ? null : VulkanMeshPass.units(gpu, cache.handle(), shadow.renderPass(),
@@ -372,7 +376,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                               new VulkanBoardRenderer.Terrain(visibility, mesh, roads, cover, models, foliage,
                                     impostors, fringe),
                               new VulkanBoardRenderer.Liquids(volcanic, magma, shimmer, waves, ice, water, spray),
-                              glass, edges, new VulkanBoardRenderer.Actors(units, tokens, ghost, unitDepth),
+                              glass, edges, paneEdges, new VulkanBoardRenderer.Actors(units, tokens, ghost, unitDepth),
                               shadow, depth, background, filters, weather, effects ? combat : null, damage),
                         offsets, retain ? assets.geometry : null)) {
                 board.prepareOcclusion();

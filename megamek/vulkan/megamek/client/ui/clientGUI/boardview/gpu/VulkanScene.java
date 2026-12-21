@@ -2331,6 +2331,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         appendPaint(textures);
         int paintDraws = draws.size() - firstTranslucent;
+        int firstPane = draws.size();
         appendGroups(panes, textures, null);
         var visibility = lights.pack(scene, textures, terrain.items);
         water.habitat(scene, textures, groundCover);
@@ -2352,9 +2353,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int[] order = indices.shrink();
         load.check();
         var points = vertices.shrink();
+        // EID reuses the indexed stream through the last physical pane. Leave the entire water and
+        // decal tail out of its storage windows on boards without glass.
+        int wireDraws = firstPane == draws.size() ? opaqueDraws : draws.size();
         // When terrain or rubble grows, move the intact roads and trees without rewriting every index.
-        var wire = geometry == null ? VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws)
-              : geometry.prepare(order, commands, vertices.size / 16, opaqueDraws,
+        var wire = geometry == null ? VulkanWireframe.prepare(order, commands, vertices.size / 16, wireDraws)
+              : geometry.prepare(order, commands, vertices.size / 16, wireDraws,
                     firstRoad < afterRoad ? firstRoad : -1, trees.firstDraw() < firstMagma ? trees.firstDraw() : -1);
         if (geometry != null) { geometry.seal(points, order); }
         // Keep just two soil pipelines, including on boards with magma. The full pipeline can
