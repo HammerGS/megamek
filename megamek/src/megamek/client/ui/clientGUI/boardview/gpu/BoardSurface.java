@@ -415,6 +415,7 @@ final class BoardSurface {
      */
     final List<Vector3> outline = new ArrayList<>();
     final List<Face> waterFaces = new ArrayList<>();
+    private List<GpuWaterCover.WaterTop> waterTops;
     /** Extra contacts where the solid cliff's triangle edges bend the constructed water outline. */
     private final Map<Integer, List<Vector3>> waterContacts = new LinkedHashMap<>();
     /** The water's cut face where the board's edge cuts it off, facing out; drawn like its surface. */
@@ -422,6 +423,12 @@ final class BoardSurface {
     final List<Side> waterfalls = new ArrayList<>();
     /** Finished on the terrain worker, then borrowed by rendering and picking without retaining this builder. */
     private List<GpuFrozenWaterfall.Geometry> frozenFalls;
+
+    /** Adjacent workers clip against the same finished water faces. Each keeps its own candidate grid. */
+    synchronized List<GpuWaterCover.WaterTop> waterTops() {
+        if (waterTops == null) { waterTops = GpuWaterCover.mergeTops(this); }
+        return waterTops;
+    }
 
     List<GpuFrozenWaterfall.Geometry> frozenFalls() {
         if (frozenFalls == null) {

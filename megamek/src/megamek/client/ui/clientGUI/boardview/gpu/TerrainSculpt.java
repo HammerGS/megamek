@@ -126,7 +126,7 @@ final class TerrainSculpt {
                       && corners.stream().allMatch(v -> v.color.b < .125f && v.color.a >= .25f)
                       && waters.oneLevel(face, corners, surface)) {
                     blend.accept(corners);
-                } else { GpuWaterCover.coveredPolygons(surface, face, waters, Integer.MAX_VALUE, vertices, blend); }
+                } else { GpuWaterCover.coveredPolygons(surface, face, waters, Integer.MAX_VALUE, corners, blend); }
             }
             bed.clear();
         }

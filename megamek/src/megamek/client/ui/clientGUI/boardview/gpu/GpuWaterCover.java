@@ -8,7 +8,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 import megamek.common.board.Coords;
 import org.megamek.render.FloatArray;
@@ -136,7 +135,7 @@ final class GpuWaterCover {
     }
 
     /** One convex patch of drawn water and its clipping planes. Sloping patches remain individual triangles. */
-    private record WaterTop(BoardSurface water, BoardSurface.Face top, List<Vector3> outline, float minX, float maxX, float minY, float maxY,
+    record WaterTop(BoardSurface water, BoardSurface.Face top, List<Vector3> outline, float minX, float maxX, float minY, float maxY,
           float maxZ, float nx, float ny, float nz, float[] edges) {
         /** World units of slack for float rounding before a piece beyond a clipping plane is left unclipped. */
         private static final float MARGIN = .01f;
@@ -168,13 +167,13 @@ final class GpuWaterCover {
     }
 
     static GpuWaterCover coveringWaters(BoardScene scene, BoardSurface own, Map<Coords, BoardSurface> surfaces) {
-        List<WaterTop> joined = new ArrayList<>();
-        waterTops(own, joined);
+        List<WaterTop> joined = new ArrayList<>(own.waterTops());
         // Rocks and cliff corners can project across a mouth into the next water hex.
         for (int direction = 0; direction < 6; direction++) {
             BoardScene.Tile next = TerrainShore.openWater(scene.neighbor(own.tile, direction));
             if (next != null) {
-                waterTops(surfaces.computeIfAbsent(next.coords(), key -> new BoardSurface(scene, next)), joined);
+                var neighbour = surfaces.computeIfAbsent(next.coords(), key -> new BoardSurface(scene, next));
+                joined.addAll(neighbour.waterTops());
             }
         }
         return new GpuWaterCover(joined);
@@ -182,14 +181,16 @@ final class GpuWaterCover {
 
     static GpuWaterCover waterTops(List<BoardSurface> waters) {
         List<WaterTop> result = new ArrayList<>();
-        for (BoardSurface water : waters) { waterTops(water, result); }
+        for (BoardSurface water : waters) { result.addAll(water.waterTops()); }
         return new GpuWaterCover(result);
     }
 
     private record Edge(Vector3 from, Vector3 to) { }
 
     /** Merge adjacent level triangles before deriving their clipping planes. The edge index lives only for this build. */
-    private static void waterTops(BoardSurface water, List<WaterTop> result) {
+    static List<WaterTop> mergeTops(BoardSurface water) {
+        if (water.waterFaces.isEmpty()) { return List.of(); }
+        var result = new ArrayList<WaterTop>();
         var flat = new LinkedHashSet<List<Vector3>>();
         Map<Edge, List<Vector3>> edges = new HashMap<>();
         for (BoardSurface.Face top : water.waterFaces) {
@@ -234,6 +235,7 @@ final class GpuWaterCover {
             waterTop(water, new BoardSurface.Face(polygon.get(0), polygon.get(1), polygon.get(2), BoardSurface.Finish.TOP),
                   polygon, result);
         }
+        return List.copyOf(result);
     }
 
     /** Join across an exact, oppositely wound edge, without moving any vertex or filling a concavity. */
@@ -335,8 +337,10 @@ final class GpuWaterCover {
         // even where they tuck back under the upper pool in plan view.
         boolean exterior = surface.fallRock(face) || cliff(a) && cliff(b) && cliff(c);
         int ceiling = exterior ? surface.tile.elevation() : Integer.MAX_VALUE;
-        coveredPolygons(surface, face, waters, ceiling,
-              p -> TerrainSculpt.sculptVertex(p, surface.relief.shade(p), Float.NaN, surface), polygonConsumer);
+        coveredPolygons(surface, face, waters, ceiling, List.of(
+              TerrainSculpt.sculptVertex(face.a(), a, Float.NaN, surface),
+              TerrainSculpt.sculptVertex(face.b(), b, Float.NaN, surface),
+              TerrainSculpt.sculptVertex(face.c(), c, Float.NaN, surface)), polygonConsumer);
     }
 
     /** The water of these past the side that a land hex's {@code face} stands on, or null. */
@@ -356,11 +360,12 @@ final class GpuWaterCover {
     private static boolean cliff(BoardRelief.Shade shade) { return shade != null && shade.kind().cliff(); }
 
     static void coveredPolygons(BoardSurface surface, BoardSurface.Face face, GpuWaterCover waters, int ceiling,
-          Function<Vector3, TerrainVertex> vertices, Consumer<List<TerrainVertex>> polygonConsumer) {
-        List<TerrainVertex> corners = List.of(vertices.apply(face.a()), vertices.apply(face.b()),
-              vertices.apply(face.c()));
+          List<TerrainVertex> corners, Consumer<List<TerrainVertex>> polygonConsumer) {
         int count = waters.collect(face, ceiling);
-        if (count == 0) {
+        // A bounding box can reach a bank without touching a single water polygon.
+        int first = 0;
+        while (first < count && waters.candidate(first).misses(corners)) { first++; }
+        if (first == count) {
             polygonConsumer.accept(corners);
             return;
         }
@@ -376,7 +381,7 @@ final class GpuWaterCover {
         float[] cornerHeights = new float[3];
         BoardSurface over = null;
         boolean oneWater = true;
-        for (int i = 0; i < count && !dry.isEmpty(); i++) {
+        for (int i = first; i < count && !dry.isEmpty(); i++) {
             WaterTop water = waters.candidate(i);
             BoardSurface.Face top = water.top();
             Vector3 origin = top.a();
@@ -385,7 +390,7 @@ final class GpuWaterCover {
             List<List<TerrainVertex>> remaining = null;
             for (int index = 0; index < dry.size(); index++) {
                 List<TerrainVertex> polygon = dry.get(index);
-                if (water.misses(polygon)) {
+                if (i != first && water.misses(polygon)) {
                     if (remaining != null) { remaining.add(polygon); }
                     continue;
                 }
