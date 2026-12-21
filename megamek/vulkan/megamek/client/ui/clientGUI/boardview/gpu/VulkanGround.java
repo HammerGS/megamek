@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
 import org.megamek.render.InstancePass;
 import org.megamek.render.IntArray;
 import org.megamek.render.math.Vector3;
@@ -36,6 +37,77 @@ final class VulkanGround {
           BoardScene.Surface.CONCRETE.ordinal(), false);
 
     private VulkanGround() { }
+
+    /** A chunk stays local until packing. For retained chunks, each vertex carries one bit per word
+     * that differs from its predecessor. Store those original words, including packed material bits.
+     * The final draw and fingerprint see the same dense bytes as a fresh, uncached load. */
+    record Mesh(float[] vertices, int[] indices, short[] changes, short[] local) {
+        private static final int STRIDE = 16;
+
+        long bytes() {
+            return 4L * vertices.length + (changes == null ? 0 : 2L * changes.length)
+                  + (indices == null ? 2L * local.length : 4L * indices.length);
+        }
+
+        int floats() { return changes == null ? vertices.length : changes.length * STRIDE; }
+        int count() { return local == null ? indices.length : local.length; }
+
+        static Mesh copy(FloatArray data, IntArray order, boolean keep) {
+            if (!keep || data.size < 2 * STRIDE) { return new Mesh(data.toArray(), order.toArray(), null, null); }
+            var changes = new short[data.size / STRIDE];
+            int words = STRIDE;
+            float[] raw = data.items;
+            for (int at = STRIDE; at < data.size; at += STRIDE) {
+                int mask = 0;
+                for (int i = 0; i < STRIDE; i++) {
+                    if (Float.floatToRawIntBits(raw[at + i]) != Float.floatToRawIntBits(raw[at + i - STRIDE])) {
+                        mask |= 1 << i;
+                    }
+                }
+                changes[at / STRIDE] = (short) mask;
+                words += Integer.bitCount(mask);
+            }
+            if (words * 4L + changes.length * 2L >= data.size * 4L) {
+                return new Mesh(data.toArray(), order.toArray(), null, null);
+            }
+            var values = new float[words];
+            System.arraycopy(raw, 0, values, 0, STRIDE);
+            int out = STRIDE;
+            for (int v = 1; v < changes.length; v++) {
+                for (int m = Short.toUnsignedInt(changes[v]); m != 0; m &= m - 1) {
+                    values[out++] = raw[v * STRIDE + Integer.numberOfTrailingZeros(m)];
+                }
+            }
+            // Large, detailed chunks can address more than 65,536 vertices.
+            if (changes.length > 65_536) { return new Mesh(values, order.toArray(), changes, null); }
+            var local = new short[order.size];
+            for (int i = 0; i < order.size; i++) { local[i] = (short) order.items[i]; }
+            return new Mesh(values, null, changes, local);
+        }
+
+        /** The board builder has already reserved the exact final counts. */
+        void append(FloatArray data, IntArray order) {
+            int base = data.size / STRIDE;
+            if (changes == null) { data.addAll(vertices); }
+            else {
+                System.arraycopy(vertices, 0, data.items, data.size, STRIDE);
+                data.size += STRIDE;
+                int read = STRIDE;
+                for (int v = 1; v < changes.length; v++) {
+                    System.arraycopy(data.items, data.size - STRIDE, data.items, data.size, STRIDE);
+                    for (int m = Short.toUnsignedInt(changes[v]); m != 0; m &= m - 1) {
+                        data.items[data.size + Integer.numberOfTrailingZeros(m)] = vertices[read++];
+                    }
+                    data.size += STRIDE;
+                }
+            }
+            if (local != null) {
+                for (short index : local) { order.items[order.size++] = base + Short.toUnsignedInt(index); }
+            } else {
+                for (int index : indices) { order.items[order.size++] = base + index; }
+            }
+        }
+    }
 
     /** Consume borrowed coordinates immediately. Null normals request a flat face normal. */
     interface Sink {

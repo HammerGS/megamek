@@ -334,12 +334,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private record Plant(Coords owner, String species, Matrix4 pose, BoardScene.Feature feature) { }
     private record CachedStone(Coords owner, BoardScene.Surface family, BoardRelief.Stone pose) { }
 
-    /** Section-local indices stay valid for fresh and cached ground until the final board is packed. */
-    private record GroundMesh(float[] vertices, int[] indices) {
-        long bytes() { return 4L * vertices.length + 4L * indices.length; }
-    }
-
-    private record Section(GroundMesh mesh, List<Range> ranges, List<Plant> plants, List<CachedStone> stones,
+    private record Section(VulkanGround.Mesh mesh, List<Range> ranges, List<Plant> plants, List<CachedStone> stones,
           Map<Coords, BoardTacticalGeometry.Surface> picking, List<String> slots, int firstSlot, int terrainSlots,
           int cliffFamilies,
           VulkanWater.Section water, VulkanReeds.Section reeds, List<VulkanIce.Patch> ice,
@@ -490,7 +485,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         VulkanWater.Section waterSection;
         List<VulkanIce.Patch> iceSection = List.of();
 
-        GroundMesh mesh;
+        VulkanGround.Mesh mesh;
         List<String> names;
 
         void save(Snapshot next, Coords first, Map<Coords, BoardTacticalGeometry.Surface> hits) {
@@ -718,7 +713,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 }
                 else { classic.emit(scene, prepared, slice.owners, builder); }
                 builder.endHex();
-                var mesh = new GroundMesh(builder.vertices.toArray(), builder.indices.toArray());
+                var mesh = VulkanGround.Mesh.copy(builder.vertices, builder.indices, slice.record != null);
                 builder.stageGround(mesh);
                 if (slice.record != null) {
                     slice.record.mesh = mesh;
@@ -1957,14 +1952,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     // Bound writable scratch to the largest section. The editor retains the same section arrays
     // that the loader uses to size the board, without keeping another copy of the packed mesh.
-    private final List<GroundMesh> groundMeshes = new ArrayList<>();
+    private final List<VulkanGround.Mesh> groundMeshes = new ArrayList<>();
     private int groundFloats;
     private int groundIndices;
 
-    private void stageGround(GroundMesh mesh) {
+    private void stageGround(VulkanGround.Mesh mesh) {
         groundMeshes.add(mesh);
-        groundFloats = Math.addExact(groundFloats, mesh.vertices().length);
-        groundIndices = Math.addExact(groundIndices, mesh.indices().length);
+        groundFloats = Math.addExact(groundFloats, mesh.floats());
+        groundIndices = Math.addExact(groundIndices, mesh.count());
         vertices.clear();
         indices.clear();
         firstIndex = 0;
@@ -1974,10 +1969,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         vertices.items = new float[vertexFloats];
         indices.items = new int[indexCount];
         for (var mesh : groundMeshes) {
-            int base = vertices.size / 16;
-            System.arraycopy(mesh.vertices(), 0, vertices.items, vertices.size, mesh.vertices().length);
-            vertices.size += mesh.vertices().length;
-            for (int index : mesh.indices()) { indices.items[indices.size++] = base + index; }
+            mesh.append(vertices, indices);
         }
         firstIndex = indices.size;
         groundMeshes.clear();

@@ -19,7 +19,9 @@ import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
 import org.megamek.render.InstancePass;
+import org.megamek.render.IntArray;
 import org.megamek.render.math.Ray;
 import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -51,6 +53,7 @@ final class VulkanEditorCheck {
     }
 
     static void verify(String device, boolean offsets) throws Exception {
+        verifyPackedGround();
         verifyTops();
         verifyCityImpact();
         verifyTunnelImpact();
@@ -118,6 +121,28 @@ final class VulkanEditorCheck {
         }
         if (draws == 0 || stones + fine <= draws || stones != fine) {
             throw new AssertionError("Loose stones must share meshes at both detail levels");
+        }
+    }
+
+    private static void verifyPackedGround() {
+        for (int count : new int[] { 65_536, 65_537 }) {
+            var input = new FloatArray(count * 16);
+            input.setSize(count * 16);
+            for (int i = 0; i < count; i++) {
+                input.items[i * 16] = i;
+                input.items[i * 16 + 7] = i % 2 == 0 ? -0f : 0f;
+                input.items[i * 16 + 15] = Float.intBitsToFloat(0x7fc00000 | i);
+            }
+            var order = new IntArray();
+            order.add(0, 32768, count - 1);
+            var mesh = VulkanGround.Mesh.copy(input, order, true);
+            var output = new FloatArray(mesh.floats());
+            var indices = new IntArray(mesh.count());
+            mesh.append(output, indices);
+            if (mesh.bytes() >= input.size * 4L || output.size != input.size || !equalBits(input.items, output.items)
+                  || !Arrays.equals(order.toArray(), indices.toArray())) {
+                throw new AssertionError("Terrain packing changed vertex bits or local indices at " + count);
+            }
         }
     }
 
