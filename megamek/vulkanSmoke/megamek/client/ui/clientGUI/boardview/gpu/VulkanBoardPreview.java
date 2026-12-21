@@ -1117,7 +1117,7 @@ public final class VulkanBoardPreview {
             var first = ByteBuffer.allocate(pixels.remaining()).order(pixels.order()).put(pixels.duplicate()).flip();
             // Isolate liquid motion from vegetation, rain and wetland highlights.
             var later = render(board, target, commands, readback, 0, 1.25f);
-            animated = verifyLiquids(scene, camera, first, later, picks);
+            animated = verifyLiquids(board, scene, camera, first, later, picks);
             var replay = render(board, target, commands, readback, 0);
             int mismatch = first.mismatch(replay);
             if (mismatch >= 0 && (picks.lava() == 0 || !roundingAtMoltenEdge(scene, first, replay, mismatch))) {
@@ -1172,7 +1172,10 @@ public final class VulkanBoardPreview {
         return true;
     }
 
-    private static int verifyLiquids(BoardScene scene, BoardCamera camera, ByteBuffer first, ByteBuffer later, Picks picks) {
+    private static int verifyLiquids(VulkanBoardRenderer board, BoardScene scene, BoardCamera camera, ByteBuffer first,
+          ByteBuffer later, Picks picks) {
+        boolean effects = board.switches().on(BoardSwitch.WATER_EFFECTS);
+        boolean waves = effects && !camera.tactical() && board.atmosphere().gravity() > 0;
         int count = WIDTH * HEIGHT;
         var wet = new BitSet();
         var molten = new BitSet();
@@ -1206,7 +1209,19 @@ public final class VulkanBoardPreview {
             int owner = first.getInt(4 * (count + p));
             int next = later.getInt(4 * (count + p));
             int z = 4 * (2 * count + p);
-            if (owner != next) {
+            boolean waterEdge = owner != next && wet.get(owner) && wet.get(next);
+            if (waterEdge) {
+                // An oblique ray can cross the shared edge of two moving water faces. Require both owners
+                // within one pixel in both frames and the stationary gameplay pick on that same boundary.
+                var a = scene.tiles().get(owner - 1);
+                var b = scene.tiles().get(next - 1);
+                var hit = board.pick(p % WIDTH, p / WIDTH, WIDTH, HEIGHT);
+                if (!waves || a.frozen() || b.frozen() || a.coords().distance(b.coords()) != 1
+                      || !nearby(later, p, 1, id -> id == owner) || !nearby(first, p, 1, id -> id == next)
+                      || hit == null || (!hit.coords().equals(a.coords()) && !hit.coords().equals(b.coords()))) {
+                    throw new AssertionError("Unexpected water boundary change at " + p + " from " + owner + " to " + next);
+                }
+            } else if (owner != next) {
                 // A raised crest may hide another level or the sky. Each displaced surface must
                 // still be visible in the other frame within the projected vertical travel.
                 if (reach == 0 || (!molten.get(owner) && !molten.get(next))
@@ -1214,13 +1229,15 @@ public final class VulkanBoardPreview {
                       || (next != 0 && !nearby(first, p, reach, id -> id == next))) {
                     throw new AssertionError("Unexpected owner change at " + p + " from " + owner + " to " + next);
                 }
-            } else if (first.getInt(z) != later.getInt(z)) {
-                // Lava rises from the floor. Water can move half a metre either side of its surface.
+            }
+            if ((owner == next || waterEdge) && first.getInt(z) != later.getInt(z)) {
+                // Keep the one-metre limit for this wind, even across a shared water edge.
                 float x = (2f * (p % WIDTH) + 1) / WIDTH - 1, y = 1 - (2f * (p / WIDTH) + 1) / HEIGHT;
                 var inverse = camera.camera.invProjectionView;
                 float before = position.set(x, y, 1 - 2 * first.getFloat(z)).prj(inverse).z;
                 float after = position.set(x, y, 1 - 2 * later.getFloat(z)).prj(inverse).z;
-                float travel = wet.get(owner) ? 1 : reach > 0 && molten.get(owner) ? GpuWaterWaves.MAX_LAVA_LIFT : 0;
+                float travel = waves && wet.get(owner) ? 1
+                      : reach > 0 && molten.get(owner) ? GpuWaterWaves.MAX_LAVA_LIFT : 0;
                 if (travel == 0 || !(Math.abs(before - after) <= BoardRelief.metres(travel))) {
                     throw new AssertionError("Unexpected liquid depth change at pixel " + p + ": " + before + " to " + after);
                 }
@@ -1234,7 +1251,12 @@ public final class VulkanBoardPreview {
                 throw new AssertionError("Liquid animation changed inland pixel " + p);
             }
         }
-        if (picks.water() > 0 && water == 0) { throw new AssertionError("No water motion"); }
+        // Classic keeps the flow clock. Nearby molten light can change water colour even with waves off.
+        if (effects || board.picking().classic()) {
+            if (picks.water() > 0 && water == 0) { throw new AssertionError("No water motion"); }
+        } else if (molten.isEmpty() && water > 0) {
+            throw new AssertionError("Water moved with effects off");
+        }
         if (picks.lava() > 0 && lava == 0) { throw new AssertionError("No lava motion"); }
         return water + lava;
     }
