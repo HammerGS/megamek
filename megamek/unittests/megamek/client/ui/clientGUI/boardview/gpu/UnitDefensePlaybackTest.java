@@ -150,12 +150,24 @@ class UnitDefensePlaybackTest {
         var water = new BoardScene(0, 1, 2, channel, List.of(end), List.of(), -1, "MOVEMENT", List.of());
         var motion = new UnitMotion(start.location());
         motion.append(List.of(start.location(), end.location()), EntityMovementType.MOVE_WALK, 0);
+        motion.advance(motion.remainingSeconds() - .75 * UnitMotion.POSTURE_SECONDS, 1);
+        assertNull(motion.waterImpact(water, 3, 2), "The exposed shoulders have only started to tip");
         motion.advance(motion.remainingSeconds() - .1, 1);
         assertTrue(motion.sample().posture().fallen() > 0);
         assertNull(motion.waterImpact(water, end.height(), 2));
         assertNotNull(motion.waterImpact(water, 3, 2), "A superheavy still breaks the surface at depth two");
         motion.advance(.2, 1);
         assertNull(motion.waterImpact(water, end.height(), 2));
+
+        motion.append(List.of(start.location(), end.location()), EntityMovementType.MOVE_NONE, 0);
+        motion.advance(motion.remainingSeconds(), 1);
+        assertNull(motion.waterImpact(water, 2, 2), "A submerged push stays below the surface");
+        assertNotNull(motion.waterImpact(water, 3, 2));
+
+        var above = unit(1, 0, 0, ProneCause.NONE);
+        motion.append(List.of(above.location(), end.location()), EntityMovementType.MOVE_NONE, 0);
+        motion.advance(motion.remainingSeconds(), 1);
+        assertNotNull(motion.waterImpact(water, 2, 2), "A fall from above passes through the surface");
     }
 
     @Test

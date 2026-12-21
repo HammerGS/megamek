@@ -975,12 +975,15 @@ final class UnitMotion {
             if (!falls(pause.from(), pause.to())) { continue; }
             BoardScene.Tile water = scene.tile(pause.to().coords());
             if (water == null || !water.liquid().present() || water.liquid().molten() || water.frozen()) { continue; }
-            // A walk finishes its step before tipping. Only a forced displacement can still be travelling
-            // during the fall. A body already below the surface never strikes it a second time.
+            // The last stride blends into the fall but has settled by impact. A shove can still
+            // carry the body through the surface, even when it comes to rest fully submerged.
             boolean displaced = playback.type() == EntityMovementType.MOVE_NONE
                   && (!pause.from().coords().equals(pause.to().coords()) || pause.from().elevation() != pause.to().elevation());
             float base = pause.to().elevation();
-            if (!displaced && (base >= water.elevation() || base + standingHeight <= water.elevation())) { continue; }
+            float submerged = water.elevation() - (displaced ? Math.max(base, pause.from().elevation()) : base);
+            if (base >= water.elevation() || submerged >= standingHeight) { continue; }
+            // Sample the lowest exposed part of the torso. At depth two a superheavy's waist is already underwater.
+            float contactHeight = Math.max(1, submerged) + .15f;
             float level = BoardGeometry.level();
             float surface = BoardGeometry.waterZ(water);
             double contact = pause.start() + (pause.end() - pause.start()) * .65;
@@ -994,7 +997,7 @@ final class UnitMotion {
                     if (!BoardGeometry.contains(water.coords(), point.x, point.y)) { continue; }
                     z = point.z;
                 }
-                if (z + level * (1.15f - .9f * fall(fraction)) <= surface) {
+                if (z + level * (contactHeight - .9f * fall(fraction)) <= surface) {
                     contact = at;
                     break;
                 }
