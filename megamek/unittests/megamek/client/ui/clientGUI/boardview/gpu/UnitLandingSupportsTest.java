@@ -15,6 +15,30 @@ class UnitLandingSupportsTest {
     private final Coords center = new Coords(1, 1);
 
     @Test
+    void indexedSupportPrefersExactHitsAndRecoversRoundingGapsAcrossCells() {
+        // A high slab ends just before the x=4 cell boundary. Only the low slab reaches x=4 exactly.
+        float gap = .0005f * BoardGeometry.hexScale();
+        var high = new BoardSurface.Face(new Vector3(0, 0, 9), new Vector3(4 - gap, 0, 9),
+              new Vector3(4 - gap, 4, 9), BoardSurface.Finish.TOP);
+        var low = new BoardSurface.Face(new Vector3(4, 0, 2), new Vector3(8, 0, 2),
+              new Vector3(4, 1, 2), BoardSurface.Finish.TOP);
+        var triangles = new ArrayList<BoardSurface.Face>();
+        triangles.add(high);
+        triangles.add(low);
+        for (int i = 0; i < 8; i++) {
+            triangles.add(new BoardSurface.Face(new Vector3(i, 0, 12), new Vector3(i + 1, 0, 12),
+                  new Vector3(i, 4, 12), BoardSurface.Finish.DRESSING));
+        }
+        var indexed = BoardTacticalGeometry.Faces.copyOf(triangles);
+        assertTrue(indexed instanceof BoardTacticalGeometry.Faces);
+        assertEquals(2, BoardSurface.sampleHeight(indexed, 4, .25f, -1));
+        assertEquals(9, BoardSurface.sampleHeight(indexed, 4, 2, -1));
+        assertEquals(9, BoardSurface.sampleHeight(indexed, -gap, 0, -1));
+        assertEquals(-1, BoardSurface.sampleHeight(indexed, 8, 2, -1));
+        assertTrue(Float.isNaN(BoardSurface.sampleHeight(indexed, 1, 2, 4, 2)), "A restricted range must stay restricted");
+    }
+
+    @Test
     void contactsUseSolidSurfacesAndRejectLiquidOrMissingGround() {
         Vector3 point = BoardGeometry.center(center, 0);
         assertEquals(-2 * BoardGeometry.LEVEL, UnitLandingSupports.ground(scene(-2, -1, false), point.x, point.y));

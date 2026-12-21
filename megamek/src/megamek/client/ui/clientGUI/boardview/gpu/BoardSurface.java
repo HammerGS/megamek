@@ -4115,9 +4115,17 @@ final class BoardSurface {
 
     private static float sampleHeight(List<Face> geometry, int start, int end, float x, float y, float fallback,
           EnumSet<Finish> support) {
+        // Reuse the vertical picking grid for exact contacts. The tolerance pass still needs
+        // the whole range, as a near miss can be on the other side of a cell or hex boundary.
+        List<Face> candidates = geometry;
+        int limit = end;
+        if (start == 0 && end == geometry.size() && geometry instanceof BoardTacticalGeometry.Faces indexed) {
+            candidates = indexed.under(x, y);
+            limit = candidates.size();
+        }
         float height = Float.NEGATIVE_INFINITY;
-        for (int i = start; i < end; i++) {
-            Face face = geometry.get(i);
+        for (int i = start; i < limit; i++) {
+            Face face = candidates.get(i);
             if (support.contains(face.finish())) {
                 float exact = face.height(x, y, 0);
                 if (Float.isFinite(exact)) { height = Math.max(height, exact); }
