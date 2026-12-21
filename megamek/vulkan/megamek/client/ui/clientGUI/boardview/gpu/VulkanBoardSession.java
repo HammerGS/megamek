@@ -300,6 +300,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             var modelVertex = crystals ? shader("crystal.vert") : vertex;
             var fragment = shader(crystals ? "crystal.frag" : "mesh.frag");
             boolean crust = revision.hasCrust();
+            boolean hasBuildings = revision.modelRanges().length != 0 && revision.picking().structures().stream()
+                  .anyMatch(group -> "building".equals(group.receiver()));
             float anisotropy = revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY);
             var sky = assets.horizon(revision);
             if (retain) {
@@ -344,6 +346,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var models = revision.modelRanges().length == 0 ? null
                         : VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials,
                               modelVertex, fragment, MODELS);
+                  var occluders = hasBuildings ? VulkanMeshPass.occluders(gpu, cache.handle(), target.renderPass(),
+                        materials, shader("depth-mesh.vert"), shader("depth-mesh.frag")) : null;
                   var foliage = revision.trees().firstDraw() == revision.meshDraws() ? null
                         : VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials,
                               modelVertex, fragment, revision.treeSurfaceTable() ? FOLIAGE : PLAIN_FOLIAGE);
@@ -379,7 +383,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision,
                         new VulkanBoardRenderer.Passes(
                               new VulkanBoardRenderer.Terrain(visibility, mesh, roads, cover, models, foliage,
-                                    impostors, fringe),
+                                    impostors, fringe, occluders),
                               new VulkanBoardRenderer.Liquids(volcanic, magma, shimmer, waves, ice, water, spray),
                               glass, edges, paneEdges, new VulkanBoardRenderer.Actors(units, tokens, ghost, unitDepth),
                               shadow, depth, background, filters, weather, effects ? combat : null, damage),

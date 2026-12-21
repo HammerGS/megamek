@@ -62,6 +62,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private float[] printTile;
     private final VulkanBoardSession.Filters filters;
     private VulkanOcclusion occlusion;
+    private final VulkanMeshPass occluders;
     private VulkanMeshPass cameraDepth, impostorDepth;
     private final float[] visibilityParameters = new float[16];
     private final Vector3 sunInView = new Vector3();
@@ -143,7 +144,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** The session owns the passes. Keep the CPU revision and its upload buffers out of the installed set. */
     record Terrain(VulkanInstancePass visibility, VulkanMeshPass mesh, VulkanMeshPass roads, VulkanCover cover,
-          VulkanMeshPass models, VulkanMeshPass foliage, VulkanMeshPass impostors, VulkanMeshPass fringe) { }
+          VulkanMeshPass models, VulkanMeshPass foliage, VulkanMeshPass impostors, VulkanMeshPass fringe,
+          VulkanMeshPass occluders) { }
 
     record Liquids(VulkanMaterials volcanic, VulkanMeshPass magma, VulkanAirPass shimmer, VulkanWaveField waves,
           VulkanIcePass ice, VulkanMeshPass water, VulkanAirPass spray) { }
@@ -258,6 +260,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         afterRoad = revision.afterRoad();
         modelRanges = revision.modelRanges();
         models = passes.terrain.models;
+        occluders = passes.terrain.occluders;
         foliage = passes.terrain.foliage;
         impostors = passes.terrain.impostors;
         meshDraws = revision.meshDraws();
@@ -1147,8 +1150,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     private int shaded(VkCommandBuffer cmd, VulkanTarget target, float liquidSeconds, VulkanTimings timings) {
         int calls = ambient(cmd, target);
-        if (timings != null) { timings.mark(cmd); }
         target.begin(cmd, calls > 0);
+        // Ambient occlusion already populated camera depth. Otherwise reject terrain and interiors hidden
+        // by solid structures. The depth shader leaves the original draw order in charge of ties and IDs.
+        if (calls == 0 && occluders != null && !hasSpaceTiles && !board.tactical()) {
+            int end = flags == null ? trees.firstDraw() : flags.firstDraw;
+            calls += drawRange(cmd, target, occluders, afterRoad, end, camera);
+        }
+        if (timings != null) { timings.mark(cmd); }
         int first = 0;
         if (cover != null && cover.hasSoil()) {
             // Only the terrain prefix needs soil, biome and volcanic detail.

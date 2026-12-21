@@ -905,7 +905,8 @@ public final class VulkanBoardPreview {
         long[] filters = board.antiAliasing() || board.scaling() ? new long[count] : null;
         // Shaded views split the opaque interval at the three markers in VulkanBoardRenderer.shaded.
         String[] passes = board.eid() ? new String[] { "wireframe" }
-              : new String[] { "ambient occlusion", "soil", "opaque meshes", "cover, tokens and background" };
+              : new String[] { "depth and ambient occlusion", "soil", "opaque meshes",
+                    "cover, tokens and background" };
         long[][] stages = new long[passes.length][count];
         int intervals = passes.length + (filters == null ? 2 : 4);
         long[] cull = new long[count], opaque = new long[count], overlays = new long[count];
