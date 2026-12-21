@@ -103,6 +103,7 @@ final class VulkanProps {
     private record Pending(Coords at, BoardScene.Feature feature) { }
     private sealed interface Structure { Coords at(); }
     private record Entrance(Coords at) implements Structure { }
+    private record Fitted(Coords at, BoardScene.Feature feature, float x, float y, float base) implements Structure { }
     private record Modular(Coords at, BoardScene.Feature feature, Matrix4 pose, KitDoors.Layout doors)
           implements Structure { }
 
@@ -117,7 +118,7 @@ final class VulkanProps {
                 if (structure instanceof Modular item) {
                     var doors = item.doors();
                     size += 224L + 64L * doors.doors().size() + 32L * doors.blocks().size();
-                } else { size += 32L; }
+                } else { size += structure instanceof Fitted ? 48L : 32L; }
             }
             return size;
         }
@@ -130,6 +131,10 @@ final class VulkanProps {
                 world.set(item.pose());
                 sink.feature(tile, item.feature());
                 modular(scene, tile, item.feature(), item.doors(), null);
+                sink.feature(tile, null);
+            } else if (structure instanceof Fitted item) {
+                sink.feature(tile, item.feature());
+                rigid(tile, item);
                 sink.feature(tile, null);
             } else {
                 tunnels(scene, tile, assets, null);
@@ -353,17 +358,23 @@ final class VulkanProps {
         }
     }
 
+    private static Fitted fit(BoardScene.Tile tile, BoardScene.Feature feature, BoardSurface surface) {
+        var owner = tile.coords();
+        float x = BoardGeometry.centerX(owner) + feature.x() * BoardGeometry.hexScale();
+        float y = BoardGeometry.centerY(owner) + feature.y() * BoardGeometry.hexScale();
+        return new Fitted(owner, feature, x, y, surface.height(x, y));
+    }
+
     /** File-backed structures and props use the drawn near mesh for scale, without a second glTF decode. */
-    private void rigid(BoardScene.Tile tile, BoardScene.Feature feature, BoardSurface surface) {
+    private void rigid(BoardScene.Tile tile, Fitted point) {
+        var feature = point.feature();
         var key = new Asset(feature.asset(), BoardGroundCut.colours(tile, feature), BoardFeatures.label(tile, feature),
               feature.parts());
         var levels = objects.computeIfAbsent(key, this::object);
         if (levels.isEmpty() || levels.getFirst().nodes.isEmpty() || levels.getFirst().meshes.isEmpty()) { return; }
         var bounds = sink.localBounds((RigidGlb.Data) levels.getFirst());
         var at = tile.coords();
-        float x = BoardGeometry.centerX(at) + feature.x() * BoardGeometry.hexScale();
-        float y = BoardGeometry.centerY(at) + feature.y() * BoardGeometry.hexScale();
-        float base = surface.height(x, y);
+        float x = point.x(), y = point.y(), base = point.base();
         if (feature.kind() == BoardScene.FeatureKind.LIMB) {
             BoardPropPlacement.placeLimb(world, feature, x, y, base, bounds);
         } else {
@@ -711,12 +722,13 @@ final class VulkanProps {
                       || feature.kind() == BoardScene.FeatureKind.FUEL_TANK
                       || feature.kind() == BoardScene.FeatureKind.INDUSTRIAL || BoardFeatures.mobileGear(feature.asset())) {
                     complete = false;
-                    rigid(tile, feature, surface);
+                    rigid(tile, fit(tile, feature, surface));
                 } else if (!surface.columns() && (feature.kind() == BoardScene.FeatureKind.LIMB
                       || feature.kind() == BoardScene.FeatureKind.METAL
                       && BoardMetalDeposits.accepts(scene, tile, surface, feature))) {
-                    complete = false;
-                    rigid(tile, feature, surface);
+                    var point = fit(tile, feature, surface);
+                    if (section != null) { section.structures.add(point); }
+                    rigid(tile, point);
                 } else if (feature.kind() == BoardScene.FeatureKind.TREE || scatter) {
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
                     if (tree == null) { complete = false; continue; }

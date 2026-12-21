@@ -416,8 +416,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
 
         Map<Coords, Section> candidates(Snapshot previous, VulkanRoads roads) {
-            // Grid shade and unit sizes do not affect saved sections. VulkanProps.collect leaves a section
-            // containing a fallen limb out of the cache so its scale is always applied afresh.
+            // Grid shade and unit sizes do not affect saved ground. Fallen limbs retain their support
+            // point and take the current unit scale when VulkanProps replays them.
             if (previous == null || classic != previous.classic || lod != previous.lod
                   || playing != previous.playing || settings.revision() != previous.settings.revision()
                   || !settings.switches().equals(previous.settings.switches())) { return Map.of(); }
@@ -437,9 +437,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (playing) {
                 result.values().removeIf(s -> !Collections.disjoint(s.picking().keySet(), changed)
                       || floor != previous.floor && s.picking().keySet().stream().anyMatch(at -> TerrainEdits.boundary(scene, at)));
-                // Each roof stores its own contribution. Removing a taller neighbour exposes the exact lower roof.
+                // Each roof is a per-hex contribution, even where a whole chunk shares one ground section.
+                // Recompute changed footprints and their dependents, then combine them over the new terrain.
                 previous.roofs.forEach((at, roof) -> {
-                    if (result.containsKey(at)) { roofs.put(at, roof); }
+                    if (!changed.contains(at)) { roofs.put(at, roof); }
                 });
             } else {
                 changed.forEach(key -> result.remove(new Coords(key.getX() * TerrainLod.CHUNK_SIZE,
@@ -460,7 +461,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         void keepRoofs() {
             roofs.entrySet().removeIf(entry -> {
                 long size = entry.getValue().bytes();
-                if (bytes + size > LIMIT || !sections.containsKey(entry.getKey())) { return true; }
+                if (bytes + size > LIMIT) { return true; }
                 bytes += size;
                 return false;
             });
