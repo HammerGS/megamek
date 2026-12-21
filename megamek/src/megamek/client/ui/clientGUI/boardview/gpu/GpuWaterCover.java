@@ -369,7 +369,8 @@ final class GpuWaterCover {
             polygonConsumer.accept(corners);
             return;
         }
-        boolean quay = face.finish() == BoardSurface.Finish.WALL && surface.family(face) == BoardScene.Surface.CONCRETE;
+        boolean wall = face.finish() == BoardSurface.Finish.WALL;
+        boolean quay = wall && surface.family(face) == BoardScene.Surface.CONCRETE;
         List<List<TerrainVertex>> dry = List.of(corners);
         // Heights follow the wet vertices in order. Their positions already belong to the pieces.
         // Keep the marked corners and their heights in case the whole face lies under one water plane.
@@ -381,6 +382,8 @@ final class GpuWaterCover {
         float[] cornerHeights = new float[3];
         BoardSurface over = null;
         boolean oneWater = true;
+        // Trim tall walls to the actual surface before its footprint. Otherwise a seam
+        // between pools can run up a completely dry cliff, cutting just one incident face.
         for (int i = first; i < count && !dry.isEmpty(); i++) {
             WaterTop water = waters.candidate(i);
             BoardSurface.Face top = water.top();
@@ -394,20 +397,21 @@ final class GpuWaterCover {
                     if (remaining != null) { remaining.add(polygon); }
                     continue;
                 }
-                List<TerrainVertex> wet = polygon;
                 outside.clear();
+                var wet = wall ? splitCovered(polygon, origin, water.nx(), water.ny(), water.nz(), outside) : polygon;
                 for (int edge = 0; edge < water.outline().size() && wet.size() >= 3; edge++) {
                     Vector3 corner = water.outline().get(edge);
                     float nx = edges[edge * 2], ny = edges[edge * 2 + 1];
                     // A wall on the water's edge can round to either side of its vertical plane. Test the
                     // original wall, since a thin piece left by an earlier cut can lie close to any edge.
-                    if (face.finish() == BoardSurface.Finish.WALL
-                          && Math.abs(planeDistance(face.a(), corner, nx, ny, 0)) <= WaterTop.MARGIN
+                    if (wall && Math.abs(planeDistance(face.a(), corner, nx, ny, 0)) <= WaterTop.MARGIN
                           && Math.abs(planeDistance(face.b(), corner, nx, ny, 0)) <= WaterTop.MARGIN
                           && Math.abs(planeDistance(face.c(), corner, nx, ny, 0)) <= WaterTop.MARGIN) { continue; }
                     wet = splitCovered(wet, corner, nx, ny, 0, outside);
                 }
-                if (wet.size() >= 3) { wet = splitCovered(wet, origin, water.nx(), water.ny(), water.nz(), outside); }
+                if (!wall && wet.size() >= 3) {
+                    wet = splitCovered(wet, origin, water.nx(), water.ny(), water.nz(), outside);
+                }
                 if (wet.size() >= 3) {
                     if (remaining == null) {
                         remaining = new ArrayList<>(dry.size() + 1);
@@ -520,25 +524,28 @@ final class GpuWaterCover {
         // replacement lists for every nearby water triangle; only an actual crossing needs interpolation.
         var previous = polygon.getLast();
         float before = planeDistance(previous.position, origin, nx, ny, nz);
-        int first = 0;
-        while (first < polygon.size() - 1
-              && (planeDistance(polygon.get(first).position, origin, nx, ny, nz) <= 0) == (before <= 0)) {
-            first++;
+        boolean positive = before > 0, negative = before < 0;
+        for (int i = 0; i < polygon.size() - 1 && !(positive && negative); i++) {
+            float distance = planeDistance(polygon.get(i).position, origin, nx, ny, nz);
+            positive |= distance > 0;
+            negative |= distance < 0;
         }
-        // If the entire piece is outside, the caller keeps the original polygon for the next water patch.
-        if (first == polygon.size() - 1) { return before <= 0 ? polygon : List.of(); }
+        // A point or an edge touching the plane cannot carve a polygon off the dry side.
+        if (!positive) { return polygon; }
+        if (!negative) { return List.of(); }
         // A plane cut adds at most one vertex to each side.
         List<TerrainVertex> inside = new ArrayList<>(polygon.size() + 1);
         List<TerrainVertex> dry = new ArrayList<>(polygon.size() + 1);
         for (int i = 0; i < polygon.size(); i++) {
             var point = polygon.get(i);
             float after = planeDistance(point.position, origin, nx, ny, nz);
-            if ((before <= 0) != (after <= 0)) {
+            if (before < 0 && after > 0 || before > 0 && after < 0) {
                 var crossing = previous.interpolate(point, before / (before - after));
                 inside.add(crossing);
                 dry.add(crossing);
             }
-            (after <= 0 ? inside : dry).add(point);
+            if (after <= 0) { inside.add(point); }
+            if (after >= 0) { dry.add(point); }
             previous = point;
             before = after;
         }

@@ -41,6 +41,44 @@ class GpuWaterCoverageTest {
               .map(p -> new TerrainVertex(p, Vector3.Z, 2, 3, new Color(1, 0, 0, .35f))).toList();
     }
 
+    @Test
+    void aPoolOnlyCutsTheWallBelowItsSurface() {
+        var tile = BoardScenes.newTile(new Coords(0, 0), 0, 1, false, 0,
+              BoardScene.Surface.GRASS, List.of(), List.of(), BoardLiquid.WATER, null);
+        var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
+        var water = new BoardSurface(scene, tile);
+        water.waterFaces.clear();
+        water.waterFaces.add(new BoardSurface.Face(new Vector3(0, -4, 1), new Vector3(4, -4, 1),
+              new Vector3(0, 4, 1), BoardSurface.Finish.TOP));
+        var cover = GpuWaterCover.coveringWaters(scene, water, Map.of(tile.coords(), water));
+        var wall = new BoardSurface.Face(new Vector3(), new Vector3(4, 0, 0),
+              new Vector3(0, 0, 4), BoardSurface.Finish.WALL);
+        var pieces = new ArrayList<List<TerrainVertex>>();
+        GpuWaterCover.coveredPolygons(water, wall, cover, Integer.MAX_VALUE, ground(wall), pieces::add);
+        float wet = 0, total = 0;
+        for (var polygon : pieces) {
+            for (var v : polygon) {
+                assertTrue(v.position.z <= 1 || v.position.equals(wall.c()),
+                      "A water boundary must not create a T junction high on a dry cliff");
+            }
+            for (int i = 1; i + 1 < polygon.size(); i++) {
+                float piece = area(polygon.getFirst().position, polygon.get(i).position, polygon.get(i + 1).position);
+                total += piece;
+                if (polygon.getFirst().color.a < .25f) { wet += piece; }
+            }
+        }
+        assertEquals(8, total, .0001f);
+        assertEquals(2, wet, .0001f);
+
+        // Only one vertex on the shore. No area of this face lies under the water.
+        var touch = new BoardSurface.Face(new Vector3(), new Vector3(-2, -1, 0),
+              new Vector3(-2, 1, 0), BoardSurface.Finish.TOP);
+        var original = ground(touch);
+        pieces.clear();
+        GpuWaterCover.coveredPolygons(water, touch, cover, Integer.MAX_VALUE, original, pieces::add);
+        assertEquals(List.of(original), pieces);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void levelWaterClipsAtItsOutlineWithoutFillingAnIsland(boolean island) {
