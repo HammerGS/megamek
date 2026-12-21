@@ -4,14 +4,19 @@ layout(location=1) in vec3 direction;
 layout(location=2) in vec2 texCoord;
 layout(location=3) in vec3 pigment;
 layout(location=4) in vec3 relative;
+#ifdef CASUALTY_PASS
+layout(location=5) flat in float opacity;
+#else
 layout(location=5) flat in uint objectID;
+layout(location=12) flat in vec4 transition;
+layout(location=1) out uint outID;
+#endif
 layout(location=6) in vec3 lightPosition;
 layout(location=7) flat in vec3 token;
 layout(location=8) flat in ivec2 layers;
 layout(location=9) in vec3 damage;
 layout(location=10) flat in vec3 paint;
 layout(location=11) in vec3 stripe;
-layout(location=12) flat in vec4 transition;
 layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=1) uniform texture2DArray finishMap;
 layout(binding=2) uniform texture2DArray metalMap;
@@ -19,11 +24,13 @@ layout(binding=15) uniform sampler meshFilter;
 #define u_albedo sampler2DArray(albedoMap, meshFilter)
 layout(binding=12) uniform sampler2DArray u_artwork;
 layout(location=0) out vec4 outColor;
-layout(location=1) out uint outID;
 #define specularAntialiasingFlag
 // UNIT_LIGHTING
 
 void main() {
+#ifdef CASUALTY_PASS
+    if (!gl_FrontFacing) { discard; }
+#endif
     vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
     vec3 dx = dFdx(world), dy = dFdy(world);
     float mode = token.y;
@@ -90,6 +97,10 @@ void main() {
             linear = exposed(boardSurface(linear, N, face, V, finish.x, finish.y, occlusion, 0.0) + emission);
         }
     }
+#ifdef CASUALTY_PASS
+    // The fragment pass blends into the sRGB view in linear light and never writes a picking ID.
+    outColor = vec4(linear * opacity, opacity);
+#else
     if (transition.x > 0.0) {
         float height = (world.z - transition.y) / transition.z;
         vec3 cell = floor(world / max(0.001, transition.z / 28.0));
@@ -105,4 +116,5 @@ void main() {
     }
     outColor = vec4(toDisplay(linear), 1.0);
     outID = objectID;
+#endif
 }

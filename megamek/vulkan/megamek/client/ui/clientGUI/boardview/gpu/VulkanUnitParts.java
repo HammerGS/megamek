@@ -42,6 +42,11 @@ final class VulkanUnitParts {
 
     private record Key(int id, int part) { }
     private record Surface(UnitGeometry mesh, int start, int length, float roughness, float metal, String board) {
+        static Surface of(UnitPose.Part part) {
+            var finish = part.finish();
+            return new Surface(part.geometry(), part.first(), part.count(), finish.roughness(), finish.metal(), finish.board());
+        }
+
         /** Remap only referenced vertices. Several material ranges can occupy the same source buffer. */
         float pack(FloatArray vertices, IntArray indices, int layer) {
             float[] data = mesh.vertices();
@@ -117,7 +122,7 @@ final class VulkanUnitParts {
         return VulkanUnits.drawable(unit) && !unit.sensorContact() && model != null && model.state() != null;
     }
 
-    private static UnitModelState.Camo camo(BoardScene.UnitModel model, int fighter) {
+    static UnitModelState.Camo camo(BoardScene.UnitModel model, int fighter) {
         var appearance = model.state().appearance();
         if (appearance == null) { return null; }
         return fighter < 0 ? appearance.camo() : appearance.fighters().getOrDefault(fighter, appearance).camo();
@@ -220,8 +225,7 @@ final class VulkanUnitParts {
                 if (node.parent == null && appearance != null) { fighter = appearance.fighter(node.id); }
                 for (var part : node.parts) {
                     var finish = part.finish();
-                    var surface = new Surface(part.geometry(), part.first(), part.count(),
-                          finish.roughness(), finish.metal(), finish.board());
+                    var surface = Surface.of(part);
                     var range = ranges.computeIfAbsent(surface, ignored -> new Range());
                     if (range.run == null) { range.count++; }
                     int layer = part.material().endsWith(UnitDamageDisplay.WRECKED_SUFFIX) ? 1 : damage.getOrDefault(part, 0);
@@ -235,6 +239,13 @@ final class VulkanUnitParts {
     }
 
     int draws() { return ranges.size(); }
+
+    /** An intact part can keep using its uploaded plate after the unit stops being pickable. */
+    int surfaceLayer(UnitPose.Part part) {
+        if (part.finish().board() == null) { return -1; }
+        var range = ranges.get(Surface.of(part));
+        return range == null ? -1 : range.layer;
+    }
 
     boolean fits(BoardScene.Unit unit, boolean streaming) {
         var assembly = units.get(new Key(unit.id(), unit.part()));
@@ -282,13 +293,15 @@ final class VulkanUnitParts {
         token.records[slot * INSTANCE_FLOATS + 15] = id;
     }
 
+    static float patternSettings(UnitModelState.Camo camo) {
+        return Float.intBitsToFloat(Float.floatToFloat16(Math.floorMod(camo.rotation(), 360)) << 16
+              | Short.toUnsignedInt(Float.floatToFloat16(camo.density())));
+    }
+
     private static void paint(VulkanUnitRun run, int slot, Matrix4 pose, int mode, UnitModelState.Camo camo) {
         boolean patterned = camo != null && camo.image() != null;
         float paint = camo == null ? 0xffffff : camo.rgb() & 0xffffff;
-        if (patterned) {
-            paint = Float.intBitsToFloat(Float.floatToFloat16(Math.floorMod(camo.rotation(), 360)) << 16
-                  | Short.toUnsignedInt(Float.floatToFloat16(camo.density())));
-        }
+        if (patterned) { paint = patternSettings(camo); }
         int kind = camo == null ? 0 : patterned ? 2 : 1;
         run.transform(slot, pose, mode - kind, paint);
     }

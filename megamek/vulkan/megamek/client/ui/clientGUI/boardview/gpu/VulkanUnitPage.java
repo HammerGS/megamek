@@ -56,9 +56,14 @@ final class VulkanUnitPage {
     private List<BoardScene.Pixels> paint;
     private float[] extents;
     int sharedPaint = -1;
+    int iconWidth, iconHeight;
     boolean effects, clearing;
 
     VulkanUnitPage(VulkanUnitParts models) { this.models = models; }
+
+    int patternLayer(BoardScene.Pixels image) {
+        return paint == null ? -1 : paint.indexOf(image);
+    }
 
     void pack(VulkanArtwork source, Map<BoardScene.Pixels, Integer> counts, Map<BoardMarker.Kind, Integer> needed,
           Map<BoardMarker.Kind, Symbol> symbols, BoardScene.Pixels contact,
@@ -73,13 +78,17 @@ final class VulkanUnitPage {
         if (surfaces != null) {
             for (var page : installed) {
                 if (patterns.equals(page.paint)) {
-                    resident = page.extents;
+                    paint = page.paint;
+                    extents = page.extents;
+                    resident = extents;
                     sharedPaint = page.binding;
                     break;
                 }
             }
         }
         var tokens = source.tokens(images);
+        iconWidth = tokens.layers().width();
+        iconHeight = tokens.layers().height();
         artwork = source.pack(tokens.layers(), patterns, surfaces, firstId, capacity, resident);
         transitionOffset = capacity == 0 ? 0 : (int) artwork.surfaces().parameters()[1] * 4;
         if (artwork.paint() != null) {

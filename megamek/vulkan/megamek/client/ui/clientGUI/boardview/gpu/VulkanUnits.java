@@ -1109,17 +1109,22 @@ final class VulkanUnits implements AutoCloseable {
         return calls;
     }
 
-    private VulkanUnitRun token(BoardScene.Pixels image) {
-        for (var page : pages) {
-            var group = page.groups.get(image);
+    VulkanUnitRun casualtyArtwork(BoardScene.Unit unit) {
+        var current = assigned.get(unit);
+        if (current != null) { return current.run; }
+        for (int i = pages.size() - 1; i >= 0; i--) {
+            var group = pages.get(i).groups.get(unit.image());
             if (group != null) { return group.run; }
         }
         return null;
     }
 
+    int drawCasualties(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera) {
+        return fragments == null ? 0 : fragments.draw(cmd, target, camera, this, eid, tactical);
+    }
+
     int drawOverlays(VkCommandBuffer cmd, VulkanTarget target, VulkanTarget rendered, VulkanCamera camera) {
         int calls = visible && outlines != null && !tactical ? outlines.draw(cmd, target, rendered, camera, this) : 0;
-        if (fragments != null) { calls += fragments.draw(cmd, target, camera, casualties(), this::token); }
         if (marks != null) { calls += marks.draw(cmd, target, camera, tactical); }
         if (pages.isEmpty() || preview == null && plotted == null && holograms.isEmpty()) { return calls; }
         // A route ghost and a walk-on preview share the retained geometry. Neither changes IDs or shadows.
@@ -1313,6 +1318,7 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     private void releaseBatch() {
+        if (fragments != null) { fragments.clear(); }
         staging.values().forEach(VulkanUploads::close);
         staging.clear();
         loading.clear();

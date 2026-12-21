@@ -922,6 +922,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             calls += batch.draw(cmd, glass, firstTranslucent, totalDraws - firstTranslucent);
             target.end(cmd);
         }
+        // Falling pieces belong to the world. Smoke, night grading and scaling must include them.
+        calls += units.drawCasualties(cmd, target, camera);
         combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera);
         if (shimmer != null && !eid && !tacticalShadow && fieldOfView == null && !atmosphere.pressure().isVacuum()) {
             calls += drawHeat(cmd, target, seconds, hexPixels);
