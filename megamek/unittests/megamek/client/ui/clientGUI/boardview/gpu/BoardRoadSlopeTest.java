@@ -535,6 +535,31 @@ class BoardRoadSlopeTest {
     }
 
     @Test
+    void pavedRoadCutsShareInteriorStationsWithoutSlivers() {
+        var at = BoardScenes.CENTER;
+        var lower = at.translated(0);
+        var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.PAVED, 6,
+              c.equals(lower) ? 0 : 2, BoardScene.Surface.CONCRETE));
+        var surface = new BoardSurface(scene, scene.tile(at), TerrainLod.MEDIUM);
+        var tops = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
+        var vertices = tops.stream().flatMap(f -> Stream.of(f.a(), f.b(), f.c())).distinct().toList();
+        assertTrue(tops.size() > 6, "Expected a road sweep through the slab");
+        float scale = BoardGeometry.hexScale();
+        for (var face : tops) {
+            var points = List.of(face.a(), face.b(), face.c());
+            for (int i = 0; i < 3; i++) {
+                Vector3 a = points.get(i), b = points.get((i + 1) % 3);
+                if (a.z != b.z) { continue; }
+                for (var p : vertices) {
+                    if (p.z != a.z || p.dst(a) < .01f * scale || p.dst(b) < .01f * scale) { continue; }
+                    assertTrue(BoardRelief.distance(p.x, p.y, a.x, a.y, b.x, b.y) > .0001f * scale,
+                          () -> "A slab edge skips a road station " + a + " / " + p + " / " + b);
+                }
+            }
+        }
+    }
+
+    @Test
     void levelRoadsOnFlatGroundDoNotAddTerrainSubdivisions() {
         var at = BoardScenes.CENTER;
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.PAVED, 9, 0,
