@@ -74,6 +74,8 @@ final class GpuMapSource implements BoardSource {
     private final Runnable requestEditor;
     /** Only Swing owns the active brush stroke; render input carries the board generation it picked. */
     private Board editorStrokeBoard;
+    /** Only a transform can be previewed with the installed shell. Elevation and layer edits need fresh geometry. */
+    private boolean editorTransform;
     /** Swing queues wheel notches (hex, levels) in arrival order until a capture; releasing Ctrl commits the undo entry. */
     private final List<Map.Entry<Coords, Integer>> pendingElevation = new ArrayList<>();
     private boolean editorElevationStroke;
@@ -278,7 +280,7 @@ final class GpuMapSource implements BoardSource {
         if (editor != null && state.activeBrush().way() && editorHover != null) {
             editorBrush = new EditorBrush(hover, boardGeneration, editor.brush(hover), editor.wayHint(editorHover.coords(), shownPreview));
         }
-        boolean authoredGesture = editorStrokeBoard == board && state != null && state.tool() == BoardEditorSession.Tool.SELECT
+        boolean authoredGesture = editorTransform && state != null && state.tool() == BoardEditorSession.Tool.SELECT
               && state.selection().stream().anyMatch(item -> board.getHex(item.coords()).getDecorations().stream()
                     .anyMatch(object -> object.id().equals(item.object())
                           && megamek.common.board.BuildingVolumes.of(object.asset()).present()));
@@ -758,6 +760,14 @@ final class GpuMapSource implements BoardSource {
             if (!closed && editor != null && generation == boardGeneration && board == game.getBoard()) {
                 if (editorElevationStroke) { finishEditorStroke(); }
                 editorStrokeBoard = board;
+                editorTransform = switch (command.action()) {
+                    case OBJECT_VALUE, GROUP_VALUE -> switch (command.target()) {
+                        case "x", "y", "offset", "level", "scale", "rotation", "rotationX", "rotationY",
+                             "stretchX", "stretchY", "stretchZ" -> true;
+                        default -> false;
+                    };
+                    default -> false;
+                };
                 editor.command(command, owner, true);
                 // The existing capture timer publishes drag previews at most once per tick. Capturing every
                 // mouse event backs up the EDT with intermediate values the renderer cannot display anyway.
@@ -791,6 +801,7 @@ final class GpuMapSource implements BoardSource {
                   && coords != null && board.contains(coords)) {
                 if (editorElevationStroke) { finishEditorStroke(); }
                 editorStrokeBoard = board;
+                editorTransform = drag && object != null && !object.isEmpty();
                 editor.pointer(coords, x, y, drag, object, additive, receiver, invert);
             }
         });
@@ -863,6 +874,7 @@ final class GpuMapSource implements BoardSource {
     private void finishEditorStroke() {
         flushEditorElevation();
         editorElevationStroke = false;
+        editorTransform = false;
         if (editorStrokeBoard != null) {
             if (editorStrokeBoard == game.getBoard()) {
                 editor.finishStroke();

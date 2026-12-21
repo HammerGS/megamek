@@ -63,6 +63,9 @@ class GpuMapSourceTest {
                 long generation = source.takeFrame().boardGeneration();
                 assertFalse(source.editorAuthoredGesture());
                 source.editorPointer(at, 0, 0, false, id, generation);
+                source.refresh();
+                source.takeFrame();
+                assertFalse(source.editorAuthoredGesture(), "Selecting a building must not stall pending edits");
                 source.editorPointer(at, .2, .1, true, id, generation);
                 source.refresh();
                 assertFalse(source.editorAuthoredGesture(), "The renderer retains its latched publication until takeFrame");
