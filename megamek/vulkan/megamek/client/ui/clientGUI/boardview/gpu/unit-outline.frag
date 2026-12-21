@@ -6,6 +6,7 @@ layout(set=0, binding=1) uniform sampler2D sceneDepth;
 layout(set=0, binding=2) uniform usampler2D owners;
 layout(set=0, binding=3) uniform sampler2D unitDepth;
 layout(set=0, binding=4) uniform sampler2D plumes;
+layout(set=0, binding=5) uniform sampler2D opaqueDepth;
 layout(push_constant) uniform Outline {
     mat4 pixelToWorld;
     vec4 board;  // hex size (signed), level, first unit ID
@@ -65,10 +66,17 @@ uint hidden(ivec2 p, float unit, ivec2 last) {
     vec2 hex = boardHex(surface.xy / board.xy);
     // In an oblique view the ray to a submerged foot may enter the same pool several hexes away.
     // Only reject water at the wading unit's plane. A dry bank or a higher wall still hides it.
-    if (water.z > 0.0 && abs(surface.z - uintBitsToFloat(colors[2u * id + 1u])) <= effect.y
+    float lift = abs(surface.z - uintBitsToFloat(colors[2u * id + 1u]));
+    if (water.z > 0.0 && lift < 0.5 * board.z
           && all(greaterThanEqual(hex, vec2(0))) && all(lessThan(hex, water.xy))) {
         int cell = int(hex.x) * int(water.y) + int(hex.y);
-        if ((colors[int(water.z) + cell / 32] & (1u << (cell % 32))) != 0u) return 0u;
+        if ((colors[int(water.z) + cell / 32] & (1u << (cell % 32))) != 0u) {
+            if (lift <= effect.y) return 0u;
+            // A wave can rise well above the pool's rest plane. Check for a solid obstruction
+            // before water was drawn. Normalized coordinates also cover an upscaled scene.
+            float opaque = textureLod(opaqueDepth, (vec2(p) + 0.5) / vec2(last + 1), 0.0).r;
+            if (distanceAt(unit) - distanceAt(opaque) <= effect.y) return 0u;
+        }
     }
     // Relief and grass in the supporting hex must not outline the unit's own feet.
     float top = (float(color >> 24) - 128.0) * 0.25 * board.z;

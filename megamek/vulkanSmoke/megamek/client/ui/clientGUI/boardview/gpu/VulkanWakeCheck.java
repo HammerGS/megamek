@@ -141,13 +141,7 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         if (unit.model() != null && view.units().modelsDrawn() != 1) {
             throw new AssertionError("Wading model fell back to a token");
         }
-        // A submerged foot can project into the next water hex. Changing just the outline must
-        // leave the whole image unchanged, including the area below the visible part of the unit.
-        var tinted = new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(), false,
-              unit.annotations(), unit.height(), unit.airborne(), unit.model(), unit.outlineRgb() ^ 0xffffff);
-        present(scene.withUnits(List.of(tinted)), idle);
-        if (!calm.equals(frame(SETTLED))) { throw new AssertionError("Outline leaked through the water surface"); }
-        present(scene, idle);
+        checkOutline(scene, idle, SETTLED, calm);
         // A trough can be nearly clear. Sample one wave cycle in reverse to erase the previous crest.
         // End each gust at the same instant it began so the wave spectrum stays unchanged.
         int foam = 0, least = Integer.MAX_VALUE;
@@ -176,6 +170,16 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         checkSwell(scene, unit, idle);
         System.out.printf("Verified %d wake pixels, %d after one second, %d windward surf pixels, pause, fade and picks%n",
               marked, remaining, foam);
+    }
+
+    /** Only vary the outline. A submerged limb may project into another hex or through a raised wave. */
+    private void checkOutline(BoardScene scene, UnitPlayback playback, float time, ByteBuffer reference) {
+        var unit = scene.units().getFirst();
+        var tinted = new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(), false,
+              unit.annotations(), unit.height(), unit.airborne(), unit.model(), unit.outlineRgb() ^ 0xffffff);
+        present(scene.withUnits(List.of(tinted)), playback);
+        if (!reference.equals(frame(time))) { throw new AssertionError("Outline leaked through water at " + time); }
+        present(scene, playback);
     }
 
     private void checkFall(BoardScene scene, BoardScene.Unit unit) throws IOException {
@@ -211,6 +215,7 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         if (splashes.count() != 1 || splashes.spray.size() == 0 || !crown.equals(frame(1))) {
             throw new AssertionError("Missing entry spray or spray advanced while paused");
         }
+        checkOutline(destination, playback, 1, crown);
         timeline.history.togglePaused();
         // Finish the action, then leave the board alone. The spray and ring still have to age.
         timeline.accept(idle, UnitPlayback.COMPLETION_HOLD_SECONDS, false);

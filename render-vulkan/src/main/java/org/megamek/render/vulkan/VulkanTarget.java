@@ -46,6 +46,7 @@ public final class VulkanTarget implements AutoCloseable {
     private int opacityFormat;
     private VulkanImage opacity;
     private boolean plumes;
+    private VulkanImage refractionDepth;
     private Samples vertexSamples;
     private Snapshot snapshot;
     final ArrayList<VulkanMeshPass.Program> idlePrograms = new ArrayList<>();
@@ -267,6 +268,8 @@ public final class VulkanTarget implements AutoCloseable {
 
     public boolean hasPlumes() { return plumes; }
     VulkanImage plumeOpacity() { return plumes ? opacity : null; }
+    /** The opaque depth already copied for this frame's refraction regions, if any. */
+    VulkanImage refractionDepth() { return refractionDepth; }
 
     /** Pieces occlude one another but never replace the ID of a live unit or tile. */
     long fragmentPass() {
@@ -408,7 +411,10 @@ public final class VulkanTarget implements AutoCloseable {
 
     private void begin(VkCommandBuffer cmd, long renderPass, long target, boolean clear, int x, int y, int w, int h,
           float red, float green, float blue) {
-        if (clear && renderPass != plumePass) { plumes = false; }
+        if (clear && renderPass != plumePass) {
+            plumes = false;
+            refractionDepth = null;
+        }
         try (var stack = MemoryStack.stackPush()) {
             var info = VkRenderPassBeginInfo.calloc(stack).sType$Default().renderPass(renderPass).framebuffer(target);
             if (clear) {
@@ -499,6 +505,7 @@ public final class VulkanTarget implements AutoCloseable {
         }
         var saved = snapshot(true);
         saved.copy(cmd, saved.copies.length, areas, count);
+        refractionDepth = saved.copies[1];
         begin(cmd, saved.overlay, framebuffer, false, bounds.x, bounds.y, bounds.width, bounds.height, 0, 0, 0);
         return saved.samples.set;
     }
@@ -640,6 +647,7 @@ public final class VulkanTarget implements AutoCloseable {
 
     /** Retire snapshot copies after the last submission that reads them has finished. */
     public void releaseSnapshot() {
+        refractionDepth = null;
         if (snapshot != null) { snapshot.close(); snapshot = null; }
     }
 

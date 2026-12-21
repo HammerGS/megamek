@@ -13,7 +13,7 @@ import org.lwjgl.vulkan.*;
 /**
  * Fullscreen triangle over a completed scene. Fragment set 0 provides an optional table of 32-bit words at binding 0,
  * reversed depth at binding 1 (input attachment 0) and the encoded UNORM scene color at binding 2.
- * For a mask overlay, bindings 1 through 4 are sampled scene depth, mask IDs, mask depth and plume opacity.
+ * For a mask overlay, bindings 1 through 5 sample scene depth, mask IDs, mask depth, plume opacity and opaque depth.
  * For a heated scene, bindings 3 and 4 are the sampled depth and the quarter-resolution radiance.
  * Output linear color to the sRGB view. Depth and IDs are preserved.
  */
@@ -52,7 +52,7 @@ public final class VulkanComposite implements AutoCloseable {
           VulkanTarget mask, Heat shaders) {
         this.mask = mask;
         if (mask != null) {
-            types = new int[] { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SAMPLE, SAMPLE, SAMPLE, SAMPLE };
+            types = new int[] { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SAMPLE, SAMPLE, SAMPLE, SAMPLE, SAMPLE };
         } else if (shaders != null) {
             types = new int[] { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
                   SAMPLE, SAMPLE, SAMPLE };
@@ -117,14 +117,14 @@ public final class VulkanComposite implements AutoCloseable {
               target.width(), target.height(), null, null, field);
     }
 
-    /** The mask is at display resolution. Its plume image belongs to the scene before any upscaling. */
+    /** The mask is at display resolution. Plumes and the refraction snapshot come from the original scene. */
     public void drawMask(VkCommandBuffer cmd, VulkanTarget target, VulkanTarget scene, float[] parameters,
           int[] data, long revision, int x, int y, int width, int height) {
-        draw(cmd, target, parameters, data, revision, x, y, width, height, null, scene.plumeOpacity(), null);
+        draw(cmd, target, parameters, data, revision, x, y, width, height, null, scene, null);
     }
 
     private void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision,
-          int x, int y, int width, int height, VulkanBuffer shared, VulkanImage overlay, float[] field) {
+          int x, int y, int width, int height, VulkanBuffer shared, VulkanTarget scene, float[] field) {
         if (parameters.length != FLOATS || (mask != null && data.length == 0)) {
             throw new IllegalArgumentException("Invalid composite data");
         }
@@ -135,8 +135,10 @@ public final class VulkanComposite implements AutoCloseable {
                 slots.put(cmd, slot);
             }
             var color = mask == null ? target.copyColor(cmd) : mask.mask();
+            var overlay = scene == null ? null : scene.plumeOpacity();
             if (heat != null) { overlay = heat.prepare(stack, target); }
-            slot.update(stack, target.depth(), color, data, revision, shared, overlay);
+            slot.update(stack, target.depth(), color, data, revision, shared, overlay,
+                  scene == null ? null : scene.refractionDepth());
             if (heat != null) {
                 heat.draw(stack, cmd, data == NO_FIELD ? null : target, layout, slot.set, field);
             }
@@ -161,7 +163,7 @@ public final class VulkanComposite implements AutoCloseable {
         private long pool, set, version;
         private VulkanBuffer table, shared;
         private int words;
-        private VulkanImage depth, color, overlay;
+        private VulkanImage depth, color, overlay, opaque;
         private int[] cells;
 
         Slot(MemoryStack stack) {
@@ -183,7 +185,7 @@ public final class VulkanComposite implements AutoCloseable {
         }
 
         void update(MemoryStack stack, VulkanImage depth, VulkanImage color, int[] data, long revision,
-              VulkanBuffer shared, VulkanImage overlay) {
+              VulkanBuffer shared, VulkanImage overlay, VulkanImage opaque) {
             int bytes = Math.multiplyExact(data.length, Integer.BYTES);
             boolean newMask = heat != null && cells != data;
             if (data.length > 0 && (words != data.length || version != revision || newMask)) {
@@ -193,7 +195,7 @@ public final class VulkanComposite implements AutoCloseable {
                 version = revision;
             }
             if (!newMask && words == data.length && this.depth == depth && this.color == color && this.shared == shared
-                  && this.overlay == overlay) { return; }
+                  && this.overlay == overlay && this.opaque == opaque) { return; }
             var writes = VkWriteDescriptorSet.calloc(types.length, stack);
             for (int i = 0; i < types.length; i++) {
                 writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).descriptorType(types[i]);
@@ -217,6 +219,11 @@ public final class VulkanComposite implements AutoCloseable {
                 writes.get(4).pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
                       .imageView((overlay == null ? mask.depth() : overlay).view())
                       .sampler(sampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+                // Without refraction, opaque and final depths are identical.
+                writes.get(5).pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
+                      .imageView((opaque == null ? depth : opaque).view()).sampler(sampler)
+                      .imageLayout(opaque == null ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                            : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
             } else if (heat != null) {
                 // A frame without an LOS mask never samples depth. Leave D32 in the readback layout.
                 var sample = data == NO_FIELD ? color : depth;
@@ -231,6 +238,7 @@ public final class VulkanComposite implements AutoCloseable {
             this.depth = depth;
             this.color = color;
             this.overlay = overlay;
+            this.opaque = opaque;
         }
 
         @Override
