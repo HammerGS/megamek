@@ -68,6 +68,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private boolean antiAliasing;
     private boolean normalMaps = true;
     private boolean parallax = true;
+    private boolean drawFringe;
     private final VulkanWeather weather;
     private final boolean hasSpaceTiles;
     private BoardAtmosphere.Settings atmosphere;
@@ -273,6 +274,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         spray = passes.liquids.spray;
         sprayBounds = spray == null ? null : revision.spray().bounds();
         fringe = passes.terrain.fringe;
+        drawFringe = fringe != null;
         glass = passes.glass;
         waterBoxes = revision.waterBoxes();
         iceBoxes = revision.iceBoxes();
@@ -412,6 +414,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     void parallax(boolean enabled) { parallax = enabled; }
 
     boolean parallax() { return parallax; }
+
+    /** Isolate the opaque silhouette for captures that compare color to the depth and ID planes. */
+    boolean fringes(boolean enabled) {
+        boolean previous = drawFringe;
+        drawFringe = enabled && fringe != null;
+        return previous;
+    }
 
     boolean scaling() { return !eid && filters.fsr().enabled(); }
 
@@ -914,7 +923,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         // Like airborne lava, spray can cross dry ground. It follows scene time when a capture
         // advances the surface alone. Both use the same gravity clock in play.
         calls += drawSpray(cmd, target, liquidSeconds);
-        if (!eid && fringe != null) {
+        if (!eid && drawFringe) {
             fringe.beginTranslucent(cmd, target, camera.camera);
             calls += batch.drawSelected(cmd, fringe, afterRoad, meshDraws - afterRoad, fading, true);
             target.end(cmd);
