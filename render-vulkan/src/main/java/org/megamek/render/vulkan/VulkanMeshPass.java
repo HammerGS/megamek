@@ -165,8 +165,9 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     /** Double-sided cutout edges blend against the opaque depth. Equal samples already drew in the solid pass. */
     public static VulkanMeshPass fringe(VulkanDevice gpu, long cache, VulkanTarget target, VulkanMaterials textures,
-          ByteBuffer vertex, ByteBuffer fragment) {
-        return new VulkanMeshPass(gpu, cache, target.linePass(), textures, vertex, fragment, false, 0, Input.FRINGE);
+          ByteBuffer vertex, ByteBuffer fragment, int... constants) {
+        return new VulkanMeshPass(gpu, cache, target.linePass(), textures, vertex, fragment, false, 0, Input.FRINGE,
+              constants);
     }
 
     /** One indexed model with position and normal, blended in linear light without touching IDs or depth. */

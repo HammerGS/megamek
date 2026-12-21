@@ -299,6 +299,11 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             boolean crystals = revision.textures().crystals();
             var modelVertex = crystals ? shader("crystal.vert") : vertex;
             var fragment = shader(crystals ? "crystal.frag" : "mesh.frag");
+            int foliageRange = revision.treeSurfaceTable() ? FOLIAGE : PLAIN_FOLIAGE;
+            // Trees follow all solid models. Use the same shading path for their translucent edges
+            // unless the edge pass also contains an earlier cutout such as a building decoration.
+            int firstFade = revision.fading().nextSetBit(0);
+            int edgeRange = firstFade >= revision.trees().firstDraw() ? foliageRange : 0;
             boolean crust = revision.hasCrust();
             boolean hasBuildings = revision.modelRanges().length != 0 && revision.picking().structures().stream()
                   .anyMatch(group -> "building".equals(group.receiver()));
@@ -350,7 +355,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         materials, shader("depth-mesh.vert"), shader("depth-mesh.frag")) : null;
                   var foliage = revision.trees().firstDraw() == revision.meshDraws() ? null
                         : VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials,
-                              modelVertex, fragment, revision.treeSurfaceTable() ? FOLIAGE : PLAIN_FOLIAGE);
+                              modelVertex, fragment, foliageRange);
                   var roads = revision.firstRoad() < revision.afterRoad() ? VulkanMeshPass.coverage(gpu,
                         cache.handle(), target.renderPass(), materials, vertex, shader("road.frag"), 0) : null;
                   var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
@@ -362,8 +367,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         materials, shader("water.vert"), shader("water.frag"), sceneTarget.snapshotLayout()) : null;
                   var spray = revision.spray() == null ? null : new VulkanAirPass(gpu, cache.handle(), target,
                         materials, weather.volumes, revision.spray().launches(), shader("spray.vert"), shader("spray.frag"));
-                  var fringe = revision.fading().isEmpty() ? null : VulkanMeshPass.fringe(gpu, cache.handle(),
-                        target, materials, shader("fade.vert"), shader("fade.frag"));
+                  var fringe = firstFade < 0 ? null : VulkanMeshPass.fringe(gpu, cache.handle(),
+                        target, materials, shader("fade.vert"), shader("fade.frag"), edgeRange);
                   var glass = revision.translucentDraws() == 0 ? null : VulkanMeshPass.translucent(gpu, cache.handle(),
                         target, materials, vertex, shader("glass.frag"));
                   var edges = !wireframe && !dynamic ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),
