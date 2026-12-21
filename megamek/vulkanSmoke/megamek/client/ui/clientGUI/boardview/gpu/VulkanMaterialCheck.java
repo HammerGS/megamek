@@ -86,7 +86,22 @@ final class VulkanMaterialCheck {
         }
     }
 
+    private static void checkModelOffsets() {
+        var textures = VulkanTextures.pack();
+        var tint = new float[] { 1, .25f, .5f, 1 };
+        var first = new VulkanModel.Material("first", tint, .7f, 0, 0, null, null, null, null, 0, false, true);
+        var second = new VulkanModel.Material("second", tint.clone(), .7f, 0, 0, null, null, null, null, 0, false, true);
+        var plain = new VulkanModel.Material("plain", tint, .7f, 0, 0, null, null, null, null, 0, false, false);
+        float offset = textures.modelSurface(first);
+        int words = textures.surfaceData().length;
+        if (textures.modelSurface(plain) == offset || textures.modelSurface(second) != offset
+              || textures.surfaceData().length != words + 16) {
+            throw new AssertionError("Share identical model parameters across meshes and keep paint masks distinct");
+        }
+    }
+
     static void verify(String device, boolean offsets) throws IOException {
+        checkModelOffsets();
         var scene = scene();
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);

@@ -365,6 +365,7 @@ final class VulkanRoads {
             if (first != indices) { draws++; }
             geometry.piece(vertices, indices, draws, prior);
         }
+        if (!order.isEmpty()) { geometry.finishPieces(prior); }
     }
 
     /** Finish and consume the collected board. A board without coats needs no atlas. */

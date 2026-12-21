@@ -189,6 +189,39 @@ class VulkanGeometryTest {
     }
 
     @Test
+    void piecesShareOneGrowthAllowanceBeforeTheNextMesh() {
+        var original = new VulkanGeometry();
+        original.piece(3200, 9600, 0, null);
+        original.finishPieces(null);
+        original.prepare(new int[9603], new int[0], 3203, 0);
+        var edited = new VulkanGeometry();
+        edited.piece(3250, 9750, 0, original);
+        edited.finishPieces(original);
+        edited.prepare(new int[9753], new int[0], 3253, 0);
+        assertEquals(3250, edited.logicalVertex(original.vertices() - 3));
+        assertEquals(9750, edited.logicalIndex(original.indices() - 3));
+    }
+
+    @Test
+    void growthCanBorrowAnEarlierGapWithoutMovingTheNextMesh() {
+        var original = new VulkanGeometry();
+        original.piece(9, 9, 0, null);
+        original.piece(15, 15, 0, null);
+        original.prepare(new int[18], new int[0], 18, 0);
+
+        var edited = new VulkanGeometry();
+        edited.piece(3, 3, 0, original);
+        edited.piece(12, 12, 0, original);
+        edited.prepare(new int[15], new int[0], 15, 0);
+        assertEquals(3, edited.logicalVertex(6));
+        assertEquals(3, edited.logicalIndex(6));
+        assertEquals(12, edited.logicalVertex(15));
+        assertEquals(12, edited.logicalIndex(15));
+        assertEquals(original.vertices(), edited.vertices());
+        assertEquals(original.indices(), edited.indices());
+    }
+
+    @Test
     void removingAndRestoringAnInteriorPieceKeepsEveryOtherAddress() {
         var first = pieces(false, null);
         var cut = pieces(true, first.geometry());

@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -80,6 +81,7 @@ final class VulkanTextures {
     private final Map<Integer, ByteBuffer> beds;
     private final float[] coordinates, relief;
     private FloatArray volumes;
+    private final Map<FloatBuffer, Integer> modelOffsets = new HashMap<>();
     private boolean crystals;
     private final int metalLayers;
     private final ByteBuffer metal;
@@ -153,6 +155,15 @@ final class VulkanTextures {
         }
         var base = material.baseColor();
         data.add(base[0], base[1], base[2], (material.paintMask() ? 1 : 0) + (material.buildingPaint() ? 2 : 0));
+        // Many distinct meshes use identical surface records. Share the offsets baked into their
+        // vertices so dropping a repeated material doesn't renumber all the following meshes.
+        var offset = modelOffsets.get(FloatBuffer.wrap(data.items, at, 16));
+        if (offset != null) {
+            data.size = at;
+            return (1 << 24) + offset;
+        }
+        // A slice would retain the old backing array each time the table grows.
+        modelOffsets.put(FloatBuffer.wrap(Arrays.copyOfRange(data.items, at, data.size)), at);
         return (1 << 24) + at;
     }
 

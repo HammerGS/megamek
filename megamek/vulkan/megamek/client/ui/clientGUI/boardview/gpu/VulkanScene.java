@@ -231,6 +231,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final Map<RigidGlb.Data, VulkanModel.Parts> shared = new IdentityHashMap<>();
     private final Map<VulkanModel.Parts, Map<Integer, FloatArray>> placementsByModel = new IdentityHashMap<>();
     private final List<Group> placements = new ArrayList<>();
+    private final IntArray modelEnds = new IntArray();
     private final List<Group> falling = new ArrayList<>();
     private final Map<VulkanStone, FloatArray> stones = new HashMap<>();
     private final VulkanDecals decals = new VulkanDecals();
@@ -743,6 +744,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                       slice.record == null ? null : slice.record.structures)) { slice.record = null; }
                 builder.capture = null;
             }
+            if (keepStreets) { builder.modelEnds.add(builder.placements.size()); }
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             packing.advance();
             for (var slice : job.slices()) {
@@ -2074,7 +2076,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             indices.addAll(model.indices());
         }
         cutaways.index(scene, instances, first);
-        pass.clear();
     }
 
     private Revision finish(Picking picking, VulkanRoads roads, VulkanWater water, VulkanWater magma, Load load,
@@ -2265,9 +2266,20 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             vertices.items[i] = layers[index];
         }
         var modelRanges = new IntArray();
-        appendGroups(placements, textures, modelRanges);
+        // Keep one boundary per terrain chunk, including empty chunks. A new ruin can then
+        // replace its local models without moving every later building or changing draw order.
+        int firstModel = 0;
+        for (int i = 0; i + 1 < modelEnds.size; i++) {
+            int end = modelEnds.get(i);
+            appendGroups(placements.subList(firstModel, end), textures, modelRanges);
+            geometry.piece(vertices.size / 16, indices.size, draws.size(), previousGeometry);
+            firstModel = end;
+        }
+        appendGroups(placements.subList(firstModel, placements.size()), textures, modelRanges);
+        placements.clear();
         falls.first(instances.size / InstancePass.INSTANCE_FLOATS);
         appendGroups(falling, textures, modelRanges);
+        falling.clear();
         // Keep large tree meshes at stable addresses when a structure is added or removed.
         if (geometry != null && draws.size() > afterRoad && (flags != null || !treeModels.isEmpty())) {
             geometry.section(vertices.size / 16, indices.size, draws.size(), previousGeometry);
@@ -2345,6 +2357,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int paintDraws = draws.size() - firstTranslucent;
         int firstPane = draws.size();
         appendGroups(panes, textures, null);
+        panes.clear();
         var visibility = lights.pack(scene, textures, terrain.items);
         water.habitat(scene, textures, groundCover);
         int jobsCount = draws.size() + trees.casterCount();

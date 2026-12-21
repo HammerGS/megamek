@@ -55,11 +55,32 @@ public final class VulkanGeometry {
      * until gaps would occupy more than an eighth of the packed prefix.
      */
     public void piece(int vertices, int indices, int draws, VulkanGeometry previous) {
-        var entry = add(vertices, indices, draws);
-        int next = sections.size();
+        int next = sections.size() + 1;
         var following = previous != null && next < previous.sections.size() ? previous.sections.get(next) : null;
+        // A growing piece can use space vacated on its left. Never overlap the new preceding
+        // mesh or move a piece that still fits at its original address.
+        if (following != null && !sections.isEmpty()) {
+            var last = sections.getLast();
+            vertexNext = Math.clamp(following.vertices.target - (vertices - vertexEnd), last.vertices.end(), vertexNext);
+            indexNext = Math.clamp(following.indices.target - (indices - indexEnd), last.indices.end(), indexNext);
+        }
+        var entry = add(vertices, indices, draws);
         vertexNext = retain(entry.vertices, vertices, following == null ? 0 : following.vertices.target);
         indexNext = retain(entry.indices, indices, following == null ? 0 : following.indices.target);
+    }
+
+    /** Allow a run of tightly packed pieces to grow without moving the next mesh family.
+     * Share one allowance across the whole run, capped at one MiB each for vertices and indices. */
+    public void finishPieces(VulkanGeometry previous) {
+        int allowance = MAX_GAP_WORDS / 4;
+        int next = sections.size();
+        var following = previous != null && next < previous.sections.size() ? previous.sections.get(next) : null;
+        if (following == null || vertexNext > following.vertices.target) {
+            vertexNext = Math.addExact(vertexNext, Math.min(allowance / STRIDE, vertexEnd / 32));
+        }
+        if (following == null || indexNext > following.indices.target) {
+            indexNext = Math.addExact(indexNext, 3 * Math.min(allowance / 3, indexEnd / (32 * 3)));
+        }
     }
 
     private static int retain(Span span, int packed, int next) {
