@@ -499,11 +499,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private boolean cacheable(PreparedTerrain terrain, List<Coords> owners) {
         if (owners.isEmpty() || terrain.lava() != null || editor != null && !terrain.roads().isEmpty()
               || !terrain.authored().isEmpty()) { return false; }
-        if (terrain.water() != null) {
-            for (var surface : terrain.surfaces().values()) {
-                if (!surface.waterfalls.isEmpty()) { return false; }
-            }
-        }
         for (Coords at : owners) {
             var tile = scene.tile(at);
             // Keep the span and its picking shape live without evicting the rest of a dry chunk.
@@ -1943,10 +1938,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         int[] pixels = GpuBiomeSurface.table(scene).pixels();
         // RGBA8888 stores red in the high byte, so use ByteBuffer's default big-endian int view.
-        var hexes = ByteBuffer.allocateDirect(pixels.length * Integer.BYTES * (water.sprayRates.isEmpty() ? 1 : 2));
+        var hexes = ByteBuffer.allocateDirect(pixels.length * Integer.BYTES * (water.hasWaterfalls() ? 2 : 1));
         var table = hexes.asIntBuffer().put(pixels);
         // Only maps with waterfalls carry a second layer. One nibble per side, in compass order.
-        water.sprayRates.forEach((at, rates) -> table.put(pixels.length + at.getY() * scene.width() + at.getX(), rates));
+        water.writeSprayRates(table, scene.width());
         return new VulkanMaterials.Cover(size, copy, scene.width(), scene.height(), hexes, params);
     }
 

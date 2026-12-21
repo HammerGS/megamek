@@ -360,9 +360,11 @@ final class VulkanEditorCheck {
     private static void verifyTunnelImpact() {
         var board = Board.createEmptyBoard(5, 13);
         var pond = new Coords(1, 2);
+        var source = pond.translated(0);
         var near = new Coords(2, 8);
         var far = near.translated(3, 3);
         board.setHex(pond, new Hex(0, "water:1", ""));
+        board.setHex(source, new Hex(3, "water:1", ""));
         board.setHex(near, new Hex(0, "road:1:8", ""));
         board.setHex(near.translated(3), new Hex(5, "", ""));
         board.setHex(near.translated(3, 2), new Hex(5, "", ""));
@@ -393,8 +395,22 @@ final class VulkanEditorCheck {
             if (retained.masks() == null || !retained.water().field().equals(fresh.water().field())) {
                 throw new AssertionError("Cached tunnel approach or nearby water differs at stage " + stage);
             }
+            if (retained.spray() == null || fresh.spray() == null
+                  || !equalBits(retained.spray().launches(), fresh.spray().launches())
+                  || !retained.spray().bounds().min.equals(fresh.spray().bounds().min)
+                  || !retained.spray().bounds().max.equals(fresh.spray().bounds().max)
+                  || !retained.cover().hexes().equals(fresh.cover().hexes())) {
+                throw new AssertionError("Waterfall spray or flow changed across a tunnel edit");
+            }
             compareBatch(retained, fresh);
             verifyPortals(fresh, scene);
+        }
+        board.setHex(source, new Hex(0, "water:1", ""));
+        var level = GpuEditorTerrainPreviews.scene(board);
+        var still = new VulkanScene.Load(level, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        if (!still.picking().surfaces().get(source).waterfalls().isEmpty() || still.spray() != null
+              || still.cover().hexes().remaining() != level.tiles().size() * Integer.BYTES) {
+            throw new AssertionError("Leveling the stream retained its waterfall, spray or flow layer");
         }
         verifyPortals(new VulkanScene.Load(BoardScene.Landscape.of(original, BoardAtmosphere.DEFAULTS, null), camera,
               BoardAtmosphere.DEFAULTS, null, false, BoardSwitches.BASE, true).build(), original);
