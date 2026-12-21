@@ -15,7 +15,8 @@ vec3 thermalPalette(float heat) {
 vec3 thermalColor(float intensity, vec3 relative, float facing) {
     float height = relative.z;
     float core = height < 0.0 ? 1.0 : smoothstep(.08, .65, height) * (1.0 - .18 * smoothstep(.82, 1.0, height));
-    core *= mix(.45, 1.0, exp(-1.4 * dot(relative.xy, relative.xy)));
-    float heat = intensity * mix(.28, 1.0, core) + .035 * facing;
+    // Formation bounds span several bodies. Distance from their common centre says nothing about a trooper's heat.
+    if (intensity > 0.0) { core *= mix(.45, 1.0, exp(-1.4 * dot(relative.xy, relative.xy))); }
+    float heat = abs(intensity) * mix(.28, 1.0, core) + .035 * facing;
     return thermalPalette(heat) * mix(.78, 1.0, facing);
 }

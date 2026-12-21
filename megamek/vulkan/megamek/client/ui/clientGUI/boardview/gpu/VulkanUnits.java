@@ -1007,7 +1007,7 @@ final class VulkanUnits implements AutoCloseable {
             token.page.models.writeToken(unit, token, instance.transform, previewDamage, id);
         } else {
             token.transform(token.used, instance.transform, eid ? 2 : tactical ? 1 : 0,
-                  VulkanUnitParts.intensity(unit.heat()));
+                  eid ? VulkanUnitParts.thermalSignature(unit) : 0);
             token.records[token.used++ * INSTANCE_FLOATS + 15] = id;
         }
     }

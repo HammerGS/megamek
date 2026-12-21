@@ -34,9 +34,10 @@ final class VulkanUnitParts {
         }
     }
 
-    /** Units without a heat scale have a steady warm signature. */
-    static float intensity(int heat) {
-        return heat < 0 ? .58f : .12f + .88f * Math.clamp(heat / 30f, 0, 1);
+    /** The magnitude is heat. A negative sign disables radial falloff across a whole formation (unit-thermal.glsl). */
+    static float thermalSignature(BoardScene.Unit unit) {
+        float heat = unit.heat() < 0 ? .58f : .12f + .88f * Math.clamp(unit.heat() / 30f, 0, 1);
+        return unit.model() != null && unit.model().figures() > 1 ? -heat : heat;
     }
 
     private record Key(int id, int part) { }
@@ -295,7 +296,7 @@ final class VulkanUnitParts {
     /** Copy joint transforms only after the last aiming correction. */
     void write(Assembly assembly, BoardScene.Unit unit, int id, boolean thermal) {
         var rig = assembly.rig();
-        float heat = intensity(unit.heat());
+        float heat = thermal ? thermalSignature(unit) : 0;
         int index = assembly.first + 1;
         for (var joint : assembly.joints()) {
             // unit.vert decodes the joint, the damage layer and the kind of paint from one negative mode.

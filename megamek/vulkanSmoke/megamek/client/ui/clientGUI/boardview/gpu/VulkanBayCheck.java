@@ -170,6 +170,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
               || rig.meeple() != (mode == UnitDisplayMode.ALL_MEEPLES))) {
             throw new AssertionError("Expected four battle armor figures in " + mode);
         }
+        verifySquadHeat(view, readback);
         var tank = view.units().posed(1);
         if (tank.visual().meeple() != (mode == UnitDisplayMode.ALL_MEEPLES)) {
             throw new AssertionError("Wrong carrier model in " + mode);
@@ -196,6 +197,31 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         verifySettled(view, readback, timeline, unloaded);
         System.out.printf("Verified a squad's %s through a bay door, %.0f%% in and %.0f%% out halfway%n",
               mode, 100 * walked(rest, entering, way), 100 * walked(rest, leaving, way));
+    }
+
+    /** Four equal suits should all have warm cores, even at the edges of the formation. */
+    private void verifySquadHeat(VulkanBoardSession view, VulkanBuffer readback) {
+        var board = view.board();
+        var scene = board.scene();
+        int id = scene.tiles().size() + 1 + scene.units().indexOf(unit(scene));
+        int size = view.target().width() * view.target().height();
+        boolean eid = board.eid();
+        try {
+            board.eid(true);
+            var pixels = render(board, view.target(), view.commands(), readback, 0);
+            int suits = 0, warm = 0;
+            for (int p = 0; p < size; p++) {
+                if (pixels.getInt(4 * (size + p)) != id) { continue; }
+                suits++;
+                if ((pixels.get(4 * p) & 255) > 230 && (pixels.get(4 * p + 2) & 255) < 70) { warm++; }
+            }
+            if (suits < 64 || warm * 2 < suits) {
+                throw new AssertionError("EID cooled the outer suits, warm pixels " + warm + "/" + suits);
+            }
+            System.out.printf("Verified thermal formation with %d/%d warm suit pixels%n", warm, suits);
+        } finally {
+            board.eid(eid);
+        }
     }
 
     /** The label follows the moving squad throughout its passage through the bay. */
