@@ -120,6 +120,52 @@ class UnitLegBendTest {
     }
 
     @ParameterizedTest
+    @CsvSource({ "1, 4, false", "-1, 4, true", "2, 4, true", "2, 10, false" })
+    void rampSupportsTheStrideUntilTheKneesBuckle(int level, int mp, boolean reverse) throws Exception {
+        var fixture = new Fixture(reverse);
+        fixture.apply(UnitMotion.Sample.STILL, Vector3.Zero);
+        float height = fixture.instance.world().getDepth();
+        var scene = BoardScenes.roadScene(false, 0, true, true, level);
+        var road = new BoardSurface.Cache();
+        var from = new BoardScene.Waypoint(BoardScenes.FIRST, level, 0, ProneCause.NONE);
+        var to = new BoardScene.Waypoint(from.coords().translated(0), 0, 0, ProneCause.FORCED).withFallSide(FallSide.FRONT);
+        var motion = new UnitMotion(from, road);
+        motion.append(List.of(from, to), EntityMovementType.MOVE_WALK, 0, false, mp);
+        Vector3 previous = null;
+        int planted = 0;
+        while (motion.isMoving()) {
+            var sample = motion.sample();
+            var ground = motion.surfacePosition(scene);
+            fixture.apply(sample, ground);
+            float left = fixture.sole("L").z - ground.z;
+            float right = fixture.sole("R").z - ground.z;
+            fixture.animator.groundSupports(scene, fixture.unit, sample);
+            var torso = fixture.joint("CT", fixture.instance.transform);
+            if (previous != null) {
+                assertTrue(torso.dst(previous) < .05f * height, "Torso snapped at " + sample.progress());
+            }
+            if (sample.posture().fallen() > .05f) { break; }
+            if (sample.progress() > .25f && sample.progress() < .75f && sample.posture().fallen() == 0) {
+                // The support foot stays on the ramp and the returning foot keeps its swing height.
+                for (String side : List.of("L", "R")) {
+                    var foot = fixture.sole(side);
+                    float surface = UnitLandingSupports.terrain(scene, foot.x, foot.y, road);
+                    float lift = side.equals("L") ? left : right;
+                    assertEquals(lift, foot.z - surface, .04f * height, side + " foot at " + sample.progress());
+                    if (Math.abs(lift - FLOOR) < CONTACT_TOLERANCE) {
+                        assertEquals(FLOOR, foot.z - surface, .01f * height);
+                        planted++;
+                    }
+                }
+            }
+            previous = torso;
+            motion.advance(.002, 1);
+        }
+        assertTrue(planted > 20);
+        assertTrue(motion.sample().posture().fallen() > .05f);
+    }
+
+    @ParameterizedTest
     @CsvSource({ "MOVE_JUMP, NONE", "MOVE_WALK, VOLUNTARY" })
     void jumpAndCrouchKeepTheAuthoredBendAndLevelFeet(EntityMovementType mode, ProneCause posture) throws Exception {
         for (boolean reverse : List.of(false, true)) {

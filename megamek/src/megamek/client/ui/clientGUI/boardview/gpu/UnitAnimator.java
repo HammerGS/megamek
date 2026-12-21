@@ -34,6 +34,8 @@ final class UnitAnimator {
     /** A longer distance per cycle also lengthens airtime, without changing planted-foot speed. */
     static final float MEK_STRIDE_LENGTH = 1.6f;
     static final float MEK_STEP_LIFT = .16f;
+    /** How far into a fall the knees finish buckling and the feet release the ground. */
+    private static final float BUCKLE = .12f;
     /** A rigid meeple figure's hop: its length and height as fractions of the figure's height. */
     private static final float MEEPLE_HOP_LENGTH = .5f;
     private static final float MEEPLE_HOP_HEIGHT = .1f;
@@ -188,11 +190,11 @@ final class UnitAnimator {
             return joint != null && joint.translation.y > Math.abs(joint.translation.z);
         }
 
-        private static float pitch(Vector3 bone) {
+        static float pitch(Vector3 bone) {
             return MathUtils.atan2(bone.y, -bone.z) * MathUtils.radiansToDegrees;
         }
 
-        private static float pitchLength(Vector3 bone) {
+        static float pitchLength(Vector3 bone) {
             // The fixed lateral offset does not participate in the leg's forward/backward rotation.
             return (float) Math.hypot(bone.y, bone.z);
         }
@@ -608,8 +610,10 @@ final class UnitAnimator {
                         // throw it into another hex; one at its middle would dive like a goalkeeper.
                         var center = bounds.getCenter(new Vector3());
                         var beside = new Vector3(fallDirection).scl(body.restHeight * .5f * fallReach);
-                        root.translation.x += (body.restCenter.x + beside.x - center.x) / scale;
-                        root.translation.y += (body.restCenter.y + beside.y - center.y) / scale;
+                        // A walking pose is asymmetric. Give the feet time to release it as the knees buckle.
+                        float weight = smooth(fallen / BUCKLE);
+                        root.translation.x += ((body.restCenter.x - center.x) * weight + beside.x) / scale;
+                        root.translation.y += ((body.restCenter.y - center.y) * weight + beside.y) / scale;
                     }
                     root.translation.z += (body.restFloor + formation.verticalOffset(body.rig.container()) - bottom) / scale;
                 }
@@ -666,9 +670,9 @@ final class UnitAnimator {
             // arms flail. Going down, the arms reach for the ground on the side it falls to; lying, they rest.
             float contact = smooth(down);
             body.fall.apply(contact);
-            float buckle = smooth(fallen / .12f);
+            float buckle = smooth(fallen / BUCKLE);
             float struggle = MathUtils.sin(MathUtils.PI * smooth(fallen / .5f));
-            float brace = MathUtils.sin(MathUtils.PI * smooth((fallen - .12f) / .66f));
+            float brace = MathUtils.sin(MathUtils.PI * smooth((fallen - BUCKLE) / .66f));
             legs(body, 0, 0, .3f * buckle * (1 - contact), 0, 0, 0);
             body.rotate("torso", UnitMotion.Posture.tipAxis(side), -14 * struggle);
             float forward = MathUtils.cosDeg(lead) * 28 * brace, out = MathUtils.sinDeg(lead) * 36 * brace;
@@ -788,6 +792,7 @@ final class UnitAnimator {
         if (dying) { return false; }
         boolean rough = formation.roughGround(pose, scene, unit, motion, surfaces, stepRoom(unit));
         boolean contact = groundContact != null && groundContact.apply(scene, unit, motion,
+              1 - smooth(Math.max(fallen, Math.max(crouch, kneel)) / BUCKLE),
               container -> container == null ? !waiting(unit) : formation.parked(container));
         boolean lifted = liftMembers();
         return (landingSupports != null && landingSupports.apply(scene, unit, motion)) || contact || rough || lifted;
@@ -1477,18 +1482,25 @@ final class UnitAnimator {
         }
         // Asymmetric authored poses must still put both supporting feet on the same ground plane.
         float z = body.groundReach - lift;
-        float reach = (float) Math.hypot(y, z);
-        float kneeCos = Math.clamp((upper * upper + lower * lower - reach * reach) / (2 * upper * lower), -1, 1);
-        float hipCos = Math.clamp((upper * upper + reach * reach - lower * lower) / (2 * upper * reach), -1, 1);
-        float bend = body.rig.kneeDirection(roles[0]);
-        float hip = (MathUtils.atan2(y, z) + bend * (float) Math.acos(hipCos)) * MathUtils.radiansToDegrees;
-        float knee = bend * ((float) Math.acos(kneeCos) - MathUtils.PI) * MathUtils.radiansToDegrees;
+        var angles = reach(upper, lower, y, z, body.rig.kneeDirection(roles[0]));
         // Keep the torso facing its game direction while the leg's stepping plane follows lateral travel.
         body.joints.get(roles[0]).turn(-yaw * weight);
-        body.rotate(roles[0], Vector3.X, hip * weight);
-        body.rotate(roles[1], Vector3.X, knee * weight);
-        body.rotate(roles[2], Vector3.X, -(hip + knee) * weight);
+        body.rotate(roles[0], Vector3.X, angles.hip * weight);
+        body.rotate(roles[1], Vector3.X, angles.knee * weight);
+        body.rotate(roles[2], Vector3.X, -(angles.hip + angles.knee) * weight);
         return true;
+    }
+
+    record LegAngles(float hip, float knee) { }
+
+    /** Both the stride and the slope correction reach an ankle in its own leg's bend plane. */
+    static LegAngles reach(float upper, float lower, float y, float z, float bend) {
+        float reach = Math.max(.001f, (float) Math.hypot(y, z));
+        float kneeCos = Math.clamp((upper * upper + lower * lower - reach * reach) / (2 * upper * lower), -1, 1);
+        float hipCos = Math.clamp((upper * upper + reach * reach - lower * lower) / (2 * upper * reach), -1, 1);
+        float hip = (MathUtils.atan2(y, z) + bend * (float) Math.acos(hipCos)) * MathUtils.radiansToDegrees;
+        float knee = bend * ((float) Math.acos(kneeCos) - MathUtils.PI) * MathUtils.radiansToDegrees;
+        return new LegAngles(hip, knee);
     }
 
     private static float approach(float from, float to, float seconds, boolean instant) {
