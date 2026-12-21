@@ -61,6 +61,7 @@ import megamek.common.rolls.PilotingRollData;
 import megamek.common.rolls.Roll;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
+import megamek.common.units.FallSide;
 import megamek.common.units.IAero;
 import megamek.common.units.IBomber;
 import megamek.common.units.InfantryCompartment;
@@ -387,7 +388,8 @@ class ExteriorMovementUpdatesTest {
             board.getHex(to).addTerrain(toDepth == 0 ? new Terrain(Terrains.RUBBLE, 1)
                   : new Terrain(Terrains.WATER, toDepth));
             game.setBoard(board);
-            var unit = walker(manager, approach ? from.translated(3) : from, 0, approach ? 0 : -fromDepth, 0);
+            var unit = walker(manager, approach ? from.translated(3) : from, 0, approach ? 0 : -fromDepth, 0,
+                  OptionsConstants.RULES_TW);
             var path = new MovePath(game, unit);
             if (approach) { path.addStep(MoveStepType.FORWARDS); }
             path.addStep(MoveStepType.FORWARDS);
@@ -425,12 +427,65 @@ class ExteriorMovementUpdatesTest {
         }
     }
 
-    private static Entity walker(TWGameManager manager, Coords start, int facing, int elevation, int boardId)
+    @ParameterizedTest
+    @CsvSource({
+          "Total Warfare, rubble, 1, FRONT, 3",
+          "Total Warfare, rubble, 3, RIGHT, 5",
+          "Total Warfare, water,  6, LEFT,  2",
+          "Core Rules,    rubble, 1, REAR,  3",
+          "Core Rules,    rubble, 3, FRONT, 3",
+          "Core Rules,    water,  1, REAR,  3" })
+    void terrainFallsUseTheFacingAfterCompletedTurns(String rules, String terrain, int die, FallSide side, int facing)
           throws Exception {
+        var previousRules = Game.rulesManager;
+        try {
+            var manager = spy(TWGameManager.class);
+            var updates = captureUpdates(manager);
+            var game = manager.getGame();
+            var board = new Board(9, 9, Stream.generate(Hex::new).limit(81).toArray(Hex[]::new));
+            var target = new Coords(4, 4);
+            boolean water = terrain.equals("water");
+            board.getHex(target).addTerrain(new Terrain(water ? Terrains.WATER : Terrains.RUBBLE, 1));
+            game.setBoard(board);
+            // Walk into water in TW. Core only checks running entry, so start two clear hexes farther back.
+            int distance = water ? (rules.equals(OptionsConstants.RULES_CORE) ? 3 : 1) : 2;
+            var unit = walker(manager, target.translated(0, distance), 1, 0, 0, rules);
+            var path = new MovePath(game, unit).addStep(MoveStepType.TURN_RIGHT).addStep(MoveStepType.TURN_RIGHT);
+            for (int i = 0; i < distance; i++) { path.addStep(MoveStepType.FORWARDS); }
+            // This turn is beyond the failed entry, so the planned final facing must not be used either.
+            if (!water) { path.addStep(MoveStepType.TURN_LEFT); }
+            assertTrue(path.isMoveLegal());
+            var two = roll(2);
+            var six = roll(6);
+            try (var dice = mockStatic(Compute.class, CALLS_REAL_METHODS)) {
+                dice.when(() -> Compute.d6(1)).thenReturn(die);
+                dice.when(() -> Compute.d6(2)).thenReturn(7);
+                dice.when(() -> Compute.rollD6(2)).thenReturn(two, six);
+                new MovePathHandler(manager, unit, path, null).processMovement();
+            }
+
+            assertEquals(1, updates.size());
+            var steps = updates.getFirst().path();
+            assertEquals(2 + distance, steps.size());
+            assertEquals(3, steps.get(steps.size() - 2).facing());
+            var landing = steps.getLast();
+            assertEquals(target, landing.coords());
+            assertEquals(ProneCause.FORCED, landing.proneCause());
+            assertEquals(side, landing.fallSide());
+            assertEquals(facing, landing.facing());
+            assertEquals(facing, unit.getFacing());
+            assertEquals(facing, unit.getSecondaryFacing());
+        } finally {
+            Game.rulesManager = previousRules;
+        }
+    }
+
+    private static Entity walker(TWGameManager manager, Coords start, int facing, int elevation, int boardId,
+          String rules) throws Exception {
         doNothing().when(manager).send(anyInt(), any(Packet.class));
         doNothing().when(manager).sendNewSpecialReportsTo(anyInt());
         var game = manager.getGame();
-        game.initializeRulesManager(OptionsConstants.RULES_TW);
+        game.initializeRulesManager(rules);
         game.addPlayer(0, new Player(0, "Movement review"));
         game.setPhase(GamePhase.MOVEMENT);
         var unit = new MekFileParser(new File("testresources/megamek/common/units/Dervish DV-11DK.mtf")).getEntity();
@@ -493,7 +548,7 @@ class ExteriorMovementUpdatesTest {
             boolean backwards = move.startsWith("backwards");
             boolean jump = move.startsWith("jump");
             boolean skid = move.startsWith("turn");
-            var unit = walker(manager, from.translated(3), backwards ? 3 : 0, 0, boardId);
+            var unit = walker(manager, from.translated(3), backwards ? 3 : 0, 0, boardId, OptionsConstants.RULES_TW);
             game.getOptions().getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_WALK_BACKWARDS).setValue(true);
             game.getOptions().getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_PSR_JUMP_HEAVY_WOODS).setValue(true);
             game.getOptions().getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_LEAPING)

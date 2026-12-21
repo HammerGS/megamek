@@ -3648,6 +3648,11 @@ class MovePathHandler extends AbstractTWRuleHandler {
             curPos = step.getPosition();
             if (!(step.isUsingMekJumpBooster() && step.isJumping())) {
                 curFacing = step.getFacing();
+                // A fall uses the facing at the time of the check (TW p. 68, Core p. 115).
+                // Keep completed turns, but never overwrite a fall already resolved this step.
+                if (entity.canFall() && (entity.getFacing() != curFacing)) {
+                    entity.setFacing(curFacing);
+                }
             }
             // check if a building PSR will be needed later, before setting the
             // new elevation
@@ -4313,7 +4318,6 @@ class MovePathHandler extends AbstractTWRuleHandler {
                 }
 
                 // Now do the skill check.
-                entity.setFacing(curFacing);
                 gameManager.doSkillCheckWhileMoving(entity, lastElevation, lastPos, curPos, rollTarget, true);
 
                 // Swarming infantry platoons may drown.
