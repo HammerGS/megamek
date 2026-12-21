@@ -179,31 +179,50 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
     }
 
     private void checkFall(BoardScene scene, BoardScene.Unit unit) throws IOException {
-        var start = unit.location().withProneCause(ProneCause.NONE);
-        var end = start.withProneCause(ProneCause.FORCED);
-        var destination = scene.withUnits(List.of(unit.at(end)));
-        var playback = new UnitPlayback();
-        var motion = new UnitMotion(start);
-        motion.append(List.of(start, end), EntityMovementType.MOVE_NONE, 0);
-        playback.motions.put(unit.id(), motion);
-        present(destination, playback);
+        var start = new BoardScene.Waypoint(END, -1, END.direction(START), ProneCause.NONE);
+        var end = unit.location().withProneCause(ProneCause.FORCED);
+        var fallen = unit.at(end);
+        var destination = scene.withUnits(List.of(fallen));
+        var step = new BoardScene.Movement(unit.id(), scene.boardId(), List.of(start, end),
+              EntityMovementType.MOVE_WALK, 0, 5, fallen);
+        var idle = new BoardSource.Frame(destination, List.of(), null, List.of(), "", null, 0, "", wind(0));
+        var timeline = new VulkanPlayback();
+        timeline.accept(idle.withScene(scene.withUnits(List.of(unit.at(start)))), 0, false);
+        timeline.accept(idle.withTimeline(List.of(step, new BoardScene.SceneUpdate(destination))), 0, false);
+        var playback = timeline.playback;
+        var motion = playback.motions.get(unit.id());
+        double rate = timeline.history.speed().rate;
+        timeline.accept(idle, (motion.remainingSeconds() - .6 * UnitMotion.POSTURE_SECONDS) / rate, false);
+        var posture = motion.sample().posture();
+        if (posture == null || posture.fallen() <= 0 || posture.fallen() >= 1) {
+            throw new AssertionError("Missing intermediate fall after walking into water");
+        }
+        present(timeline.scene(), playback);
         frame(0);
         var splashes = view.units().wake.splashes;
         if (splashes.count() != 0) { throw new AssertionError("Splash before contact"); }
-        motion.advance(motion.remainingSeconds() + .05, 1);
+        timeline.accept(idle, motion.remainingSeconds() / rate, false);
+        timeline.accept(idle, .05 / rate, false);
         present(destination, playback);
         var crown = capture(1, "entry");
+        timeline.history.togglePaused();
+        timeline.accept(idle, 4, false);
+        present(destination, playback);
         if (splashes.count() != 1 || splashes.spray.size() == 0 || !crown.equals(frame(1))) {
-            throw new AssertionError("Missing or unstable entry spray");
+            throw new AssertionError("Missing entry spray or spray advanced while paused");
         }
-        motion.advance(.95, 1);
+        timeline.history.togglePaused();
+        // Finish the action, then leave the board alone. The spray and ring still have to age.
+        timeline.accept(idle, UnitPlayback.COMPLETION_HOLD_SECONDS, false);
+        if (timeline.busy()) { throw new AssertionError("Water effects delayed the next move"); }
+        timeline.accept(idle, .9, false);
         present(destination, playback);
         var ring = capture(2, "ring");
         if (splashes.count() != 1 || splashes.spray.size() != 0 || !ring.equals(frame(2))) {
-            throw new AssertionError("The ring should outlive the spray and stay fixed on pause");
+            throw new AssertionError("The ring should outlive the spray and stay fixed at the same time");
         }
-        // Identical prone pose and sea clock. Only the impact should disappear on skip.
-        motion.finish();
+        // Identical prone pose and sea clock. Only the impact should disappear as its lifetime expires.
+        timeline.accept(idle, 4, false);
         present(destination, playback);
         var still = frame(2);
         if (splashes.count() != 0 || ring.slice(0, BYTES).equals(still.slice(0, BYTES))) {

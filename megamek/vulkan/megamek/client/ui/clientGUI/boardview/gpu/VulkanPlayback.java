@@ -177,6 +177,9 @@ final class VulkanPlayback {
                   state -> focus == null || focus.prepare(state, live, hud));
             scene = playback.present(live);
             pendingContacts = true;
+        } else if (playback.clockRunning()) {
+            // An unchanged board skips history and pose publication. Let the last fall's splash finish anyway.
+            playback.advanceArrivals(elapsed, speed);
         }
         double step = 0;
         if (speed == UnitMotion.Speed.INSTANT) {

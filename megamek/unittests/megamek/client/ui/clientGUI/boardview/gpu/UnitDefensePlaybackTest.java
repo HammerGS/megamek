@@ -119,6 +119,28 @@ class UnitDefensePlaybackTest {
     }
 
     @Test
+    void walkingFallAgesFromWaterContactEvenWhenOneFrameSpansTheLanding() {
+        var start = unit(1, 0, 0, ProneCause.NONE);
+        var end = unit(1, 1, -1, ProneCause.FORCED);
+        var water = scene(end);
+        var walk = new BoardScene.Movement(1, 0, List.of(start.location(), end.location()),
+              EntityMovementType.MOVE_WALK, 0, 5, end);
+        var speed = UnitMotion.Speed.NORMAL;
+        var playback = new UnitPlayback();
+        playback.accept(List.of(walk), water, ignored -> false);
+        playback.advance(0, speed);
+        var motion = playback.motions.get(1);
+        playback.advance((motion.remainingSeconds() - .01) / speed.rate, speed);
+        var hit = motion.waterImpact(water, 2);
+        assertNotNull(hit);
+        playback.advance(.3 / speed.rate, speed);
+        assertFalse(motion.isMoving());
+        assertEquals(hit.age() + .3, motion.waterImpact(water, 2).age(), .0001);
+        playback.finish();
+        assertNull(motion.waterImpact(water, 2));
+    }
+
+    @Test
     void waterContactClockIsContinuousThroughFormationSettleAndExpiresWithTheRing() {
         var start = unit(1, 1, -1, ProneCause.NONE);
         var end = unit(1, 1, -1, ProneCause.FORCED);

@@ -214,6 +214,13 @@ final class UnitPlayback {
         advance(seconds, speed, ignored -> true);
     }
 
+    /** Rebounds, spray and rings can outlive the action that started them. They never hold up the queue. */
+    void advanceArrivals(double seconds, UnitMotion.Speed speed) {
+        for (var motion : motions.values()) {
+            if (!motion.isMoving()) { motion.advance(seconds, speed.rate); }
+        }
+    }
+
     /** The view may briefly hold an action while its camera frames the participants or complete movement route. */
     void advance(double seconds, UnitMotion.Speed speed, Predicate<UnitPlayback> cameraReady) {
         if (speed == UnitMotion.Speed.INSTANT) {
@@ -239,7 +246,7 @@ final class UnitPlayback {
             return;
         }
         double remaining = Math.max(0, seconds);
-        motions.values().stream().filter(motion -> !motion.isMoving()).forEach(motion -> motion.advance(seconds, speed.rate));
+        advanceArrivals(seconds, speed);
         while (true) {
             applySceneUpdates();
             if (active == null) {
@@ -327,7 +334,9 @@ final class UnitPlayback {
                         attachment.seconds = (float) Math.min(attachment.duration(), combatSeconds - attachmentStart);
                     }
                 } else {
-                    motion.advance(step, speed.rate);
+                    // A frame can straddle arrival. Age the splash and rebound through the rest of that frame
+                    // unless single-step stops the clock at the end of this action.
+                    motion.advance(stepping ? step : remaining, speed.rate);
                 }
                 remaining = Math.max(0, remaining - step);
                 if (motion == null && conversion == null && !(active instanceof BoardScene.AttachmentChange)
