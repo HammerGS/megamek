@@ -20,6 +20,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
+import java.util.function.ToDoubleFunction;
 
 import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
@@ -35,9 +37,9 @@ import org.megamek.render.math.Vector3;
 final class BoardSurface {
     /** View geometry survives artwork changes. Check for shape changes once per generation. */
     static final class Cache {
-        private java.util.function.Function<Coords, BoardTacticalGeometry.Surface> installed;
+        private Function<Coords, BoardTacticalGeometry.Surface> installed;
 
-        void installed(java.util.function.Function<Coords, BoardTacticalGeometry.Surface> source) {
+        void installed(Function<Coords, BoardTacticalGeometry.Surface> source) {
             installed = source;
             clear();
         }
@@ -2038,6 +2040,18 @@ final class BoardSurface {
         return stream;
     }
 
+    /** For one waterline pass over the finished mesh. Sloping water needs a triangle lookup per distinct corner. */
+    ToDoubleFunction<Vector3> waterDepthSampler() {
+        if (!gradedWater) {
+            float level = BoardGeometry.waterZ(tile);
+            return p -> level - p.z;
+        }
+        // Clipping copies many corners. Key by position, including Z for stacked banks and overhangs.
+        var depths = HashMap.<Vector3, Float>newHashMap(faces.size() / 2);
+        Function<Vector3, Float> sample = p -> waterHeight(p.x, p.y) - p.z;
+        return point -> depths.computeIfAbsent(point, sample);
+    }
+
     float waterHeight(float x, float y) {
         return waterHeight(x, y, Float.POSITIVE_INFINITY);
     }
@@ -3452,7 +3466,7 @@ final class BoardSurface {
      * The part of a polygon where {@code side} is at least zero, cut along where it is zero. A cut point takes the
      * shading of the wall it was cut from.
      */
-    private List<Vector3> planeClip(List<Vector3> polygon, java.util.function.ToDoubleFunction<Vector3> side) {
+    private List<Vector3> planeClip(List<Vector3> polygon, ToDoubleFunction<Vector3> side) {
         List<Vector3> result = new ArrayList<>(polygon.size() + 1);
         if (polygon.isEmpty()) { return result; }
         Vector3 previous = polygon.getLast();
