@@ -21,6 +21,22 @@ class VulkanGeometryTest {
     }
 
     @Test
+    void largeSectionsLimitSpareSpaceAndKeepTheirNeighbourDuringAnEdit() {
+        int vertices = 2_000_000;
+        var original = new VulkanGeometry();
+        original.section(vertices, 0, 0, null);
+        original.prepare(new int[0], new int[0], vertices + 3, 0);
+        int gap = original.vertices() - vertices - 3;
+        assertEquals(4 * 1024 * 1024, gap * 16 * Float.BYTES);
+
+        var edit = new VulkanGeometry();
+        edit.section(vertices + 100, 0, 0, original);
+        edit.prepare(new int[0], new int[0], vertices + 103, 0);
+        assertEquals(original.vertices(), edit.vertices());
+        assertEquals(vertices + 100, edit.logicalVertex(original.vertices() - 3));
+    }
+
+    @Test
     void growingAndShrinkingOneChunkKeepsTheNextTrianglesInPlace() {
         var original = fan(48, null);
         var grew = fan(49, original.geometry());

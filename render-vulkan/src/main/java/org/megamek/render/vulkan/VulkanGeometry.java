@@ -22,6 +22,7 @@ import java.util.stream.IntStream;
  */
 public final class VulkanGeometry {
     private static final int STRIDE = 16;
+    private static final int MAX_GAP_WORDS = 1 << 20;
     private record Span(int first, int count, int target) {
         int shift() { return target - first; }
         int end() { return target + count; }
@@ -42,8 +43,10 @@ public final class VulkanGeometry {
         var current = matched ? previous.sections.get(i) : null;
         var following = matched ? previous.sections.get(i + 1) : null;
         var entry = add(vertices, indices, draws);
-        vertexNext = next(entry.vertices, matched ? current.vertices : null, matched ? following.vertices.target : -1, 4);
-        indexNext = next(entry.indices, matched ? current.indices : null, matched ? following.indices.target : -1, 3);
+        vertexNext = next(entry.vertices, matched ? current.vertices : null,
+              matched ? following.vertices.target : -1, 4, STRIDE);
+        indexNext = next(entry.indices, matched ? current.indices : null,
+              matched ? following.indices.target : -1, 3, 1);
     }
 
     /**
@@ -76,12 +79,13 @@ public final class VulkanGeometry {
         return entry;
     }
 
-    private static int next(Span span, Span old, int previous, int alignment) {
+    private static int next(Span span, Span old, int previous, int alignment, int stride) {
         int end = span.end();
         if (span.count == 0) { return end; }
         if (previous >= end && previous - end <= Math.max(256, span.count / 2)) { return previous; }
-        // Keep about six percent spare, unless a neighbour's growth is consuming this slot.
-        int extra = old != null && span.count == old.count && previous < end ? 0 : Math.max(alignment, span.count / 16);
+        // Cap new gaps at the same four MiB as the arena split. Keep existing addresses when possible.
+        int extra = old != null && span.count == old.count && previous < end ? 0
+              : Math.clamp(span.count / 16, alignment, MAX_GAP_WORDS / stride);
         return Math.multiplyExact(alignment, Math.ceilDiv(Math.addExact(end, extra), alignment));
     }
 
@@ -98,7 +102,7 @@ public final class VulkanGeometry {
         // The same buffer holds vertices followed by indices. Split the arena's growth allowance
         // between them so adding a few building meshes does not move every intact street's indices.
         int words = Math.multiplyExact(vertexNext, STRIDE);
-        int spare = Math.min(1 << 20, words / 16);
+        int spare = Math.min(MAX_GAP_WORDS, words / 16);
         if (sections.size() == 1 || words == 0) {
             indexBase = words;
         } else if (indexBase < words || indexBase - words > 2 * spare) {
