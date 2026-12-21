@@ -12,6 +12,29 @@ import org.megamek.render.math.Vector3;
 
 class TreeLodTest {
     @Test
+    void fastZoomCompletesADissolveInEitherDirection() {
+        var clock = new TreeLod.ZoomClock();
+        assertEquals(1, clock.update(1, 120));
+        clock.update(1.02f, 100);
+        assertEquals(1 + TreeLod.DISSOLVE, clock.update(1.04f, 80), .00001f);
+        assertEquals(1 + 2 * TreeLod.DISSOLVE, clock.update(1.06f, 120), .00001f);
+        assertEquals(1.1f + 2 * TreeLod.DISSOLVE, clock.update(1.16f, 120), .00001f);
+    }
+
+    @Test
+    void slowZoomFrozenTimeRewindAndPerspectiveFollowSceneTime() {
+        var clock = new TreeLod.ZoomClock();
+        assertEquals(1, clock.update(1, 100));
+        assertEquals(1.2f, clock.update(1.2f, 95));
+        assertEquals(1.2f, clock.update(1.2f, 60));
+        assertTrue(clock.update(1.22f, 100) > 1.22f);
+        assertEquals(.5f, clock.update(.5f, 200));
+        assertTrue(clock.update(.51f, 100) > .51f);
+        assertEquals(.52f, clock.update(.52f, 0));
+        assertEquals(0, clock.update(0, 200));
+    }
+
+    @Test
     void treeLevelDoesNotDependOnRotationOrMirroring() {
         var local = new BoundingBox(new Vector3(-9, -7, 0), new Vector3(11, 13, 12));
         // 40 x 40 x 36 projects to a 67 px diagonal. The world box at 45 degrees would imply 88 px.

@@ -737,8 +737,10 @@ public final class VulkanMaterials implements AutoCloseable {
         current.board.mapped().putFloat(ENVIRONMENT_OFFSET * Float.BYTES, image == null ? -1 : gain);
     }
 
-    public void gridShade(float shade) {
-        current.board.mapped().putFloat((REFLECTION_OFFSET + 2) * Float.BYTES, shade);
+    public void boardView(float gridShade, float detailTime) {
+        var board = current.board.mapped();
+        board.putFloat((REFLECTION_OFFSET + 2) * Float.BYTES, gridShade);
+        board.putFloat((ENVIRONMENT_OFFSET + 1) * Float.BYTES, detailTime);
     }
 
     /** The ice pipeline has its own maps but reads this command slot's board light lists directly. */
@@ -1113,7 +1115,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED).put(0).position(REFLECTION_OFFSET + 4).put(CLEAR_SKY);
         target.put(REFLECTION_OFFSET + 1, 0).put(REFLECTION_OFFSET + 3, 0);
         target.position(LIGHTNING_OFFSET).put(0).put(0).put(0).put(0);
-        target.put(-1).position(COVER_OFFSET);
+        target.put(-1).put(0).position(COVER_OFFSET);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }

@@ -301,6 +301,8 @@ public final class VulkanShaders {
             lighting += "\n" + read("crystal-facets.glsl") + "\n" + read("board-crystal.glsl").replace("// RUBY_TRANSPORT", read("ruby-transport.glsl"));
         }
         if (!shadow || cameraDepth) {
+            // The mesh depth pass omits lighting but still uses the same dissolve clock as color.
+            if (shadow) { prefix += read("board-parameters.glsl") + "\n"; }
             String dissolve = read("level-dissolve.glsl");
             prefix += "\n#define levelDissolveFlag\n#define LEVEL_DISSOLVE " + TreeLod.DISSOLVE + "\n" + dissolve + "\n";
         }

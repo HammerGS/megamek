@@ -753,7 +753,7 @@ void main() {
             color = mix(bed, lit, edge);
         }
     }
-    levelDissolve();
+    levelDissolve(u_detailTime);
     outColor = vec4(toDisplay(exposed(color)), blendStreams ? coverage : 1.0);
     outID = objectID;
 }

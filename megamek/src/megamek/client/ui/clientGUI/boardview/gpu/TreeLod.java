@@ -49,6 +49,28 @@ final class TreeLod {
     private TreeLod() { }
 
     /**
+     * A quick pullback can reveal the whole forest before a single close-up dissolve ends.
+     * Keep normal fades on the scene clock, but finish a pair within a 1.5x change of scale.
+     * This is narrower than the closest pair of tree thresholds (80 and 48 pixels).
+     */
+    static final class ZoomClock {
+        private float lastSeconds, lastScale, offset;
+
+        float update(float seconds, float scale) {
+            if (seconds <= 0 || seconds < lastSeconds || scale <= 0 || lastScale <= 0) {
+                offset = 0;
+            } else if (scale != lastScale && seconds > lastSeconds) {
+                double travel = Math.abs(Math.log((double) scale / lastScale)) / Math.log(1.5);
+                float advance = DISSOLVE * (float) Math.min(1, travel);
+                offset += Math.max(0, advance - (seconds - lastSeconds));
+            }
+            lastSeconds = seconds;
+            lastScale = scale;
+            return seconds + offset;
+        }
+    }
+
+    /**
      * A scale change over twofold in one step is a camera cut. Switch levels immediately on cuts
      * and keep the dissolve for wheel steps and continuous zoom.
      */

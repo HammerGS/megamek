@@ -1085,7 +1085,7 @@ void main() {
     vec3 uv = vec3(impostorUV(du, dv, frameView), surface.w);
     vec4 base = textureGrad(u_albedo, uv, du, dv);
     if (base.a <= (surface.z > 0.0 ? surface.z : 0.5)) { discard; }
-    levelDissolve();
+    levelDissolve(u_detailTime);
 
     // The finish layer stores the original object-space mean normal and signed depth about the sphere centre.
     vec4 shape = textureGrad(u_finish, uv, du, dv);
@@ -1131,7 +1131,7 @@ void main() {
     bool earlyCutout = false;
 #ifdef SHADOW_PASS
 #ifdef CAMERA_DEPTH
-    levelDissolve();
+    levelDissolve(u_detailTime);
     if (!mixed && surface.y == -10.0) { discard; }
     gl_FragDepth = occluderDepth(gl_FragCoord.z);
 #endif
@@ -1720,7 +1720,7 @@ void main() {
         if (!earlyCutout) { rejectCutout(base, lod); }
     }
 #if !defined(SHADOW_PASS) && !defined(ROAD_PASS)
-    levelDissolve();
+    levelDissolve(u_detailTime);
 #endif
 #endif
 #endif

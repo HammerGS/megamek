@@ -79,6 +79,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanCamera camera = new VulkanCamera();
     final VulkanSection section;
     private final VulkanLod lod = new VulkanLod();
+    private final TreeLod.ZoomClock detailClock = new TreeLod.ZoomClock();
     private final VulkanTrees trees;
     private final BitSet transmitting, fading;
     private final VulkanFlags flags;
@@ -774,7 +775,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             cover.prepare(cmd, batch, picking.scene(), board, switches, afterRoad, firstMagma,
                   opaqueDraws - firstMagma + waterDraws, phase, hexPixels);
         }
-        detail(cmd, seconds, parallel);
+        float detailTime = detail(cmd, seconds, parallel);
         if (flags != null && !eid) {
             if (tacticalShadow) { flags.wind(0, Vector3.Zero, Vector3.Zero, false); }
             else { flags.wind(phase, prevailing, breeze, atmosphere.pressure().isVacuum()); }
@@ -812,7 +813,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
               coverParameters, phase, grassPixels, daylight,
               normalMaps, parallax, specularAA, softShadows);
         materials.environment(radiance, sourceLight.environmentGain());
-        materials.gridShade(BoardGeometry.gridShade());
+        materials.boardView(BoardGeometry.gridShade(), detailTime);
         int[] hidden = lights == null ? null : lights.hidden(units.scene().fieldOfView());
         flashes.write(materials, hidden, combat == null ? List.of() : combat.lights());
         if (melt != null && melt.lights.size > 0) {
@@ -999,10 +1000,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return 1;
     }
 
-    private void detail(VkCommandBuffer cmd, float seconds, float parallel) {
+    private float detail(VkCommandBuffer cmd, float seconds, float parallel) {
         boolean cut = perspective != board.perspective();
         perspective = board.perspective();
-        float now = cut ? 0 : seconds;
+        float now = detailClock.update(cut ? 0 : seconds, parallel);
         if (!perspective) { lod.update(parallel, now, !eid); }
         boolean dressing = !eid && !board.tactical();
         boolean visible = false, hidden = false, placed = false;
@@ -1031,6 +1032,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             batch.endUpdates(cmd);
         }
         trees.update(cmd, batch, now, !eid);
+        return now;
     }
 
     private int drawReflection(VkCommandBuffer cmd) {
