@@ -117,6 +117,14 @@ final class VulkanLossCheck {
             if (visible < 32 || thermal * 2 < visible) {
                 throw new AssertionError("Missing EID casualty colors " + thermal + "/" + visible);
             }
+            // Repacking after an empty roster must restore every piece at the same depth and heat.
+            var restored = frame(view, readback, 0);
+            for (int p = mask.nextSetBit(0); p >= 0; p = mask.nextSetBit(p + 1)) {
+                int i = p * 4;
+                if (hot.getInt(i) != restored.getInt(i) || hot.getInt(2 * bytes + i) != restored.getInt(2 * bytes + i)) {
+                    throw new AssertionError("Repacking changed a thermal casualty at pixel " + p);
+                }
+            }
             board.eid(false);
             board.atmosphere(new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0));
             var day = hot.put(0, frame(view, readback, 0), 0, bytes);

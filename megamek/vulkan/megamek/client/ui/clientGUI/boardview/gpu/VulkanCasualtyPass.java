@@ -24,7 +24,8 @@ final class VulkanCasualtyPass implements AutoCloseable {
     private static final int STRIDE = 16 * Float.BYTES;
 
     private record Source(MeepleCasualties.Casualty casualty, int revision, VulkanUnitRun artwork, float heat) { }
-    private record Piece(Source source, UnitPose.Joint node, int first, int count, float pattern, float burn) { }
+    private record Piece(Source source, UnitPose.Joint node, int first, int count, float pattern, float burn)
+          implements VulkanMeshPass.Fragment { }
 
     private final VulkanDevice gpu;
     private final VulkanMeshPass pipeline;
@@ -61,14 +62,16 @@ final class VulkanCasualtyPass implements AutoCloseable {
             }
         }
         if (pieces.isEmpty()) { return 0; }
-        var poses = pipeline.beginFragments(gpu, cmd, target, view.camera, geometry, version, pieces.size());
+        var poses = pipeline.beginFragments(gpu, cmd, target, view.camera, geometry, version, pieces);
         try {
-            int binding = 0;
+            int binding = 0, first = 0, calls = 0;
             for (int i = 0; i < pieces.size(); i++) {
                 var piece = pieces.get(i);
                 var source = piece.source;
                 int next = source.artwork == null ? 0 : source.artwork.page.binding;
                 if (next != binding) {
+                    if (i > first) { calls += pipeline.drawFragments(cmd, pieces, first, i); }
+                    first = i;
                     pipeline.bindUnits(cmd, next);
                     binding = next;
                 }
@@ -79,12 +82,11 @@ final class VulkanCasualtyPass implements AutoCloseable {
                 poses.putFloat(m[0]).putFloat(m[1]).putFloat(m[2]).putFloat(eid ? 2 : tactical ? 1 : 0);
                 poses.putFloat(m[4]).putFloat(m[5]).putFloat(m[6]).putFloat(eid ? source.heat : piece.pattern);
                 poses.putFloat(m[8]).putFloat(m[9]).putFloat(m[10]).putFloat(piece.burn);
-                pipeline.drawFragment(cmd, piece.first, piece.count, i);
             }
+            return calls + pipeline.drawFragments(cmd, pieces, first, pieces.size());
         } finally {
             target.end(cmd);
         }
-        return pieces.size();
     }
 
     private boolean changed(List<MeepleCasualties.Casualty> casualties) {

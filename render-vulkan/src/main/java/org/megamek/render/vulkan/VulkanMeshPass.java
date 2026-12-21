@@ -7,6 +7,7 @@ import static org.megamek.render.vulkan.VulkanDevice.check;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
+import java.util.List;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -34,15 +35,22 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VulkanTarget pipelineTarget;
     private Program reusable;
 
+    /** A contiguous piece of the casualty mesh, in the order it must be blended. */
+    public interface Fragment {
+        int first();
+
+        int count();
+    }
+
     /** Share the unit vertex layout. A cut rarely changes, while each rigid piece moves independently every frame. */
     private static final class Pieces implements AutoCloseable {
-        final VulkanBuffer.Vertices geometry = new VulkanBuffer.Vertices();
-        VulkanBuffer poses;
+        VulkanBuffer buffer;
+        long version = -1;
+        int commandOffset, vertexOffset;
 
         @Override
         public void close() {
-            geometry.close();
-            if (poses != null) { poses.close(); }
+            if (buffer != null) { buffer.close(); }
         }
     }
 
@@ -355,21 +363,56 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     /** Return this command slot's mapped instance records. The caller fills them before submission. */
     public ByteBuffer beginFragments(VulkanDevice gpu, VkCommandBuffer cmd, VulkanTarget target, float[] camera,
-          ByteBuffer data, long version, int count) {
+          ByteBuffer data, long version, List<? extends Fragment> pieces) {
         var slot = fragments.computeIfAbsent(cmd, ignored -> new Pieces());
-        long buffer = slot.geometry.update(gpu, data, version);
-        slot.poses = VulkanBuffer.fit(gpu, slot.poses, count * INSTANCE_SIZE, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        int count = pieces.size();
+        if (slot.version != version) {
+            // Keep the frequently written transforms first, followed by static draw records and vertex data.
+            boolean multi = count > 1 && limit > 1 && gpu.indirectFirstInstance();
+            slot.commandOffset = multi ? count * INSTANCE_SIZE : 0;
+            slot.vertexOffset = count * INSTANCE_SIZE + (multi ? count * VkDrawIndirectCommand.SIZEOF : 0);
+            slot.buffer = VulkanBuffer.fit(gpu, slot.buffer, slot.vertexOffset + data.position(),
+                  VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+            var out = slot.buffer.mapped().clear();
+            out.put(slot.vertexOffset, data, 0, data.position());
+            if (multi) {
+                out.position(slot.commandOffset);
+                for (int i = 0; i < count; i++) {
+                    var p = pieces.get(i);
+                    out.putInt(p.count()).putInt(1).putInt(p.first()).putInt(i);
+                }
+            }
+            slot.version = version;
+        }
         try (var stack = MemoryStack.stackPush()) {
             target.beginFragments(cmd);
             bindPipeline(cmd, target.width(), target.height(), materials.unitSet(), 0, stack);
             push(cmd, camera, stack);
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer, slot.poses.handle()), stack.longs(0, 0));
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.buffer.handle(), slot.buffer.handle()),
+                  stack.longs(slot.vertexOffset, 0));
         }
-        return slot.poses.mapped().clear();
+        return slot.buffer.mapped().clear().limit(count * INSTANCE_SIZE);
     }
 
-    public void drawFragment(VkCommandBuffer cmd, int first, int count, int instance) {
-        vkCmdDraw(cmd, count, 1, first, instance);
+    /** Draw consecutive pieces from one texture page. Never reorder transparent fragments. */
+    public int drawFragments(VkCommandBuffer cmd, List<? extends Fragment> pieces, int first, int end) {
+        var slot = fragments.get(cmd);
+        if (slot.commandOffset == 0 || end == first + 1) {
+            for (int i = first; i < end; i++) {
+                var p = pieces.get(i);
+                vkCmdDraw(cmd, p.count(), 1, p.first(), i);
+            }
+            return end - first;
+        }
+        int calls = 0;
+        while (first < end) {
+            int count = Math.min(limit, end - first);
+            long offset = slot.commandOffset + (long) first * VkDrawIndirectCommand.SIZEOF;
+            vkCmdDrawIndirect(cmd, slot.buffer.handle(), offset, count, VkDrawIndirectCommand.SIZEOF);
+            first += count;
+            calls++;
+        }
+        return calls;
     }
 
     void beginOverlay(VkCommandBuffer cmd, VulkanTarget target, long buffer, long indices) {
