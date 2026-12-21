@@ -90,7 +90,7 @@ final class UnitAnimator {
         this.crowds = crowds;
     }
 
-    private record Joint(UnitPose.Joint node, Vector3 translation, Quaternion rotation, Vector3 scale) {
+    record Joint(UnitPose.Joint node, Vector3 translation, Quaternion rotation, Vector3 scale) {
         Joint(UnitPose.Joint node, UnitPose.Joint rest) {
             this(node, new Vector3(rest.translation), new Quaternion(rest.rotation), new Vector3(rest.scale));
         }
@@ -114,7 +114,7 @@ final class UnitAnimator {
         }
     }
 
-    private static final class Body {
+    static final class Body {
         final UnitRig rig;
         final Map<String, Joint> joints = new HashMap<>();
         final Map<String, Float> travelPitch = new HashMap<>();
@@ -130,6 +130,7 @@ final class UnitAnimator {
         final float memberScale;
         final boolean forwardShoulders;
         UnitBounds.Floor floor;
+        MekFall fall;
         float wheelSteps, lastSteps;
         /** This frame's hop of a meeple figure, in model units, added once it stands on the ground. */
         float hop;
@@ -149,8 +150,7 @@ final class UnitAnimator {
                     }
                 }
             }
-            // The Marauder carries both shoulders out in front of the waist. Other reverse-knee
-            // bipeds (Locust, King Crab) mount them above it and still need the upright fall.
+            // A long, forward-mounted shoulder girdle folds around the waist on impact.
             forwardShoulders = "biped-v1".equals(rig.type()) && rig.kneeDirection("leftLeg") < 0
                   && rig.kneeDirection("rightLeg") < 0 && reachesForward("leftArm") && reachesForward("rightArm");
             var sourceRoot = rest.joint(rig, rig.joints().get("root"));
@@ -178,9 +178,14 @@ final class UnitAnimator {
             stepLift = longStride ? MEK_STEP_LIFT : .12f;
         }
 
-        private boolean reachesForward(String arm) {
-            Joint shoulder = joints.get(arm);
-            return shoulder != null && shoulder.translation.y > Math.abs(shoulder.translation.z);
+        UnitPose.Joint node(String role) {
+            Joint joint = joints.get(role);
+            return joint == null ? null : joint.node();
+        }
+
+        boolean reachesForward(String role) {
+            Joint joint = joints.get(role);
+            return joint != null && joint.translation.y > Math.abs(joint.translation.z);
         }
 
         private static float pitch(Vector3 bone) {
@@ -311,6 +316,12 @@ final class UnitAnimator {
         bayDoor = null;
         for (Body body : bodies) {
             boolean mek = body.rig.mek() && unit.model().state().structure().anatomy() != null;
+            if (mek && fallen > 0 && !body.forwardShoulders && body.node("root") != null) {
+                var side = fallSide == null ? FallSide.FRONT : fallSide;
+                if (body.fall == null || body.fall.side != side) {
+                    body.fall = new MekFall(body, side);
+                }
+            }
             var bodyMotion = motion.member(unit.id(), body.rig.container());
             boolean flying = bodyMotion.airborne(unit);
             boolean jumping = bodyMotion.type() == EntityMovementType.MOVE_JUMP;
@@ -359,10 +370,10 @@ final class UnitAnimator {
                     float hops = distance * body.memberScale / (MEEPLE_HOP_LENGTH * body.restHeight);
                     body.hop = Math.abs(MathUtils.sin(hops * MathUtils.PI)) * gait * MEEPLE_HOP_HEIGHT * body.restHeight;
                 }
-                float legCrouch = mek ? crouch + (quad ? fallen * .3f : 0) : 0;
+                float legCrouch = mek ? crouch : 0;
                 // Absolute crouch angles must also account for the authored reverse-knee rest pose.
-                float legPose = Math.max(bodyKneel, Math.max(legCrouch, UnitConversion.vehiclePose(unit) > 0 ? 0
-                      : body.rig.trooper() ? activity : envelope));
+                float travel = UnitConversion.vehiclePose(unit) > 0 ? 0 : body.rig.trooper() ? activity : envelope;
+                float legPose = Math.max(bodyKneel, Math.max(legCrouch, mek ? travel * (1 - fallen) : travel));
                 body.travelPitch.forEach((role, angle) -> body.rotate(role, Vector3.X, angle * legPose));
                 legs(body, localPhase, gait, legCrouch, jumping ? envelope : 0, strideYaw);
                 kneelingLegs(body, bodyKneel);
@@ -589,12 +600,9 @@ final class UnitAnimator {
                 if (bounds.isValid()) {
                     float scale = root.parent == null ? 1 : root.parent.globalTransform.getScaleZ();
                     float bottom = bounds.min.z;
-                    if (body.forwardShoulders && fallen > 0 && !dying) {
+                    if (body.rig.mek() && fallen > 0 && !dying) {
                         if (body.floor == null) { body.floor = new UnitBounds.Floor(root); }
                         bottom = body.floor.height();
-                    }
-                    root.translation.z += (body.restFloor + formation.verticalOffset(body.rig.container()) - bottom) / scale;
-                    if (body.rig.mek() && fallen > 0 && !dying) {
                         // A fall topples the body over its feet, which keep their spot: its middle comes down beside them
                         // toward the side it fell on, and lies from where it stood, inside its hex. A hip pivot would
                         // throw it into another hex; one at its middle would dive like a goalkeeper.
@@ -603,6 +611,7 @@ final class UnitAnimator {
                         root.translation.x += (body.restCenter.x + beside.x - center.x) / scale;
                         root.translation.y += (body.restCenter.y + beside.y - center.y) / scale;
                     }
+                    root.translation.z += (body.restFloor + formation.verticalOffset(body.rig.container()) - bottom) / scale;
                 }
             }
         }
@@ -620,16 +629,16 @@ final class UnitAnimator {
             foldedFall(body, side, rising, progress);
             return;
         }
-        fallReach = rising ? 1 - UnitMotion.Posture.rise(progress) : MathUtils.sinDeg(90 * fallen);
+        // The limbs absorb most of the shared impact rebound. Keep the hull close to the ground.
+        float down = fallen * (1.75f - .75f * fallen);
+        fallReach = rising ? 1 - progress : MathUtils.sinDeg(90 * down);
         if (rising) {
-            // Roll onto the front or not (UnitMotion.Posture#rising), brace on the arms, draw the legs beneath the body,
-            // then stand.
-            body.joints.get("root").node().rotation.mul(UnitMotion.Posture.rising(side, progress));
-            float rise = UnitMotion.Posture.rise(progress);
-            float brace = Math.clamp(progress / .25f, 0, 1);
-            brace = brace * brace * (3 - 2 * brace);
-            float release = Math.clamp((progress - .5f) / .5f, 0, 1);
-            float kneel = brace * (1 - release * release * (3 - 2 * release));
+            // Unfold the resting joints while drawing the legs underneath the body.
+            body.node("root").rotation.mul(UnitMotion.Posture.rising(side, progress));
+            body.fall.apply(1 - Math.min(1, progress / .75f));
+            float rise = smooth((progress - .2f) / .8f);
+            float brace = Math.min(1, progress / .55f);
+            float kneel = MathUtils.sin(MathUtils.PI * progress) * .72f;
             if ("quad-v1".equals(body.rig.type())) { legs(body, 0, 0, kneel * .85f, 0, 0); }
             else {
                 // One foot comes underneath the hips while the other knee and both hands carry the weight.
@@ -645,28 +654,30 @@ final class UnitAnimator {
                 }
             }
             body.rotate("torso", Vector3.X, -12 * kneel);
-            body.rotate("leftArm", Vector3.X, (12 + 68 * brace) * (1 - rise));
-            body.rotate("rightArm", Vector3.X, (18 + 62 * brace) * (1 - rise));
+            body.rotate("leftArm", Vector3.X, 80 * brace * (1 - rise));
+            body.rotate("rightArm", Vector3.X, 80 * brace * (1 - rise));
             body.rotate("leftForearm", Vector3.X, 65 * kneel);
             body.rotate("rightForearm", Vector3.X, 65 * kneel);
         } else {
             // The fall itself gathers speed (UnitMotion.fall); the body turns only as the posture says, never spins.
-            body.joints.get("root").node().rotation.mul(new Quaternion(Vector3.Z, fallTurn))
-                  .mul(UnitMotion.Posture.tip(side, 90 * fallen));
+            body.node("root").rotation.mul(new Quaternion(Vector3.Z, fallTurn))
+                  .mul(UnitMotion.Posture.tip(side, 90 * down));
             // It loses its balance before it goes down: the knees give, the torso leans back against the fall and the
             // arms flail. Going down, the arms reach for the ground on the side it falls to; lying, they rest.
+            float contact = smooth(down);
+            body.fall.apply(contact);
             float buckle = smooth(fallen / .12f);
-            float struggle = MathUtils.sin(MathUtils.PI * Math.clamp(fallen / .5f, 0, 1));
-            float brace = MathUtils.sin(MathUtils.PI * Math.clamp((fallen - .45f) / .55f, 0, 1));
-            legs(body, 0, 0, .3f * buckle * (1 - .5f * fallen), 0, 0);
-            body.rotate("torso", new Vector3(-MathUtils.cosDeg(lead), MathUtils.sinDeg(lead), 0), -14 * struggle);
-            float forward = MathUtils.cosDeg(lead) * 60 * brace, out = MathUtils.sinDeg(lead) * 70 * brace;
-            body.rotate("leftArm", Vector3.X, 50 * struggle + forward + 12 * fallen);
-            body.rotate("rightArm", Vector3.X, -30 * struggle + forward + 18 * fallen);
+            float struggle = MathUtils.sin(MathUtils.PI * smooth(fallen / .5f));
+            float brace = MathUtils.sin(MathUtils.PI * smooth((fallen - .12f) / .66f));
+            legs(body, 0, 0, .3f * buckle * (1 - contact), 0, 0);
+            body.rotate("torso", UnitMotion.Posture.tipAxis(side), -14 * struggle);
+            float forward = MathUtils.cosDeg(lead) * 28 * brace, out = MathUtils.sinDeg(lead) * 36 * brace;
+            body.rotate("leftArm", Vector3.X, 30 * struggle + forward);
+            body.rotate("rightArm", Vector3.X, -22 * struggle + forward);
             body.rotate("leftArm", Vector3.Y, 35 * struggle + Math.max(0, -out));
             body.rotate("rightArm", Vector3.Y, -45 * struggle - Math.max(0, out));
-            body.rotate("leftForearm", Vector3.X, 40 * struggle + 25 * brace);
-            body.rotate("rightForearm", Vector3.X, 30 * struggle + 25 * brace);
+            body.rotate("leftForearm", Vector3.X, 24 * struggle + 12 * brace);
+            body.rotate("rightForearm", Vector3.X, 18 * struggle + 14 * brace);
         }
     }
 

@@ -156,6 +156,11 @@ class UnitPose {
         /** Descendants of one figure are contiguous even when a squad uses the same joint names. */
         List<Joint> subtree() { return owner.joints.subList(first, end); }
 
+        /** Refresh a joint and only its descendants after a local rotation during contact fitting. */
+        void updateSubtree() {
+            for (int i = first; i < end; i++) { owner.joints.get(i).update(); }
+        }
+
         /** First joint after this subtree. */
         int after() { return end; }
 
@@ -231,7 +236,7 @@ class UnitPose {
             }
         }
 
-        private void extend(BoundingBox result, Vector3 corner, Matrix4 frame) {
+        void extend(BoundingBox result, Vector3 corner, Matrix4 frame) {
             for (int i = 0; i < parts.size(); i++) {
                 var part = parts.get(i);
                 if (part.enabled()) { UnitBounds.extendPart(result, corner, frame, part.range); }

@@ -72,7 +72,11 @@ final class UnitBounds {
         private final float[] projections;
 
         Floor(UnitPose.Joint root) {
-            joints = root.subtree();
+            this(root.subtree());
+        }
+
+        Floor(List<UnitPose.Joint> joints) {
+            this.joints = joints;
             int count = 0;
             for (var joint : joints) { count += joint.parts.size(); }
             projections = new float[4 * count];

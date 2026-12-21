@@ -288,26 +288,25 @@ final class UnitMotion {
 
         /** Tipped {@code degrees} over onto the side the unit falls on, in the body's own frame. */
         static Quaternion tip(megamek.common.units.FallSide side, float degrees) {
+            return new Quaternion(tipAxis(side), degrees);
+        }
+
+        static Vector3 tipAxis(megamek.common.units.FallSide side) {
             float lead = lead(side);
-            return new Quaternion(new Vector3(-MathUtils.cosDeg(lead), MathUtils.sinDeg(lead), 0), degrees);
+            return new Vector3(-MathUtils.cosDeg(lead), MathUtils.sinDeg(lead), 0);
         }
 
         /**
          * Getting up, {@code progress} of the way, in the body's own frame. Lying turned as it fell ({@link #lyingTurn}),
-         * with its head along its facing it first rolls onto its front about its length, then stands; otherwise it gets
-         * up the way it fell.
+         * with its head along its facing it rolls onto its front as it stands. Otherwise it gets up the way it fell.
          */
         static Quaternion rising(megamek.common.units.FallSide side, float progress) {
             float turned = lyingTurn(side);
-            float roll = turned == lead(side) ? Math.clamp(progress / .25f, 0, 1) : 0;
+            // Progress is eased by the posture timeline. Give a rear fall time to roll over a shoulder
+            // instead of spinning 180 degrees in the first few frames.
+            float roll = turned == lead(side) ? Math.min(1, progress / .65f) : 0;
             return new Quaternion(Vector3.Z, turned).mul(tip(side, 90))
-                  .slerp(tip(megamek.common.units.FallSide.FRONT, 90), roll).slerp(new Quaternion(), rise(progress));
-        }
-
-        /** How far up a body getting up {@code progress} of the way stands: it starts after its roll. */
-        static float rise(float progress) {
-            float rise = Math.clamp((progress - .2f) / .8f, 0, 1);
-            return rise * rise * (3 - 2 * rise);
+                  .slerp(tip(megamek.common.units.FallSide.FRONT, 90), roll).slerp(new Quaternion(), progress);
         }
 
         /** Where the side the unit falls on faces, in degrees clockwise from its front. */
