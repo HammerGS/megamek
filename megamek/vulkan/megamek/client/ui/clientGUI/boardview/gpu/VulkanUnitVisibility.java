@@ -41,7 +41,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
     private VulkanMeshPass capture;
     private VulkanComposite composite;
     private int firstId, unitSlots, count, coins;
-    // Color and possible water plane per owner, screen coverage, then open-water bits only while wading.
+    // Color and possible water plane per owner, screen coverage, then open-water bits for units in water.
     private int[] data;
     private List<BoardScene.Tile> wetTiles;
     private int wetStart;
@@ -161,7 +161,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
             int length = screen + words;
             if (data.length < length) { data = Arrays.copyOf(data, length); }
             Arrays.fill(data, screen, length, 0);
-            boolean wading = false;
+            boolean inWater = false;
             area.setBounds(0, 0, 0, 0);
             for (int i = 0; i < unitSlots + coins; i++) {
                 var pose = poses[i];
@@ -170,11 +170,11 @@ final class VulkanUnitVisibility implements AutoCloseable {
                 if (!camera.frustum.boundsInFrustum(box)) { continue; }
                 frame.project(camera, box, width, height, 2 * step, part);
                 if (part.isEmpty()) { continue; }
-                // Test the settled pose, including the final joint transforms, against the actual liquid height.
+                // Keep testing the surface after the last joint goes under. A compact fall can put
+                // the entire model below the waves, which would otherwise flash its outline.
                 if (i < unitSlots) {
                     int at = 2 * i + 1;
-                    float plane = Float.intBitsToFloat(data[at]);
-                    if (box.min.z < plane && box.max.z > plane) { wading = true; }
+                    if (data[at] != DRY && box.min.z < Float.intBitsToFloat(data[at])) { inWater = true; }
                     else { data[at] = DRY; }
                 }
                 for (int y = part.y / TILE; y <= (part.y + part.height - 1) / TILE; y++) {
@@ -186,7 +186,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
                 if (area.isEmpty()) { area.setBounds(part); }
                 else { area.add(part); }
             }
-            if (wading) { water(units.scene(), length); }
+            if (inWater) { water(units.scene(), length); }
             else {
                 parameters[30] = 0;
                 wetTiles = null;

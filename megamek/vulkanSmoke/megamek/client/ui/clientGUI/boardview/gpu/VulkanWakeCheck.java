@@ -226,6 +226,8 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         if (splashes.count() != 1 || splashes.spray.size() != 0 || !ring.equals(frame(2))) {
             throw new AssertionError("The ring should outlive the spray and stay fixed at the same time");
         }
+        // A compact prone model can now be entirely below the surface.
+        checkOutline(destination, playback, 2, ring);
         // Identical prone pose and sea clock. Only the impact should disappear as its lifetime expires.
         timeline.accept(idle, 4, false);
         present(destination, playback);
