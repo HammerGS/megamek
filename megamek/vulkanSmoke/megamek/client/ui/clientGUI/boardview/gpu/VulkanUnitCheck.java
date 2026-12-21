@@ -403,7 +403,12 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         if (!timeline.playback.reviewing() || !timeline.apply(board, false)) {
             throw new AssertionError("Missing artillery review at contact");
         }
-        if (!withBlades.equals(settledGround(timeline, idle))) { throw new AssertionError("Review changed the crater"); }
+        var replayed = settledGround(timeline, idle);
+        int mismatch = withBlades.mismatch(replayed);
+        if (mismatch >= 0) {
+            throw new AssertionError("Artillery review changed "
+                  + VulkanBoardPreview.difference(target, withBlades, replayed, mismatch));
+        }
 
         // The second shot touches different image layers. Growing the atlas must keep the first mark.
         skipImpact(timeline, idle, actor, second, 823);

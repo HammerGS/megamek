@@ -395,7 +395,12 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         } finally {
             if (!view.board().units(scene, playback)) { throw new AssertionError("Lost the standing rig"); }
         }
-        if (models.mismatch(draw()) >= 0) { throw new AssertionError("Standing up changed the held frame"); }
+        var restored = draw();
+        int mismatch = models.mismatch(restored);
+        if (mismatch >= 0) {
+            throw new AssertionError("Standing up changed "
+                  + VulkanBoardPreview.difference(view.target(), models, restored, mismatch));
+        }
         System.out.printf("Verified a prone Atlas lying at %.0f%% and a hull-down one kneeling at %.0f%% of its height"
               + " from their first frame%n", heights.get(0), heights.get(1));
     }

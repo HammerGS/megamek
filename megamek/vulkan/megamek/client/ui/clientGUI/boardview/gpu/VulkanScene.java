@@ -2246,16 +2246,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 terrain.add(layer, repeats, surface.material().roughness(), surface.material().metallic());
             }
         }
-        // Resolve the same material tags as mesh.frag while fixing up both new and cached sections.
-        // Palettes have negative W, single projections have negative X. Sky and pits return before sampling.
+        // Resolve tags on both fresh and cached sections. Negative W is a projected palette.
+        // Single projections have negative X. Cast walls also need a separate projection (negative red).
         boolean projectedOnly = true;
         for (int i = 15; i < vertices.size; i += 16) {
-            if (vertices.items[i] >= 0 && vertices.items[i - 2] != SKY && vertices.items[i - 2] != PIT) {
-                if (i < groundEnd && vertices.items[i - 3] >= 0) { projectedOnly = false; }
-                int index = (int) vertices.items[i];
-                if (vertices.items[i - 1] < 0 && roadLights[index] != 0) { vertices.items[i - 3] = roadLights[index]; }
-                vertices.items[i] = layers[index];
+            if (vertices.items[i] < 0) { continue; }
+            if (i < groundEnd && (vertices.items[i - 3] >= 0 || vertices.items[i - 7] < 0)) {
+                projectedOnly = false;
             }
+            if (vertices.items[i - 2] == SKY || vertices.items[i - 2] == PIT) { continue; }
+            int index = (int) vertices.items[i];
+            if (vertices.items[i - 1] < 0 && roadLights[index] != 0) { vertices.items[i - 3] = roadLights[index]; }
+            vertices.items[i] = layers[index];
         }
         var modelRanges = new IntArray();
         appendGroups(placements, textures, modelRanges);

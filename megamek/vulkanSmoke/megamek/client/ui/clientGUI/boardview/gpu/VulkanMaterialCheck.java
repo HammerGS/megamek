@@ -68,12 +68,26 @@ final class VulkanMaterialCheck {
         return GpuEditorTerrainPreviews.scene(board);
     }
 
+    private static void concreteDrop(BoardCamera camera) {
+        var board = Board.createEmptyBoard(5, 5);
+        for (int x = 0; x < board.getWidth(); x++) {
+            for (int y = 0; y < board.getHeight(); y++) {
+                board.setHex(x, y, new Hex(x < 3 ? 2 : 0, "pavement:1", ""));
+            }
+        }
+        var scene = GpuEditorTerrainPreviews.scene(board);
+        if (new VulkanScene.Load(scene, camera, DAY).build().projectedOnly()) {
+            throw new AssertionError("Cast retaining walls need their own panel coordinates");
+        }
+    }
+
     static void verify(String device, boolean offsets) throws IOException {
         var scene = scene();
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
         camera.setPerspective(false);
         camera.setIsometric(false);
+        concreteDrop(camera);
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
             var revision = new VulkanScene.Load(scene, camera, DAY).build();
             if (revision.projectedOnly()) {
