@@ -740,7 +740,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
               switches.on(BoardSwitch.HIGH_SHADOWS), shadowCrop);
         if (nearRefit) {
             // The first crop of a new board always refits the shared image before any receiver can sample it.
-            nearShadow = filters.shadows().near;
+            nearShadow = filters.shadows().near(gpu);
             cast(cmd, nearLight, nearShadow);
         }
         // Explicit samples may use a different time from the presentation clock.

@@ -105,6 +105,7 @@ final class VulkanLifetimeCheck {
                           var target = view.target();
                           try (var readback = new VulkanBuffer(gpu, target.readbackBytes(),
                                 VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                              if (level == 0) { shadowZoom(view, camera, readback); }
                               var cmd = view.commands().begin();
                               view.accept(cmd, target);
                               target.copyTo(cmd, readback.handle(), 0);
@@ -140,6 +141,28 @@ final class VulkanLifetimeCheck {
         }
         System.out.println("Verified two same-size lobby insets drawing and picking their own terrain, following new"
               + " conditions and leaving no allocation");
+    }
+
+    /** Exercise both sides of the crop threshold regardless of viewport size and the high-shadow setting. */
+    private static void shadowZoom(VulkanBoardSession view, BoardCamera camera, VulkanBuffer readback) {
+        var shadows = view.filters().shadows();
+        float original = camera.camera.zoom;
+        float fit = view.board().camera().lightSpan() / (shadows.wide.size() * ShadowGrid.NEAR_PIXELS);
+        camera.camera.zoom = 2 * fit;
+        camera.update();
+        VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
+        if (shadows.near != null) { throw new AssertionError("Wide view allocated a near shadow map"); }
+        camera.camera.zoom = .5f * fit;
+        camera.update();
+        VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
+        var crop = shadows.near;
+        if (crop == null || crop == shadows.wide) { throw new AssertionError("Missing close-up shadow map"); }
+        camera.camera.zoom = 2 * fit;
+        camera.update();
+        VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
+        if (shadows.near != crop) { throw new AssertionError("Discarded the near map on zoom out"); }
+        camera.camera.zoom = original;
+        camera.update();
     }
 
     private static VulkanLifetimeCheck measure(String filter, BoardCamera camera, Supplier<VulkanScene.Revision> prepare,
@@ -178,10 +201,9 @@ final class VulkanLifetimeCheck {
             throw new AssertionError("Board map absent or recreated on terrain replacement");
         }
         wide = shadows.wide;
-        if (shadows.near == null || near != null && shadows.near != near) {
-            throw new AssertionError("Near map absent or recreated on terrain replacement");
+        if (shadows.near != near) {
+            throw new AssertionError("Near map created or replaced before the first frame");
         }
-        near = shadows.near;
         if (expectOcclusion) {
             view.board().switches(view.board().switches().with(BoardSwitch.AMBIENT_OCCLUSION, true));
             if (shadows.ambient == null || ambient != null && shadows.ambient != ambient) {
@@ -194,6 +216,7 @@ final class VulkanLifetimeCheck {
         int bytes = target.readbackBytes();
         try (var readback = new VulkanBuffer(view.gpu(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             var frame = VulkanBoardPreview.render(view.board(), target, view.commands(), readback, 0);
+            near = shadows.near;
             var hash = new CRC32C();
             hash.update(frame.duplicate());
             long value = hash.getValue();

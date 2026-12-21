@@ -34,7 +34,12 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         void install(VulkanDevice gpu) {
             // A later roster or a swaying tree may need a dynamic overlay even on an initially bare map.
             if (wide == null) { wide = new VulkanShadow(gpu, SHADOW_SIZE, true); }
+        }
+
+        /** A close view reuses the board's depth pipelines. Keep its image across zooms and terrain edits. */
+        VulkanShadow near(VulkanDevice gpu) {
             if (near == null) { near = new VulkanShadow(gpu, SHADOW_SIZE, true); }
+            return near;
         }
 
         VulkanOcclusion ambient(VulkanDevice gpu, long cache) throws IOException {
