@@ -187,8 +187,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanMaterials.Masks masks,
-          float[] terrain, boolean terrainMetalMaps, int altitudeLayers, int scorchSlot, BoundingBox box, int firstRoad,
-          int afterRoad, int[] plainGround, int[] modelRanges, boolean treeSurfaceTable,
+          float[] terrain, boolean terrainMetalMaps, boolean projectedOnly, int altitudeLayers, int scorchSlot,
+          BoundingBox box, int firstRoad, int afterRoad, int[] plainGround, int[] modelRanges, boolean treeSurfaceTable,
           int meshDraws, int firstMagma, int opaqueDraws, int translucentDraws, int paintDraws,
           VulkanMagma magma, VulkanIce.Plan ice, VulkanMaterials.Water water,
           BoundingBox[] waterBoxes, BoundingBox[] iceBoxes, Map<Coords, BoardFlow.Current> currents,
@@ -2082,6 +2082,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int firstRoad = draws.size();
         load.progress.task.begin("roads", 1);
         var materials = reserveMeshes(roads, water, magma);
+        int groundEnd = vertices.size;
         if (editor != null) { editor.route = true; }
         if (roads.split()) { roads.sections(geometry, previousGeometry, vertices.size / 16, indices.size, firstRoad); }
         var atlas = roads.pack(this, scenery.entrances());
@@ -2245,8 +2246,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 terrain.add(layer, repeats, surface.material().roughness(), surface.material().metallic());
             }
         }
+        // Resolve the same material tags as mesh.frag while fixing up both new and cached sections.
+        // Palettes have negative W, single projections have negative X. Sky and pits return before sampling.
+        boolean projectedOnly = true;
         for (int i = 15; i < vertices.size; i += 16) {
             if (vertices.items[i] >= 0 && vertices.items[i - 2] != SKY && vertices.items[i - 2] != PIT) {
+                if (i < groundEnd && vertices.items[i - 3] >= 0) { projectedOnly = false; }
                 int index = (int) vertices.items[i];
                 if (vertices.items[i - 1] < 0 && roadLights[index] != 0) { vertices.items[i - 3] = roadLights[index]; }
                 vertices.items[i] = layers[index];
@@ -2388,9 +2393,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var props = roofs.putIfAbsent(at, span.bounds());
             if (props != null) { props.ext(span.bounds()); }
         });
-        return new Revision(picking, batch, textures, atlas, terrain.toArray(), terrainMetalMaps, altitudeLayers, scorch, extent,
-              firstRoad, afterRoad, plain, modelRanges.toArray(), treeSurfaceTable, meshDraws, firstMagma,
-              opaqueDraws, draws.size() - firstTranslucent, paintDraws, volcanic, frozen, liquid,
+        return new Revision(picking, batch, textures, atlas, terrain.toArray(), terrainMetalMaps, projectedOnly,
+              altitudeLayers, scorch, extent, firstRoad, afterRoad, plain, modelRanges.toArray(), treeSurfaceTable,
+              meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent, paintDraws, volcanic, frozen, liquid,
               waterBoxes, iceBoxes, currents, water.spray(), flags, trees, transmitting, fading,
               groups.toArray(VulkanLod.Group[]::new),
               Collections.unmodifiableMap(roofs), elevators, cutaways, falls, atmosphere, groundCover, planting, reeds, sky,

@@ -73,10 +73,11 @@ final class VulkanCover implements AutoCloseable {
                 int arid = revision.desertLayers();
                 int altitude = revision.altitudeLayers();
                 int metals = revision.terrainMetalMaps() ? 1 : 0;
+                int projected = revision.projectedOnly() ? 1 : 0;
                 // Do not capture the revision or its upload buffers in the background job.
                 IntConsumer install = index -> {
                     soil[index] = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, fragment,
-                          detail, level ? 1 : 0, arid, index, metals, altitude);
+                          detail, level ? 1 : 0, arid, index, metals, altitude, projected);
                     if (plainGround.length > 0) {
                         plain[index] = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, top,
                               detail, 1, arid, index, metals, altitude);

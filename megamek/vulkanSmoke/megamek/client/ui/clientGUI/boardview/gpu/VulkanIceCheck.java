@@ -123,6 +123,9 @@ final class VulkanIceCheck {
     }
 
     private static void verifyCoats(VulkanScene.Revision revision) {
+        if (!revision.projectedOnly()) {
+            throw new AssertionError("Road coats and ice should not require explicit UVs in the ground pass");
+        }
         var plan = revision.ice();
         if (plan == null || plan.firstSheet() >= revision.opaqueDraws()) {
             throw new AssertionError("Missing frozen lake");

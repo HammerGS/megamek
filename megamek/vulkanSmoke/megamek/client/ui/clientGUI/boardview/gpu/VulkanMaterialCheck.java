@@ -76,6 +76,9 @@ final class VulkanMaterialCheck {
         camera.setIsometric(false);
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
             var revision = new VulkanScene.Load(scene, camera, DAY).build();
+            if (revision.projectedOnly()) {
+                throw new AssertionError("Elevator panels must retain their explicit texture coordinates");
+            }
             for (var part : BoardElevator.Part.values()) {
                 revision.textures().layer(VulkanScene.boardMaterial(part.material));
             }

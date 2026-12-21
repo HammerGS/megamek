@@ -22,7 +22,10 @@ layout(constant_id=2) const int desertLayers = 0;
 const bool hasDesert = desertLayers > 0;
 layout(constant_id=1) const bool topOnly = false;
 const bool hasShore = (biomeLayers & 4) != 0;
+// Omit explicit UV sampling and its derivatives when every textured ground face uses world projection.
+layout(constant_id=6) const bool projectedOnly = false;
 #else
+const bool projectedOnly = false;
 const bool topOnly = false;
 #endif
 #ifdef IMPOSTOR_PASS
@@ -1170,7 +1173,7 @@ void main() {
     }
     vec3 anchored = uv;
 #else
-    bool projected = topOnly || (meshRange == 0 && (mixed || surface.x < 0.0));
+    bool projected = projectedOnly || topOnly || (meshRange == 0 && (mixed || surface.x < 0.0));
 #endif
 #ifdef THIN_LIGHTING
     bool tunnel = !foliageOnly && !projected && surface.y == 2.0;
