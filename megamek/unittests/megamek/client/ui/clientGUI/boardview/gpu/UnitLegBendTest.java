@@ -151,7 +151,7 @@ class UnitLegBendTest {
 
     static UnitMotion.Sample sample(EntityMovementType type, float steps, float forward, float lateral, ProneCause prone) {
         return new UnitMotion.Sample(true, type, .5f, steps, 0, forward, 0, 0, prone,
-              null, null, null, null, 1, null, null, lateral);
+              null, null, null, null, 1, null, null, lateral, forward < 0 ? -steps : steps, 0);
     }
 
     private static UnitModelDescriptor descriptor(Map<String, String> bends) throws Exception {

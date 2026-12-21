@@ -327,8 +327,7 @@ final class UnitAnimator {
             boolean jumping = bodyMotion.type() == EntityMovementType.MOVE_JUMP;
             float moving = bodyMotion.moving() ? 1 : Math.max(0, 1 - bodyMotion.settledSeconds() / .25f);
             float envelope = bodyMotion.moving() ? Math.min(1, Math.min(bodyMotion.progress(), 1 - bodyMotion.progress()) * 12) : 0;
-            float phase = (bodyMotion.steps() * 2 + bodyMotion.progress() * Math.abs(bodyMotion.turn()) / 60)
-                  * MathUtils.PI2 * Math.signum(bodyMotion.forward());
+            float phase = (bodyMotion.stride() * 2 + bodyMotion.pivots()) * MathUtils.PI2;
             int identity = 31 * unit.id() + (body.rig.container() == null ? 0 : body.rig.container().hashCode());
             // Keep the phase small: adding a large hash to a float loses sub-step movement precision.
             // Mix adjacent troop IDs so their gait, breathing and watch motions do not synchronize.
@@ -345,9 +344,9 @@ final class UnitAnimator {
             float travelSign = body.rig.trooper() || bodyMotion.forward() >= -.001f ? 1 : -1;
             float strideYaw = body.rig.trooper() ? 0 : MathUtils.atan2(bodyMotion.lateral() * travelSign,
                   Math.abs(bodyMotion.forward())) * MathUtils.radiansToDegrees;
-            float localPhase = body.cycleDistance == 0 ? phase : distance / body.cycleDistance * MathUtils.PI2
-                  * travelSign
-                  + bodyMotion.progress() * Math.abs(bodyMotion.turn()) / 60 * MathUtils.PI2;
+            float stride = memberStep != null || body.rig.trooper() ? distance
+                  : bodyMotion.stride() * BoardGeometry.height() / groundScale / body.memberScale;
+            float localPhase = body.cycleDistance == 0 ? phase : (stride / body.cycleDistance + bodyMotion.pivots()) * MathUtils.PI2;
             if (body.rig.trooper()) {
                 localPhase += seed;
             }

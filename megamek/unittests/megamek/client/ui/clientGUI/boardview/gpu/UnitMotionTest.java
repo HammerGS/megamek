@@ -196,6 +196,61 @@ class UnitMotionTest {
     }
 
     @Test
+    void consecutivePivotsCarryAngularSpeedAndPreserveLongAndReversedTurns() {
+        var start = new BoardScene.Waypoint(START.coords(), 0, 5);
+        var right = new BoardScene.Waypoint(START.coords(), 0, 1);
+        var end = new BoardScene.Waypoint(START.coords(), 0, 3);
+        var motion = new UnitMotion(start);
+        motion.append(List.of(start, START, right, end), EntityMovementType.MOVE_WALK, 0);
+        double duration = motion.remainingSeconds();
+        motion.advance(duration / 2 - .01, 1);
+        float before = motion.facing();
+        motion.advance(.01, 1);
+        assertEquals(60, motion.facing(), .01, "Four right turns must not collapse into two left turns");
+        motion.advance(.01, 1);
+        assertTrue(before < 59 && motion.facing() > 61, "Keep rotating through the intermediate facing");
+        motion.advance(duration / 2 - .01, 1);
+        assertEquals(180, motion.facing(), .001);
+        var reverse = new UnitMotion(start);
+        reverse.append(List.of(start, START, start), EntityMovementType.MOVE_WALK, 0);
+        reverse.advance(reverse.remainingSeconds() / 2, 1);
+        assertEquals(0, reverse.facing(), .001, "The turnaround still reaches its requested heading");
+    }
+
+    @Test
+    void pivotAndTravelKeepOneStrideClockEvenWhenBackingUp() {
+        var turn = new BoardScene.Waypoint(START.coords(), 0, 3);
+        var end = new BoardScene.Waypoint(point(1).coords(), 0, 3);
+        var endTurn = new BoardScene.Waypoint(point(1).coords(), 0, 4);
+        var motion = new UnitMotion(START);
+        motion.append(List.of(START, point(1), endTurn), EntityMovementType.MOVE_WALK, 0);
+        double walk = walk(1, 4).remainingSeconds();
+        motion.advance(walk - .001, 1);
+        var before = motion.sample();
+        motion.advance(.002, 1);
+        var after = motion.sample();
+        assertEquals(-1, before.stride(), .001);
+        assertEquals(before.stride(), after.stride(), .001, "Pivoting must not reverse distance already walked");
+        assertEquals(1, after.steps(), .001, "Effects still see unsigned distance");
+        assertEquals(before.pivots(), after.pivots(), .01);
+
+        var forward = new UnitMotion(end);
+        forward.append(List.of(end, point(1), START), EntityMovementType.MOVE_WALK, 0);
+        forward.advance(forward.remainingSeconds() - walk - .001, 1);
+        before = forward.sample();
+        forward.advance(.002, 1);
+        after = forward.sample();
+        assertEquals(3, before.pivots(), .01);
+        assertEquals(before.pivots(), after.pivots(), .01, "Pivot cycles must not disappear as walking begins");
+        assertEquals(before.stride(), after.stride(), .01);
+        var fall = new UnitMotion(START);
+        fall.append(List.of(START.withProneCause(ProneCause.NONE), turn.withProneCause(ProneCause.FORCED)),
+              EntityMovementType.MOVE_NONE, 0);
+        fall.advance(fall.remainingSeconds() / 2, 1);
+        assertEquals(0, fall.sample().pivots(), "A fall rotates the body without marching in place");
+    }
+
+    @Test
     void stationaryTurnsDoNotConsumeTheFollowingLegsAccelerationDistance() {
         var turned = new BoardScene.Waypoint(START.coords(), 0, 1);
         var end = new BoardScene.Waypoint(point(10).coords(), 0, 1);

@@ -244,8 +244,14 @@ final class UnitMotion {
             return ramp * t * t * t * (1 - t / 2);
         }
     }
-    private record Travel(double start, double end, Easing easing, double[] distances) {
+    /** Prefix distances keep the feet in phase across pivots, reversals and extra waypoint records. */
+    private record Travel(double start, double end, Easing easing, double[] distances, float steps, float stride,
+          float direction, float pivots, float pivot) {
         double distance() { return distances[distances.length - 1]; }
+
+        Travel timed(double start, double end, Easing easing) {
+            return new Travel(start, end, easing, distances, steps, stride, direction, pivots, pivot);
+        }
     }
     private record GearPause(int waypoint, boolean retract, double start, double end) { }
     private record PosturePause(BoardScene.Waypoint from, BoardScene.Waypoint to, double start, double end) { }
@@ -344,17 +350,22 @@ final class UnitMotion {
             float step = Math.clamp(progress, 0, 1) * (path.size() - 1);
             int index = Math.min((int) step, path.size() - 2);
             var tangent = curve(path, index, step - index, true);
+            if (tangent.x == 0 && tangent.y == 0) {
+                return MathUtils.lerpAngleDeg(path.get(index).facing() * 60, path.get(index + 1).facing() * 60, step - index);
+            }
             return MathUtils.atan2(tangent.x, tangent.y) * MathUtils.radiansToDegrees;
         }
     }
     /** Derived from this timeline; animation never guesses movement type or posture from the final Entity. */
     record Sample(boolean moving, EntityMovementType type, float progress, float steps, float turn,
           float forward, float heading, float settledSeconds, ProneCause proneCause, Boarding boarding, JumpJets jets,
-          BoardScene.AeroState aeroState, LandingGear gear, long sequence, Group group, Posture posture, float lateral) {
+          BoardScene.AeroState aeroState, LandingGear gear, long sequence, Group group, Posture posture, float lateral,
+          float stride, float pivots) {
         Sample(boolean moving, EntityMovementType type, float progress, float steps, float turn,
               float forward, float heading, float settledSeconds, ProneCause proneCause, Boarding boarding, JumpJets jets,
               BoardScene.AeroState aeroState, LandingGear gear, long sequence, Group group) {
-            this(moving, type, progress, steps, turn, forward, heading, settledSeconds, proneCause, boarding, jets, aeroState, gear, sequence, group, null, 0);
+            this(moving, type, progress, steps, turn, forward, heading, settledSeconds, proneCause, boarding, jets, aeroState, gear, sequence, group,
+                  null, 0, forward < -.001f ? -steps : steps, 0);
         }
         Sample(boolean moving, EntityMovementType type, float progress, float steps, float turn,
               float forward, float heading, float settledSeconds, ProneCause proneCause) {
@@ -511,6 +522,7 @@ final class UnitMotion {
         List<GearPause> gear = new ArrayList<>();
         List<Travel> travel = new ArrayList<>();
         int blockStart = 0;
+        float steps = 0, stride = 0, pivots = 0;
         for (int i = 1; i < path.size(); i++) {
             var from = path.get(i - 1);
             var to = path.get(i);
@@ -533,15 +545,22 @@ final class UnitMotion {
             double seconds = flightPace > 0
                   ? flightSeconds(path.get(i - 1), path.get(i), distances[distances.length - 1], flightPace)
                   : travelSeconds(path.get(i - 1), path.get(i), distances[distances.length - 1], type, movementMP);
-            boolean turningInPlace = seconds > 0 && travelDistance(path.get(i - 1), path.get(i)) == 0;
-            if (turningInPlace) {
+            float distance = (float) distances[distances.length - 1];
+            boolean turningInPlace = seconds > 0 && distance == 0;
+            float pivot = turningInPlace ? pivotTurn(from, to) : 0;
+            // One acceleration curve per uninterrupted turn, including turns longer than 180 degrees.
+            if (turningInPlace && (i == 1 || pivot * pivotTurn(path.get(i - 2), from) <= 0)) {
                 if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 blockStart = travel.size();
             }
             double end = time + seconds;
-            travel.add(new Travel(time, end, null, distances));
+            float direction = distance > 0 && MathUtils.cosDeg(heading(from, to) - from.facing() * 60) < -.001f ? -1 : 1;
+            travel.add(new Travel(time, end, null, distances, steps, stride, direction, pivots, Math.abs(pivot)));
+            steps += distance;
+            stride += distance * direction;
+            pivots += Math.abs(pivot);
             time = end;
-            if (turningInPlace) {
+            if (turningInPlace && (i + 1 == path.size() || pivot * pivotTurn(to, path.get(i + 1)) <= 0)) {
                 if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 blockStart = travel.size();
             }
@@ -562,6 +581,10 @@ final class UnitMotion {
         if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex, through ? 1 : 0); }
         return new Playback(path, time + (transport ? UNLOAD_SECONDS : 0), null, type, transport, sequence,
               List.copyOf(travel), List.copyOf(gear), List.copyOf(postures), stagger, settle);
+    }
+
+    private static float pivotTurn(BoardScene.Waypoint from, BoardScene.Waypoint to) {
+        return from.samePoseExceptFacing(to) ? UpperBodyTurn.shortestTurn((to.facing() - from.facing()) * 60) / 60 : 0;
     }
 
     static boolean changesPosture(BoardScene.Waypoint from, BoardScene.Waypoint to) {
@@ -635,8 +658,8 @@ final class UnitMotion {
             double scale = seconds == 0 ? 1 : easing.duration() / seconds;
             for (int i = begin; i < end; i++) {
                 Travel leg = travel.get(i);
-                travel.set(i, new Travel(time + (leg.start() - oldStart) * scale,
-                      time + (leg.end() - oldStart) * scale, easing, leg.distances()));
+                travel.set(i, leg.timed(time + (leg.start() - oldStart) * scale,
+                      time + (leg.end() - oldStart) * scale, easing));
             }
             time = travel.get(end - 1).end();
         }
@@ -983,13 +1006,14 @@ final class UnitMotion {
         if (!isMoving()) {
             return new Sample(false, EntityMovementType.MOVE_NONE, 1, 0, 0, 1, arrivalHeading, settledSeconds, arrivedProne, arrival, null, null, null, sequence,
                   arrivedGroup == null ? null : new Group(arrivedGroup, arrivedGroup.duration() + arrivedGroup.stagger() + settledSeconds),
-                  rebound(), 0);
+                  rebound(), 0, 0, 0);
         }
         Playback playback = remaining.getFirst();
         Sample pose = sample(playback, elapsed);
+        if (playback.stagger() == 0) { return pose; }
         return new Sample(pose.moving(), pose.type(), pose.progress(), pose.steps(), pose.turn(), pose.forward(), pose.heading(),
               pose.settledSeconds(), pose.proneCause(), pose.boarding(), pose.jets(), pose.aeroState(), pose.gear(), pose.sequence(),
-              playback.stagger() == 0 ? null : new Group(playback, elapsed), pose.posture(), pose.lateral());
+              new Group(playback, elapsed), pose.posture(), pose.lateral(), pose.stride(), pose.pivots());
     }
 
     /**
@@ -1014,17 +1038,21 @@ final class UnitMotion {
         int index = Math.min((int) step, playback.path().size() - 2);
         var from = playback.path().get(index);
         var to = playback.path().get(index + 1);
-        float distance = playback.jump() == null ? 0
-              : (float) (horizontalDistance(playback.path().getFirst(), playback.path().getLast()) * progress);
+        float distance, stride, pivots;
         float dx, dy;
         if (playback.jump() == null) {
-            for (int i = 1; i <= index + 1; i++) {
-                distance += distanceAt(playback.travel().get(i - 1).distances(), i == index + 1 ? step - index : 1);
-            }
+            var leg = playback.travel().get(index);
+            float traveled = distanceAt(leg.distances(), step - index);
+            distance = leg.steps() + traveled;
+            stride = leg.stride() + leg.direction() * traveled;
+            pivots = leg.pivots() + leg.pivot() * (step - index);
             var tangent = curve(playback.path(), index, step - index, true);
             dx = tangent.x;
             dy = tangent.y;
         } else {
+            distance = (float) (horizontalDistance(playback.path().getFirst(), playback.path().getLast()) * progress);
+            stride = distance;
+            pivots = 0;
             dx = BoardGeometry.centerX(playback.path().getLast().coords()) - BoardGeometry.centerX(playback.path().getFirst().coords());
             dy = BoardGeometry.centerY(playback.path().getLast().coords()) - BoardGeometry.centerY(playback.path().getFirst().coords());
         }
@@ -1053,7 +1081,7 @@ final class UnitMotion {
               turn,
               MathUtils.cosDeg(direction - facing), direction, (float) Math.max(0, seconds - playback.duration()), posture, boarding(playback, seconds), jets,
               gear == null ? state : BoardScene.AeroState.LANDED, gear, playback.sequence(), null, posture(playback, seconds),
-              MathUtils.sinDeg(direction - facing));
+              MathUtils.sinDeg(direction - facing), stride, pivots);
     }
 
     private static Posture posture(Playback playback, double seconds) {
