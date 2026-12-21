@@ -17,13 +17,14 @@ import org.megamek.render.math.Vector3;
 record BuildingRubble(String kit, float scale, int links, int floors, int pattern, String storey, String paint,
       boolean ground, BoardScene.Ruin construction) {
     static final int LODS = 3;
-    static final String SLAB = "scenery/rubble-slab", CONCRETE = "scenery/rubble-debris-concrete";
-    static final String TIMBER = "scenery/rubble-timber", STEEL = "scenery/rubble-steel";
+    static final String FINISH_PREFIX = "scenery/rubble-";
+    static final String SLAB = FINISH_PREFIX + "slab", CONCRETE = FINISH_PREFIX + "debris-concrete";
+    static final String TIMBER = FINISH_PREFIX + "timber", STEEL = FINISH_PREFIX + "steel";
 
     static String debris(BoardScene.Ruin construction) {
         return switch (construction) {
-            case TIMBER -> "scenery/rubble-debris-timber";
-            case MASONRY -> "scenery/rubble-debris-masonry";
+            case TIMBER -> FINISH_PREFIX + "debris-timber";
+            case MASONRY -> FINISH_PREFIX + "debris-masonry";
             case CONCRETE -> CONCRETE;
             default -> throw new IllegalStateException("No rubble for " + construction);
         };
@@ -66,7 +67,7 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
         // would spread debris across the sidewalk or close an alley between two connected wings.
         double area = 0;
         for (var polygon : plan.floors()) {
-            mesh.slab("scenery/rubble-fines", polygon, -.42, .16, false);
+            mesh.slab(FINISH_PREFIX + "fines", polygon, -.42, .16, false);
             int depth = lod == 0 ? 3 : 2;
             double[] a = polygon.getFirst();
             for (int i = 2; i < polygon.size(); i++) {
@@ -293,7 +294,8 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
             float width = radius * (beam ? .07f : .30f + random.nextFloat() * .42f);
             float depth = Math.min(beam ? .4f : .88f, radius * (size > 0 ? .17f : .42f));
             String finish = beam ? (timber ? TIMBER : STEEL) : size == 2 && !timber ? SLAB
-                  : construction == BoardScene.Ruin.MASONRY && index % 3 == 0 ? "scenery/rubble-brick" : debris(construction);
+                  : construction == BoardScene.Ruin.MASONRY && index % 3 == 0 ? FINISH_PREFIX + "brick"
+                  : debris(construction);
             float tilt = random.nextFloat() * 1.2f - .6f;
             var centre = new Vector3(x, y, height(x, y, room) + radius * .07f);
             shard(mesh, finish, centre, radius, width, depth, random.nextFloat() * 6.2831855f, tilt, tilt * .67f);

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -2004,6 +2005,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 indexCount = Math.addExact(indexCount, models[i].indices().length);
             }
         }
+        int firstModel = materials.size();
         for (var pass : List.of(placements, falling, panes)) {
             for (var group : pass) {
                 var model = group.model();
@@ -2012,6 +2014,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 indexCount = Math.addExact(indexCount, model.indices().length);
             }
         }
+        // Losing the first building that uses a finish must not renumber the intact district's textures.
+        // Keep new rubble at the end so a first collapse can append it without shifting existing layers.
+        materials.subList(firstModel, materials.size()).sort(Comparator
+              .comparing((VulkanModel.Material m) -> m.id().startsWith(BuildingRubble.FINISH_PREFIX))
+              .thenComparing(VulkanModel.Material::id));
         packGround(vertexFloats, indexCount);
         return materials;
     }

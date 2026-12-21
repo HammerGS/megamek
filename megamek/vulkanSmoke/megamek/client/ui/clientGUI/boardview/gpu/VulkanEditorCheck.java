@@ -56,6 +56,7 @@ final class VulkanEditorCheck {
         verifyPackedGround();
         verifyTops();
         verifyCityImpact();
+        verifyCollapseLayers();
         verifyTunnelImpact();
         VulkanFallCheck.verify(device, offsets);
         VulkanEditorObjectCheck.verify(device, offsets);
@@ -241,6 +242,42 @@ final class VulkanEditorCheck {
             compare(revision, new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere()).build());
         }
         return revision;
+    }
+
+    private static void verifyCollapseLayers() {
+        var board = new Board();
+        board.load("""
+              size 1 4
+              hex 0101 0 "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40" ""
+              hex 0102 0 "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40" ""
+              hex 0103 0 "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40" ""
+              hex 0104 0 "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40" ""
+              end
+              """, null);
+        var camera = new BoardCamera();
+        camera.resize(WIDTH, HEIGHT);
+        camera.camera.zoom = BoardGeometry.width() / 54;
+        camera.center(BoardGeometry.center(new Coords(0, 1), 0));
+        var cache = new VulkanScene.EditCache();
+        var state = new GpuBoardState();
+        var scene = GpuEditorTerrainPreviews.scene(board);
+        var revision = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        // Simulate an installed array with room for the six debris finishes. Intact buildings still
+        // use the first facade after we remove its earliest occurrence.
+        int layers = revision.textures().layers();
+        for (int y = 0; y < 2; y++) {
+            board.collapseBuilding(new Coords(0, y));
+            var changed = GpuEditorTerrainPreviews.scene(board);
+            var load = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false);
+            load.palette = new VulkanScene.Palettes(revision, layers + 6);
+            revision = load.build(cache);
+            if (y == 0 && revision.textures().insertion != layers) {
+                throw new AssertionError("The first collapse shifted existing material layers");
+            }
+            if (y == 1 && !revision.textures().resident()) {
+                throw new AssertionError("The second collapse restaged unchanged textures");
+            }
+        }
     }
 
     /** A crater cuts a road. A surviving street inside the very same chunk must keep its installed support. */
