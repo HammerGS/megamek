@@ -64,7 +64,10 @@ import megamek.common.units.EntityMovementType;
 import megamek.common.units.IAero;
 import megamek.common.units.IBomber;
 import megamek.common.units.InfantryCompartment;
+import megamek.common.units.ProneCause;
 import megamek.common.units.Targetable;
+import megamek.common.units.Terrain;
+import megamek.common.units.Terrains;
 import megamek.common.units.UnitLocation;
 import megamek.common.util.SerializationHelper;
 import org.junit.jupiter.api.Test;
@@ -364,6 +367,75 @@ class ExteriorMovementUpdatesTest {
             assertEquals(manager.getMainPhaseReport().stream()
                   .filter(r -> r.messageId == reason || r.messageId == result).toList(), lines);
         } finally { Game.rulesManager = previousRules; }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 1, false, true", "1, 1, false, true", "0, 1, true, true", "1, 1, true, true", "1, 2, false, true",
+          "0, 1, false, false", "1, 1, false, false", "0, 1, true, false", "1, 1, true, false"})
+    void waterEntryPublishesTheResolvedStepOnce(int fromDepth, int toDepth, boolean approach, boolean fail)
+          throws Exception {
+        var previousRules = Game.rulesManager;
+        try {
+            var manager = spy(new TWGameManager());
+            var updates = captureUpdates(manager);
+            doNothing().when(manager).send(anyInt(), any(Packet.class));
+            doNothing().when(manager).sendNewSpecialReportsTo(anyInt());
+            var game = manager.getGame();
+            game.initializeRulesManager(OptionsConstants.RULES_TW);
+            game.addPlayer(0, new Player(0, "Movement review"));
+            game.setPhase(GamePhase.MOVEMENT);
+            var board = new Board(9, 9, Stream.generate(Hex::new).limit(81).toArray(Hex[]::new));
+            var from = new Coords(4, 4);
+            var to = from.translated(0);
+            if (fromDepth > 0) { board.getHex(from).addTerrain(new Terrain(Terrains.WATER, fromDepth)); }
+            board.getHex(to).addTerrain(new Terrain(Terrains.WATER, toDepth));
+            game.setBoard(board);
+            var unit = new MekFileParser(new File("testresources/megamek/common/units/Dervish DV-11DK.mtf")).getEntity();
+            unit.setId(1);
+            unit.setOwner(game.getPlayer(0));
+            unit.setPosition(approach ? from.translated(3) : from);
+            unit.setElevation(approach ? 0 : -fromDepth);
+            unit.setFacing(0);
+            unit.setDeployed(true);
+            game.addEntity(unit);
+            var path = new MovePath(game, unit);
+            if (approach) { path.addStep(MoveStepType.FORWARDS); }
+            path.addStep(MoveStepType.FORWARDS);
+            // An interrupted route must omit the untraveled step out of the water.
+            if (fail && !approach && toDepth == 1) { path.addStep(MoveStepType.FORWARDS); }
+            assertTrue(path.isMoveLegal());
+            // The approach succeeds. Keep subsequent damage and breach rolls away from critical results.
+            var six = mock(Roll.class);
+            when(six.getIntValue()).thenReturn(6);
+            when(six.getReport()).thenReturn("3 + 3");
+            var two = mock(Roll.class);
+            when(two.getIntValue()).thenReturn(2);
+            when(two.getReport()).thenReturn("1 + 1");
+            try (var dice = mockStatic(Compute.class, CALLS_REAL_METHODS)) {
+                dice.when(Compute::d6).thenReturn(3);
+                var entry = fail ? two : six;
+                if (approach && fromDepth > 0) {
+                    dice.when(() -> Compute.rollD6(2)).thenReturn(six, entry, six);
+                } else {
+                    dice.when(() -> Compute.rollD6(2)).thenReturn(entry, six);
+                }
+                new MovePathHandler(manager, unit, path, null).processMovement();
+            }
+
+            assertEquals(1, updates.size());
+            var update = updates.getFirst();
+            assertEquals(EntityMovementType.MOVE_WALK, update.type());
+            assertEquals(to, update.position());
+            assertEquals(approach ? List.of(from, to) : List.of(to),
+                  update.path().stream().map(UnitLocation::coords).toList());
+            var end = update.path().getLast();
+            assertEquals(-toDepth, end.elevation());
+            assertEquals(unit.getFacing(), end.facing());
+            assertEquals(fail ? ProneCause.FORCED : ProneCause.NONE, end.proneCause());
+            assertEquals(unit.getFallSide(), end.fallSide());
+        } finally {
+            Game.rulesManager = previousRules;
+        }
     }
 
     @Test

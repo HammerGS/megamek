@@ -4301,7 +4301,12 @@ class MovePathHandler extends AbstractTWRuleHandler {
 
                 // Now do the skill check.
                 entity.setFacing(curFacing);
-                gameManager.doSkillCheckWhileMoving(entity, lastElevation, lastPos, curPos, rollTarget, true);
+                int margin = gameManager.doSkillCheckWhileMoving(entity, lastElevation, lastPos, curPos, rollTarget, true);
+                if (margin > 0 && !wasProne && entity.isProne()) {
+                    // A fall leaves the loop before normal step tracking. Send where the Mek actually landed,
+                    // including its new facing, side and depth, even when this was its first step.
+                    recordStep(entity.getPosition(), entity.getFacing(), entity.getElevation());
+                }
 
                 // Swarming infantry platoons may drown.
                 if (curHex.terrainLevel(Terrains.WATER) > 1) {
@@ -5366,10 +5371,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
             }
 
             // Track this step's location.
-            movePath.addElement(new UnitLocation(entity.getId(), curPos,
-                  curFacing, step.getElevation(), entity.getBoardLocation().boardId(),
-                  entity instanceof Mek ? entity.getProneCause() : ProneCause.NONE, UnitLocation.Form.capture(entity),
-                  entity instanceof Mek ? entity.getFallSide() : null, entity.isHullDown()));
+            recordStep(curPos, curFacing, step.getElevation());
 
             // if the lastpos is not the same as the current position
             // then add the current position to the list of places passed
@@ -5397,6 +5399,12 @@ class MovePathHandler extends AbstractTWRuleHandler {
             }
         }
 
+    }
+
+    private void recordStep(Coords position, int facing, int elevation) {
+        movePath.add(new UnitLocation(entity.getId(), position, facing, elevation, entity.getBoardId(),
+              entity instanceof Mek ? entity.getProneCause() : ProneCause.NONE, UnitLocation.Form.capture(entity),
+              entity instanceof Mek ? entity.getFallSide() : null, entity.isHullDown()));
     }
 
     /**
