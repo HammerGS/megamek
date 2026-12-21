@@ -43,9 +43,17 @@ final class GeneratedMesh {
     /** The level of detail it is generated for, 0 the near one: a generator lays at a far level only what shows there. */
     final int lod;
 
+    // Only borrow buffers for meshes welded before the next one starts. Material order belongs to each mesh.
+    private final Map<String, FloatArray> scratch;
+
     GeneratedMesh() { this(0); }
 
-    GeneratedMesh(int lod) { this.lod = lod; }
+    GeneratedMesh(int lod) { this(lod, null); }
+
+    GeneratedMesh(int lod, Map<String, FloatArray> scratch) {
+        this.lod = lod;
+        this.scratch = scratch;
+    }
 
     /** A half plane: the side where {@code at(x, y) >= 0} is kept. */
     interface Keep {
@@ -66,8 +74,19 @@ final class GeneratedMesh {
     }
 
     FloatArray triangles(String material, int count) {
-        int size = count * 3 * RigidGlb.STRIDE;
-        var part = parts.computeIfAbsent(material, ignored -> new FloatArray(size));
+        return reserve(material, count * 3 * RigidGlb.STRIDE);
+    }
+
+    private FloatArray reserve(String material, int size) {
+        var part = parts.get(material);
+        if (part == null) {
+            if (scratch == null) { part = new FloatArray(size); }
+            else {
+                part = scratch.computeIfAbsent(material, k -> new FloatArray(size));
+                part.clear();
+            }
+            parts.put(material, part);
+        }
         part.ensureCapacity(size);
         return part;
     }
@@ -112,7 +131,7 @@ final class GeneratedMesh {
     }
 
     void add(GeneratedMesh other) {
-        other.parts.forEach((material, part) -> parts.computeIfAbsent(material, ignored -> new FloatArray()).addAll(part));
+        other.parts.forEach((material, part) -> reserve(material, part.size).addAll(part));
     }
 
     /** A rebuilt storey in its kit placement (a turn and a translation). */
@@ -120,7 +139,7 @@ final class GeneratedMesh {
         var normals = new Matrix3().set(frame);
         var point = new Vector3();
         other.parts.forEach((material, part) -> {
-            var target = parts.computeIfAbsent(material, ignored -> new FloatArray(part.size));
+            var target = reserve(material, part.size);
             for (int i = 0; i < part.size; i += RigidGlb.STRIDE) {
                 appendVertex(target, part.items, i, frame, normals, point);
             }
@@ -219,9 +238,7 @@ final class GeneratedMesh {
           boolean mirror, List<Vector3> positions) {
         if (indices.length == 0) { return; }
         var point = new Vector3();
-        var target = positions == null
-              ? parts.computeIfAbsent(material, ignored -> new FloatArray(indices.length * RigidGlb.STRIDE)) : null;
-        if (target != null) { target.ensureCapacity(indices.length * RigidGlb.STRIDE); }
+        var target = positions == null ? reserve(material, indices.length * RigidGlb.STRIDE) : null;
         for (int i = 0; i < indices.length; i += 3) {
             for (int k = 0; k < 3; k++) {
                 int at = Short.toUnsignedInt(indices[i + (mirror && k > 0 ? 3 - k : k)]) * RigidGlb.STRIDE;

@@ -26,6 +26,7 @@ import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.TilesetScenery;
+import org.megamek.render.FloatArray;
 import org.megamek.render.math.BoundingBox;
 import org.megamek.render.math.Color;
 import org.megamek.render.math.Matrix4;
@@ -507,6 +508,7 @@ final class VulkanProps {
     private final File root = new File(Configuration.dataDir(), "models/board");
     private final Models previous;
     private final Map<String, Tree> trees = new LinkedHashMap<>();
+    private final Map<String, FloatArray> rubble = new HashMap<>();
     private final Map<String, BoardPlantColony.Roots> roots = new HashMap<>();
     private final Map<BoardRail.Layout, RigidGlb.Data> rails = new HashMap<>();
     private final Map<PieceKey, RigidGlb.Data> machines = new HashMap<>();
@@ -1069,7 +1071,8 @@ final class VulkanProps {
                 var saved = retained.get(component);
                 if (saved != null) { return saved; }
                 if (component instanceof RuinKey ruin) {
-                    return new VulkanModel.Parts(VulkanModel.rubble(ruin.layout(), ruin.level()), null);
+                    var mesh = new GeneratedMesh(ruin.level(), rubble);
+                    return new VulkanModel.Parts(VulkanModel.rubble(ruin.layout(), mesh), null);
                 }
                 if (component instanceof SlabKey slab) { return interior(slab).models(); }
                 if (component instanceof DoorKey door) { return VulkanModel.Parts.of(walls(door)); }

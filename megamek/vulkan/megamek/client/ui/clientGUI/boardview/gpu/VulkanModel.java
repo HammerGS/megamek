@@ -229,9 +229,10 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     }
 
     /** One weld per finish. Generated triangles need no intermediate model nodes or 16-bit index buffer. */
-    static VulkanModel rubble(BuildingRubble layout, int lod) {
+    static VulkanModel rubble(BuildingRubble layout, GeneratedMesh mesh) {
         var data = new RigidGlb.Data();
-        return generated(layout.generate(lod, data), data);
+        layout.generate(mesh, data);
+        return generated(mesh, data);
     }
 
     static VulkanModel generated(GeneratedMesh mesh, RigidGlb.Data data) {

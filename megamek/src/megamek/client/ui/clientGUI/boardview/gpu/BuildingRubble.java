@@ -49,14 +49,15 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
 
     RigidGlb.Data model(int lod) {
         var materials = new RigidGlb.Data();
-        var mesh = generate(lod, materials);
+        var mesh = new GeneratedMesh(lod);
+        generate(mesh, materials);
         return GeneratedMesh.kit(materials, Map.of("ruin", mesh));
     }
 
     /** Keep raw triangles for consumers that weld directly into their final vertex format. */
-    GeneratedMesh generate(int lod, RigidGlb.Data materials) {
+    void generate(GeneratedMesh mesh, RigidGlb.Data materials) {
         var plan = GpuBuilding.footprint(kit, scale, links);
-        var mesh = new GeneratedMesh(lod);
+        int lod = mesh.lod;
         if (plan == null) { throw new IllegalArgumentException("Missing building footprint " + kit); }
         var damage = new SplittableRandom(0x51AB5EEDL + pattern * 73L + links * 97L
               + storey.hashCode() + kit.hashCode() * 31L);
@@ -92,7 +93,6 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
             // A distant baked facade may share one material for its wall and its powered windows.
             materials.emissions.put(material, RigidGlb.Emission.OFF);
         }
-        return mesh;
     }
 
     private static double room(GeneratedKit.Footprint plan, double x, double y) {

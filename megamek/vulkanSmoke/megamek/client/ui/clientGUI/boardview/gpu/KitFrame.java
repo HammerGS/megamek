@@ -6,6 +6,7 @@ import static de.javagl.jgltf.model.GltfConstants.GL_CLAMP_TO_EDGE;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -16,6 +17,7 @@ import megamek.common.board.Coords;
 import megamek.common.board.TilesetScenery;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
+import org.megamek.render.FloatArray;
 import org.megamek.render.math.Matrix4;
 import org.megamek.render.math.Quaternion;
 import org.megamek.render.math.Vector3;
@@ -123,6 +125,7 @@ final class KitFrame {
         }
         // Rubble is already in kit space. Check its direct packing against the indexed kit at each detail.
         var at = new Coords(11, 5);
+        var scratch = new HashMap<String, FloatArray>();
         for (int standing : List.of(0, 2)) {
             var hex = new Hex(0, "building:2:1;bldg_elev:5;bldg_cf:30", "");
             hex.setStandingFloors(standing);
@@ -132,7 +135,8 @@ final class KitFrame {
             var layout = BuildingRubble.layout(features.stream().filter(BoardScene.Feature::buildingRubble)
                   .findFirst().orElseThrow(), at);
             for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
-                verifyPlacement(VulkanModel.baked(layout.model(lod)), VulkanModel.rubble(layout, lod));
+                var mesh = new GeneratedMesh(lod, scratch);
+                verifyPlacement(VulkanModel.baked(layout.model(lod)), VulkanModel.rubble(layout, mesh));
             }
         }
         // Check a broken wing with separate translucent panes as well as a solid one.
