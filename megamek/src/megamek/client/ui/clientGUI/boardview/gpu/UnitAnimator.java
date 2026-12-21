@@ -326,7 +326,7 @@ final class UnitAnimator {
             boolean flying = bodyMotion.airborne(unit);
             boolean jumping = bodyMotion.type() == EntityMovementType.MOVE_JUMP;
             float moving = bodyMotion.moving() ? 1 : Math.max(0, 1 - bodyMotion.settledSeconds() / .25f);
-            float envelope = bodyMotion.moving() ? Math.min(1, Math.min(bodyMotion.progress(), 1 - bodyMotion.progress()) * 12) : 0;
+            float envelope = bodyMotion.activity();
             float phase = (bodyMotion.stride() * 2 + bodyMotion.pivots()) * MathUtils.PI2;
             int identity = 31 * unit.id() + (body.rig.container() == null ? 0 : body.rig.container().hashCode());
             // Keep the phase small: adding a large hash to a float loses sub-step movement precision.
@@ -341,9 +341,10 @@ final class UnitAnimator {
             var memberStep = formation.step(body.rig.container());
             float distance = (memberStep == null ? bodyMotion.steps() * BoardGeometry.height() / groundScale
                   : memberStep.distance()) / body.memberScale;
+            float pivot = body.rig.trooper() || flying || jumping ? 0 : bodyMotion.turn() / 60;
             float travelSign = body.rig.trooper() || bodyMotion.forward() >= -.001f ? 1 : -1;
             float strideYaw = body.rig.trooper() ? 0 : MathUtils.atan2(bodyMotion.lateral() * travelSign,
-                  Math.abs(bodyMotion.forward())) * MathUtils.radiansToDegrees;
+                  Math.abs(bodyMotion.forward())) * MathUtils.radiansToDegrees * (1 - Math.abs(pivot));
             float stride = memberStep != null || body.rig.trooper() ? distance
                   : bodyMotion.stride() * BoardGeometry.height() / groundScale / body.memberScale;
             float localPhase = body.cycleDistance == 0 ? phase : (stride / body.cycleDistance + bodyMotion.pivots()) * MathUtils.PI2;
@@ -374,7 +375,7 @@ final class UnitAnimator {
                 float travel = UnitConversion.vehiclePose(unit) > 0 ? 0 : body.rig.trooper() ? activity : envelope;
                 float legPose = Math.max(bodyKneel, Math.max(legCrouch, mek ? travel * (1 - fallen) : travel));
                 body.travelPitch.forEach((role, angle) -> body.rotate(role, Vector3.X, angle * legPose));
-                legs(body, localPhase, gait, legCrouch, jumping ? envelope : 0, strideYaw);
+                legs(body, localPhase, gait, legCrouch, jumping ? envelope : 0, strideYaw, pivot);
                 kneelingLegs(body, bodyKneel);
                 if (body.rig.trooper()) {
                     // Both hands keep the rifle together. The BA arm cannon already points forward at rest.
@@ -551,7 +552,7 @@ final class UnitAnimator {
     private static void kneelingLegs(Body body, float weight) {
         if (weight <= 0) { return; }
         if ("quad-v1".equals(body.rig.type())) {
-            legs(body, 0, 0, weight * .85f, 0, 0);
+            legs(body, 0, 0, weight * .85f, 0, 0, 0);
             return;
         }
         for (int index = 0; index < 3; index++) {
@@ -638,7 +639,7 @@ final class UnitAnimator {
             float rise = smooth((progress - .2f) / .8f);
             float brace = Math.min(1, progress / .55f);
             float kneel = MathUtils.sin(MathUtils.PI * progress) * .72f;
-            if ("quad-v1".equals(body.rig.type())) { legs(body, 0, 0, kneel * .85f, 0, 0); }
+            if ("quad-v1".equals(body.rig.type())) { legs(body, 0, 0, kneel * .85f, 0, 0, 0); }
             else {
                 // One foot comes underneath the hips while the other knee and both hands carry the weight.
                 for (int index = 0; index < 2; index++) {
@@ -668,7 +669,7 @@ final class UnitAnimator {
             float buckle = smooth(fallen / .12f);
             float struggle = MathUtils.sin(MathUtils.PI * smooth(fallen / .5f));
             float brace = MathUtils.sin(MathUtils.PI * smooth((fallen - .12f) / .66f));
-            legs(body, 0, 0, .3f * buckle * (1 - contact), 0, 0);
+            legs(body, 0, 0, .3f * buckle * (1 - contact), 0, 0, 0);
             body.rotate("torso", UnitMotion.Posture.tipAxis(side), -14 * struggle);
             float forward = MathUtils.cosDeg(lead) * 28 * brace, out = MathUtils.sinDeg(lead) * 36 * brace;
             body.rotate("leftArm", Vector3.X, 30 * struggle + forward);
@@ -712,7 +713,7 @@ final class UnitAnimator {
         }
         fallReach = FOLDED_REACH * MathUtils.sinDeg(90 * down);
         float brace = 4 * down * (1 - down);
-        legs(body, 0, 0, .42f * brace, 0, 0);
+        legs(body, 0, 0, .42f * brace, 0, 0, 0);
         foldedLimbs(body, side, down, brace);
     }
 
@@ -832,7 +833,7 @@ final class UnitAnimator {
         float fold = conversion.fold();
         for (var body : bodies) {
             if (body.rig.mek()) {
-                legs(body, 0, 0, fold * .65f, 0, 0);
+                legs(body, 0, 0, fold * .65f, 0, 0, 0);
                 body.rotate("leftArm", Vector3.X, 65 * fold);
                 body.rotate("rightArm", Vector3.X, 65 * fold);
                 body.rotate("torso", Vector3.X, -25 * fold);
@@ -954,7 +955,7 @@ final class UnitAnimator {
                 float gait = MathUtils.sin(weight * MathUtils.PI);
                 float phase = body.cycleDistance == 0 ? 0 : away.len() / body.memberScale / body.cycleDistance * MathUtils.PI2;
                 body.travelPitch.forEach((role, angle) -> body.rotate(role, Vector3.X, angle * gait));
-                legs(body, phase, gait, 0, 0, MathUtils.atan2(away.x, away.y) * MathUtils.radiansToDegrees);
+                legs(body, phase, gait, 0, 0, MathUtils.atan2(away.x, away.y) * MathUtils.radiansToDegrees, 0);
                 body.rotate("torso", Vector3.X, -6 * weight * away.cpy().nor().y);
             }
         }
@@ -1285,7 +1286,7 @@ final class UnitAnimator {
             float yaw = MathUtils.atan2(local.x, local.y) * MathUtils.radiansToDegrees;
             float phase = body.cycleDistance == 0 ? 0 : distance / body.cycleDistance * MathUtils.PI2;
             body.travelPitch.forEach((role, angle) -> body.rotate(role, Vector3.X, angle * gait));
-            legs(body, phase, gait, 0, 0, yaw);
+            legs(body, phase, gait, 0, 0, yaw, 0);
             body.rotate("leftArm", Vector3.X, -MathUtils.sin(phase) * 16 * gait);
             body.rotate("rightArm", Vector3.X, MathUtils.sin(phase) * 16 * gait);
             meleePose(body, attack, left);
@@ -1424,14 +1425,14 @@ final class UnitAnimator {
         return new Quaternion().slerp(rotation, Math.min(1, limit / Math.max(.001f, angle)));
     }
 
-    private static void legs(Body body, float phase, float gait, float crouch, float jump, float yaw) {
+    private static void legs(Body body, float phase, float gait, float crouch, float jump, float yaw, float pivot) {
         for (int index = 0; index < LEGS.length; index++) {
             String[] pair = LEGS[index];
             // Tripods use three phases; quads alternate diagonal pairs. Other bipeds alternate their two legs.
             float offset = "tripod-v1".equals(body.rig.type()) && index < 3 ? index * MathUtils.PI2 / 3
                   : switch (index) { case 1, 4, 5, 8, 9 -> MathUtils.PI; default -> 0; };
             if (gait > 0 && crouch == 0 && jump == 0 && body.cycleDistance > 0
-                  && plantedStep(body, pair, phase + offset, gait, yaw)) {
+                  && plantedStep(body, pair, phase + offset, gait, yaw, pivot)) {
                 continue;
             }
             float swing = MathUtils.sin(phase + offset);
@@ -1445,7 +1446,7 @@ final class UnitAnimator {
     }
 
     /** Two rigid leg segments reach a ground-relative foot path; cadence comes from distance, not a timer. */
-    private static boolean plantedStep(Body body, String[] roles, float phase, float weight, float yaw) {
+    private static boolean plantedStep(Body body, String[] roles, float phase, float weight, float yaw, float pivot) {
         Joint shin = body.joints.get(roles[1]), foot = body.joints.get(roles[2]);
         if (shin == null || foot == null) {
             return false;
@@ -1456,7 +1457,13 @@ final class UnitAnimator {
         }
         float cycle = phase / MathUtils.PI2 + .25f;
         cycle -= (float) Math.floor(cycle);
+        // A planted foot counters half a hexside of rotation per support phase. Opposite sides of
+        // the pelvis travel in opposite directions and a tripod's central leg only lifts.
         float width = body.cycleDistance * .5f;
+        if (pivot != 0) {
+            float offset = body.joints.get(roles[0]).translation.x;
+            width = width * (1 - Math.abs(pivot)) - offset * (MathUtils.PI / 6) * pivot;
+        }
         float y, lift = 0;
         if (cycle < .5f) {
             // During support, the foot travels backwards exactly as far as the body advances.

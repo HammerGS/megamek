@@ -89,6 +89,37 @@ class UnitLegBendTest {
     }
 
     @ParameterizedTest
+    @CsvSource({ "4, false", "4, true", "10, false", "10, true" })
+    void feetBlendBetweenTurnsAndStridesInEveryDirection(int mp, boolean reverse) throws Exception {
+        var fixture = new Fixture(reverse);
+        var origin = new Coords(5, 5);
+        var from = new BoardScene.Waypoint(origin, 0, 0);
+        var turning = new BoardScene.Waypoint(origin, 0, 1);
+        var launch = new BoardScene.Waypoint(origin, 0, 2);
+        var pivot = new UnitMotion(from);
+        pivot.append(List.of(from, turning, launch), EntityMovementType.MOVE_WALK, 0, false, mp);
+        for (int direction = 0; direction < 6; direction++) {
+            var stop = new BoardScene.Waypoint(origin.translated(direction), 0, 2);
+            var end = new BoardScene.Waypoint(stop.coords(), 0, 3);
+            var stride = new UnitMotion(launch);
+            stride.append(List.of(launch, stop), EntityMovementType.MOVE_WALK, 0, false, mp);
+            for (double time : List.of(pivot.remainingSeconds(), pivot.remainingSeconds() + stride.remainingSeconds())) {
+                var motion = new UnitMotion(from);
+                motion.append(List.of(from, turning, launch, stop, end), EntityMovementType.MOVE_WALK, 0, false, mp);
+                motion.advance(time - .003, 1);
+                fixture.apply(motion.sample(), motion.position());
+                var left = fixture.sole("L");
+                var right = fixture.sole("R");
+                motion.advance(.006, 1);
+                fixture.apply(motion.sample(), motion.position());
+                float slip = Math.max(left.dst(fixture.sole("L")), right.dst(fixture.sole("R")));
+                assertTrue(slip < fixture.instance.meshBounds().getDepth() * .025f,
+                      "A foot jumped " + slip + " in 6 ms at " + time + " travelling in direction " + direction);
+            }
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({ "MOVE_JUMP, NONE", "MOVE_WALK, VOLUNTARY" })
     void jumpAndCrouchKeepTheAuthoredBendAndLevelFeet(EntityMovementType mode, ProneCause posture) throws Exception {
         for (boolean reverse : List.of(false, true)) {
@@ -151,7 +182,7 @@ class UnitLegBendTest {
 
     static UnitMotion.Sample sample(EntityMovementType type, float steps, float forward, float lateral, ProneCause prone) {
         return new UnitMotion.Sample(true, type, .5f, steps, 0, forward, 0, 0, prone,
-              null, null, null, null, 1, null, null, lateral, forward < 0 ? -steps : steps, 0);
+              null, null, null, null, 1, null, null, lateral, forward < 0 ? -steps : steps, 0, 1);
     }
 
     private static UnitModelDescriptor descriptor(Map<String, String> bends) throws Exception {

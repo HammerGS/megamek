@@ -86,7 +86,7 @@ final class MeepleAnimator {
     static float bounce(UnitMotion.Sample motion) {
         if (!motion.moving() || (motion.type() != EntityMovementType.MOVE_WALK
               && motion.type() != EntityMovementType.MOVE_RUN && motion.type() != EntityMovementType.MOVE_SPRINT)) { return 0; }
-        float envelope = Math.clamp(Math.min(motion.progress(), 1 - motion.progress()) * 12, 0, 1);
+        float envelope = motion.activity();
         return Math.abs(MathUtils.sin(motion.steps() * MathUtils.PI2 * 2)) * envelope;
     }
 
@@ -139,7 +139,7 @@ final class MeepleAnimator {
         float lift = motion.airborne(unit) || !walker(unit) ? 0 : bounce(motion) * BoardGeometry.level() * .13f * upright;
         float bank = 0;
         if (motion.moving() && motion.type() != EntityMovementType.MOVE_NONE && !walker(unit)) {
-            float envelope = Math.clamp(Math.min(motion.progress(), 1 - motion.progress()) * 12, 0, 1) * upright;
+            float envelope = motion.activity() * upright;
             bank = motion.airborne(unit) ? -Math.clamp(motion.turn(), -12, 12) * envelope
                   : MathUtils.sin(motion.steps() * MathUtils.PI2) * 1.5f * envelope;
         }
