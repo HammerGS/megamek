@@ -1231,7 +1231,8 @@ public class TWGameManager extends AbstractGameManager {
                   game.getPhase().isOffboard() ||
                   game.getPhase().isPhysical()) {
                 // can't go above, need board to have been sent
-                send(connectionId, packetHelper.createAttackPacket(getGame().getActionsVector(), false));
+                send(connectionId, packetHelper.createAttackPacket(visibleWeaponAttacks(player,
+                      getGame().getActionsVector()), false));
                 send(connectionId, packetHelper.createAttackPacket(getGame().getChargesVector(), true));
                 send(connectionId, packetHelper.createAttackPacket(getGame().getRamsVector(), true));
                 send(connectionId, packetHelper.createAttackPacket(getGame().getTeleMissileAttacksVector(), true));
@@ -2829,6 +2830,9 @@ public class TWGameManager extends AbstractGameManager {
 
     @Override
     protected void executeCurrentPhase() {
+        if (game.getPhase().isFiring()) {
+            queueMovementAttacks();
+        }
         switch (game.getPhase()) {
             case EXCHANGE:
                 resetPlayersDone();
@@ -4141,7 +4145,10 @@ public class TWGameManager extends AbstractGameManager {
             game.setTurnVector(new ArrayList<>());
         } else {
             for (Entity entity : game.getEntitiesVector()) {
-                if (!entity.isEligibleFor(phase)) {
+                if (phase.isFiring() && game.getMovementAttack(entity.getId()) != null) {
+                    // Reserve the turn now. Publish the shots after clients have entered Firing and cleared actions.
+                    entity.setDone(true);
+                } else if (!entity.isEligibleFor(phase)) {
                     assistants.addElement(entity);
                 } else if (!Game.rulesManager.getRulesGame().eligibleForPhase(entity, phase)) {
                     // determineTurnOrder gives this unit no turn, so it must not stay selectable: a unit that can
@@ -5134,6 +5141,20 @@ public class TWGameManager extends AbstractGameManager {
                 send(connectionId, packetHelper.createTurnListPacket());
                 send(connectionId, packetHelper.createTurnIndexPacket(connectionId));
                 return;
+            }
+
+            MovementAttack attack = movePath.getMovementAttack();
+            if (attack != null) {
+                // Never trust client-supplied step positions, velocity or altitude for a declaration.
+                MovePath checked = movePath.clone();
+                checked.compile(game, entity, false);
+                if (game.getMovementAttack(entity.getId()) != null || !checked.isMoveLegal()
+                      || !attack.canDeclare(checked)) {
+                    LOGGER.warn("Refusing invalid movement attack from {}", entity.getId());
+                    sendServerChat(connectionId, Messages.getString("MovementAttack.changed"));
+                    new TWRequestResync(this).turnRefused(connectionId, entity, false);
+                    return;
+                }
             }
 
             // looks like mostly everything's okay
@@ -10881,7 +10902,12 @@ public class TWGameManager extends AbstractGameManager {
             return;
         }
 
-        // looks like mostly everything's okay
+        if (entity.hasPassedGroundAttack() && actionList != null && actionList.stream().anyMatch(action ->
+              action instanceof WeaponAttackAction shot && shot.isAirToGround(game))) {
+            sendServerChat(connectionId, Messages.getString("GroundRun.passed"));
+            new TWRequestResync(this).turnRefused(connectionId, entity, false);
+            return;
+        }
         announceStrafingRun(entity, actionList);
         processAttack(entity, actionList);
 
@@ -10891,6 +10917,25 @@ public class TWGameManager extends AbstractGameManager {
         }
 
         endCurrentTurn(entity);
+    }
+
+    /** Once per firing phase, including a phase with no remaining turns. */
+    void queueMovementAttacks() {
+        for (var entry : game.takeMovementAttacks().entrySet()) {
+            Entity actor = game.getEntity(entry.getKey());
+            if (actor == null) {
+                continue;
+            }
+            MovementAttack attack = entry.getValue();
+            if (!actor.isActive() || actor.isDoomed() || actor.isDestroyed() || !actor.isEligibleForFiring()
+                  || !Game.rulesManager.getRulesGame().eligibleForPhase(actor, GamePhase.FIRING)
+                  || !attack.canFire(actor)) {
+                actor.setDone(true);
+                addReport(new Report(9618).with(actor));
+                continue;
+            }
+            processAttack(actor, new ArrayList<>(attack.attacks(actor)), true);
+        }
     }
 
     /**
@@ -10921,6 +10966,10 @@ public class TWGameManager extends AbstractGameManager {
      * Process a batch of entity attack (or twist) actions by adding them to the proper list to be processed later.
      */
     private void processAttack(Entity entity, List<EntityAction> entityActions) {
+        processAttack(entity, entityActions, false);
+    }
+
+    private void processAttack(Entity entity, List<EntityAction> entityActions, boolean declaredInMovement) {
         // Convert any null vectors to empty vectors to avoid NPEs.
         if (entityActions == null) {
             entityActions = new Vector<>(0);
@@ -10944,6 +10993,9 @@ public class TWGameManager extends AbstractGameManager {
             if (attacker.getId() != entity.getId()) {
                 LOGGER.error("Attack packet has wrong attacker");
                 continue;
+            }
+            if (ea instanceof WeaponAttackAction shot) {
+                shot.setDeclaredInMovement(declaredInMovement);
             }
             datasetLogger.append(game, ea, withHeader);
             withHeader = false;
@@ -11013,7 +11065,7 @@ public class TWGameManager extends AbstractGameManager {
                 } // End check-for-available-ap-pod
 
                 // Keep track of altitude loss for weapon attacks
-                if (entity.isAero()) {
+                if (entity.isAero() && !declaredInMovement) {
                     IAero aero = (IAero) entity;
                     if (waa.getAltitudeLoss(game) > aero.getAltLoss()) {
                         aero.setAltLoss(waa.getAltitudeLoss(game));
@@ -11118,8 +11170,8 @@ public class TWGameManager extends AbstractGameManager {
             }
         }
 
-        // Apply altitude loss
-        if (entity.isAero()) {
+        // A run committed in movement has already descended and checked its total drop.
+        if (entity.isAero() && !declaredInMovement) {
             IAero aero = (IAero) entity;
             if (aero.getAltLoss() > 0) {
                 Report r = new Report(9095);
@@ -11141,6 +11193,15 @@ public class TWGameManager extends AbstractGameManager {
         }
         entityUpdate(entity.getId());
 
+        if (declaredInMovement && (doBlind() || game.getOptions().booleanOption(OptionsConstants.ADVANCED_HIDDEN_UNITS))) {
+            for (Player player : game.getPlayersList()) {
+                List<EntityAction> visible = visibleWeaponAttacks(player, entityActions);
+                if (!visible.isEmpty()) {
+                    send(player.getId(), packetHelper.createAttackPacket(visible, false));
+                }
+            }
+            return;
+        }
         Packet p = packetHelper.createAttackPacket(entityActions, false);
         if (getGame().getPhase().isSimultaneous(getGame())) {
             // Update attack only to player who declared it & observers
@@ -11154,6 +11215,28 @@ public class TWGameManager extends AbstractGameManager {
             // a "charge" attack. It doesn't matter to the client.
             send(p);
         }
+    }
+
+    /** Server-expanded orders can hit units the player may not know are there, including on reconnect. */
+    private List<EntityAction> visibleWeaponAttacks(Player viewer, List<EntityAction> actions) {
+        if (viewer.canIgnoreDoubleBlind() || viewer.isObserver()) {
+            return actions;
+        }
+        return actions.stream().filter(action -> {
+            if (!(action instanceof WeaponAttackAction shot) || !shot.isDeclaredInMovement()) {
+                return true;
+            }
+            Entity attacker = game.getEntity(shot.getEntityId());
+            if (attacker == null || (game.getPhase().isSimultaneous(game) && viewer.getId() != attacker.getOwnerId())) {
+                return false;
+            }
+            return identified(viewer, attacker)
+                  && (!(shot.getTarget(game) instanceof Entity target) || identified(viewer, target));
+        }).toList();
+    }
+
+    private boolean identified(Player viewer, Entity unit) {
+        return !unit.getOwner().isEnemyOf(viewer) || (!unit.isHidden() && unit.hasSeenEntity(viewer));
     }
 
     /**

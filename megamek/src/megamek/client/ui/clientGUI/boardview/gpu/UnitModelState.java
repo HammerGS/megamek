@@ -19,7 +19,6 @@ import megamek.common.battlefieldSupport.BFSAssetType;
 import megamek.common.battlefieldSupport.BattlefieldSupportAsset;
 import megamek.common.battlefieldSupport.OverlayStyle;
 import megamek.common.battlefieldSupport.StripeDirection;
-import megamek.common.board.Coords;
 import megamek.common.equipment.WeaponMounted;
 import megamek.common.icons.Camouflage;
 import megamek.common.options.OptionsConstants;
@@ -189,6 +188,12 @@ record UnitModelState(Structure structure, Appearance appearance, Pose pose) {
         Pose(ProneCause proneCause, int facing, int secondaryFacing) {
             this(proneCause, facing, secondaryFacing, null);
         }
+    }
+
+    UnitModelState withDead(boolean dead) {
+        return pose.dead() == dead ? this : new UnitModelState(structure, appearance,
+              new Pose(pose.proneCause(), pose.facing(), pose.secondaryFacing(), pose.form(), dead,
+                    pose.armsFlipped(), pose.hullDown(), pose.canHullDown()));
     }
 
     static UnitModelState capture(Entity entity) {

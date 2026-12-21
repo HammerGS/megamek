@@ -38,7 +38,20 @@ final class BoardFlightGeometry {
         if (moving == null) { return; }
         GpuFlightActions.Landing landing = flight.actions().landing();
         MoveStepType shown = landing.shown();
-        if (shown != null) {
+        GpuGroundRun.View run = flight.actions().run();
+        if (run != null && run.preview().boardId() == scene.boardId()) {
+            for (Coords cell : run.preview().hexes()) {
+                if (scene.tile(cell) != null) {
+                    outline(scene, surfaces, markers, Set.of(cell), tactical ? .05f : .07f, false,
+                          alpha(AMBER, run.pinned() ? 1f : .8f));
+                }
+            }
+            for (Coords cell : run.exposed()) {
+                if (scene.tile(cell) != null) {
+                    outline(scene, surfaces, markers, Set.of(cell), tactical ? .06f : .09f, false, GpuBoardMarks.CORAL);
+                }
+            }
+        } else if (shown != null) {
             strip(scene, surfaces, markers, landing.approach(shown == MoveStepType.VERTICAL_LAND), tactical);
         } else {
             owed(scene, surfaces, sink, markers, moving, move.route(), flight, tactical);

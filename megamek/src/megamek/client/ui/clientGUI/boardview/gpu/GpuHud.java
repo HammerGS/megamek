@@ -1050,6 +1050,9 @@ final class GpuHud implements GpuBoardHud {
             return true;
         } else if (dock.releaseChosen()) {
             return true;
+        } else if (inputs.frame().panels().move().traits().flight() != null
+              && inputs.frame().panels().move().traits().flight().actions().run() != null) {
+            source.moves().leaveGroundRun();
         } else if (ramming(inputs)) {
             // A flight's ram: Esc leaves the pick, or disarms the ram, where CANCEL would clear the whole flight.
             source.moves().leaveRam();

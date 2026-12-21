@@ -691,6 +691,12 @@ final class GpuMoreDrawer {
     }
 
     private String caption(BoardScene.Command command) {
+        if (MoveCommand.MOVE_ACCELERATION.getCmd().equals(command.id())) {
+            return Messages.getString("CommonMenuBar.moveAccN");
+        }
+        if (MoveCommand.MOVE_DECELERATION.getCmd().equals(command.id())) {
+            return Messages.getString("CommonMenuBar.moveDecN");
+        }
         GpuMovePlan.Ask ask = asks.get(command.id());
         return ask == null ? command.label() : ask.verb() + "\u2026";
     }

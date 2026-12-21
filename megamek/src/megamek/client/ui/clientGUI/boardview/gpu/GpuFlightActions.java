@@ -44,13 +44,23 @@ import megamek.common.units.Jumpship;
  * target for or has armed, {@code launching} its bays and collars with the craft it could launch.
  */
 record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Landing landing, boolean carrier,
-      int carried, int facing, Ramming ramming, Launching launching) {
+      int carried, int facing, Ramming ramming, Launching launching, boolean ground, @Nullable GpuGroundRun.View run) {
 
     static final GpuFlightActions NONE = new GpuFlightActions(List.of(), ManeuverType.MAN_NONE, Evade.NONE,
           Landing.NONE, false, 0);
 
     GpuFlightActions {
         maneuvers = List.copyOf(maneuvers);
+    }
+
+    GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Landing landing, boolean carrier,
+          int carried, int facing, Ramming ramming, Launching launching) {
+        this(maneuvers, planned, evade, landing, carrier, carried, facing, ramming, launching, false, null);
+    }
+
+    GpuFlightActions withGround(@Nullable GpuGroundRun.View view) {
+        return new GpuFlightActions(maneuvers, planned, evade, landing, carrier, carried, facing, ramming, launching,
+              true, view);
     }
 
     /** Actions without bays to launch from. */
@@ -72,13 +82,15 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
     }
 
     GpuFlightActions withRams(Ramming rams) {
-        return new GpuFlightActions(maneuvers, planned, evade, landing, carrier, carried, facing, rams, launching);
+        return new GpuFlightActions(maneuvers, planned, evade, landing, carrier, carried, facing, rams, launching,
+              ground, run);
     }
 
     GpuFlightActions previewLanding(MoveStepType type) {
         Landing shown = new Landing(landing.altitude(), landing.horizontal(), landing.vertical(), landing.hovers(),
               landing.hovering(), landing.strip(), landing.pad(), null, type);
-        return new GpuFlightActions(maneuvers, planned, evade, shown, carrier, carried, facing, ramming, launching);
+        return new GpuFlightActions(maneuvers, planned, evade, shown, carrier, carried, facing, ramming, launching,
+              ground, run);
     }
 
     /**

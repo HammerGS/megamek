@@ -16,8 +16,11 @@ import megamek.client.ui.clientGUI.boardview.TacticalMark;
 import megamek.client.ui.clientGUI.boardview.TacticalStyle;
 import megamek.common.Hex;
 import megamek.common.HexTarget;
+import megamek.common.Player;
 import megamek.common.RangeType;
 import megamek.common.actions.ArtilleryAttackAction;
+import megamek.common.actions.ChargeAttackAction;
+import megamek.common.actions.DfaAttackAction;
 import megamek.common.actions.WeaponAttackAction;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -73,6 +76,62 @@ class GpuFiringCaptureTest {
         target.setDeployed(true);
         fixture.game.addEntity(target, false);
         return target;
+    }
+
+    @Test
+    void chargeAndDfaArrowsFollowTheDisplayedMovementNotTheNextDeclaration() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            var units = GpuBoardFixture.addUnits(fixture, 2);
+            SwingUtilities.invokeAndWait(() -> {
+                Entity target = units.getFirst();
+                var before = fixture.source.takeFrame().scene();
+                fixture.game.addDisplacementAttack(new ChargeAttackAction(fixture.entity, target));
+                fixture.view.refreshAttacks();
+                fixture.source.refresh();
+                var charge = fixture.source.takeFrame().scene();
+                assertEquals(1, charge.firingLines().size());
+                assertTrue(charge.duringPlayback(before, true).firingLines().isEmpty());
+                fixture.game.addDisplacementAttack(new DfaAttackAction(units.getLast().getId(), target.getId(),
+                      target.getPosition()));
+                fixture.view.refreshAttacks();
+                fixture.source.refresh();
+                var both = fixture.source.takeFrame().scene();
+                assertEquals(2, both.firingLines().size());
+                assertEquals(charge.firingLines(), both.duringPlayback(charge, true).firingLines());
+                assertEquals(both.firingLines(), before.duringPlayback(both, true).withPlaybackSelection(-1).firingLines());
+                fixture.game.setPhase(GamePhase.PHYSICAL);
+                fixture.source.refresh();
+                assertEquals(both.firingLines(), fixture.source.takeFrame().scene().firingLines());
+                fixture.game.setPhase(GamePhase.PHYSICAL_REPORT);
+                fixture.source.refresh();
+                assertTrue(fixture.source.takeFrame().scene().firingLines().isEmpty());
+            });
+        }
+    }
+
+    @Test
+    void aPendingChargeDoesNotTrackAnUnidentifiedTarget() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            var target = GpuBoardFixture.addUnits(fixture, 1).getFirst();
+            SwingUtilities.invokeAndWait(() -> {
+                var enemy = new Player(42, "Red");
+                enemy.setTeam(2);
+                fixture.game.addPlayer(enemy.getId(), enemy);
+                target.setOwner(enemy);
+                fixture.game.addDisplacementAttack(new ChargeAttackAction(fixture.entity, target));
+                fixture.view.refreshAttacks();
+                fixture.game.getOptions().getOption(OptionsConstants.ADVANCED_DOUBLE_BLIND).setValue(true);
+                fixture.game.getOptions().getOption(OptionsConstants.ADVANCED_TAC_OPS_SENSORS).setValue(true);
+                fixture.source.refresh();
+                assertTrue(fixture.source.takeFrame().scene().firingLines().isEmpty());
+                target.addBeenDetectedBy(fixture.player);
+                fixture.source.refresh();
+                assertTrue(fixture.source.takeFrame().scene().firingLines().isEmpty());
+                target.addBeenSeenBy(fixture.player);
+                fixture.source.refresh();
+                assertEquals(1, fixture.source.takeFrame().scene().firingLines().size());
+            });
+        }
     }
 
     @Test

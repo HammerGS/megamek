@@ -105,6 +105,7 @@ class AirToGroundClusterWeaponTest extends GameBoardTestCase {
     void beforeEach() {
         gameManager = Mockito.spy(new TWGameManager());
         Mockito.doNothing().when(gameManager).send(any(Packet.class));
+        Mockito.doNothing().when(gameManager).send(anyInt(), any(Packet.class));
         Mockito.doNothing().when(gameManager).entityUpdate(anyInt());
         game = gameManager.getGame();
         game.setBoard(getBoard("AIR_TO_GROUND_CLUSTER_BOARD"));

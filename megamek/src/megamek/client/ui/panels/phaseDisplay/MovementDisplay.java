@@ -79,6 +79,7 @@ import megamek.common.ToHitData;
 import megamek.common.actions.AirMekRamAttackAction;
 import megamek.common.actions.ChargeAttackAction;
 import megamek.common.actions.DfaAttackAction;
+import megamek.common.actions.MovementAttack;
 import megamek.common.actions.RamAttackAction;
 import megamek.common.battleArmor.BattleArmor;
 import megamek.common.battleArmor.ProtoMekClampMount;
@@ -179,7 +180,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
     public static int NO_UNIT_SELECTED = -1;
 
     private boolean isUnJammingRAC;
-    private boolean rollsShownOnPath;
+    private boolean nativeMovePlanner;
     private boolean isUsingChaff;
     private int mobileLinkActionEntity = Entity.NONE;
     private int originalFacing = -1;
@@ -2637,12 +2638,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
     }
 
     /**
-     * Sets whether the board shows the planned path's piloting and control rolls on its hexes
-     * ({@link SharedUtility#getPathRolls}). While it does, Done asks about none of them; it still asks about the path's
-     * hazards that need no roll.
+     * The native planner shows rolls on the flight path and collects ground attack decisions before Done.
+     * The Swing planner still asks about rolls here and chooses ground attacks during firing.
      */
-    public void setRollsShownOnPath(boolean shown) {
-        rollsShownOnPath = shown;
+    public void setNativeMovePlanner(boolean active) {
+        nativeMovePlanner = active;
     }
 
     /**
@@ -2919,8 +2919,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     private boolean checkNags() {
         // The board shows the path's rolls on its hexes, so Done asks only about the hazards that need none.
-        String check = rollsShownOnPath ? SharedUtility.doHazardCheck(cmd) : SharedUtility.doPSRCheck(cmd);
-        String thrustCheck = rollsShownOnPath ? "" : SharedUtility.doThrustCheck(cmd, clientgui.getClient());
+        String check = nativeMovePlanner ? SharedUtility.doHazardCheck(cmd) : SharedUtility.doPSRCheck(cmd);
+        String thrustCheck = nativeMovePlanner ? "" : SharedUtility.doThrustCheck(cmd, clientgui.getClient());
 
         Entity currentlySelectedEntity = currentEntity();
 
@@ -3238,6 +3238,10 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     @Override
     public synchronized void ready() {
+        ready(null);
+    }
+
+    public synchronized void ready(@Nullable MovementAttack attack) {
         Entity currentEntity = currentEntity();
         if (currentEntity == null) {
             return;
@@ -3245,6 +3249,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
         boolean ramming = cmd.contains(MoveStepType.RAM);
         cmd.clipToPossible();
+        MovePath draft = cmd;
 
         if (mobileAvoidanceEntity != Entity.NONE) {
             if (cmd.isJumping() || cmd.getMpUsed() > currentEntity.getWalkMP()) {
@@ -3295,6 +3300,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
+        if (attack != null && (cmd != draft || currentEntity() != currentEntity || !game.getPhase().isMovement()
+              || !clientgui.getClient().isMyTurn() || !cmd.isMoveLegal() || !attack.canDeclare(cmd))) {
+            clientgui.addToast(ToastLevel.WARNING, Messages.getString("MovementAttack.changed"), currentEntity);
+            return;
+        }
         disableButtons();
 
         if (currentEntity.isAirborne() || currentEntity.isSpaceborne()) {
@@ -3330,6 +3340,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
                       board.expectMinefield(step.getPosition());
                   }
               });
+        if (attack != null || (nativeMovePlanner && currentEntity.isAirborneAeroOnGroundMap())) {
+            cmd.setMovementAttack(attack);
+        }
         clientgui.getClient().moveEntity(this.currentEntity, cmd);
         if (currentEntity.isWeaponOrderChanged()) {
             clientgui.getClient().sendEntityWeaponOrderUpdate(currentEntity);

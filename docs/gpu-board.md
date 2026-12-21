@@ -137,8 +137,9 @@ when the fall lands. An action in which a unit died holds
 settle: the next action begins about two seconds after the explosion. The deaths a strike, a bombardment or an
 explosion causes play with it (`UnitPlayback.collectCasualties`): each unit dies as the blast's front reaches it,
 while what the blast brings down gives way, and the action ends with them. Attacks resolve together: one a destroyed
-unit still fires or takes after its death plays on the unit itself (`GpuBattleView.ghost`), in its colours and
-camouflage: the action builds it up from its feet as a deployed unit materializes, holds half a second, plays its
+unit still fires or takes after its death plays on a translucent ghost (`UnitPlayback.ghost`) in its colours and
+camouflage. Tokens and 3D models use the captured firing pose, not the wreck's collapse, through recovery. The ghost
+cannot be selected and casts no shadow. The action builds it up from its feet as a deployed unit materializes, holds half a second, plays its
 attacks, holds half a second and builds it back down in reverse (`UnitPlayback.built`, at 1x: 0.75 s, 0.5 s, the
 attacks, 0.5 s, 0.75 s). A review (a log entry's Replay) of a unit the game has dead or gone since plays the same
 way, and the unit does not die again. One that dies within the same action fades in and out with its attack. A destroyed unit draws no

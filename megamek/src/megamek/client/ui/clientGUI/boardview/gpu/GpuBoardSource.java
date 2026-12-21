@@ -53,6 +53,7 @@ import megamek.client.ui.clientGUI.tooltip.HexTooltip;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
 import megamek.client.ui.panels.phaseDisplay.DeploymentHelper;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
+import megamek.client.ui.panels.phaseDisplay.WeaponDeclarationDisplay;
 import megamek.client.ui.tileset.MMStaticDirectoryManager;
 import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.client.ui.util.UIUtil;
@@ -118,8 +119,8 @@ final class GpuBoardSource implements BoardSource {
      * MegaMek's movement envelope stays.
      */
     private final BoardTacticalMarks tacticalMarks = new BoardTacticalMarks();
-    /** The work under way as ghosts, and the marks and tiles they were built from (EDT); see {@link #workGhosts}. */
-    private volatile GpuEditorPreview.Data workGhosts = GpuEditorPreview.Data.NONE;
+    /** The work under way as ghosts, and the marks and tiles they were built from (EDT). */
+    private GpuEditorPreview.Data workGhosts = GpuEditorPreview.Data.NONE;
     private List<TacticalMark> workMarks = List.of();
     private List<BoardScene.Tile> workTiles = List.of();
     private Map<Coords, Integer> workDigging = Map.of();
@@ -1074,9 +1075,10 @@ final class GpuBoardSource implements BoardSource {
         var firing = unit(attacker, firingPart,
               firingPart < 0 ? result.attacker().coords() : attacker.getSecondaryPositions().get(firingPart), false, usedImages);
         if (result.shot() != null && result.shot().launch() != null) {
-            firing = inForm(firing, attacker, unitWaypoint(attacker, result.attacker().coords(),
-                  result.attacker().elevation(), result.attacker().facing(), attacker.getAltitude(), result.attacker().form()),
-                  result.attacker().form());
+            var launch = result.shot().launch();
+            var pose = unitWaypoint(attacker, launch.coords(), launch.elevation(), launch.facing(),
+                  attacker.getAltitude(), launch.form());
+            firing = inForm(result.shot().flightPass() ? firing.at(pose) : firing, attacker, pose, launch.form());
         }
         // A building drawn hex by hex is hit on the armed hex shot at; a shot at an unarmed hex has only its impact point.
         boolean targetByHex = target != null && drawnByHex(target);
@@ -1108,10 +1110,26 @@ final class GpuBoardSource implements BoardSource {
             // No death plays after an attack resolved after it.
             queueDeaths(true);
             var combat = new BoardScene.Combat(result, firing, receiving, destination,
-                  target != null && target.isConventionalInfantry(), attacker.isOffBoard(), attacker.isClan());
+                  target != null && target.isConventionalInfantry(), attacker.isOffBoard(), attacker.isClan(),
+                  flightLeg(attacker, result));
             if (result.kind() == megamek.common.ResolvedAttack.Kind.DEATH) { deaths.add(combat); }
             else { queueAnimation(combat); }
         }
+    }
+
+    private BoardScene.FlightLeg flightLeg(Entity actor, megamek.common.ResolvedAttack result) {
+        if (result.shot() == null || !result.shot().flightPass() || actor.getGroundAttack() == null) { return null; }
+        var launch = result.shot().launch();
+        var track = actor.getPassedThrough();
+        int index = actor.getGroundAttack().launchIndex(track, result.target().coords());
+        if (index < 0 || !track.get(index).equals(launch.coords())) { return null; }
+        return new BoardScene.FlightLeg(index == 0 ? null : flightPoint(actor, launch, track.get(index - 1)),
+              index + 1 == track.size() ? null : flightPoint(actor, launch, track.get(index + 1)));
+    }
+
+    private BoardScene.Waypoint flightPoint(Entity actor, UnitLocation launch, Coords cell) {
+        if (launch.coords().distance(cell) != 1 || !board.contains(cell)) { return null; }
+        return unitWaypoint(actor, cell, launch.elevation(), launch.facing(), actor.getAltitude(), launch.form());
     }
 
     /**
@@ -2003,7 +2021,7 @@ final class GpuBoardSource implements BoardSource {
         BoardScene scene = new BoardScene(view.getBoardId(), board.getWidth(), board.getHeight(), markedTiles(board, roster), roster,
               List.of(), actorId, view.game.getPhase().localizedName(), commands,
               light == null || light.x == 0 && light.y == 0 ? null : new BoardScene.Light(light.x, -light.y),
-              firingLines(), view.getWeaponRanges().stream().map(range -> new BoardScene.RangeBorder(
+              firingLines(panel), view.getWeaponRanges().stream().map(range -> new BoardScene.RangeBorder(
                     range.coords(), range.borders(), TacticalStyle.rangeColor(range.bracket()).getRGB(),
                     TacticalStyle.rangeText(range.bracket()))).toList(),
               markers, tacticalMarks.capture(view, ownSteps, move.active() && move.traits().flight() != null,
@@ -2012,8 +2030,7 @@ final class GpuBoardSource implements BoardSource {
               view.getRangeLabels().stream().map(label -> new BoardScene.RangeLabel(label.coords(),
                     TacticalStyle.rangeColor(label.bracket()).getRGB(),
                     TacticalStyle.rangeText(label.bracket()))).toList(), fieldOfView,
-              view.electronicWarfare(), designations(), starShells());
-        captureWorkGhosts(board, units);
+              view.electronicWarfare(), designations(), starShells(), null, captureWorkGhosts(board, units));
         // The report log before the chat, whose round lines read it with the status (plan O6).
         GpuReportLog.Snapshot log = sbf != null ? sbf.reports() : captureReports();
         chat.roundLines(status, log);
@@ -2192,13 +2209,13 @@ final class GpuBoardSource implements BoardSource {
      * EDT: bridges being built, hexes being fortified, rubble being cleared and trenches being dug, as the hexes will be
      * when the work is done; rebuilt when that work or the board's tiles change.
      */
-    private void captureWorkGhosts(Board board, List<BoardScene.Unit> units) {
+    private GpuEditorPreview.Data captureWorkGhosts(Board board, List<BoardScene.Unit> units) {
         List<TacticalMark> work = view.getMarks().stream().filter(mark -> mark instanceof TacticalMark.BridgeBuild
               || mark instanceof TacticalMark.Fortify || mark instanceof TacticalMark.RubbleClear
               || mark instanceof TacticalMark.DugIn dugIn && !dugIn.complete()).toList();
         // A trench being dug shows the holes of the figures digging it.
         Map<Coords, Integer> digging = digging(board, units);
-        if (work.equals(workMarks) && tiles == workTiles && digging.equals(workDigging)) { return; }
+        if (work.equals(workMarks) && tiles == workTiles && digging.equals(workDigging)) { return workGhosts; }
         workMarks = work;
         workTiles = tiles;
         workDigging = digging;
@@ -2219,6 +2236,7 @@ final class GpuBoardSource implements BoardSource {
             BoardScene.Tile tile = terrain.preview(board, coords, hex, at -> done.getOrDefault(at, board.getHex(at)));
             return tile != null && digging.containsKey(coords) ? BoardFeatures.withTrench(tile, digging.get(coords)) : tile;
         });
+        return workGhosts;
     }
 
     /** The hex {@code work} leaves when it is done, by its coords; null where it would build nothing. */
@@ -2242,9 +2260,6 @@ final class GpuBoardSource implements BoardSource {
             default -> null;
         };
     }
-
-    @Override
-    public GpuEditorPreview.Data workGhosts() { return workGhosts; }
 
     /**
      * EDT: the enemy whose arcs the Tactical View shades: the listed, identified enemy under the
@@ -2488,7 +2503,9 @@ final class GpuBoardSource implements BoardSource {
         return entity.isDestroyed() || entity.isDoomed() && view.game.getPhase().isReport();
     }
 
-    private List<BoardScene.FiringLine> firingLines() {
+    private List<BoardScene.FiringLine> firingLines(JComponent panel) {
+        // The board also receives the local attack queue before the player submits it.
+        var drafts = panel instanceof WeaponDeclarationDisplay display ? display.getAttacks() : List.of();
         List<BoardScene.FiringLine> result = new ArrayList<>();
         for (AttackAction action : view.getAttacks()) {
             Entity weaponEntity = view.game.getEntity(action.getEntityId());
@@ -2498,20 +2515,25 @@ final class GpuBoardSource implements BoardSource {
                   || !board.contains(attacker.getPosition()) || !board.contains(target.getPosition())) {
                 continue;
             }
-            // A destroyed unit's lines go with it: the game keeps its attacks until the round's end.
-            if (gone(attacker) || target instanceof Entity struck && gone(struck)) { continue; }
+            // An order can outlive either unit's visibility.
+            if (gone(attacker) || !identified(attacker)
+                  || target instanceof Entity struck && (gone(struck) || !identified(struck))) { continue; }
             // ArtilleryAttackAction also represents direct artillery declared in the firing phase.
             boolean indirect = action instanceof ArtilleryAttackAction && switch (view.game.getPhase()) {
                 case TARGETING, TARGETING_REPORT, OFFBOARD, OFFBOARD_REPORT -> true;
                 default -> false;
             };
             if (action instanceof WeaponAttackAction weaponAttack) {
+                // The run is already marked on the ground. A line from the parked fighter would point backwards.
+                if (weaponAttack.isDeclaredInMovement() && !attacker.getGroundAttackHexes().isEmpty()) {
+                    continue;
+                }
                 var weapon = weaponEntity.getEquipment(weaponAttack.getWeaponId());
                 indirect |= weapon != null && weapon.curMode().isIndirect();
             }
             result.add(new BoardScene.FiringLine(firingEndpoint(attacker), firingEndpoint(target),
                   attacker.getOwner().getColour().getColour().getRGB(), indirect, attacker.getId(),
-                  TargetKey.of(target)));
+                  TargetKey.of(target), drafts.stream().anyMatch(draft -> draft == action)));
         }
         // Multiple weapons on one target share a trace, but direct and indirect fire remain distinct.
         return result.stream().distinct().toList();
@@ -2583,10 +2605,7 @@ final class GpuBoardSource implements BoardSource {
         var captured = unit(entity, part, coords, false, usedImages);
         var model = captured.model();
         var state = model == null ? UnitModelState.capture(entity, null, part, null) : model.state();
-        var pose = state.pose();
-        var dead = new UnitModelState(state.structure(), state.appearance(),
-              new UnitModelState.Pose(pose.proneCause(), pose.facing(), pose.secondaryFacing(), pose.form(), true,
-                    pose.armsFlipped(), pose.hullDown(), pose.canHullDown()));
+        var dead = state.withDead(true);
         model = model == null ? new BoardScene.UnitModel("", "", "", 1, 0, BoardScene.LocationDamage.NONE, dead)
               : new BoardScene.UnitModel(model.asset(), model.fallback(), model.variant(), model.figures(), model.twist(), model.damage(), dead);
         // The 3D board has no wreck artwork: the unit keeps its own artwork and mesh, fallen and fully damaged.

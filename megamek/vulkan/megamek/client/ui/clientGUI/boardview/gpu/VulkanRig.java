@@ -49,7 +49,10 @@ final class VulkanRig {
         animator.apply(visual, instance, unit, sample, clock, seconds, instant, turn.degrees(),
               UnitScreenScale.growth(placement, growth));
         var attacks = playback.attacks();
-        animator.attacks(visual, unit, attacks);
+        // After contact the casualty pass owns the collapse. Another shot in this volley can still need the ghost.
+        var death = playback.death(unit);
+        animator.attacks(visual, unit, death != null && death.seconds >= 0
+              ? attacks.stream().filter(attack -> attack != death).toList() : attacks);
         animator.conversion(playback.conversion(), unit);
         if (visual.infantry()) { animator.previewCasualties(loss); }
         // The animator restores each shoulder from the rest pose before applying the gait.

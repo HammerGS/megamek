@@ -152,6 +152,29 @@ actor, calls MegaMek's own code and republishes the frame.
   MegaMek's own board tool. So does a unit that walks on (walk-on deployment) until MegaMek's click on its entry hex
   places it; the planner then continues from the entry and keeps the placement (the DEPLOY step) at the start of the
   path, as it keeps a jump's start.
+- During movement playback, confirmed attack arrows, scan orders and work in progress stay on the map. They change
+  when the corresponding action plays, not when the next update arrives. Draft orders, planned paths, selection
+  highlights and range guides hide while units move. Measurements and player notes stay live. Completed ground
+  moves leave no trail.
+- A flight's **Accel** and **Decel** change its current velocity. **More** offers the separate next-turn changes.
+  On a ground map a flight's **Ground attack** opens a picker over the plotted move. Hover a flown hex to preview a
+  run, click to pin it, and click another to move it. Strafe follows up to five hexes in a straight line; Strike
+  selects one target. Altitude bombing assigns one or two bombs per consecutive hex; Dive bomb uses one hex.
+  Cycle through weapons or stores and add or remove them. Undo or Esc leaves the picker without undoing flight.
+  **Move & declare** commits the move and the run together. The server applies the descent in movement, reserves the
+  aircraft's attack turn and resolves the weapons in the Ranged Attack Phase (Core) or Weapon Attack Phase
+  (Total Warfare). Both use the detailed aircraft rules in TW pp. 84, 242-246.
+  Completed flight ribbons, amber target outlines and badges stay together while other units move and through
+  the attack phase. One badge marks each run: streaks for Strafe,
+  a crosshair for Strike, a horizontal bomb for Altitude bombing and a descending bomb for Dive bombing. Hover
+  the badge or any outlined hex to trace the aircraft's flight and see the visible ground units in those hexes.
+  Playback follows a single pass, firing guns on approach and releasing bombs over their designated hexes.
+  A scattered bomb lands at its resolved impact point without changing the flight.
+- For any weapon attack that commits in Movement and replaces the unit's firing turn, submit a `MovementAttack`
+  through `MovementDisplay.ready(order)`. The order checks the proposed and actual movement, pays its own costs on
+  commit, then rechecks targets and builds normal `WeaponAttackAction`s in `GamePhase.FIRING`. The shared flow handles saving
+  the order, reserving the turn, announcing the declaration and delivering shots once, even with no firing turns left.
+  Attacks resolved in the Physical Phase (charge, DFA, ram) keep their separate displacement rules.
 - A ground unit walking on enters in two steps, as a deployed unit deploys (Core Rulebook p. 224). Step 1 sets up the
   entry: its entry hex (a click on another entry hex moves it there), facing, height, starting form and deployment
   setup are free, and Enter (the dock's, the chip's or the Done key) settles them. Step 2 plans the move from the entry

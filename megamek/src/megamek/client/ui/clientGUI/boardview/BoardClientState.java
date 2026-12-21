@@ -62,7 +62,6 @@ import megamek.common.TagInfo;
 import megamek.common.actions.ArtilleryAttackAction;
 import megamek.common.actions.AttackAction;
 import megamek.common.actions.EntityAction;
-import megamek.common.actions.PhysicalAttackAction;
 import megamek.common.actions.WeaponAttackAction;
 import megamek.common.board.AllowedDeploymentHelper;
 import megamek.common.board.Board;
@@ -1183,13 +1182,9 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
             }
         }
 
-        for (Enumeration<AttackAction> i = game.getDisplacementAttacks();
-             i.hasMoreElements(); ) {
-            AttackAction attackAction = i.nextElement();
-            if (attackAction instanceof PhysicalAttackAction physicalAttackAction) {
-                addAttack(physicalAttackAction);
-            }
-        }
+        // Movement declarations remain pending across phase changes until physical attacks resolve.
+        game.getChargesVector().forEach(this::addAttack);
+        game.getRamsVector().forEach(this::addAttack);
         repaint();
     }
 

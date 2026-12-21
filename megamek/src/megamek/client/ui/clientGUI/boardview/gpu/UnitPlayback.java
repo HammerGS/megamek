@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import megamek.common.units.EntityMovementType;
+import org.megamek.render.math.Vector3;
 
 /** One render-thread event queue for both cameras. The game remains free to receive updates while it plays. */
 final class UnitPlayback {
@@ -633,6 +634,46 @@ final class UnitPlayback {
         return event instanceof BoardScene.Movement || event instanceof BoardScene.AttachmentChange;
     }
 
+    boolean flyingPass(int id) {
+        for (var shot : attacks()) {
+            if (shot.event.entityId() == id && shot.flightPass()) { return true; }
+        }
+        return false;
+    }
+
+    /** Cross each observed muzzle/release position at emission. Never steer towards a scattered bomb. */
+    float placeFlightPass(BoardScene.Unit unit, Vector3 position, float facing) {
+        float time = (review == null ? (float) combatSeconds : review.seconds) - UnitAttack.ANTICIPATION_SECONDS;
+        UnitAttack previous = null;
+        for (var shot : attacks()) {
+            if (shot.event.entityId() != unit.id() || !shot.flightPass()) { continue; }
+            if (previous != null && shot.group == previous.group) { continue; }
+            if (previous != null && time < shot.delay) {
+                if (time < previous.delay) { break; }
+                float progress = (time - previous.delay) / (shot.delay - previous.delay);
+                return fly(position, previous.event.attacker().location(), shot.event.attacker().location(), progress);
+            }
+            previous = shot;
+        }
+        if (previous == null) { return facing; }
+        var from = previous.event.attacker().location();
+        float elapsed = time - previous.delay;
+        var leg = previous.event.flight();
+        var next = leg == null ? null : elapsed < 0 ? leg.before() : leg.after();
+        if (leg == null && elapsed >= 0 && from.coords().distance(previous.event.destination().coords()) == 1) {
+            next = new BoardScene.Waypoint(previous.event.destination().coords(), from.elevation(), from.facing());
+        }
+        return fly(position, from, next == null ? from : next, Math.min(1, Math.abs(elapsed) / UnitVolley.PASS_HEX_SECONDS));
+    }
+
+    private static float fly(Vector3 position, BoardScene.Waypoint from, BoardScene.Waypoint to, float progress) {
+        position.set(BoardGeometry.center(from.coords(), from.elevation()))
+              .lerp(BoardGeometry.center(to.coords(), to.elevation()), progress);
+        position.z = (from.elevation() + (to.elevation() - from.elevation()) * UnitAttack.smooth(progress)) * BoardGeometry.level();
+        float turn = (to.facing() - from.facing() + 9) % 6 - 3;
+        return (from.facing() + turn * progress) * 60;
+    }
+
     /**
      * Interpolate only a displacement actually present in the post-resolution checkpoint, or for a reviewed shove in
      * the live scene.
@@ -749,8 +790,8 @@ final class UnitPlayback {
     }
 
     /**
-     * Adjacent confirmed shots from the same pose form one volley; movement and physical actions are barriers. A death
-     * that directly follows the hit that caused it joins that hit's action and plays from its landing.
+     * Adjacent shots from the same pose or flight pass form one volley; movement and physical actions are barriers.
+     * A death that directly follows the hit that caused it joins that hit's action and plays from its landing.
      */
     private void collectVolley() {
         if (attack == null || attack.death()) { return; }
@@ -862,6 +903,10 @@ final class UnitPlayback {
             return next.result().target().entityId() == incoming;
         }
         if (primary.defensive()) { return next.entityId() == primary.event.result().target().entityId(); }
+        boolean flight = next.result().shot() != null && next.result().shot().flightPass();
+        if (primary.flightPass() || flight) {
+            return primary.flightPass() && flight && next.entityId() == primary.event.entityId();
+        }
         return next.entityId() == primary.event.entityId()
               && next.attacker().location().samePose(primary.event.attacker().location());
     }
@@ -1166,7 +1211,7 @@ final class UnitPlayback {
             for (var captured : java.util.Arrays.asList(review.event.attacker(), review.event.target())) {
                 var now = captured == null ? null : live.units().stream()
                       .filter(unit -> Drawn.of(unit).equals(Drawn.of(captured))).findFirst().orElse(null);
-                if (captured != null && now == null) {
+                if (captured != null && (now == null || reviewedDead(captured))) {
                     hold(shown, captured);
                 } else if (captured != null && !now.location().coords().equals(captured.location().coords())
                       && !(displaces && shoved(review, captured, now.location().coords()))) {
@@ -1213,6 +1258,18 @@ final class UnitPlayback {
         if (active != null && !completed && beforeImpact()) {
             if (attack == null) { holdUnits(active, shown, true); }
             else { attacks.forEach(shot -> holdUnits(shot.event, shown, true)); }
+        }
+        // Keep a ghost's captured pose through recovery and build-down, even if the board now has only the wreck.
+        for (var shot : attacks) {
+            var source = shot.event.attacker();
+            var target = shot.event.target();
+            // A beam outlives contact. Do not snap its emitter back to the flight endpoint between hexes.
+            if (shot.flightPass() || actionLead > 0 && source.dead() && death(source) == null) {
+                hold(shown, source);
+            }
+            if (actionLead > 0 && target != null && target.dead() && death(target) == null) {
+                hold(shown, target);
+            }
         }
         pending.forEach(event -> holdUnits(event, shown, false));
         reactions.forEach(reaction -> holdUnits(reaction.movement(), shown, true));

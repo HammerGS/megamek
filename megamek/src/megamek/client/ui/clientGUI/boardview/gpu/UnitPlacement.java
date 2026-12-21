@@ -34,6 +34,7 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
         playback.placeDisplacement(unit, position);
         if (stackOffset != null) { position.add(stackOffset.x(), stackOffset.y(), 0); }
         float facing = unit.location().facing() * 60;
+        if (unit.airborne()) { facing = playback.placeFlightPass(unit, position, facing); }
         UnitMotion motion = unit.sensorContact() ? null : playback.motions.get(unit.id());
         UnitMotion.Sample sample = motion == null ? UnitMotion.Sample.STILL : motion.sample();
         BoardScene.Unit placement = sample.placement(unit);

@@ -7,10 +7,19 @@ import java.awt.geom.Path2D;
 import java.util.List;
 import java.util.stream.Stream;
 
+import megamek.common.actions.AirGroundAttack;
 import megamek.common.board.Coords;
 
 /** Immutable drawing commands in tactical units (board units at hex scale 1, y down); game state stays on Swing. */
-public record BoardTactical(List<Fill> fills, List<Label> labels, List<Wall> walls, List<Fill> flatWalls, Ruler ruler) {
+public record BoardTactical(List<Fill> fills, List<Label> labels, List<Wall> walls, List<Fill> flatWalls, Ruler ruler,
+      List<GroundRun> runs) {
+    public record GroundRun(int actor, String aircraft, AirGroundAttack.Footprint area, List<Coords> track,
+          int enemies, int friends, String attackPhase) {
+        public GroundRun {
+            track = List.copyOf(track);
+        }
+    }
+
     /** Range contour labels are a presentation choice shared by capture and rendering. */
     public static final boolean SCROLLING_RANGE_LABELS = false;
     public static final BoardTactical EMPTY = new BoardTactical(List.of(), List.of());
@@ -26,8 +35,16 @@ public record BoardTactical(List<Fill> fills, List<Label> labels, List<Wall> wal
         this(fills, labels, walls, flatWalls, null);
     }
 
+    public BoardTactical(List<Fill> fills, List<Label> labels, List<Wall> walls, List<Fill> flatWalls, Ruler ruler) {
+        this(fills, labels, walls, flatWalls, ruler, List.of());
+    }
+
     public BoardTactical withRuler(Ruler ruler) {
-        return new BoardTactical(fills, labels, walls, flatWalls, ruler);
+        return new BoardTactical(fills, labels, walls, flatWalls, ruler, runs);
+    }
+
+    public BoardTactical withRuns(List<GroundRun> runs) {
+        return new BoardTactical(fills, labels, walls, flatWalls, ruler, runs);
     }
 
     /** EDT-owned measurement snapshot. Heights are absolute display levels; null transitions mean no effect. */
@@ -39,6 +56,7 @@ public record BoardTactical(List<Fill> fills, List<Label> labels, List<Wall> wal
         labels = List.copyOf(labels);
         walls = List.copyOf(walls);
         flatWalls = List.copyOf(flatWalls);
+        runs = List.copyOf(runs);
     }
 
     public BoardTactical duringPlayback(BoardTactical settled, boolean hideMovement) {
@@ -51,7 +69,7 @@ public record BoardTactical(List<Fill> fills, List<Label> labels, List<Wall> wal
               Stream.concat(settled.walls.stream().filter(wall -> retained(wall.playback(), hideMovement)),
                     walls.stream().filter(wall -> wall.playback() == Playback.LIVE)).toList(),
               Stream.concat(settled.flatWalls.stream().filter(fill -> retained(fill.playback(), hideMovement)),
-                    flatWalls.stream().filter(fill -> fill.playback() == Playback.LIVE)).toList(), ruler);
+                    flatWalls.stream().filter(fill -> fill.playback() == Playback.LIVE)).toList(), ruler, settled.runs);
     }
 
     private static boolean retained(Playback playback, boolean hideMovement) {

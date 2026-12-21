@@ -731,6 +731,11 @@ final class BoardCamera {
                 continue;
             }
             addUnit(points, event.attacker());
+            if (event.flight() != null) {
+                var leg = event.flight();
+                if (leg.before() != null) { addUnit(points, event.attacker().at(leg.before())); }
+                if (leg.after() != null) { addUnit(points, event.attacker().at(leg.after())); }
+            }
             if (event.target() != null) {
                 addUnit(points, event.target());
             } else {

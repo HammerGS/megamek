@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -131,6 +132,7 @@ final class GpuHudState {
     private GpuUnitRecord.Snapshot presentedOwnRecord = GpuUnitRecord.Snapshot.EMPTY;
     /** The record of the unit deployment peeks at under the pointer, for its reach on the board; Render thread. */
     GpuUnitRecord.Snapshot peekRecord = GpuUnitRecord.Snapshot.EMPTY;
+    BoardTactical.GroundRun hoveredRun;
 
     GpuHudState(GpuPlaybackHistory history) {
         this.history = history;

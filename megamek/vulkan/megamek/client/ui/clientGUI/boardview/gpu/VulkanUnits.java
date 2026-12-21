@@ -710,6 +710,7 @@ final class VulkanUnits implements AutoCloseable {
                 float ghost = destroyed ? playback.ghost(unit, death, rebuilt) : 0;
                 if (destroyed && ghost == 0) { continue; }
                 var group = assigned.get(unit);
+                if (ghost > 0) { unit = unit.attackGhost(); }
                 var shift = stackOffsets[i];
                 var travel = UnitPlacement.travel(scene, unit, playback, shift);
                 if (arriving) { travel = cues.walkOn(scene, unit, travel); }
@@ -884,7 +885,7 @@ final class VulkanUnits implements AutoCloseable {
             afloat = true;
             position.z += swell.offset(position);
         }
-        boolean falling = airborne && UnitPlacement.descend(scene, tile, surfaces, position, unit.dead(), death);
+        boolean falling = airborne && ghost == 0 && UnitPlacement.descend(scene, tile, surfaces, position, unit.dead(), death);
         var bay = playback.bay(unit);
         // The playback lists a passenger after its carrier, which already stands in this frame's pose.
         var carrier = bay == null ? null : drawn(bay.event.carrier());
@@ -926,8 +927,9 @@ final class VulkanUnits implements AutoCloseable {
             assembly.rig().animator.groundSupports(scene, travel.placement(), travel.sample());
         }
         var shove = playback.pushedOff(unit);
-        float opacity = shove == null ? ghost == 0 ? 1 : ghost : shove.posePushedOff(instance);
-        if (airborne && !falling && built >= 1 && shove == null) {
+        float opacity = ghost == 0 ? 1 : ghost * UnitPlacement.GHOST_OPACITY;
+        if (shove != null) { opacity *= shove.posePushedOff(instance); }
+        if (airborne && !falling && built >= 1 && shove == null && !playback.flyingPass(unit.id())) {
             hovering = true;
             float lift = UnitAnimator.hoverOffset(clock, unit.id(), unit.part());
             position.z += lift;
@@ -972,7 +974,7 @@ final class VulkanUnits implements AutoCloseable {
     private void finishPoses(BoardCamera camera, List<UnitAttack> attacks) {
         for (var pose : pending) {
             if (pose.assembly() == null) {
-                MeepleAnimator.attacks(pose.unit(), pose.instance(), attacks, combatPose, false);
+                MeepleAnimator.attacks(pose.unit(), pose.instance(), attacks, combatPose, pose.id() < 0);
             }
         }
         for (var pose : pending) {

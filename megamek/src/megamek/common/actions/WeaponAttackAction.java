@@ -127,6 +127,7 @@ public class WeaponAttackAction extends AbstractAttackAction {
      * Boolean flag that determines whether this attack is part of a strafing run.
      */
     private boolean isStrafing = false;
+    private boolean declaredInMovement;
 
     /**
      * Boolean flag that determines if this shot was the first one by a particular weapon in a strafing run. Used to
@@ -179,6 +180,7 @@ public class WeaponAttackAction extends AbstractAttackAction {
         isHomingShot = other.isHomingShot;
         isPointblankShot = other.isPointblankShot;
         isStrafing = other.isStrafing;
+        declaredInMovement = other.declaredInMovement;
         isStrafingFirstShot = other.isStrafingFirstShot;
         launchVelocity = other.launchVelocity;
         nemesisConfused = other.nemesisConfused;
@@ -743,6 +745,15 @@ public class WeaponAttackAction extends AbstractAttackAction {
         for (Map.Entry<String, BombLoadout> entry : bombPayloads.entrySet()) {
             this.bombPayloads.put(entry.getKey(), new BombLoadout(entry.getValue()));
         }
+    }
+
+    /** Server-assigned origin, so a reconnect filters expanded orders just as their first publication did. */
+    public boolean isDeclaredInMovement() {
+        return declaredInMovement;
+    }
+
+    public void setDeclaredInMovement(boolean declaredInMovement) {
+        this.declaredInMovement = declaredInMovement;
     }
 
     public boolean isStrafing() {

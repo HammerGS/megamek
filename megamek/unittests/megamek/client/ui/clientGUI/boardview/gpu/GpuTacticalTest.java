@@ -207,6 +207,30 @@ class GpuTacticalTest {
     }
 
     @Test
+    void movementKeepsOrderedScansAndWorkButNotSelectionOrUnloadChoices() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            SwingUtilities.invokeAndWait(() -> {
+                var hex = new Coords(4, 4);
+                var before = marks(fixture.view);
+                fixture.view.addMarks(List.of(new TacticalMark.Scan(hex, new Coords(6, 3), Color.ORANGE),
+                      new TacticalMark.BridgeBuild(hex, 1, 2, 9, 1, true),
+                      new TacticalMark.CraneOperation(new Coords(2, 3), null, 0, 1, 3)));
+                var confirmed = marks(fixture.view);
+                assertFalse(confirmed.fills().isEmpty());
+                assertFalse(confirmed.labels().isEmpty());
+                fixture.view.highlight(hex);
+                fixture.view.setDemolitionChargeHighlightHexes(List.of(hex));
+                fixture.view.addMarks(List.of(new TacticalMark.CraneTarget(hex, Color.CYAN)));
+                var planning = marks(fixture.view);
+                assertNotEquals(confirmed, planning);
+                assertEquals(before, planning.duringPlayback(before, true));
+                assertEquals(confirmed, planning.duringPlayback(planning, true));
+                assertEquals(confirmed, before.duringPlayback(planning, true));
+            });
+        }
+    }
+
+    @Test
     void playbackKeepsObjectiveBoundariesAndLiveMeasurementsWhileHidingUnitOverlays() throws Exception {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
             var second = GpuBoardFixture.addUnits(fixture, 1).getFirst();

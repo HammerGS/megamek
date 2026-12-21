@@ -67,6 +67,22 @@ import org.mockito.MockedStatic;
 class GpuFireOrdersTest {
 
     @Test
+    void playbackDoesNotTurnAnUnsentWeaponOrderIntoADeclaredArrow() throws Exception {
+        try (GpuFiringFixture firing = GpuFiringFixture.firing()) {
+            int cannon = GpuFiringFixture.eqNum(firing, "AC/20", Mek.LOC_RIGHT_TORSO);
+            var scene = onSwing(() -> {
+                firing.board.panel = firing.display;
+                firing.display.requeue(new WeaponAttackAction(firing.attacker.getId(), firing.ahead.getId(), cannon));
+                firing.board.view.refreshAttacks();
+                firing.board.source.refresh();
+                return firing.board.source.takeFrame().scene();
+            });
+            assertEquals(1, scene.firingLines().size());
+            assertEquals(List.of(), scene.duringPlayback(scene, true).firingLines());
+        }
+    }
+
+    @Test
     void theRowsShowTheRulesRollsOfTheScenario() throws Exception {
         try (GpuFiringFixture firing = GpuFiringFixture.firing()) {
             int cannon = GpuFiringFixture.eqNum(firing, "AC/20", Mek.LOC_RIGHT_TORSO);
