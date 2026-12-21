@@ -572,10 +572,11 @@ class BoardRiverTest {
         List<BoardSurface.Face> bank = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
         float water = BoardGeometry.waterZ(surface.tile);
         List<Float> edges = new ArrayList<>();
+        var depth = surface.waterDepthSampler();
         int joins = 0;
         for (var face : surface.faces) {
             if (face.finish() != BoardSurface.Finish.BED) { continue; }
-            WaterField.waterline(edges, surface, face);
+            WaterField.waterline(edges, depth, face);
             for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
                 if (p.z <= water + .1f || surface.outline.stream().noneMatch(q -> Math.hypot(p.x - q.x, p.y - q.y) < .001f)) {
                     continue;

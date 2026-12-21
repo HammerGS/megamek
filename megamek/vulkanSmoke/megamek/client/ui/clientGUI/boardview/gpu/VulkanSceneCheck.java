@@ -11,7 +11,10 @@ import megamek.client.ui.toolkit.UiScene;
 import megamek.client.ui.toolkit.UiScene.Blend;
 import megamek.client.ui.toolkit.UiScene.Depth;
 import megamek.client.ui.toolkit.UiScene.Mesh;
+import megamek.client.ui.toolkit.UiSignalFeed;
 import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.TextureRegion;
+import org.megamek.render.math.Color;
 import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
@@ -97,6 +100,7 @@ final class VulkanSceneCheck {
                         expect(image, 4, 56, 1);
                         expect(image, 12, 56, 4);
                     }
+                    signals(batch, pages, sprites, commands, target, read);
                 } finally {
                     commands.await();
                     inset.dispose();
@@ -106,10 +110,105 @@ final class VulkanSceneCheck {
                 }
             } finally {
                 UiScene.renderer(null);
-                batch.dispose();
+                batch.close();
             }
         }
         System.out.println("Verified retained scenes, depth, sprite order and same-frame disposal");
+    }
+
+    /** Two speakers share an atlas. Bright green neighbours must stay outside the picture even at full split. */
+    private static void signals(VulkanHudBatch batch, VulkanHudTextures pages, VulkanSprites sprites,
+          VulkanCommands commands, VulkanTarget target, VulkanBuffer read) {
+        var pixels = ByteBuffer.allocate(34 * SIZE * 4);
+        for (int y = 0; y < SIZE; y++) {
+            pixels.putInt(0x00ff00ff);
+            for (int x = 0; x < 32; x++) {
+                pixels.putInt(y >= 18 && y < 22 ? -1 : x < 16 ? 0x404040ff : 0xc0c0c0ff);
+            }
+            pixels.putInt(0x00ff00ff);
+        }
+        var page = pages.page(34, SIZE, UiPixels.Format.RGBA, pixels.flip(), Texture.Filter.LINEAR, 0, 1, false);
+        var tile = pages.page(1, 1, UiPixels.Format.RGBA, ByteBuffer.allocate(4).putInt(-1).flip(),
+              Texture.Filter.NEAREST, 0, 1, false);
+        try {
+            var art = new TextureRegion(page, 1, 0, 32, SIZE);
+            var white = new TextureRegion(tile);
+            var rough = new UiSignalFeed.Signal(0, 4, 0, .15f, 0, 0, 1, 1, 0, 1, 1, 0);
+            var still = new UiSignalFeed(art, white, 32, SIZE, Color.BLACK, Color.WHITE, rough, false);
+            var live = new UiSignalFeed(art, white, 32, SIZE, Color.BLACK, Color.WHITE, rough, true);
+            still.setBounds(0, 0, 32, SIZE);
+            live.setBounds(32, 0, 32, SIZE);
+            ByteBuffer settled = ByteBuffer.allocate(SIZE * SIZE * 4);
+            int quiet = 0;
+            for (int frame = 0; frame < 5; frame++) {
+                sprites.clear();
+                pages.beginFrame();
+                batch.begin();
+                if (frame == 1) { live.act(.53f); }
+                if (frame == 2) { live.settle(); }
+                still.act(.2f);
+                still.voice(frame == 3 ? 1 : 0);
+                live.voice(frame == 3 ? 1 : 0);
+                still.draw(batch, 1);
+                batch.clip(32, 0, 28, SIZE);
+                live.draw(batch, 1);
+                batch.unclip();
+                // A normal sprite immediately afterwards must have its own pipeline and full clip.
+                batch.setColor(1, 0, 0, 1);
+                batch.draw(white, 60, 0, 4, 4);
+                batch.setColor(Color.WHITE);
+                batch.end();
+                pages.upload();
+                var cmd = commands.begin();
+                target.begin(cmd);
+                target.end(cmd);
+                sprites.draw(cmd, target);
+                pages.endFrame();
+                target.copyTo(cmd, read.handle(), 0);
+                VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+                commands.submit();
+                commands.await();
+                ByteBuffer image = read.mapped();
+                expect(image, 62, 62, 1);
+                expect(image, 62, 32, 0);
+                if (channel(image, 15, 32, 0) - channel(image, 15, 32, 2) < 100) {
+                    throw new AssertionError("Transmission lost RGB separation");
+                }
+                if (channel(image, 1, 32, 2) < 55 || channel(image, 30, 32, 0) < 170
+                      || channel(image, 26, 32, 0) - channel(image, 26, 3, 0) < 12) {
+                    throw new AssertionError("Transmission lost its edge shading or bled into adjacent artwork");
+                }
+                int voice = channel(image, 54, 32, 0);
+                if (frame == 0) {
+                    if (image.slice(4 * (32 * SIZE + 4), 80).equals(image.slice(4 * (32 * SIZE + 36), 80))) {
+                        throw new AssertionError("Tuning showed the settled portrait");
+                    }
+                } else if (frame == 1) {
+                    // The bright stripe starting at row 18 has rolled up by nearly two pixels.
+                    if (channel(image, 39, 17, 1) - channel(image, 39, 12, 1) < 40
+                          || channel(image, 7, 17, 1) > 80) {
+                        throw new AssertionError("Tuning roll moved the wrong portrait or skipped the stripe");
+                    }
+                } else if (frame == 2) {
+                    settled.put(image.slice(0, settled.capacity())).flip();
+                    quiet = voice;
+                } else if (frame == 3) {
+                    if (voice - quiet < 20 || channel(image, 22, 32, 0) != quiet) {
+                        throw new AssertionError("Voice glow leaked across speakers or ignored reduced motion");
+                    }
+                } else if (!settled.equals(image.slice(0, settled.capacity()))) {
+                    throw new AssertionError("Settled transmission changed on replay");
+                }
+            }
+        } finally {
+            page.dispose();
+            tile.dispose();
+        }
+        System.out.println("Verified transmission static, tuning roll, RGB separation, vignette, clipping, voice and reduced motion");
+    }
+
+    private static int channel(ByteBuffer image, int x, int y, int channel) {
+        return Byte.toUnsignedInt(image.get(4 * (y * SIZE + x) + channel));
     }
 
     private static float[] quad(float left, float right, float z) {

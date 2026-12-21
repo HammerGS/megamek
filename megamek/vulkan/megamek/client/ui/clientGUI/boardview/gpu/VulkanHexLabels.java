@@ -42,7 +42,7 @@ final class VulkanHexLabels {
     private List<BoardScene.Tile> tiles;
     private Rectangle area;
     private float smallest, skipped;
-    private boolean tactical, types, outlines;
+    private boolean tactical, types, outlines, wireframe;
 
     VulkanHexLabels(HudFonts fonts) {
         font = fonts.face(HudFonts.WORLD).deriveFont((float) GpuBoardSkin.FONT_RESOLUTION);
@@ -86,9 +86,10 @@ final class VulkanHexLabels {
     }
 
     void update(VulkanUi.Layer layer, GlyphAtlas atlas, VulkanBoardRenderer board, BoardCamera camera,
-          BoardScene scene, boolean hexTypes, boolean outlined) {
+          BoardScene scene, boolean hexTypes, boolean outlinePreference) {
+        boolean outlined = outlinePreference || board.eid();
         boolean rebuild = tiles != scene.tiles() || camera.tactical() != tactical
-              || hexTypes != types || outlined != outlines;
+              || hexTypes != types || outlined != outlines || wireframe != board.eid();
         if (camera.tactical() && units != scene.units()) {
             var positions = new HashSet<Coords>();
             for (var unit : scene.units()) { positions.addAll(unit.footprint()); }
@@ -113,6 +114,7 @@ final class VulkanHexLabels {
         area = visible.intersection(new Rectangle(0, 0, scene.width(), scene.height()));
         tiles = scene.tiles();
         tactical = camera.tactical();
+        wireframe = board.eid();
         types = hexTypes;
         outlines = outlined;
         smallest = Float.POSITIVE_INFINITY;
@@ -157,8 +159,8 @@ final class VulkanHexLabels {
         float fitted = Math.round(scale * font.getSize2D() * 4) / 4f;
         if (!readable(fitted, pixels)) { return; }
         smallest = Math.min(smallest, Math.min(size, fitted));
-        int contrast = BoardHexLabels.contrast(tile, label.argb());
-        int ink = contrast == 2 ? 0xffffffff : label.argb();
+        int contrast = BoardHexLabels.contrast(tile, label.argb(), wireframe);
+        int ink = contrast == 2 ? label.argb() | 0xffffff : label.argb();
         int sample = contrast == 1 ? at.getY() * board.scene().width() + at.getX() + 1 : 0;
         lines.add(new Line(label.elevation() > 0, tile.elevation() + label.elevation(), fitted,
               x - text.width() * scale * .5f, -baseline + (label.fromTop() ? cap * scale : 0), scale, ink, sample,

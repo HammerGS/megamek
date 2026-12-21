@@ -62,6 +62,7 @@ final class VulkanLossCheck {
             if (casualty.pose == null || casualty.opacity() <= 0 || casualty.opacity() > 1) {
                 throw new AssertionError("No fading wreck marker");
             }
+            lighting(view, readback, shatter);
             if (shatter) { tactical(view, readback, camera, parked.withScene(gone)); }
             var cleared = frame(view, readback, MeepleCasualties.DEBRIS_SECONDS + UnitAttack.FADE_SECONDS);
             if (!units.casualties().isEmpty()) { throw new AssertionError("A casualty outlived its fade"); }
@@ -78,6 +79,67 @@ final class VulkanLossCheck {
             install(view, scene, playback);
             view.board().status(status);
             frame(view, readback, 0);
+        }
+    }
+
+    /** Isolate the paused casualty from the live actors and the green wireframe behind it. */
+    private static void lighting(VulkanBoardSession view, VulkanBuffer readback, boolean scale) throws IOException {
+        var board = view.board();
+        var previous = board.atmosphere();
+        boolean eid = board.eid();
+        float resolution = (float) view.sceneTarget().width() / view.target().width();
+        int bytes = view.target().width() * view.target().height() * 4;
+        try {
+            // EID bypasses scene scaling. The very same pieces should also survive both directions of this switch.
+            if (scale) { view.resolution(.7f); }
+            board.eid(true);
+            var hot = ByteBuffer.allocate(3 * bytes).order(readback.mapped().order())
+                  .put(0, frame(view, readback, 0), 0, 3 * bytes);
+            var mask = new BitSet(bytes / 4);
+            var losses = view.units().casualties();
+            var casualty = losses.removeFirst();
+            int thermal = 0;
+            try {
+                var background = frame(view, readback, 0);
+                if (!background.slice(bytes, bytes).equals(hot.slice(bytes, bytes))) {
+                    throw new AssertionError("Thermal casualty stole a picking ID");
+                }
+                for (int i = 0; i < bytes; i += 4) {
+                    if (hot.getInt(2 * bytes + i) == background.getInt(2 * bytes + i)) { continue; }
+                    mask.set(i / 4);
+                    int red = hot.get(i) & 255, green = hot.get(i + 1) & 255, blue = hot.get(i + 2) & 255;
+                    if (Math.max(red, blue) > 150 && green < 150) { thermal++; }
+                }
+            } finally {
+                losses.add(casualty);
+            }
+            int visible = mask.cardinality();
+            if (visible < 32 || thermal * 2 < visible) {
+                throw new AssertionError("Missing EID casualty colors " + thermal + "/" + visible);
+            }
+            // Repacking after an empty roster must restore every piece at the same depth and heat.
+            var restored = frame(view, readback, 0);
+            for (int p = mask.nextSetBit(0); p >= 0; p = mask.nextSetBit(p + 1)) {
+                int i = p * 4;
+                if (hot.getInt(i) != restored.getInt(i) || hot.getInt(2 * bytes + i) != restored.getInt(2 * bytes + i)) {
+                    throw new AssertionError("Repacking changed a thermal casualty at pixel " + p);
+                }
+            }
+            board.eid(false);
+            board.atmosphere(new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0));
+            var day = hot.put(0, frame(view, readback, 0), 0, bytes);
+            board.atmosphere(new BoardAtmosphere.Settings(0, 0, 0, 2, 0, 0));
+            var night = frame(view, readback, 0);
+            int shaded = 0;
+            for (int p = mask.nextSetBit(0); p >= 0; p = mask.nextSetBit(p + 1)) {
+                if (Math.abs((day.get(4 * p) & 255) - (night.get(4 * p) & 255)) > 8) { shaded++; }
+            }
+            if (shaded * 2 < visible) { throw new AssertionError("Unlit casualty " + shaded + "/" + visible); }
+            System.out.printf("Verified %d thermal and %d relit casualty pixels out of %d%n", thermal, shaded, visible);
+        } finally {
+            board.eid(eid);
+            board.atmosphere(previous);
+            if (scale) { view.resolution(resolution); }
         }
     }
 

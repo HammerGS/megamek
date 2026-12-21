@@ -20,6 +20,65 @@ import org.megamek.render.math.Intersector;
 import org.megamek.render.math.Vector3;
 
 class GpuWaterCoverageTest {
+    @Test
+    void adjacentWorkersShareOnlyTheFinishedSurfaceOfThisBuild() {
+        var at = new Coords(4, 4);
+        var scene = raisedPool();
+        var surface = new BoardSurface(scene, scene.tile(at));
+        var sampled = Stream.generate(surface::waterTops).limit(7).parallel().toList();
+        var tops = sampled.getFirst();
+        assertFalse(tops.isEmpty());
+        sampled.forEach(borrowed -> assertSame(tops, borrowed));
+
+        var edited = raisedPool(2);
+        var deeper = new BoardSurface(edited, edited.tile(at));
+        assertTrue(deeper.waterTops().stream().allMatch(top -> top.water() == deeper));
+        assertTrue(tops.stream().allMatch(top -> top.water() == surface));
+    }
+
+    private static List<TerrainVertex> ground(BoardSurface.Face face) {
+        return Stream.of(face.a(), face.b(), face.c())
+              .map(p -> new TerrainVertex(p, Vector3.Z, 2, 3, new Color(1, 0, 0, .35f))).toList();
+    }
+
+    @Test
+    void aPoolOnlyCutsTheWallBelowItsSurface() {
+        var tile = BoardScenes.newTile(new Coords(0, 0), 0, 1, false, 0,
+              BoardScene.Surface.GRASS, List.of(), List.of(), BoardLiquid.WATER, null);
+        var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
+        var water = new BoardSurface(scene, tile);
+        water.waterFaces.clear();
+        water.waterFaces.add(new BoardSurface.Face(new Vector3(0, -4, 1), new Vector3(4, -4, 1),
+              new Vector3(0, 4, 1), BoardSurface.Finish.TOP));
+        var cover = GpuWaterCover.coveringWaters(scene, water, Map.of(tile.coords(), water));
+        var wall = new BoardSurface.Face(new Vector3(), new Vector3(4, 0, 0),
+              new Vector3(0, 0, 4), BoardSurface.Finish.WALL);
+        var pieces = new ArrayList<List<TerrainVertex>>();
+        GpuWaterCover.coveredPolygons(water, wall, cover, Integer.MAX_VALUE, ground(wall), pieces::add);
+        float wet = 0, total = 0;
+        for (var polygon : pieces) {
+            for (var v : polygon) {
+                assertTrue(v.position.z <= 1 || v.position.equals(wall.c()),
+                      "A water boundary must not create a T junction high on a dry cliff");
+            }
+            for (int i = 1; i + 1 < polygon.size(); i++) {
+                float piece = area(polygon.getFirst().position, polygon.get(i).position, polygon.get(i + 1).position);
+                total += piece;
+                if (polygon.getFirst().color.a < .25f) { wet += piece; }
+            }
+        }
+        assertEquals(8, total, .0001f);
+        assertEquals(2, wet, .0001f);
+
+        // Only one vertex on the shore. No area of this face lies under the water.
+        var touch = new BoardSurface.Face(new Vector3(), new Vector3(-2, -1, 0),
+              new Vector3(-2, 1, 0), BoardSurface.Finish.TOP);
+        var original = ground(touch);
+        pieces.clear();
+        GpuWaterCover.coveredPolygons(water, touch, cover, Integer.MAX_VALUE, original, pieces::add);
+        assertEquals(List.of(original), pieces);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void levelWaterClipsAtItsOutlineWithoutFillingAnIsland(boolean island) {
@@ -42,8 +101,7 @@ class GpuWaterCoverageTest {
               new Vector3(-1, 18, 0), BoardSurface.Finish.TOP);
         var polygons = new ArrayList<List<TerrainVertex>>();
         var cover = GpuWaterCover.coveringWaters(scene, water, Map.of(tile.coords(), water));
-        GpuWaterCover.coveredPolygons(water, face, cover, Integer.MAX_VALUE,
-              p -> new TerrainVertex(p, Vector3.Z, 2, 3, new Color(1, 0, 0, .35f)), polygons::add);
+        GpuWaterCover.coveredPolygons(water, face, cover, Integer.MAX_VALUE, ground(face), polygons::add);
         float wet = 0, total = 0;
         int wetPieces = 0;
         for (var polygon : polygons) {
@@ -82,8 +140,7 @@ class GpuWaterCoverageTest {
               new Vector3(2, 3, 0), BoardSurface.Finish.BED);
         var cover = GpuWaterCover.coveringWaters(scene, water, Map.of(tile.coords(), water));
         var pieces = new ArrayList<List<TerrainVertex>>();
-        GpuWaterCover.coveredPolygons(water, face, cover, Integer.MAX_VALUE,
-              p -> new TerrainVertex(p, Vector3.Z, 2, 3, new Color(1, 0, 0, .35f)), pieces::add);
+        GpuWaterCover.coveredPolygons(water, face, cover, Integer.MAX_VALUE, ground(face), pieces::add);
 
         assertEquals(bent ? 2 : 1, pieces.size());
         // One eighth of the way from the midpoint to the tip, both pieces must encode the ridge's height.

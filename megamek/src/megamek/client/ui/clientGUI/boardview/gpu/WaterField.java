@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.ToDoubleFunction;
 
 import megamek.common.board.Coords;
 import org.megamek.render.math.Intersector;
@@ -728,17 +729,18 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
                 highX = Math.max(highX, a.x);
                 highY = Math.max(highY, a.y);
             }
+            var depth = surface.waterDepthSampler();
             for (BoardSurface.Face face : surface.faces) {
                 if (face.finish() == BoardSurface.Finish.ICE || face.finish() == BoardSurface.Finish.DRESSING) { continue; }
                 // The foot of the cliff crosses the lower pool on the open mouth. Its XY projection
                 // would brake the river at the lip and cool the crust in a lava field.
                 if (face.finish() == BoardSurface.Finish.WALL
                       && surface.mouth(face.landEdge())) { continue; }
-                waterline(segments, surface, face);
+                waterline(segments, depth, face);
             }
             if (surface.tile.frozen()) {
                 // Existing cut-edge skirts intersect the opening's water level: reuse those real ice banks.
-                for (BoardSurface.Face face : surface.iceBroken) { waterline(segments, surface, face); }
+                for (BoardSurface.Face face : surface.iceBroken) { waterline(segments, depth, face); }
             }
             firstHull = segments.size();
             hullCenter = water ? hull(scene, surface, segments) : null;
@@ -875,19 +877,21 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
     }
 
     /** The actual intersection of a ground triangle and the drawn water, including exposed bars and boulders. */
-    static void waterline(List<Float> segments, BoardSurface surface, BoardSurface.Face face) {
-        Vector3[] points = { face.a(), face.b(), face.c() };
-        float[] depths = new float[3];
-        for (int i = 0; i < 3; i++) { depths[i] = surface.waterHeight(points[i].x, points[i].y) - points[i].z; }
+    static void waterline(List<Float> segments, ToDoubleFunction<Vector3> depth, BoardSurface.Face face) {
+        float a = (float) depth.applyAsDouble(face.a());
+        float b = (float) depth.applyAsDouble(face.b());
+        float c = (float) depth.applyAsDouble(face.c());
         // Fully submerged triangles do not create foam lines along the bed's mesh.
-        if (Math.min(depths[0], Math.min(depths[1], depths[2])) >= 0
-              || Math.max(depths[0], Math.max(depths[1], depths[2])) <= 0) { return; }
-        for (int i = 0; i < 3; i++) {
-            int j = (i + 1) % 3;
-            if ((depths[i] > 0) == (depths[j] > 0)) { continue; }
-            float t = depths[i] / (depths[i] - depths[j]);
-            segments.add(BoardRelief.lerp(points[i].x, points[j].x, t));
-            segments.add(BoardRelief.lerp(points[i].y, points[j].y, t));
-        }
+        if (Math.min(a, Math.min(b, c)) >= 0 || Math.max(a, Math.max(b, c)) <= 0) { return; }
+        crossing(segments, face.a(), face.b(), a, b);
+        crossing(segments, face.b(), face.c(), b, c);
+        crossing(segments, face.c(), face.a(), c, a);
+    }
+
+    private static void crossing(List<Float> segments, Vector3 a, Vector3 b, float from, float to) {
+        if ((from > 0) == (to > 0)) { return; }
+        float t = from / (from - to);
+        segments.add(BoardRelief.lerp(a.x, b.x, t));
+        segments.add(BoardRelief.lerp(a.y, b.y, t));
     }
 }

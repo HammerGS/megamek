@@ -39,10 +39,12 @@ final class BoardHexLabels {
         return centerY + BoardGeometry.height() / 2 - label.baseline() * BoardGeometry.hexScale();
     }
 
-    /** Keep coloured ink (0), adapt neutral ink to the ground (1), or use white in space (2). */
-    static int contrast(BoardScene.Tile tile, int argb) {
+    /** Keep coloured ink (0), adapt neutral ink to the ground (1), or force white on space and wireframes (2). */
+    static int contrast(BoardScene.Tile tile, int argb, boolean wireframe) {
         if (tile.backdrop() == BoardBackdrop.SPACE) { return 2; }
-        return (argb >>> 16 & 255) == (argb >>> 8 & 255) && (argb >>> 8 & 255) == (argb & 255) ? 1 : 0;
+        int green = argb >>> 8 & 255;
+        if ((argb >>> 16 & 255) != green || (argb & 255) != green) { return 0; }
+        return wireframe ? 2 : 1;
     }
 
     static float headroom(BoardScene.Tile tile, BoardHexText label) {

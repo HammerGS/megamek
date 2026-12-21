@@ -4010,7 +4010,7 @@ final class BoardRelief {
     }
 
     /** One split decision per undirected edge, preserving exact coordinate equality across triangulation passes. */
-    private static final class TopEdges {
+    static final class TopEdges {
         private static final ThreadLocal<TopEdges> SPARE = new ThreadLocal<>();
         // Store the endpoints directly. A locked edge has both endpoints but a null midpoint.
         private Vector3[] edges = new Vector3[3 * 256];
@@ -4062,7 +4062,8 @@ final class BoardRelief {
             }
         }
 
-        void lock(Vector3 a, Vector3 b) { put(slot(a, b), a, b, null); }
+        void put(Vector3 a, Vector3 b, Vector3 middle) { put(slot(a, b), a, b, middle); }
+        void lock(Vector3 a, Vector3 b) { put(a, b, null); }
         Vector3 middle(Vector3 a, Vector3 b) { return edges[slot(a, b) + 2]; }
     }
 

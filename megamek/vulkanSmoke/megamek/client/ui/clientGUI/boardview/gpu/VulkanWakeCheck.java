@@ -59,6 +59,9 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         camera.center(BoardGeometry.center(START, 0).lerp(BoardGeometry.center(END, 0), .5f));
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera,
               ignored -> new VulkanScene.Load(scene, camera, wind(0)).build(), false, offsets, null, view -> {
+                  // Exercise both toggle directions in this private session, even on Low and Medium.
+                  view.board().switches(view.board().switches().with(BoardSwitch.WATER_EFFECTS, true)
+                        .with(BoardSwitch.WATER_REFLECTIONS, true));
                   var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
                   if (unit.model() != null) {
                       view.display(UnitDisplayMode.MODELS);

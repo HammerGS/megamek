@@ -45,7 +45,10 @@ public final class VulkanSprites implements AutoCloseable {
         }
     }
 
-    private static final int ADDITIVE = 4;
+    private static final int ADDITIVE = 4, FILTER = 8;
+    // Viewport at 0, ordinary sprite mode at 8, up to seven aligned vec4s for a filtered quad.
+    private static final int FILTER_OFFSET = 16, PUSH_BYTES = 128;
+    private final long cache, uiPass;
     private static final int VERTEX = 5, QUAD = 4 * VERTEX, INDEX_QUADS = 4096;
     private static final int PAGE = 64, TYPE = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     private static final int LINEAR = 1, REPEAT_U = 2, REPEAT_V = 4;
@@ -84,6 +87,8 @@ public final class VulkanSprites implements AutoCloseable {
     private VulkanSprites(VulkanDevice gpu, long cache, VulkanTarget target, ByteBuffer vert, ByteBuffer frag,
           boolean projected) {
         this.gpu = gpu;
+        this.cache = cache;
+        uiPass = projected ? 0 : target.uiPass();
         device = gpu.handle();
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
@@ -94,23 +99,12 @@ public final class VulkanSprites implements AutoCloseable {
             setLayout = result.get(0);
             var range = VkPushConstantRange.calloc(projected ? 1 : 2, stack);
             range.get(0).stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(projected ? 72 : 8);
-            if (!projected) { range.get(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).offset(8).size(4); }
+            if (!projected) { range.get(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).offset(8).size(PUSH_BYTES - 8); }
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                   .pSetLayouts(stack.longs(setLayout)).pPushConstantRanges(range), null, result),
                   "Create sprite layout");
             layout = result.get(0);
-            var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(VERTEX * Float.BYTES);
-            var attributes = VkVertexInputAttributeDescription.calloc(projected ? 2 : 3, stack);
-            if (projected) {
-                attributes.get(0).location(0).format(VK_FORMAT_R32G32B32_SFLOAT);
-            } else {
-                attributes.get(0).location(0).format(VK_FORMAT_R32G32_SFLOAT);
-                attributes.get(1).location(1).format(VK_FORMAT_R8G8B8A8_UNORM).offset(2 * Float.BYTES);
-            }
-            int uv = attributes.capacity() - 1;
-            attributes.get(uv).location(uv).format(VK_FORMAT_R32G32_SFLOAT).offset(3 * Float.BYTES);
-            var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
-                  .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
+            var input = input(stack, projected);
             var blend = VulkanGraphicsPipeline.premultiplied(stack);
             if (projected) {
                 var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true);
@@ -126,6 +120,21 @@ public final class VulkanSprites implements AutoCloseable {
             close();
             throw failure;
         }
+    }
+
+    private static VkPipelineVertexInputStateCreateInfo input(MemoryStack stack, boolean projected) {
+        var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(VERTEX * Float.BYTES);
+        var attributes = VkVertexInputAttributeDescription.calloc(projected ? 2 : 3, stack);
+        if (projected) {
+            attributes.get(0).location(0).format(VK_FORMAT_R32G32B32_SFLOAT);
+        } else {
+            attributes.get(0).location(0).format(VK_FORMAT_R32G32_SFLOAT);
+            attributes.get(1).location(1).format(VK_FORMAT_R8G8B8A8_UNORM).offset(2 * Float.BYTES);
+        }
+        int uv = attributes.capacity() - 1;
+        attributes.get(uv).location(uv).format(VK_FORMAT_R32G32_SFLOAT).offset(3 * Float.BYTES);
+        return VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+              .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
     }
 
     public int maxAnisotropy() { return Math.min(16, (int) gpu.maxAnisotropy()); }
@@ -395,6 +404,36 @@ public final class VulkanSprites implements AutoCloseable {
         append(id, data, offset, length, x, y, width, height, additive ? ADDITIVE : 0);
     }
 
+    /** A fragment stage for one textured quad. Shares clip, transform, uploads and painter order with sprites. */
+    public final class Filter implements AutoCloseable {
+        private final long program;
+
+        public Filter(ByteBuffer fragment) throws IOException {
+            try (var stack = MemoryStack.stackPush()) {
+                program = VulkanGraphicsPipeline.create(gpu, cache, uiPass, layout,
+                      VulkanDevice.readShader(VulkanSprites.class, "sprites.vert"), fragment, input(stack, false),
+                      VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, null, VulkanGraphicsPipeline.premultiplied(stack));
+            }
+        }
+
+        public void quad(int id, float[] data, int x, int y, int width, int height, FloatBuffer values) {
+            if (width <= 0 || height <= 0) { return; }
+            if (values.remaining() > (PUSH_BYTES - FILTER_OFFSET) / Float.BYTES) {
+                throw new IllegalArgumentException("Too many quad parameters");
+            }
+            append(id, data, 0, QUAD, x, y, width, height, FILTER);
+            var run = runs.get(count - 1);
+            run.program = program;
+            if (run.values == null || run.values.length != values.remaining()) {
+                run.values = new float[values.remaining()];
+            }
+            values.get(values.position(), run.values);
+        }
+
+        @Override
+        public void close() { vkDestroyPipeline(device, program, null); }
+    }
+
     /** XYZ and UV triples in drawing order, with a linear RGBA8 tint for each run. */
     public void triangles(int id, float[] data, int length, int tint) {
         if (hidden == 0 || length % (3 * VERTEX) != 0) { throw new IllegalArgumentException("Invalid projection"); }
@@ -408,8 +447,9 @@ public final class VulkanSprites implements AutoCloseable {
             System.arraycopy(data, offset, vertices, used, length);
             dirty.mark(used, end);
         }
-        // Do not merge the quads on either side of a fullscreen composite.
-        var run = count == split || (background != null && background.position == count) ? null : runs.get(count - 1);
+        // Filtered quads have independent constants even when they share an atlas page.
+        var run = count == split || (ink == FILTER && hidden == 0) || (background != null && background.position == count)
+              ? null : runs.get(count - 1);
         if (run == null || run.id != id || run.ink != ink || run.x != x || run.y != y
               || run.w != width || run.h != height) {
             if (runs.size() == count) { runs.add(new Run()); }
@@ -429,6 +469,8 @@ public final class VulkanSprites implements AutoCloseable {
 
     private static final class Run {
         Texture page;
+        long program;
+        float[] values;
         // Packed linear tint for projected geometry, blend flags for screen sprites.
         int id, first, vertices, ink, x, y, w, h;
     }
@@ -547,6 +589,8 @@ public final class VulkanSprites implements AutoCloseable {
         var clip = VkRect2D.calloc(1, stack);
         var sets = stack.mallocLong(1);
         var coverage = stack.mallocInt(1);
+        FloatBuffer parameters = null;
+        long current = pipeline;
         int mode = -1;
         long bound = 0;
         int lastLeft = 0, lastBottom = 0, lastRight = w, lastTop = h;
@@ -565,8 +609,20 @@ public final class VulkanSprites implements AutoCloseable {
                 lastRight = right;
                 lastTop = top;
             }
+            if (run.ink == FILTER) {
+                if (current != run.program) {
+                    current = run.program;
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, current);
+                }
+                if (parameters == null) { parameters = stack.mallocFloat((PUSH_BYTES - FILTER_OFFSET) / Float.BYTES); }
+                parameters.clear().put(run.values).flip();
+                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, FILTER_OFFSET, parameters);
+            } else if (current != pipeline) {
+                current = pipeline;
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            }
             int next = run.page.format.mode | run.ink;
-            if (next != mode) {
+            if (run.ink != FILTER && next != mode) {
                 mode = next;
                 coverage.put(0, mode);
                 vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 8, coverage);

@@ -68,7 +68,7 @@ class UiVoiceTraceTest {
     }
 
     @Test
-    void staticAndGlitchesUseTheSharedBatchAndRespectReducedMotion() {
+    void staticAndGlitchesUseOnePortraitQuadAtAnySignalStrength() {
         record Page(int getWidth, int getHeight) implements Texture {
             @Override public Filter getFilter() { return Filter.LINEAR; }
             @Override public void dispose() { }
@@ -86,10 +86,8 @@ class UiVoiceTraceTest {
             feed.act(.125f);
             feed.draw(batch, .8f);
             assertEquals(ORANGE, batch.getColor());
-            int slices = batch.quads(portrait);
-            assertTrue(motion ? slices >= 2 && slices <= 3 : slices == 1);
-            // Tint, 28 scanlines and 12 frame pieces. Motion adds the bar, glitch line and bounded static.
-            assertEquals(motion ? 299 : 41, batch.quads(atlas));
+            assertEquals(1, batch.quads(portrait));
+            assertEquals(12, batch.quads(atlas), "Only the frame and corner brackets need the white tile");
         }
     }
 

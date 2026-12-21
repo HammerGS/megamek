@@ -20,6 +20,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
+import java.util.function.ToDoubleFunction;
 
 import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
@@ -35,9 +37,9 @@ import org.megamek.render.math.Vector3;
 final class BoardSurface {
     /** View geometry survives artwork changes. Check for shape changes once per generation. */
     static final class Cache {
-        private java.util.function.Function<Coords, BoardTacticalGeometry.Surface> installed;
+        private Function<Coords, BoardTacticalGeometry.Surface> installed;
 
-        void installed(java.util.function.Function<Coords, BoardTacticalGeometry.Surface> source) {
+        void installed(Function<Coords, BoardTacticalGeometry.Surface> source) {
             installed = source;
             clear();
         }
@@ -415,6 +417,7 @@ final class BoardSurface {
      */
     final List<Vector3> outline = new ArrayList<>();
     final List<Face> waterFaces = new ArrayList<>();
+    private List<GpuWaterCover.WaterTop> waterTops;
     /** Extra contacts where the solid cliff's triangle edges bend the constructed water outline. */
     private final Map<Integer, List<Vector3>> waterContacts = new LinkedHashMap<>();
     /** The water's cut face where the board's edge cuts it off, facing out; drawn like its surface. */
@@ -422,6 +425,12 @@ final class BoardSurface {
     final List<Side> waterfalls = new ArrayList<>();
     /** Finished on the terrain worker, then borrowed by rendering and picking without retaining this builder. */
     private List<GpuFrozenWaterfall.Geometry> frozenFalls;
+
+    /** Adjacent workers clip against the same finished water faces. Each keeps its own candidate grid. */
+    synchronized List<GpuWaterCover.WaterTop> waterTops() {
+        if (waterTops == null) { waterTops = GpuWaterCover.mergeTops(this); }
+        return waterTops;
+    }
 
     List<GpuFrozenWaterfall.Geometry> frozenFalls() {
         if (frozenFalls == null) {
@@ -2031,6 +2040,18 @@ final class BoardSurface {
         return stream;
     }
 
+    /** For one waterline pass over the finished mesh. Sloping water needs a triangle lookup per distinct corner. */
+    ToDoubleFunction<Vector3> waterDepthSampler() {
+        if (!gradedWater) {
+            float level = BoardGeometry.waterZ(tile);
+            return p -> level - p.z;
+        }
+        // Clipping copies many corners. Key by position, including Z for stacked banks and overhangs.
+        var depths = HashMap.<Vector3, Float>newHashMap(faces.size() / 2);
+        Function<Vector3, Float> sample = p -> waterHeight(p.x, p.y) - p.z;
+        return point -> depths.computeIfAbsent(point, sample);
+    }
+
     float waterHeight(float x, float y) {
         return waterHeight(x, y, Float.POSITIVE_INFINITY);
     }
@@ -3445,7 +3466,7 @@ final class BoardSurface {
      * The part of a polygon where {@code side} is at least zero, cut along where it is zero. A cut point takes the
      * shading of the wall it was cut from.
      */
-    private List<Vector3> planeClip(List<Vector3> polygon, java.util.function.ToDoubleFunction<Vector3> side) {
+    private List<Vector3> planeClip(List<Vector3> polygon, ToDoubleFunction<Vector3> side) {
         List<Vector3> result = new ArrayList<>(polygon.size() + 1);
         if (polygon.isEmpty()) { return result; }
         Vector3 previous = polygon.getLast();
@@ -4410,8 +4431,8 @@ final class BoardSurface {
      * Closes the T junctions the bank's grid cuts ({@code cuts}, BoardRoadBank#cut) leave among these lists' faces: a
      * face the bank split meets one it left whole along a straight edge (a wall split on the grid under a whole top),
      * and a cut point lying inside the whole face's edge rasterizes as pinholes. Every edge only one face uses takes a
-     * copy of each such point lying strictly inside it, shaded along that edge, and its face is cut ear by ear in its
-     * own plane, which points on its own edges leave flat. A point a hair from an end is that end at another height, no
+     * copy of each such point lying strictly inside it, shaded along that edge. Split the edge from the opposite
+     * corner so that rounding cannot create a sliver along it. A point a hair from an end is that end at another height, no
      * junction. Dressing stays apart; the lists change in place, and a road face's pieces stay the road's.
      * {@code across}: points of the neighbours' faces on this hex's outline (#acrossRoad), which no face here uses: a
      * T junction across the hex's edge closes the same way.
@@ -4447,7 +4468,6 @@ final class BoardSurface {
         points.values().forEach(list -> list.sort(Comparator.<Vector3>comparingDouble(v -> v.x)
               .thenComparingDouble(v -> v.y).thenComparingDouble(v -> v.z)));
         Map<Face, List<Face>> split = new IdentityHashMap<>();
-        List<Vector3> ring = new ArrayList<>();
         var inside = new TreeMap<Float, Vector3>();
         Set<Spot> taken = new HashSet<>();
         Vector3 d = new Vector3(), offset = new Vector3();
@@ -4457,10 +4477,8 @@ final class BoardSurface {
             int face = open / 3;
             open = single.nextSetBit(3 * (face + 1));
             var f = all.get(face);
-            ring.clear();
             for (int i = 0; i < 3; i++) {
                 Vector3 p = corner(f, i), q = corner(f, i + 1);
-                ring.add(p);
                 if (!single.get(3 * face + i)) { continue; }
                 d.set(q).sub(p);
                 inside.clear();
@@ -4482,14 +4500,14 @@ final class BoardSurface {
                         }
                     }
                 }
-                inside.forEach((u, v) -> {
-                    Vector3 copy = new Vector3(v);
-                    relief.interpolateShade(p, q, u, copy);
-                    ring.add(copy);
+                if (inside.isEmpty()) { continue; }
+                var pieces = split.computeIfAbsent(f, key -> {
+                    List<Face> result = new ArrayList<>(inside.size() + 1);
+                    result.add(key);
+                    return result;
                 });
+                splitEdge(pieces, p, q, inside);
             }
-            List<Face> pieces = ring.size() > 3 ? fan(ring, f) : null;
-            if (pieces != null) { split.put(f, pieces); }
         }
         for (var list : lists) {
             for (int i = list.size() - 1; i >= 0; i--) {
@@ -4515,9 +4533,9 @@ final class BoardSurface {
         Set<Vector3> points = Collections.newSetFromMap(new IdentityHashMap<>());
         if (bank != null) { points.addAll(bank.cut); }
         reservedRoad.forEach(f -> points.addAll(List.of(f.a(), f.b(), f.c())));
-        // Keeping the outer edge whole in alignRoadCut moves sweep cuts to the two inner edges.
-        // The adjacent triangle must share those stations even if the road never reaches it.
-        if (!reservedRoad.isEmpty() && natural() && !tile.liquid().present()) {
+        // Road sweeps cut the interior of both natural tops and paved slabs. The adjoining triangle
+        // must share those stations even if the road never reaches it.
+        if (!reservedRoad.isEmpty() && !tile.liquid().present()) {
             for (var face : faces) {
                 if (face.finish() != Finish.TOP || reservedFaces.contains(face)) { continue; }
                 for (int i = 0; i < 3; i++) {
@@ -4556,43 +4574,25 @@ final class BoardSurface {
 
     private static Vector3 corner(Face f, int i) { return i % 3 == 0 ? f.a() : i % 3 == 1 ? f.b() : f.c(); }
 
-    /**
-     * A face's convex outline (its corners and points on its edges) cut ear by ear in the plane its normal sees most
-     * of, with its winding; an ear holds no other point, not even on its cut. Null if it cannot be cut.
-     */
-    private static List<Face> fan(List<Vector3> ring, Face like) {
-        Vector3 n = new Vector3(like.b()).sub(like.a()).crs(new Vector3(like.c()).sub(like.a()));
-        int drop = Math.abs(n.x) >= Math.abs(n.y) && Math.abs(n.x) >= Math.abs(n.z) ? 0
-              : Math.abs(n.y) >= Math.abs(n.z) ? 1 : 2;
-        // Seen along y the plane's axes are x and z, which turn against the normal's y.
-        float turn = Math.signum(drop == 0 ? n.x : drop == 1 ? -n.y : n.z);
-        List<Vector3> left = new ArrayList<>(ring);
-        List<Face> pieces = new ArrayList<>();
-        while (left.size() > 2) {
-            int size = left.size(), ear = -1;
-            for (int i = 0; i < size && ear < 0; i++) {
-                Vector3 a = left.get((i + size - 1) % size), b = left.get(i), c = left.get((i + 1) % size);
-                if (turn * planeCross(a, b, c, drop) <= 1e-9f * a.dst2(c)) { continue; }
-                boolean empty = true;
-                for (Vector3 o : left) {
-                    empty &= o == a || o == b || o == c || turn * planeCross(a, b, o, drop) < 0
-                          || turn * planeCross(b, c, o, drop) < 0 || turn * planeCross(c, a, o, drop) < 0;
+    // Each previous cut leaves exactly one piece with this original directed edge. Joining its
+    // opposite vertex to each station is linear even when many road crossings land on one side.
+    private void splitEdge(List<Face> pieces, Vector3 from, Vector3 to, TreeMap<Float, Vector3> stations) {
+        for (int i = 0; i < pieces.size(); i++) {
+            var face = pieces.get(i);
+            for (int j = 0; j < 3; j++) {
+                if (corner(face, j) != from || corner(face, j + 1) != to) { continue; }
+                var opposite = corner(face, j + 2);
+                var left = from;
+                for (var cut : stations.entrySet()) {
+                    var point = new Vector3(cut.getValue());
+                    relief.interpolateShade(from, to, cut.getKey(), point);
+                    pieces.add(new Face(left, point, opposite, face.finish(), face.landEdge(), face.scatter()));
+                    left = point;
                 }
-                if (empty) { ear = i; }
+                pieces.set(i, new Face(left, to, opposite, face.finish(), face.landEdge(), face.scatter()));
+                return;
             }
-            if (ear < 0) { return null; }
-            pieces.add(new Face(left.get((ear + size - 1) % size), left.get(ear), left.get((ear + 1) % size),
-                  like.finish(), like.landEdge(), like.scatter()));
-            left.remove(ear);
         }
-        return pieces;
-    }
-
-    /** Twice the signed area of a triangle in the plane seen along the given axis. */
-    private static float planeCross(Vector3 a, Vector3 b, Vector3 c, int drop) {
-        float ax = drop == 0 ? a.y : a.x, ay = drop == 2 ? a.y : a.z,
-              bx = drop == 0 ? b.y : b.x, by = drop == 2 ? b.y : b.z;
-        return (bx - ax) * ((drop == 2 ? c.y : c.z) - ay) - (by - ay) * ((drop == 0 ? c.y : c.x) - ax);
     }
 
     /** Neighbours must have completed construction; only their immutable edge topography is borrowed. */

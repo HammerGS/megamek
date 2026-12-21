@@ -7,6 +7,7 @@ import static org.megamek.render.vulkan.VulkanDevice.check;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
+import java.util.List;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -28,11 +29,30 @@ public final class VulkanMeshPass implements AutoCloseable {
         MESH, PREPASS, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, COAT, TRANSMISSION, TRANSLUCENT,
         FRINGE, OVERLAY, FRAGMENTS
     }
-    private final IdentityHashMap<VkCommandBuffer, VulkanBuffer.Vertices> fragments;
+    private final IdentityHashMap<VkCommandBuffer, Pieces> fragments;
     private final boolean wireframe, template, overlay, units, receiver;
     private long layout, pipeline;
     private final VulkanTarget pipelineTarget;
     private Program reusable;
+
+    /** A contiguous piece of the casualty mesh, in the order it must be blended. */
+    public interface Fragment {
+        int first();
+
+        int count();
+    }
+
+    /** Share the unit vertex layout. A cut rarely changes, while each rigid piece moves independently every frame. */
+    private static final class Pieces implements AutoCloseable {
+        VulkanBuffer buffer;
+        long version = -1;
+        int commandOffset, vertexOffset;
+
+        @Override
+        public void close() {
+            if (buffer != null) { buffer.close(); }
+        }
+    }
 
     /** Only the native program survives a board swap. No descriptor sets, geometry or material images. */
     record Program(long pass, Input input, int vertexBindings, int[] constants, ByteBuffer vertex, ByteBuffer fragment,
@@ -113,9 +133,10 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     /** Treat each index as a separate triangle corner. Set 1 supplies the original vertex storage buffer. */
     public static VulkanMeshPass wireframe(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
-          ByteBuffer vertex, ByteBuffer fragment, long vertexLayout) {
+          ByteBuffer vertex, ByteBuffer fragment, long vertexLayout, int... constants) {
         if (vertexLayout == 0) { throw new IllegalArgumentException("Missing wireframe vertex layout"); }
-        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, vertexLayout, Input.WIREFRAME);
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, vertexLayout,
+              Input.WIREFRAME, constants);
     }
 
     /** All four instance columns are needed for tilted units. Their solid shadow uses only the vertex stage. */
@@ -225,11 +246,7 @@ public final class VulkanMeshPass implements AutoCloseable {
             if (extra) {
                 attributes.get(instance + 3).binding(1).location(13).offset(32).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             }
-            if (input == Input.FRAGMENTS) {
-                bindings.get(0).stride(12 * Float.BYTES);
-                bindings.limit(1);
-                attributes.limit(4);
-            } else if (overlay) {
+            if (overlay) {
                 bindings.limit(1);
                 attributes.limit(2);
             } else if (template) {
@@ -344,21 +361,58 @@ public final class VulkanMeshPass implements AutoCloseable {
         bind(cmd, target.width(), target.height(), camera);
     }
 
-    public void beginFragments(VulkanDevice gpu, VkCommandBuffer cmd, VulkanTarget target, ByteBuffer data, long version) {
-        var slot = fragments.computeIfAbsent(cmd, ignored -> new VulkanBuffer.Vertices());
-        long buffer = slot.update(gpu, data, version);
+    /** Return this command slot's mapped instance records. The caller fills them before submission. */
+    public ByteBuffer beginFragments(VulkanDevice gpu, VkCommandBuffer cmd, VulkanTarget target, float[] camera,
+          ByteBuffer data, long version, List<? extends Fragment> pieces) {
+        var slot = fragments.computeIfAbsent(cmd, ignored -> new Pieces());
+        int count = pieces.size();
+        if (slot.version != version) {
+            // Keep the frequently written transforms first, followed by static draw records and vertex data.
+            boolean multi = count > 1 && limit > 1 && gpu.indirectFirstInstance();
+            slot.commandOffset = multi ? count * INSTANCE_SIZE : 0;
+            slot.vertexOffset = count * INSTANCE_SIZE + (multi ? count * VkDrawIndirectCommand.SIZEOF : 0);
+            slot.buffer = VulkanBuffer.fit(gpu, slot.buffer, slot.vertexOffset + data.position(),
+                  VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+            var out = slot.buffer.mapped().clear();
+            out.put(slot.vertexOffset, data, 0, data.position());
+            if (multi) {
+                out.position(slot.commandOffset);
+                for (int i = 0; i < count; i++) {
+                    var p = pieces.get(i);
+                    out.putInt(p.count()).putInt(1).putInt(p.first()).putInt(i);
+                }
+            }
+            slot.version = version;
+        }
         try (var stack = MemoryStack.stackPush()) {
             target.beginFragments(cmd);
             bindPipeline(cmd, target.width(), target.height(), materials.unitSet(), 0, stack);
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer), stack.longs(0));
+            push(cmd, camera, stack);
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.buffer.handle(), slot.buffer.handle()),
+                  stack.longs(slot.vertexOffset, 0));
         }
+        return slot.buffer.mapped().clear().limit(count * INSTANCE_SIZE);
     }
 
-    public void drawFragment(VkCommandBuffer cmd, int first, int count, float[] transform) {
-        try (var stack = MemoryStack.stackPush()) {
-            push(cmd, transform, stack);
-            vkCmdDraw(cmd, count, 1, first, 0);
+    /** Draw consecutive pieces from one texture page. Never reorder transparent fragments. */
+    public int drawFragments(VkCommandBuffer cmd, List<? extends Fragment> pieces, int first, int end) {
+        var slot = fragments.get(cmd);
+        if (slot.commandOffset == 0 || end == first + 1) {
+            for (int i = first; i < end; i++) {
+                var p = pieces.get(i);
+                vkCmdDraw(cmd, p.count(), 1, p.first(), i);
+            }
+            return end - first;
         }
+        int calls = 0;
+        while (first < end) {
+            int count = Math.min(limit, end - first);
+            long offset = slot.commandOffset + (long) first * VkDrawIndirectCommand.SIZEOF;
+            vkCmdDrawIndirect(cmd, slot.buffer.handle(), offset, count, VkDrawIndirectCommand.SIZEOF);
+            first += count;
+            calls++;
+        }
+        return calls;
     }
 
     void beginOverlay(VkCommandBuffer cmd, VulkanTarget target, long buffer, long indices) {
@@ -415,7 +469,7 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     @Override
     public void close() {
-        if (fragments != null) { fragments.values().forEach(VulkanBuffer.Vertices::close); }
+        if (fragments != null) { fragments.values().forEach(Pieces::close); }
         if (reusable == null) {
             vkDestroyPipeline(device, pipeline, null);
             vkDestroyPipelineLayout(device, layout, null);

@@ -48,6 +48,15 @@ final class VulkanEditorObjects {
 
     BoardScene shown(BoardScene installed) { return shown == null ? installed : shown; }
 
+    /** A mixed group with paint or an unavailable model still needs the ordinary incremental rebuild. */
+    boolean canMove(List<Selection> selected) {
+        for (int i = 0; i < selected.size(); i++) {
+            String id = selected.get(i).object();
+            if (!items.containsKey(id) || !instances.contains(id)) { return false; }
+        }
+        return !selected.isEmpty();
+    }
+
     List<VulkanBuildingPick> parts(VulkanScene.Picking picking) {
         return motion == null ? picking.buildings() : motion.parts;
     }

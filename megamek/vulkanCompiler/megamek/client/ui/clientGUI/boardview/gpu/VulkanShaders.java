@@ -55,6 +55,10 @@ public final class VulkanShaders {
 
     private static String mesh(String file, boolean shadow, boolean cameraDepth) throws IOException {
         String prefix = "#version 450\n#define MAX_SEARCHLIGHTS " + VulkanMaterials.MAX_SEARCHLIGHTS + "\n";
+        if (file.equals("casualty.frag")) {
+            file = "unit.frag";
+            prefix += "#define CASUALTY_PASS\n";
+        }
         if (file.startsWith("fade.")) {
             file = file.replace("fade.", "mesh.");
             prefix += "#define FADE_PASS\n";
@@ -173,9 +177,10 @@ public final class VulkanShaders {
                   read("terrain-hexes.glsl"), read("terrain-crops.glsl"), read("terrain-grass.glsl"));
             return prefix + source.replace("// COVER_BLADES", blades);
         }
-        if (file.equals("unit.vert")) {
+        if (file.equals("unit.vert") || file.equals("casualty.vert")) {
             return prefix + "#define ICON_DEPTH " + MeepleVisual.ICON_DEPTH + "\n"
-                  + (shadow ? "" : read("color-space.glsl") + "\n" + read("unit-damage.glsl") + "\n") + source;
+                  + (shadow ? "" : String.join("\n", read("color-space.glsl"), read("unit-damage.glsl"),
+                        read("unit-pattern.glsl"), "")) + source;
         }
         if (file.equals("spray.vert")) {
             String motion = read("water-spray.glsl").replace("@SPRAY_SPEED@", Float.toString(GpuWaterfall.SPRAY_SPEED))
@@ -482,7 +487,8 @@ public final class VulkanShaders {
             for (String name : new String[] { "crystal.vert", "crystal.frag", "impostor.vert", "impostor.frag",
                   "transmission.vert", "transmission.frag", "ice.vert", "ice.frag", "ice-coat.frag",
                   "water.vert", "water.frag", "magma.vert", "magma.frag", "eid.vert", "eid.frag",
-                  "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
+                  "unit.vert", "unit.frag", "casualty.vert", "casualty.frag", "map.vert", "map.frag", "cover.frag",
+                  "soil.vert", "soil.frag",
                   "crust.frag", "soil-crust.frag", "glass.frag", "reeds.vert", "reeds.frag",
                   "spray.vert", "spray.frag", "road.frag", "fade.vert", "fade.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
@@ -517,10 +523,8 @@ public final class VulkanShaders {
             }
             compiler.compile("ghost.vert", shaderc_vertex_shader, read("ghost.vert"));
             compiler.compile("ghost.frag", shaderc_fragment_shader, read("ghost.frag"));
-            compiler.compile("casualty.vert", shaderc_vertex_shader, read("casualty.vert")
-                  .replace("// DAMAGE_PROJECTION", read("unit-damage.glsl")));
-            compiler.compile("casualty.frag", shaderc_fragment_shader, read("casualty.frag")
-                  .replace("// UNIT_ARTWORK", read("unit-artwork.glsl") + "\n" + read("unit-surface.glsl")));
+            compiler.compile("signal.frag", shaderc_fragment_shader, read("signal.frag")
+                  .replace("// FEED_COMMON", String.join("\n", noise, read("color-space.glsl"))));
             compiler.compile("unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true));
             compiler.finish();
         }

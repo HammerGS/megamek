@@ -178,7 +178,8 @@ final class VulkanBoardLoop {
             // A terrain edit during preparation supersedes this work before it reaches the device.
             timeline.take(source, 0);
             if (source.isClosed() || !events(view)) { return null; }
-            if (!matches(scene, revision.picking(), state, view.ui().switches(source.uiPreferences()))) {
+            if (!geometryCurrent(revision.picking(), state, view.ui().switches(source.uiPreferences()))
+                  || !sameTerrain(scene)) {
                 continue;
             }
             installedDetail = request.lod;
@@ -341,12 +342,14 @@ final class VulkanBoardLoop {
         return source.isEditor() ? null : timeline.frame().boardState();
     }
 
-    private boolean matches(BoardScene installed, VulkanScene.Picking picking, GpuBoardState state,
-          BoardSwitches switches) {
+    private boolean geometryCurrent(VulkanScene.Picking picking, GpuBoardState state, BoardSwitches switches) {
         var settings = picking.settings();
-        if (classic != (source.uiPreferences().graphics() == BoardGraphics.CLASSIC)
-              || timeline.replaced() || state != boardState() || !settings.geometryCurrent(picking.hasLimbs())
-              || !VulkanScene.sameLayers(settings.switches(), switches)) { return false; }
+        return classic == (source.uiPreferences().graphics() == BoardGraphics.CLASSIC)
+              && !timeline.replaced() && state == boardState() && settings.geometryCurrent(picking.hasLimbs())
+              && VulkanScene.sameLayers(settings.switches(), switches);
+    }
+
+    private boolean sameTerrain(BoardScene installed) {
         var next = timeline.scene();
         // A changed label, CF or turn number alone needs no geometry. Compare each publication just once.
         return next != null && (next.tiles() == installed.tiles() || (source.isGameplay() || host != null && host.preview())
@@ -454,13 +457,19 @@ final class VulkanBoardLoop {
                   && (installedDetail != VulkanScene.Load.detail(camera, scale)
                   || installedDetail == TerrainLod.COARSE && (detailScale > 1) != (scale > 1));
             if (!rebuild && !view.ui().draggingDetail()) { detailScale = scale; }
-            boolean upToDate = !rebuild && matches(installed, board.picking(), state, switches);
+            boolean sameSettings = !rebuild && geometryCurrent(board.picking(), state, switches);
+            boolean upToDate = sameSettings && sameTerrain(installed);
             boolean changing = !upToDate && !timeline.replaced() && !reload.running() && state == boardState()
                   && classic == (preferences.graphics() == BoardGraphics.CLASSIC)
                   && timeline.scene() != null;
             held = changing && (source.isGameplay() && timeline.busy() || source.isEditor() && timeline.collapsing());
+            // The installed shell and its pick triangles follow the published transform in editor() below.
+            // Keep 'installed' at the last completed build so even a release with no further motion reslices it.
+            boolean moving = changing && sameSettings && !held && !classic && update.pending == null
+                  && source.editorAuthoredGesture() && installed.environment() == timeline.scene().environment()
+                  && board.picking().objects() != null && board.picking().objects().canMove(source.editorState().selection());
             if (upToDate && !reload.running()) { update.anticipate(switches); }
-            boolean replace = reloadAssets || (changing ? update.ready(switches, view.input().stroke())
+            boolean replace = reloadAssets || (changing ? !moving && update.ready(switches, view.input().stroke())
                   : upToDate ? !updateUnits(view, first) : !reload.running() || timeline.scene() == null);
             if (replace) {
                 if (prepared == null) { source.setHover(null); }
@@ -503,15 +512,16 @@ final class VulkanBoardLoop {
                         }
                     }
                     battle.print(printer.current());
-                    mapHud.editing(changing);
+                    mapHud.editing(changing && !moving);
                 }
                 battle.prepare(frame, view.units(), pick, timeline.hudBusy(), elapsed, factor);
+                battle.tuning.syncCamera();
+                board.eid(battle.tuning.wireframe());
             }
             view.ui().update(board, withHud ? frame.scene() : null, overlays.hexTypes(),
                   overlays.hexLabelOutline(), map ? frame.tooltip() : "", factor, frame.panels().los());
             if (battle != null) {
                 var tuning = battle.tuning;
-                tuning.syncCamera();
                 tuning.terrainProgress(changing ? update.percent() : -1);
                 board.setGrass(tuning.grass(), tuning.grassHeight());
                 board.tuneWeather(tuning.atmosphereOptions());
@@ -520,7 +530,6 @@ final class VulkanBoardLoop {
                 board.normalMaps(tuning.normalMaps());
                 board.depthCues(tuning.depthCues());
                 board.vignette(tuning.vignette());
-                board.eid(tuning.wireframe());
                 if (source instanceof GpuBoardSource) {
                     view.display(tuning.unitDisplayMode());
                     var hud = battle.hud.state;

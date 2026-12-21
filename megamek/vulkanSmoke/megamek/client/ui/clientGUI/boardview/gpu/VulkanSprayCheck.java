@@ -133,6 +133,9 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
                   return revision;
               },
               true, false, null, view -> {
+                  if (site != Site.LAVA) {
+                      view.board().switches(view.board().switches().with(BoardSwitch.WATER_EFFECTS, true));
+                  }
                   try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                       var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
@@ -375,6 +378,11 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
             board.eid(true);
             frame(2, 0);
             board.eid(false);
+            var active = board.switches();
+            board.switches(active.with(BoardSwitch.WATER_EFFECTS, false));
+            frame(2, 0);
+            board.switches(active);
+            frame(2, 1);
             camera.setTactical(true, scene);
             frame(2, 0);
             System.out.printf("Verified waterfall spray, %d visible, %d moving pixels, %.1f px wind reversal, "

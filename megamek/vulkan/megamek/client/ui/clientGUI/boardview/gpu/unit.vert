@@ -28,15 +28,6 @@ layout(location=11) out vec3 stripe;
 layout(location=12) flat out vec4 transition;
 layout(std430, binding=14) readonly buffer UnitMaterials { vec4 u_unitMaterials[]; };
 
-vec2 patternUV(vec3 rest, vec3 n, vec2 settings, vec2 size) {
-    // Same dominant rest-normal projection and pixel-space rotation as unit-material.vert.
-    vec2 uv = n.x > n.y && n.x > n.z ? vec2(rest.y, 1.0 - 2.0 * rest.z)
-            : n.y > n.z ? vec2(rest.x, 1.0 - 2.0 * rest.z) : vec2(rest.x, -rest.y);
-    float angle = radians(settings.y);
-    float c = cos(angle), s = sin(angle);
-    return 0.5 + (mat2(c, s, -s, c) * (uv * size)) * (0.5 * settings.x) / size;
-}
-
 #endif
 invariant gl_Position;
 void main() {

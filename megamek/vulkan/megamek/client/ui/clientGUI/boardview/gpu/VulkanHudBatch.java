@@ -1,6 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.FloatBuffer;
 import java.util.Objects;
 
 import megamek.client.ui.toolkit.UiTip;
@@ -14,8 +17,9 @@ import org.megamek.render.math.Color;
 import org.megamek.render.vulkan.VulkanSprites;
 
 /** The orthographic HUD stage, in painter's order. The window owns the sprite renderer and its textures. */
-final class VulkanHudBatch implements Batch, UiTip.Renderer {
+final class VulkanHudBatch implements Batch, UiTip.Renderer, AutoCloseable {
     private final VulkanSprites sprites;
+    private VulkanSprites.Filter signal;
     final VulkanTooltips tooltips = new VulkanTooltips();
     VulkanSection section;
     private final float[] vertices = new float[256 * QUAD];
@@ -249,5 +253,26 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         placed(region.getTexture(), w, h, region.getU(), region.getV2(), region.getU2(), region.getV());
     }
 
-    void dispose() { tooltips.close(); }
+    @Override
+    public void drawSignal(TextureRegion region, float x, float y, float w, float h, FloatBuffer reception) {
+        if (clipped && (clipWidth <= 0 || clipHeight <= 0)) { return; }
+        if (signal == null) {
+            try {
+                signal = sprites.new Filter(VulkanSpirv.shader("signal.frag"));
+            } catch (IOException failure) {
+                throw new UncheckedIOException("Could not load the transmission shader", failure);
+            }
+        }
+        flush();
+        draw(region, x, y, w, h);
+        signal.quad(textureId, vertices, clipped ? clipX : 0, clipped ? clipY : 0,
+              clipped ? clipWidth : width, clipped ? clipHeight : height, reception);
+        used = 0;
+    }
+
+    @Override
+    public void close() {
+        if (signal != null) { signal.close(); }
+        tooltips.close();
+    }
 }

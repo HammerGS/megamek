@@ -63,7 +63,12 @@ record VulkanSpaceCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffe
                   var current = scenes.getFirst();
                   var settings = current.tile(CENTER).backdrop() == BoardBackdrop.SKY
                         ? BoardAtmosphere.DEFAULTS : VACUUM;
-                  return new VulkanScene.Load(current, camera, settings).build();
+                  var revision = new VulkanScene.Load(current, camera, settings).build();
+                  if (current.tiles().stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SKY)
+                        && revision.projectedOnly()) {
+                      throw new AssertionError("Sky planes need the backdrop shader path");
+                  }
+                  return revision;
               }, true, offsets, null, view -> {
                   var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
                   Files.createDirectories(path);

@@ -626,7 +626,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         return frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
               s.plannedPath(), s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
               s.markers(), s.tactical(), s.rangeLabels(), s.fieldOfView(), s.electronicWarfare(), tags, shells,
-              s.ground()));
+              s.ground(), s.workGhosts()));
     }
 
     /** A master link and a peer network both follow the visibility switch. TAG remains until the scene drops it. */
@@ -910,7 +910,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var colors = Map.of(band, Color.rgb888(Color.GREEN));
         marks(route, state);
         var ui = view.ui();
-        var ghost = ui.route(route, GpuEditorPreview.Data.NONE, colors);
+        var ghost = ui.route(route, colors);
         var pulse = ui.plottedPulse();
         if (ghost == null || ghost.arrival().facing() != 2 || pulse == null || pulse.length() <= 0) {
             throw new AssertionError("Missing plotted destination, facing or pulse");
@@ -931,13 +931,13 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var cover = covered(scene, unit);
         var hidden = planned(frame, walk(scene, unit, cover, band));
         marks(hidden, state);
-        ui.route(hidden, GpuEditorPreview.Data.NONE, colors);
+        ui.route(hidden, colors);
         view.units().route(null);
         var end = pixel(GpuMoveRoute.on(scene, new BoardSurface.Cache(), scene.tile(cover),
               BoardGeometry.center(cover, 0), GpuMoveRoute.LIFT));
         if (!changedNear(draw(), end, 1)) { throw new AssertionError("Covered destination " + cover + " hid its route"); }
         marks(frame, state);
-        view.units().route(ui.route(frame, GpuEditorPreview.Data.NONE, colors));
+        view.units().route(ui.route(frame, colors));
         if (ui.plottedPulse() != null || !clean.equals(draw())) { throw new AssertionError("Stale plotted route"); }
         System.out.println("Verified plotted route pulse, facing override, ghost surge, a destination drawn over the "
               + "scene that covers it, and clearing");

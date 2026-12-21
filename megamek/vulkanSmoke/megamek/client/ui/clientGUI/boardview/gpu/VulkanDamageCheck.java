@@ -51,8 +51,10 @@ final class VulkanDamageCheck {
             var pattern = unit.model().state().appearance().camo();
             if (pattern == null || pattern.image() == null) { throw new AssertionError("Missing player camouflage"); }
             // Rotating or scaling a single resident image cannot change its mean. Both must change the surface.
-            repaint(view, readback, scene, unit, index, intact, new UnitModelState.Camo(pattern.category(),
-                  pattern.filename(), pattern.rotation() + 90, pattern.scale(), pattern.rgb(), pattern.image(), null));
+            var rotated = new UnitModelState.Camo(pattern.category(), pattern.filename(), pattern.rotation() + 90,
+                  pattern.scale(), pattern.rgb(), pattern.image(), null);
+            repaint(view, readback, scene, unit, index, intact, rotated);
+            casualtyPaint(view, readback, scene, unit, index, rotated, intact);
             repaint(view, readback, scene, unit, index, intact, new UnitModelState.Camo(pattern.category(),
                   pattern.filename(), pattern.rotation(), pattern.scale() * 2, pattern.rgb(), pattern.image(), null));
             repaint(view, readback, scene, unit, index, intact, new UnitModelState.Camo("", "", 0, 10, 0xff4b12, null, null));
@@ -269,12 +271,48 @@ final class VulkanDamageCheck {
     /** Only this unit changes color. Everything else, including the shadow map, must survive untouched. */
     private static void repaint(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene,
           BoardScene.Unit unit, int index, ByteBuffer intact, UnitModelState.Camo camo) {
+        checkSurface(view, readback, scene, painted(unit, camo), index, intact);
+    }
+
+    private static BoardScene.Unit painted(BoardScene.Unit unit, UnitModelState.Camo camo) {
         var state = unit.model().state();
         var original = state.appearance();
         var paint = new UnitModelState.Appearance(original.inoperableEquipment(), original.searchlightOn(), camo,
               original.fighters(), original.bodyStage());
-        var surface = dress(unit, unit.model().damage(), new UnitModelState(state.structure(), paint, state.pose()));
-        checkSurface(view, readback, scene, surface, index, intact);
+        return dress(unit, unit.model().damage(), new UnitModelState(state.structure(), paint, state.pose()));
+    }
+
+    /** A falling rig must still sample the original pattern. Rotating it cannot change its average pigment. */
+    private static void casualtyPaint(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene,
+          BoardScene.Unit unit, int index, UnitModelState.Camo rotated, ByteBuffer intact) {
+        var roster = new ArrayList<>(scene.units());
+        int size = view.target().width() * view.target().height();
+        var first = ByteBuffer.allocate(12 * size).order(intact.order());
+        int changed = 0;
+        for (var actor : List.of(unit, painted(unit, rotated))) {
+            roster.set(index, actor);
+            install(view, scene.withUnits(roster));
+            render(view.board(), view.target(), view.commands(), readback, 0);
+            roster.set(index, VulkanLossCheck.destroyed(actor));
+            install(view, scene.withUnits(roster));
+            var image = render(view.board(), view.target(), view.commands(), readback, 0);
+            if (view.units().casualties().size() != 1) { throw new AssertionError("Missing fallen Atlas"); }
+            if (actor == unit) {
+                first.put(image.slice(0, 12 * size)).flip();
+            } else {
+                if (!first.slice(4 * size, 8 * size).equals(image.slice(4 * size, 8 * size))) {
+                    throw new AssertionError("Rotating casualty paint changed depth or picking");
+                }
+                for (int p = 0; p < size; p++) {
+                    if (intact.getInt(4 * (size + p)) == scene.tiles().size() + index + 1
+                          && first.getInt(4 * p) != image.getInt(4 * p)) { changed++; }
+                }
+            }
+        }
+        if (changed < 64) { throw new AssertionError("Casualty lost its camouflage pattern"); }
+        System.out.printf("Verified %d patterned casualty pixels%n", changed);
+        install(view, scene);
+        render(view.board(), view.target(), view.commands(), readback, 0);
     }
 
     private static void checkSurface(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene,

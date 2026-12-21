@@ -395,7 +395,12 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         } finally {
             if (!view.board().units(scene, playback)) { throw new AssertionError("Lost the standing rig"); }
         }
-        if (models.mismatch(draw()) >= 0) { throw new AssertionError("Standing up changed the held frame"); }
+        var restored = draw();
+        int mismatch = models.mismatch(restored);
+        if (mismatch >= 0) {
+            throw new AssertionError("Standing up changed "
+                  + VulkanBoardPreview.difference(view.target(), models, restored, mismatch));
+        }
         System.out.printf("Verified a prone Atlas lying at %.0f%% and a hull-down one kneeling at %.0f%% of its height"
               + " from their first frame%n", heights.get(0), heights.get(1));
     }
@@ -465,12 +470,13 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             view.board().status(status);
         }
         if (intact.mismatch(draw()) >= 0) { throw new AssertionError("A review left a rebuild effect"); }
-        lateAttack(scene, actor, victim, shot);
-        if (intact.mismatch(draw()) >= 0) { throw new AssertionError("A late attack left wreck materials"); }
+        lateAttack(scene, actor, victim, shot, intact);
+        if (intact.mismatch(draw()) >= 0) { throw new AssertionError("A late attack left a ghost"); }
     }
 
-    /** A later shot rebuilds a captured wreck for aiming without bringing it back as a live pick target. */
-    private void lateAttack(BoardScene scene, BoardScene.Unit actor, BoardScene.Unit victim, ResolvedAttack shot) {
+    /** A simultaneous shot shows the captured unit as a translucent, unpickable combat ghost. */
+    private void lateAttack(BoardScene scene, BoardScene.Unit actor, BoardScene.Unit victim, ResolvedAttack shot,
+          ByteBuffer intact) {
         var wreck = VulkanLossCheck.destroyed(victim);
         var roster = new ArrayList<>(scene.units());
         roster.set(roster.indexOf(victim), wreck);
@@ -479,22 +485,37 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         var playback = new UnitPlayback();
         try {
             units.advance(0, true, null);
-            reviewPose(playback, live, 0);
+            var absent = reviewPose(playback, live, 0);
             units.advance(0, false, null);
             playback.accept(List.of(new BoardScene.Combat(shot, actor, wreck, wreck.location())), live,
                   units::hasTransports);
             var shown = reviewPose(playback, live, UnitPlayback.BUILD_SECONDS / UnitMotion.Speed.NORMAL.rate);
             var model = units.combatInstances().get(wreck.id() + ":" + wreck.part());
-            if (model == null || units.posed(wreck.id()) != null || !units.casualties().isEmpty()
-                  || UnitDamageDisplay.locationParts(model, "*").stream()
-                  .noneMatch(part -> part.material().endsWith(UnitDamageDisplay.WRECKED_SUFFIX))) {
-                throw new AssertionError("The later shot lost its wreck or revived a casualty");
+            if (model == null || units.posed(wreck.id()) != null || !units.casualties().isEmpty() || !wreck.dead()) {
+                throw new AssertionError("The later shot lost its ghost or revived a casualty");
+            }
+            var parts = UnitDamageDisplay.locationParts(model, "*");
+            if (parts.isEmpty() || parts.stream()
+                  .anyMatch(part -> part.material().endsWith(UnitDamageDisplay.WRECKED_SUFFIX))) {
+                throw new AssertionError("Expected the captured Atlas in its original colours");
             }
             int count = view.target().width() * view.target().height();
             int id = live.tiles().size() + 1 + roster.indexOf(wreck);
+            // Screen-door transparency should reveal the terrain through the original silhouette.
+            int visible = 0, gaps = 0;
             for (int p = 0; p < count; p++) {
-                if (shown.getInt((count + p) * 4) == id) { throw new AssertionError("Pickable wreck"); }
+                int pick = (count + p) * 4;
+                if (shown.getInt(pick) == id) { throw new AssertionError("Pickable combat ghost"); }
+                if (intact.getInt(pick) != id) { continue; }
+                int z = (2 * count + p) * 4;
+                if (shown.getFloat(z) > absent.getFloat(z)) { visible++; }
+                if (shown.getInt(z) == absent.getInt(z)) { gaps++; }
             }
+            if (visible < 24 || gaps < 24
+                  || Math.abs((float) visible / (visible + gaps) - UnitPlacement.GHOST_OPACITY) > .08f) {
+                throw new AssertionError("Expected a translucent ghost, visible " + visible + ", gaps " + gaps);
+            }
+            System.out.printf("Verified unpickable attack ghost, %d visible pixels and %d gaps%n", visible, gaps);
         } finally {
             if (!view.board().units(scene, new UnitPlayback())) { throw new AssertionError("Wreck lost its roster"); }
             units.advance(0, false, null);

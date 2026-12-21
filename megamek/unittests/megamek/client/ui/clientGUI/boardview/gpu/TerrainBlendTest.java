@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,39 @@ import org.megamek.render.math.Color;
 import org.megamek.render.math.Vector3;
 
 class TerrainBlendTest {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void adaptiveCoverKeepsBothSidesOfTheSameEdgeInStep(boolean fineFirst) {
+        var blend = new TerrainBlend();
+        var grass = BoardScene.Surface.GRASS;
+        var sand = BoardScene.Surface.SAND;
+        for (boolean fine : List.of(fineFirst, !fineFirst)) {
+            var vertices = List.of(new Vector3(fine ? 16 : 0, 0, 0), new Vector3(fine ? 0 : 16, 0, 0),
+                  new Vector3(8, fine ? -6 : 6, 0)).stream()
+                  .map(p -> new TerrainVertex(p, Vector3.Z, p.x, fine ? 1 : 2, new Color(1, 1, 1, 1))).toList();
+            blend.appendPolygon(grass, vertices, p -> BoardSurfaceBlend.solid(p.y < 0 ? sand : grass), 2);
+        }
+        var segments = new HashMap<List<Float>, Integer>();
+        for (var triangles : blend.finish().values()) {
+            for (var face : triangles) {
+                var points = List.of(face.a(), face.b(), face.c());
+                for (int i = 0; i < 3; i++) {
+                    var a = points.get(i).vertex();
+                    var b = points.get((i + 1) % 3).vertex();
+                    if (a.position.y != 0 || b.position.y != 0) { continue; }
+                    boolean fine = points.get((i + 2) % 3).vertex().position.y < 0;
+                    assertEquals(fine ? 1 : 2, a.uv.y, "Do not weld attributes across material seams");
+                    assertEquals(a.position.x, a.uv.x);
+                    assertEquals(1, points.get(i).cover().weight(grass));
+                    float x = a.position.x, y = b.position.x;
+                    segments.merge(List.of(Math.min(x, y), Math.max(x, y)), x < y ? 1 : -1, Integer::sum);
+                }
+            }
+        }
+        assertTrue(segments.size() > 2, "Expected nested splits");
+        assertTrue(segments.values().stream().allMatch(balance -> balance == 0), segments::toString);
+    }
+
     @Test
     void sharedCliffTexturesKeepSeparateCoverWeightsAndIgnoreUnusedSlots() {
         var grass = BoardScene.Surface.GRASS;
@@ -46,7 +80,7 @@ class TerrainBlendTest {
         var water = scene.tile(center);
         var surface = new BoardSurface(scene, water);
         var plan = TerrainSculpt.prepare(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
-              new java.util.HashMap<>());
+              new HashMap<>());
         int checked = 0;
         for (var triangle : BoardScenes.blendedTriangles(plan)) {
             for (var point : List.of(triangle.a(), triangle.b(), triangle.c())) {
@@ -94,7 +128,7 @@ class TerrainBlendTest {
         var water = scene.tile(center);
         var surface = new BoardSurface(scene, water);
         var plan = TerrainSculpt.prepare(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
-              new java.util.HashMap<>());
+              new HashMap<>());
         int checked = 0;
         for (var triangle : BoardScenes.blendedTriangles(plan)) {
             for (var point : List.of(triangle.a(), triangle.b(), triangle.c())) {
@@ -124,7 +158,7 @@ class TerrainBlendTest {
         var land = scene.tile(center.translated(0));
         var surface = new BoardSurface(scene, water);
         var plan = TerrainSculpt.prepare(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
-              new java.util.HashMap<>());
+              new HashMap<>());
         assertTrue(plan.bed().isEmpty(), "Every natural bed sector must use the shared field, including water-to-water edges");
         int checked = 0;
         for (var triangle : BoardScenes.blendedTriangles(plan)) {
@@ -231,15 +265,15 @@ class TerrainBlendTest {
 
     @Test
     void subdividingASlopingRiverbedPreservesWaterHeightInThePackedMesh() {
-        var groups = new java.util.HashMap<TerrainBlend.Palette, List<TerrainBlend.Triangle>>();
+        var blend = new TerrainBlend();
         var polygon = List.of(new Vector3(-1, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0)).stream()
               .map(p -> new TerrainVertex(p, Vector3.Z, 0, 0,
                     TerrainShore.waterColor(1, p.x * .2f * BoardGeometry.level() - BoardGeometry.hexScale(),
                           TerrainShore.shoreTint(0, 0)))).toList();
-        TerrainBlend.appendPolygon(groups, BoardScene.Surface.SAND, polygon,
+        blend.appendPolygon(BoardScene.Surface.SAND, polygon,
               p -> BoardSurfaceBlend.solid(p.x < 0 ? BoardScene.Surface.SAND : BoardScene.Surface.GRASS), .4f);
         int interior = 0;
-        for (var triangles : groups.values()) {
+        for (var triangles : blend.finish().values()) {
             for (var t : triangles) {
                 for (var point : List.of(t.a(), t.b(), t.c())) {
                     var v = point.vertex();

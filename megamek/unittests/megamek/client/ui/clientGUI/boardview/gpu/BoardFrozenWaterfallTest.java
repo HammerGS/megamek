@@ -142,6 +142,25 @@ class BoardFrozenWaterfallTest {
     }
 
     @Test
+    void shorelineDepthSeparatesCliffLevelsAndFollowsTheCurrentSurface() {
+        int direction = 3;
+        var scene = scene(direction, 1, false, false);
+        var wet = new BoardSurface(scene, scene.tile(HIGH));
+        var frozen = BoardScene.Landscape.of(scene, BoardScene.Environment.VACUUM, null).shown();
+        var ice = new BoardSurface(frozen, frozen.tile(HIGH));
+        for (var surface : List.of(wet, ice)) {
+            var depth = surface.waterDepthSampler();
+            for (var point : surface.waterBoundary(Math.floorMod(1 - direction, 6))) {
+                var lower = new Vector3(point).sub(0, 0, BoardGeometry.level());
+                float line = surface.waterHeight(point.x, point.y);
+                assertEquals(line - point.z, depth.applyAsDouble(point));
+                assertEquals(line - lower.z, depth.applyAsDouble(lower));
+                assertEquals(line - point.z, depth.applyAsDouble(new Vector3(point)));
+            }
+        }
+    }
+
+    @Test
     void freezingEitherEndInvalidatesTheCachedSlopeAndThawRestoresIt() {
         BoardSurface.Cache cache = new BoardSurface.Cache();
         BoardScene thawed = scene(3, 1, false, false);

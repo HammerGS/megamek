@@ -18,6 +18,8 @@ import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -26,6 +28,7 @@ final class VulkanMaterialCheck {
     private static final int WIDTH = 960, HEIGHT = 640;
     private static final Coords PLATFORM = new Coords(8, 8);
     private static final Coords HANGAR = new Coords(10, 6);
+    private static final Coords GREENHOUSE = new Coords(1, 9);
     private static final BoardAtmosphere.Settings DAY = new BoardAtmosphere.Settings(11, 0, 0, 2, 0, 0);
     private static final BoardAtmosphere.Settings NIGHT = new BoardAtmosphere.Settings(23, 0, 0, 2, 0, 0);
 
@@ -57,12 +60,30 @@ final class VulkanMaterialCheck {
             board.getHex(x, 5).setDecorations(List.of(new BoardDecoration("sign" + x, "prop", BoardBillboard.ASSET,
                   null, 0, 0, 0, false, 1, placement, 0).withBillboard(sign)));
         }
-        board.getHex(1, 9).setDecorations(List.of(new BoardDecoration("greenhouse", "prop",
+        board.getHex(GREENHOUSE).setDecorations(List.of(new BoardDecoration("greenhouse", "prop",
               "buildings/authored/frontier-hydroponics", null, 0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0)));
         board.getHex(9, 9).setDecorations(List.of(new BoardDecoration("flowers", "prop",
               "scenery/parks/garden-bed", null, 0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0)));
         BoardSceneryLayouts.convert(board);
         return GpuEditorTerrainPreviews.scene(board);
+    }
+
+    private static void concreteDrop(BoardCamera camera) {
+        var board = Board.createEmptyBoard(5, 5);
+        for (int x = 0; x < board.getWidth(); x++) {
+            for (int y = 0; y < board.getHeight(); y++) {
+                board.setHex(x, y, new Hex(x < 3 ? 2 : 0, "pavement:1", ""));
+            }
+        }
+        // A natural hex adds terrain profiles to the entire board, including the concrete wall.
+        for (boolean profile : new boolean[] { false, true }) {
+            if (profile) { board.setHex(4, 4, new Hex(0, "", "grass")); }
+            var scene = GpuEditorTerrainPreviews.scene(board);
+            var revision = new VulkanScene.Load(scene, camera, DAY).build();
+            if (revision.planting().needsProfile() != profile || revision.projectedOnly()) {
+                throw new AssertionError("Cast retaining walls need panel coordinates with terrain profile " + profile);
+            }
+        }
     }
 
     static void verify(String device, boolean offsets) throws IOException {
@@ -71,8 +92,12 @@ final class VulkanMaterialCheck {
         camera.resize(WIDTH, HEIGHT);
         camera.setPerspective(false);
         camera.setIsometric(false);
+        concreteDrop(camera);
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
             var revision = new VulkanScene.Load(scene, camera, DAY).build();
+            if (revision.projectedOnly()) {
+                throw new AssertionError("Elevator panels must retain their explicit texture coordinates");
+            }
             for (var part : BoardElevator.Part.values()) {
                 revision.textures().layer(VulkanScene.boardMaterial(part.material));
             }
@@ -91,10 +116,11 @@ final class VulkanMaterialCheck {
                 throw new AssertionError("Missing flower cutout edges or scattering map");
             }
             return revision;
-        }, false, offsets, null, view -> {
+        }, true, offsets, null, view -> {
             try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                 camera.camera.zoom = .27f;
+                checkPanes(view, buffer, camera);
                 camera.center(BoardGeometry.center(PLATFORM, 0));
                 checkElevator(view, buffer, scene);
                 checkRoof(view.units(), scene.tile(HANGAR));
@@ -135,7 +161,39 @@ final class VulkanMaterialCheck {
             return false;
         });
         checkDeckMud(device, offsets);
-        System.out.println("Verified billboard lighting, elevator finishes, wet mud, beach sand and colony road lights");
+        System.out.println("Verified EID greenhouse panes, billboards, elevator finishes, mud, sand and road lights");
+    }
+
+    /** Between the roof beams, the first glass panel's diagonal crosses its centre at (6, 37, 26). */
+    private static void checkPanes(VulkanBoardSession view, VulkanBuffer buffer, BoardCamera camera) {
+        var board = view.board();
+        int owner = VulkanScene.id(board.scene(), GREENHOUSE);
+        float scale = BoardGeometry.hexScale();
+        camera.center(BoardGeometry.center(GREENHOUSE, 0).add(6 * scale, 37 * scale, 26 * scale));
+        for (boolean eid : new boolean[] { true, false }) {
+            board.eid(eid);
+            var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), buffer, 0);
+            var inverse = new Matrix4();
+            VulkanCamera.pixelToWorld(inverse, board.projection(), WIDTH, HEIGHT);
+            var point = new Vector3();
+            int edges = 0, interior = 0;
+            for (int y = HEIGHT / 2 - 8; y < HEIGHT / 2 + 8; y++) {
+                for (int x = WIDTH / 2 - 8; x < WIDTH / 2 + 8; x++) {
+                    int at = 4 * (y * WIDTH + x);
+                    float depth = pixels.getFloat(8 * WIDTH * HEIGHT + at);
+                    float z = point.set(x + .5f, y + .5f, depth).prj(inverse).z / scale;
+                    if (depth > 0 && z < 25) { interior++; }
+                    if (Math.abs(z - 26) > .05f) { continue; }
+                    if (!eid || pixels.getInt(4 * WIDTH * HEIGHT + at) != owner) {
+                        throw new AssertionError("Unexpected greenhouse depth or owner");
+                    }
+                    if ((pixels.get(at + 1) & 255) > (pixels.get(at) & 255) + 32) { edges++; }
+                }
+            }
+            if ((eid && edges < 8) || interior < 180) {
+                throw new AssertionError("Hydroponics roof EID " + eid + ", edges " + edges + ", interior " + interior);
+            }
+        }
     }
 
     /** The bridge's mud darkens the walking surface without tinting nearby ground. */

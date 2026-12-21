@@ -403,7 +403,12 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         if (!timeline.playback.reviewing() || !timeline.apply(board, false)) {
             throw new AssertionError("Missing artillery review at contact");
         }
-        if (!withBlades.equals(settledGround(timeline, idle))) { throw new AssertionError("Review changed the crater"); }
+        var replayed = settledGround(timeline, idle);
+        int mismatch = withBlades.mismatch(replayed);
+        if (mismatch >= 0) {
+            throw new AssertionError("Artillery review changed "
+                  + VulkanBoardPreview.difference(target, withBlades, replayed, mismatch));
+        }
 
         // The second shot touches different image layers. Growing the atlas must keep the first mark.
         skipImpact(timeline, idle, actor, second, 823);
@@ -1081,7 +1086,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
               List.of(new BoardMarker(BoardMarker.Kind.COLLAPSE_WARNING, hex, s.tile(hex).elevation()),
                     new BoardMarker(objective, open, s.tile(open).elevation(), objective.rgb(), "Lance Hold")),
               s.tactical(), s.rangeLabels(), s.fieldOfView(), s.electronicWarfare(), s.designations(), s.starShells(),
-              s.ground());
+              s.ground(), s.workGhosts());
         var plain = copyFrame();
         var roof = BoardGeometry.center(hex, 0);
         roof.z = view.units().posed(unit.id()).world().max.z;

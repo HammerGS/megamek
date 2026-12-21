@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -45,7 +44,7 @@ final class TerrainSculpt {
         // Keep canonical lighting across LoDs and material splits, including exposed bars at bank junctions.
         Map<Vector3, Vector3> bedNormals = BoardSurface.vertexNormals(bed);
         bed = surface.renderBed(bed);
-        Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> groups = new LinkedHashMap<>();
+        var materials = new TerrainBlend();
         float spacing = TerrainBlend.spacing(lod);
         // Open-water banks belong to their adjacent land. Process them with the shared water field below,
         // before a water hex's authored mixture can consume these faces and repaint the shore with its nominal theme.
@@ -72,7 +71,7 @@ final class TerrainSculpt {
             for (var face : blended) {
                 boolean cliff = surface.relief.shade(face.a()).kind() != BoardRelief.Kind.GROUND;
                 GpuWaterCover.coveredPolygons(surface, face, waters,
-                      polygon -> TerrainBlend.appendPolygon(groups, BoardSurfaceBlend.family(tile), polygon,
+                      polygon -> materials.appendPolygon(BoardSurfaceBlend.family(tile), polygon,
                             p -> cliff ? sampler.sampleCliff(p.x, p.y, p.z) : sampler.sample(p.x, p.y, p.z), spacing));
             }
         } else if (water) {
@@ -96,7 +95,7 @@ final class TerrainSculpt {
             var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
             for (var face : blended) {
                 GpuWaterCover.coveredPolygons(surface, face,
-                      waters, polygon -> TerrainBlend.appendPolygon(groups, surface.family(face), polygon,
+                      waters, polygon -> materials.appendPolygon(surface.family(face), polygon,
                             p -> sampler.sample(p.x, p.y, p.z), spacing));
             }
             float shore = surface.bedUnderLevelWater() ? WaterField.palette(tile.liquid()) : Float.NaN;
@@ -114,7 +113,7 @@ final class TerrainSculpt {
                             vertex.uv.set(vertex.uv.y, TerrainShore.shoreRim(vertex.uv.x, tile));
                         }
                     }
-                    TerrainBlend.appendPolygon(groups, surface.family(face), polygon,
+                    materials.appendPolygon(surface.family(face), polygon,
                           p -> sampler.sample(p.x, p.y, p.z), spacing);
                 };
                 // The entire bed shares one water plane. Its surface's internal diagonals add no information
@@ -126,11 +125,11 @@ final class TerrainSculpt {
                       && corners.stream().allMatch(v -> v.color.b < .125f && v.color.a >= .25f)
                       && waters.oneLevel(face, corners, surface)) {
                     blend.accept(corners);
-                } else { GpuWaterCover.coveredPolygons(surface, face, waters, Integer.MAX_VALUE, vertices, blend); }
+                } else { GpuWaterCover.coveredPolygons(surface, face, waters, Integer.MAX_VALUE, corners, blend); }
             }
             bed.clear();
         }
-        return new Plan(walls, ground, formed, bed, bedNormals, groups);
+        return new Plan(walls, ground, formed, bed, bedNormals, materials.finish());
     }
 
     /** Only the far level keeps the original fan triangles. Closer levels share full spacing. */

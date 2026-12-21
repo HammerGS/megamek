@@ -22,7 +22,10 @@ layout(constant_id=2) const int desertLayers = 0;
 const bool hasDesert = desertLayers > 0;
 layout(constant_id=1) const bool topOnly = false;
 const bool hasShore = (biomeLayers & 4) != 0;
+// Only standard world projections. Backdrops, cast wall panels and authored UVs require other paths.
+layout(constant_id=6) const bool projectedOnly = false;
 #else
+const bool projectedOnly = false;
 const bool topOnly = false;
 #endif
 #ifdef IMPOSTOR_PASS
@@ -1170,7 +1173,7 @@ void main() {
     }
     vec3 anchored = uv;
 #else
-    bool projected = topOnly || (meshRange == 0 && (mixed || surface.x < 0.0));
+    bool projected = projectedOnly || topOnly || (meshRange == 0 && (mixed || surface.x < 0.0));
 #endif
 #ifdef THIN_LIGHTING
     bool tunnel = !foliageOnly && !projected && surface.y == 2.0;
@@ -1191,13 +1194,13 @@ void main() {
         return;
     }
     // Ultra-sublevels absorb even grazing reflections, with the same pick and depth as a solid hex.
-    if (!topOnly && meshRange == 0 && !coat && surface.y == -12.0) {
+    if (!projectedOnly && !topOnly && meshRange == 0 && !coat && surface.y == -12.0) {
         outColor = vec4(0.0, 0.0, 0.0, 1.0);
         outID = objectID;
         return;
     }
     // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
-    if (!topOnly && meshRange == 0 && !coat && surface.y == -10.0) {
+    if (!projectedOnly && !topOnly && meshRange == 0 && !coat && surface.y == -10.0) {
         float skyPixel = max(length(du), length(dv));
         vec3 sky = backdropClouds(texCoord, skyPixel, normalize(-u_light[2].xyz));
         outColor = vec4(toDisplay(exposed(sky)), 1.0);
@@ -1221,7 +1224,7 @@ void main() {
         shadowOffset = terrainShadowOffset(face);
         pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_boardScale.z;
         if (!mixed && u_wetness > 0.0) { rain = rainResponse(int(round(tint.a))); }
-        if (!topOnly && !mixed && tint.r < 0.0) {
+        if (!projectedOnly && !topOnly && !mixed && tint.r < 0.0) {
             // VulkanScene.slabPoint keeps the same rim direction across each cast wall's facets.
             float metre = u_boardScale.z;
             ConcretePanel panel = concretePanel(world / metre, wx / metre, wy / metre, vec2(cos(tint.b), sin(tint.b)),

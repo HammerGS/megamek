@@ -89,7 +89,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private VulkanOcean ocean;
     private final BoundingBox heatBounds;
     private final float[] heatParams = new float[32];
-    private final VulkanMeshPass mesh, roads, models, foliage, impostors, magma, water, fringe, glass, edges, tokens;
+    private final VulkanMeshPass mesh, roads, models, foliage, impostors, magma, water, fringe, glass, tokens;
+    private final VulkanMeshPass edges, paneEdges;
     private final VulkanAirPass spray, shimmer;
     private final BoundingBox sprayBounds;
     private final float[] sprayParams = new float[32];
@@ -148,9 +149,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     record Actors(VulkanUnits units, VulkanMeshPass tokens, VulkanMeshPass ghost, VulkanMeshPass depth) { }
 
-    record Passes(Terrain terrain, Liquids liquids, VulkanMeshPass glass, VulkanMeshPass edges, Actors actors,
-          VulkanShadow shadow, VulkanMeshPass depth, VulkanBackdrop background, VulkanBoardSession.Filters filters,
-          VulkanWeather weather, VulkanCombat combat, VulkanDamage damage) { }
+    record Passes(Terrain terrain, Liquids liquids, VulkanMeshPass glass, VulkanMeshPass edges,
+          VulkanMeshPass paneEdges, Actors actors, VulkanShadow shadow, VulkanMeshPass depth, VulkanBackdrop background,
+          VulkanBoardSession.Filters filters, VulkanWeather weather, VulkanCombat combat, VulkanDamage damage) { }
 
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
           VulkanScene.Revision revision, Passes passes, boolean offsets, VulkanGeometry.Cache geometry)
@@ -244,6 +245,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         combat = passes.combat;
         roads = passes.terrain.roads;
         edges = passes.edges;
+        paneEdges = passes.paneEdges;
         tokens = passes.actors.tokens;
         shadow = passes.shadow;
         depth = passes.depth;
@@ -922,6 +924,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             calls += batch.draw(cmd, glass, firstTranslucent, totalDraws - firstTranslucent);
             target.end(cmd);
         }
+        // Falling pieces belong to the world. Smoke, night grading and scaling must include them.
+        calls += units.drawCasualties(cmd, target, camera);
         combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera);
         if (shimmer != null && !eid && !tacticalShadow && fieldOfView == null && !atmosphere.pressure().isVacuum()) {
             calls += drawHeat(cmd, target, seconds, hexPixels);
@@ -937,7 +941,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             fieldOfView.draw(cmd, target);
             calls++;
         }
-        calls += ink().draw(cmd, target, output, board, camera.camera, picking.scene(), eid);
+        // Keep the same sample descriptor across EID toggles, even when EID bypasses upscaling.
+        calls += ink().draw(cmd, filters.fsr().scene(output), output, board, camera.camera, picking.scene(), eid);
         if (target != output) { calls += filters.fsr().draw(cmd, output); }
         if (measureFilters) { timings.mark(cmd); }
         calls += combatDraws + units.drawOverlays(cmd, output, target, camera);
@@ -1216,14 +1221,17 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
     }
 
-    /** A single depth-tested fill computes both the green line and its dark interior on the closest surface. */
+    /** Opaque faces hide edges behind them. Glass contributes only its edges after the solid shell. */
     private int wireframe(VkCommandBuffer cmd, VulkanTarget target) {
         target.begin(cmd, .01f, .03f, .02f);
         int width = target.width(), height = target.height();
-        if (firstRoad == afterRoad) {
-            return batch.wireframe(cmd, edges, width, height, camera.camera, 0, opaqueDraws);
+        int calls = firstRoad == afterRoad ? batch.wireframe(cmd, edges, width, height, camera.camera, 0, opaqueDraws)
+              : batch.wireframe(cmd, edges, width, height, camera.camera, 0, firstRoad)
+                    + batch.wireframe(cmd, edges, width, height, camera.camera, afterRoad, opaqueDraws);
+        if (paneEdges != null) {
+            int firstPane = opaqueDraws + waterDraws + paintDraws;
+            calls += batch.wireframe(cmd, paneEdges, width, height, camera.camera, firstPane, totalDraws);
         }
-        return batch.wireframe(cmd, edges, width, height, camera.camera, 0, firstRoad)
-              + batch.wireframe(cmd, edges, width, height, camera.camera, afterRoad, opaqueDraws);
+        return calls;
     }
 }
