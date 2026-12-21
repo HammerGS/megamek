@@ -845,7 +845,7 @@ final class UnitMotion {
     record WaterImpact(Vector3 position, float age, float drop, float facing, long sequence) { }
 
     /** A fall's splash is sampled from the posture clock, so pausing, skipping and low frame rates agree. */
-    WaterImpact waterImpact(BoardScene scene, float lifetime) {
+    WaterImpact waterImpact(BoardScene scene, float standingHeight, float lifetime) {
         Playback playback = isMoving() ? remaining.getFirst() : arrivedPlayback;
         if (playback == null) { return null; }
         // Arrival already counted the settle interval in settledSeconds.
@@ -853,27 +853,40 @@ final class UnitMotion {
         WaterImpact impact = null;
         for (var pause : playback.postures()) {
             if (time < pause.start() || time > pause.end() + lifetime) { continue; }
-            if (Posture.of(pause.from()).fallen() > 0 || Posture.of(pause.to()).fallen() == 0) { continue; }
+            if (!falls(pause.from(), pause.to())) { continue; }
             BoardScene.Tile water = scene.tile(pause.to().coords());
             if (water == null || !water.liquid().present() || water.liquid().molten() || water.frozen()) { continue; }
+            // A walk finishes its step before tipping. Only a forced displacement can still be travelling
+            // during the fall. A body already below the surface never strikes it a second time.
+            boolean displaced = playback.type() == EntityMovementType.MOVE_NONE
+                  && (!pause.from().coords().equals(pause.to().coords()) || pause.from().elevation() != pause.to().elevation());
+            float base = pause.to().elevation();
+            if (!displaced && (base >= water.elevation() || base + standingHeight <= water.elevation())) { continue; }
+            float level = BoardGeometry.level();
+            float surface = BoardGeometry.waterZ(water);
             double contact = pause.start() + (pause.end() - pause.start()) * .65;
-            // Follow a falling body into the water, including vertical drops and a simultaneous displacement.
+            // With planted feet only the fall curve changes. Avoid rebuilding the whole route and pose at each sample.
             for (int step = 0; step <= 32; step++) {
-                double at = pause.start() + (pause.end() - pause.start()) * step / 32;
-                var point = position(playback, at);
-                float torso = point.z + BoardGeometry.level() * (1.15f - .9f * posture(playback, at).fallen());
-                if (BoardGeometry.contains(water.coords(), point.x, point.y) && torso <= BoardGeometry.waterZ(water)) {
+                float fraction = step / 32f;
+                double at = pause.start() + (pause.end() - pause.start()) * fraction;
+                float z = base * level;
+                if (displaced) {
+                    var point = position(playback, at);
+                    if (!BoardGeometry.contains(water.coords(), point.x, point.y)) { continue; }
+                    z = point.z;
+                }
+                if (z + level * (1.15f - .9f * fall(fraction)) <= surface) {
                     contact = at;
                     break;
                 }
             }
             float age = (float) (time - contact);
             if (age < 0 || age > lifetime) { continue; }
-            var point = position(playback, contact);
-            if (!BoardGeometry.contains(water.coords(), point.x, point.y)) {
-                point = BoardGeometry.center(water.coords(), water.elevation());
+            var point = displaced ? position(playback, contact) : BoardGeometry.center(water.coords(), base);
+            if (displaced && !BoardGeometry.contains(water.coords(), point.x, point.y)) {
+                point = BoardGeometry.center(water.coords(), base);
             }
-            point.z = BoardGeometry.waterZ(water) + .25f;
+            point.z = surface + .25f;
             float drop = Math.max(0, pause.from().elevation() - water.elevation());
             var side = pause.to().fallSide();
             float heading = pause.to().facing() * 60 + Posture.lead(side) - Posture.lyingTurn(side);

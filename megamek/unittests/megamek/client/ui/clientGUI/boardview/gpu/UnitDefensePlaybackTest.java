@@ -105,7 +105,7 @@ class UnitDefensePlaybackTest {
             motion.advance(.01, 1);
             var posture = motion.sample().posture();
             falling |= posture != null && posture.fallen() > 0 && posture.fallen() < 1;
-            var impact = motion.waterImpact(water, 1.1f);
+            var impact = motion.waterImpact(water, end.height(), 1.1f);
             if (impact != null) {
                 splash = true;
                 assertEquals(BoardGeometry.waterZ(water.tile(end.location().coords())) + .25, impact.position().z, .001);
@@ -115,7 +115,7 @@ class UnitDefensePlaybackTest {
         assertTrue(falling);
         assertTrue(splash);
         motion.finish();
-        assertNull(motion.waterImpact(water, 1.1f));
+        assertNull(motion.waterImpact(water, end.height(), 1.1f));
     }
 
     @Test
@@ -131,13 +131,31 @@ class UnitDefensePlaybackTest {
         playback.advance(0, speed);
         var motion = playback.motions.get(1);
         playback.advance((motion.remainingSeconds() - .01) / speed.rate, speed);
-        var hit = motion.waterImpact(water, 2);
+        var hit = motion.waterImpact(water, end.height(), 2);
         assertNotNull(hit);
         playback.advance(.3 / speed.rate, speed);
         assertFalse(motion.isMoving());
-        assertEquals(hit.age() + .3, motion.waterImpact(water, 2).age(), .0001);
+        assertEquals(hit.age() + .3, motion.waterImpact(water, end.height(), 2).age(), .0001);
         playback.finish();
-        assertNull(motion.waterImpact(water, 2));
+        assertNull(motion.waterImpact(water, end.height(), 2));
+    }
+
+    @Test
+    void aMekAlreadyUnderwaterStillFallsButDoesNotHitTheSurfaceAgain() {
+        var start = unit(1, 0, -2, ProneCause.NONE);
+        var end = unit(1, 1, -2, ProneCause.FORCED);
+        var channel = java.util.stream.Stream.of(start, end)
+              .map(unit -> BoardScenes.newTile(unit.location().coords(), 0, 2, false, 0, null, List.of(), List.of()))
+              .toList();
+        var water = new BoardScene(0, 1, 2, channel, List.of(end), List.of(), -1, "MOVEMENT", List.of());
+        var motion = new UnitMotion(start.location());
+        motion.append(List.of(start.location(), end.location()), EntityMovementType.MOVE_WALK, 0);
+        motion.advance(motion.remainingSeconds() - .1, 1);
+        assertTrue(motion.sample().posture().fallen() > 0);
+        assertNull(motion.waterImpact(water, end.height(), 2));
+        assertNotNull(motion.waterImpact(water, 3, 2), "A superheavy still breaks the surface at depth two");
+        motion.advance(.2, 1);
+        assertNull(motion.waterImpact(water, end.height(), 2));
     }
 
     @Test
@@ -147,18 +165,18 @@ class UnitDefensePlaybackTest {
         var water = scene(end);
         var motion = new UnitMotion(start.location());
         motion.append(List.of(start.location(), end.location()), EntityMovementType.MOVE_NONE, 0, false, 0, 2);
-        assertNull(motion.waterImpact(water, 2));
+        assertNull(motion.waterImpact(water, end.height(), 2));
         motion.advance(motion.remainingSeconds() - .01, 1);
-        var before = motion.waterImpact(water, 2);
+        var before = motion.waterImpact(water, end.height(), 2);
         assertNotNull(before);
         motion.advance(.02, 1);
-        var after = motion.waterImpact(water, 2);
+        var after = motion.waterImpact(water, end.height(), 2);
         assertEquals(before.age() + .02, after.age(), .0001);
         assertEquals(before.position(), after.position());
         motion.advance(0, 1);
-        assertEquals(after, motion.waterImpact(water, 2));
+        assertEquals(after, motion.waterImpact(water, end.height(), 2));
         motion.advance(2, 1);
-        assertNull(motion.waterImpact(water, 2));
+        assertNull(motion.waterImpact(water, end.height(), 2));
     }
 
     static BoardScene.Combat combat(BoardScene.Unit source, BoardScene.Unit target, ResolvedAttack.Shot shot) {

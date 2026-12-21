@@ -42,7 +42,7 @@ final class VulkanSplashes {
 
     void add(BoardScene scene, BoardScene.Unit unit, UnitMotion motion, GpuUnitModel model) {
         if (rate <= 0 || count == MAX) { return; }
-        var hit = motion.waterImpact(scene, SECONDS / rate);
+        var hit = motion.waterImpact(scene, MeepleAnimator.standingHeight(unit), SECONDS / rate);
         if (hit == null) { return; }
         for (int i = 0; i < count; i++) {
             if (ids[i] == unit.id()) { return; }
