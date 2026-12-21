@@ -1009,6 +1009,8 @@ public abstract class Entity extends TurnOrdered
 
     /** The scan this unit has ordered for the End Phase, or {@code null} (Objectives series, scanning). */
     private ScanAction pendingScan = null;
+    private boolean passedGroundAttack;
+    private AirGroundAttack.Footprint groundAttack;
 
     /**
      * Successful scans this unit is carrying, worth nothing until it leaves over its home edge. Lazily created on
@@ -8287,6 +8289,8 @@ public abstract class Entity extends TurnOrdered
         getReconCameraViewerIds().clear();
         getReconCameraSpotterNames().clear();
         pendingScan = null;
+        passedGroundAttack = false;
+        groundAttack = null;
         setClearingMinefield(false);
         setClearingWoods(false);
         setUnjammingRAC(false);
@@ -12128,6 +12132,27 @@ public abstract class Entity extends TurnOrdered
 
         // must be active
         return isActive();
+    }
+
+    public boolean hasPassedGroundAttack() {
+        return passedGroundAttack;
+    }
+
+    public void setPassedGroundAttack(boolean passed) {
+        passedGroundAttack = passed;
+    }
+
+    /** Only the announced footprint travels with the aircraft, never target identities or weapon choices. */
+    public List<Coords> getGroundAttackHexes() {
+        return groundAttack == null ? List.of() : groundAttack.hexes();
+    }
+
+    public AirGroundAttack.Footprint getGroundAttack() {
+        return groundAttack;
+    }
+
+    public void setGroundAttack(AirGroundAttack.Footprint footprint) {
+        groundAttack = footprint;
     }
 
     /**

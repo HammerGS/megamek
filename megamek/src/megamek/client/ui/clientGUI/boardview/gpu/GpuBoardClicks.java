@@ -296,6 +296,9 @@ final class GpuBoardClicks {
             if (unit != null) {
                 select(frame, unit.id());
             }
+        } else if (phase.isMovement() && data.move().active() && data.move().traits().flight() != null
+              && data.move().traits().flight().actions().run() != null) {
+            source.click(coords, false, 0);
         } else if (phase.isMovement() && shift && data.move().active() && data.move().traits().flight() != null) {
             // A flight turns toward the hex at its route's end, a spheroid in atmosphere too, whose MegaMek Turn (and
             // so its Shift+click) is disabled though it turns free.

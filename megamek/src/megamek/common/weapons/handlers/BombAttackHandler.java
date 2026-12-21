@@ -103,17 +103,23 @@ public class BombAttackHandler extends WeaponHandler {
 
     @Override
     protected void useAmmo() {
-        BombLoadout payload = weaponAttackAction.getBombPayload();
-        if (!attackingEntity.isBomber() || (payload == null)) {
+        if (!attackingEntity.isBomber()) {
             return;
         }
+        var payloads = weaponAttackAction.getBombPayloads();
+        expendBombs(payloads.get("internal"), true);
+        expendBombs(payloads.get("external"), false);
+        super.useAmmo();
+    }
+
+    private void expendBombs(BombLoadout payload, boolean internal) {
         for (Map.Entry<BombTypeEnum, Integer> entry : payload.entrySet()) {
             BombTypeEnum bombType = entry.getKey();
             int bombCount = entry.getValue();
             for (int i = 0; i < bombCount; i++) {
                 // find the first mounted bomb of this type and drop it
                 for (Mounted<?> bomb : attackingEntity.getBombs()) {
-                    if (!bomb.isDestroyed()
+                    if (bomb.isInternalBomb() == internal && bomb.isOperable()
                           && (bomb.getUsableShotsLeft() > 0)
                           && (((BombType) bomb.getType()).getBombType() == bombType)) {
                         bomb.setShotsLeft(0);
@@ -125,7 +131,6 @@ public class BombAttackHandler extends WeaponHandler {
                 }
             }
         }
-        super.useAmmo();
     }
 
     /*

@@ -92,7 +92,8 @@ final class GpuHexTip implements GpuHud.Component {
     public void update(GpuHud.Inputs inputs) {
         Coords hex = inputs.view().hovered();
         Stage stage = root.getStage();
-        if (hex == null || stage == null || stage.host().touched() || menu.isOpen() || inputs.dialog() != null
+        var run = state.hoveredRun;
+        if ((hex == null && run == null) || stage == null || stage.host().touched() || menu.isOpen() || inputs.dialog() != null
               || state.dialog != GpuHudState.Dialog.NONE) {
             restHex = null;
             hide();
@@ -100,6 +101,17 @@ final class GpuHexTip implements GpuHud.Component {
         }
         stage.screenToStageCoordinates(pointer.set(stage.host().pointerX(), stage.host().pointerY()));
         GpuBattleStatus.Snapshot status = inputs.frame().status();
+        if (run != null) {
+            restHex = null;
+            rest.set(pointer);
+            var kind = run.area().kind();
+            String mode = text((kind.bombing() ? "GroundRun.full." : "GroundRun.") + kind);
+            String title = text("GroundRun.declared", mode, run.aircraft());
+            String counts = text("GroundRun.coverage", run.enemies(), run.friends());
+            show(title, "\n" + counts + "\n" + text(status.phase().isFiringReport()
+                  ? "GroundRun.resolved" : "GroundRun.resolve", run.attackPhase()), null, stage);
+            return;
+        }
         boolean placing = status.myTurn() && status.phase().isDeployment();
         GpuBattleStatus.UnitStatus peeked = state.presented(inputs.view().hoveredUnit());
         // A hovered unit's nameplate shows its details; the unit being placed keeps the placement's readout.
@@ -172,7 +184,7 @@ final class GpuHexTip implements GpuHud.Component {
             shown = text;
             int newline = lines.indexOf('\n');
             List<String> terms = new ArrayList<>(List.of(title));
-            if (!lines.isEmpty()) {
+            if (!lines.isEmpty() && newline != 0) {
                 terms.addAll(List.of((newline < 0 ? lines : lines.substring(0, newline))
                       .split(Pattern.quote(GpuContextMenu.SEPARATOR))));
             }

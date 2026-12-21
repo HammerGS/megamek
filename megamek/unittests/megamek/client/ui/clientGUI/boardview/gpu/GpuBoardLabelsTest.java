@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import megamek.client.ui.Messages;
+import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Contact;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Side;
 import megamek.client.ui.toolkit.UiTestStage;
@@ -24,6 +25,7 @@ import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Group;
 import megamek.common.ResolvedAttack;
 import megamek.common.ResolvedAttack.Impact;
+import megamek.common.actions.AirGroundAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
@@ -90,7 +92,7 @@ class GpuBoardLabelsTest {
          * One HUD frame of the fixture's battle on {@code scene} with the named panel snapshots, the others empty: the
          * state's focus rule, then the panel, the plates and the labels.
          */
-        void show(BoardScene scene, Map<String, ?> panels, GpuHud.HudView view) {
+        GpuHud.Inputs show(BoardScene scene, Map<String, ?> panels, GpuHud.HudView view) {
             state.update(status, GpuUnitRecord.Snapshot.EMPTY, false);
             GpuHud.Inputs inputs = new GpuHud.Inputs(new GpuBoardSource.Frame(scene, List.of(), null, List.of(), "",
                   null, 0, "", null, reports, status, GpuHudFixtures.with(GpuHudData.EMPTY, panels)), view, null,
@@ -98,6 +100,7 @@ class GpuBoardLabelsTest {
             contacts.update(inputs);
             plates.update(inputs);
             boardLabels.update(inputs);
+            return inputs;
         }
 
         /** Flips a guide toggle of the contacts panel, as its click does. */
@@ -129,6 +132,47 @@ class GpuBoardLabelsTest {
             return new Line(lines.get(0).from().cpy().lerp(lines.get(1).to(), .5f),
                   lines.get(0).to().cpy().lerp(lines.get(1).from(), .5f));
         }
+    }
+
+    @Test
+    void declaredRunHasOneBadgeAndHighlightsFromEveryCoveredHex() {
+        withLabels(labels -> {
+            var tip = new GpuHexTip(labels.hud.kit, labels.state, mock(GpuContextMenu.class));
+            labels.hud.window.addActor(tip.actor());
+            tip.actor().setBounds(0, 0, labels.hud.width(), labels.hud.height());
+            labels.hud.host.pointerX = labels.hud.width() - 10;
+            labels.hud.host.pointerY = labels.hud.height() - 10;
+            var cells = List.of(new Coords(0, 0), new Coords(0, 1));
+            var tiles = cells.stream().map(c -> BoardScenes.tile(c, BoardScene.Biome.NONE, 0)).toList();
+            for (var kind : AirGroundAttack.Kind.values()) {
+                var area = new AirGroundAttack.Footprint(kind, cells.subList(0, Math.min(kind.length, cells.size())));
+                var run = new BoardTactical.GroundRun(ATLAS, "Cheetah F-11", area, cells, 2, 1, "Ranged Attack Phase");
+                var scene = GpuHudFixtures.with(UnitPlaybackFixture.scene(), Map.of("height", 2, "tiles", tiles,
+                      "tactical", BoardTactical.EMPTY.withRuns(List.of(run))));
+                labels.camera.center(GpuBoardTagProjection.hexPoint(scene, cells.getFirst()));
+                var view = view(false, Entity.NONE, Map.of(ATLAS, new Rectangle(170, 180, 40, 40)));
+                for (Coords cell : area.hexes()) {
+                    tip.update(labels.show(scene, Map.of(), GpuHudFixtures.with(view, Map.of("hovered", cell))));
+                    assertEquals(1, GpuTestSupport.<List<?>>field(labels.boardLabels, "runs").size());
+                    assertEquals(run, labels.state.hoveredRun);
+                    assertTrue(labels.lines().size() >= 6 * area.hexes().size() + 1 + 8);
+                    labels.hud.draw();
+                    Actor card = GpuTestSupport.field(tip, "card");
+                    assertTrue(card.isVisible());
+                    assertTrue(UiTestStage.texts(card).contains("2 enemies \u00b7 1 friendly\nResolves in the Ranged Attack Phase"));
+                    assertTrue(card.getX() >= 0 && card.getX() + card.getWidth() <= labels.hud.width());
+                    assertTrue(card.getY() >= 0 && card.getY() + card.getHeight() <= labels.hud.height());
+                }
+                var busy = GpuHudFixtures.with(view, Map.of("playbackBusy", true, "hovered", cells.getFirst()));
+                tip.update(labels.show(scene, Map.of(), busy));
+                assertEquals(1, GpuTestSupport.<List<?>>field(labels.boardLabels, "runs").size());
+                assertNull(labels.state.hoveredRun);
+                assertFalse(GpuTestSupport.<Actor>field(tip, "card").isVisible());
+                assertTrue(labels.lines().isEmpty());
+                tip.update(labels.show(scene, Map.of(), view));
+                assertNull(labels.state.hoveredRun);
+            }
+        });
     }
 
     @Test

@@ -213,6 +213,16 @@ public record ResolvedAttack(UUID id, Kind kind, UnitLocation attacker, UnitLoca
                   ballistic, rackSize, ppc, machineGun, rapidFire, id == null ? null : new Interception(id, Math.max(0, count)), damagePerHit, plasma, nuclearType);
         }
 
+        public boolean flightPass() {
+            return launch != null && launch.form() != null && launch.form().aero() && launch.form().airborne();
+        }
+
+        /** A shot along a flight path retains its weapon profile, including a bomb's resolved landing. */
+        public Shot withLaunch(UnitLocation origin) {
+            return new Shot(mode, munitions, artillery, defensive, shots, missiles, indirect, missileHits, origin, impact,
+                  ballistic, rackSize, ppc, machineGun, rapidFire, interception, damagePerHit, plasma, nuclearType);
+        }
+
         /** Artillery supplies its observed launch and resolved landing, including scatter. No client re-roll. */
         public Shot withTrajectory(UnitLocation origin, UnitLocation destination) {
             return new Shot(mode, munitions, true, defensive, shots, missiles, true, missileHits, origin, destination,

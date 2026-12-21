@@ -130,6 +130,11 @@ final class UnitAttack {
         return event.result().kind() == ResolvedAttack.Kind.SHOT;
     }
 
+    boolean flightPass() {
+        var profile = event.result().shot();
+        return shot() && profile != null && profile.flightPass();
+    }
+
     /** Damage reported for this attack, falling back to the observed round for e.g. area blasts. */
     float damage() {
         var result = event.result();

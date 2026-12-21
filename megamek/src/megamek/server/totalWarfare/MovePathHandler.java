@@ -57,6 +57,7 @@ import megamek.common.actions.AttackAction;
 import megamek.common.actions.ChargeAttackAction;
 import megamek.common.actions.ClearMinefieldAction;
 import megamek.common.actions.DfaAttackAction;
+import megamek.common.actions.MovementAttack;
 import megamek.common.actions.RamAttackAction;
 import megamek.common.actions.UnjamAction;
 import megamek.common.battleArmor.BattleArmor;
@@ -1408,6 +1409,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
             gameManager.doSkillCheckInPlace(entity, entity.getBasePilotingRoll(EntityMovementType.MOVE_SPRINT));
         }
 
+        boolean checkDescent = false;
         if (entity.isAirborne() && entity.isAero()) {
 
             IAero a = (IAero) entity;
@@ -1470,13 +1472,6 @@ class MovePathHandler extends AbstractTWRuleHandler {
                                                                   "Velocity greater than 2x safe thrust"));
                 }
 
-                rollTarget = a.checkDown(md.getFinalNDown(), overallMoveType);
-                if (rollTarget.getValue() != TargetRoll.CHECK_FALSE) {
-                    getGame().addControlRoll(new PilotingRollData(entity.getId(),
-                                                                  md.getFinalNDown(),
-                                                                  "descended more than two altitudes"));
-                }
-
                 // check for hovering
                 rollTarget = a.checkHover(md);
                 if (rollTarget.getValue() != TargetRoll.CHECK_FALSE) {
@@ -1523,6 +1518,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                     report.add(getGame().getPlanetaryConditions().getDropRate());
                     addReport(report);
                 }
+                checkDescent = true;
             }
         }
 
@@ -2113,6 +2109,22 @@ class MovePathHandler extends AbstractTWRuleHandler {
             entity.setDone(false);
         }
 
+        // Only a completed move can commit an attack. Include any altitude spent declaring it in the one descent roll.
+        int beforeAttack = entity.getAltitude();
+        if (md.getMovementAttack() != null) {
+            commitMovementAttack(md.getMovementAttack());
+        }
+        if (checkDescent && entity instanceof IAero aero) {
+            if (md.hasDecidedMovementAttack() && entity.isAirborneAeroOnGroundMap()) {
+                entity.setPassedGroundAttack(getGame().getMovementAttack(entity.getId()) == null);
+            }
+            int descent = md.getFinalNDown() + beforeAttack - entity.getAltitude();
+            if (aero.checkDown(descent, overallMoveType).getValue() != TargetRoll.CHECK_FALSE) {
+                getGame().addControlRoll(new PilotingRollData(entity.getId(), descent,
+                      "descended more than two altitudes"));
+            }
+        }
+
         // If the entity is being swarmed, update the attacker's position.
         if (Entity.NONE != swarmerId) {
             final Entity swarmer = getGame().getEntity(swarmerId);
@@ -2396,6 +2408,21 @@ class MovePathHandler extends AbstractTWRuleHandler {
             return true;
         }
         return false;
+    }
+
+    private void commitMovementAttack(MovementAttack attack) {
+        if (!entity.isDone() || entity.isDoomed() || entity.isDestroyed() || getGame().isOutOfGame(entity)
+              || fellDuringMovement || crashedDuringMovement || entity.getPosition() == null
+              || entity.getBoardId() != md.getFinalBoardId() || !entity.getPosition().equals(md.getFinalCoords())
+              || !attack.canCommit(entity, md) || !getGame().addMovementAttack(entity.getId(), attack)) {
+            addReport(new Report(9618).with(entity));
+            return;
+        }
+        List<Report> reports = attack.commit(entity);
+        reports.forEach(this::addReport);
+        if (!reports.isEmpty()) {
+            gameManager.sendSpecialReport(new Vector<>(List.of(reports.getFirst())));
+        }
     }
 
     /** Publish passengers after the carrier's movement so playback releases them at arrival. */

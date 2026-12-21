@@ -40,6 +40,7 @@ import java.util.*;
 import jakarta.annotation.Nullable;
 import megamek.common.Hex;
 import megamek.common.ManeuverType;
+import megamek.common.actions.MovementAttack;
 import megamek.common.board.Board;
 import megamek.common.board.BoardLocation;
 import megamek.common.board.Coords;
@@ -124,6 +125,8 @@ public class MovePath implements Cloneable,
 
     /** How a walk-on unit starts the game, chosen before it entered; null when as the lobby left it */
     private @Nullable DeploymentSetup deploymentSetup;
+    private @Nullable MovementAttack movementAttack;
+    private boolean movementAttackDecided;
 
     /**
      * Generates a new, empty, movement path object.
@@ -1816,6 +1819,9 @@ public class MovePath implements Cloneable,
         // copy.fliesOverEnemy = fliesOverEnemy;
         copy.cachedEntityState = cachedEntityState; // intentional pointer copy
         copy.deploymentSetup = deploymentSetup;
+        copy.flightPathHex = flightPathHex;
+        copy.movementAttack = movementAttack;
+        copy.movementAttackDecided = movementAttackDecided;
     }
 
     /**
@@ -2235,6 +2241,20 @@ public class MovePath implements Cloneable,
 
     public BoardLocation getFlightPathHex() {
         return flightPathHex;
+    }
+
+    public @Nullable MovementAttack getMovementAttack() {
+        return movementAttack;
+    }
+
+    public void setMovementAttack(@Nullable MovementAttack attack) {
+        movementAttack = attack;
+        movementAttackDecided = true;
+    }
+
+    /** An explicit pass is distinct from moves by clients that still select attacks during firing. */
+    public boolean hasDecidedMovementAttack() {
+        return movementAttackDecided;
     }
 
     /**

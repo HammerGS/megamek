@@ -17,6 +17,7 @@ import megamek.common.rules.totalwarfare.TWRulesManager;
 import megamek.common.units.BipedMek;
 import megamek.common.units.FallSide;
 import megamek.common.units.ProneCause;
+import megamek.common.units.Tank;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -95,6 +96,30 @@ class MeepleAnimatorTest {
             place(atlas.at(new BoardScene.Waypoint(HEX, elevation, 0).withHullDown(true)), plane, 0, false);
             assertArrayEquals(kneeling.val, instance.transform.val, .001f, "Hull-down shares the prone pose");
         }
+    }
+
+    @Test
+    void aDestroyedTankReturnsFireWithItsArtworkFacingUpInBothViews() {
+        var tank = new Tank();
+        tank.setDoomed(true);
+        tank.setFacing(2);
+        var model = new BoardScene.UnitModel("", null, "Bulldog", 1, 0, BoardScene.LocationDamage.NONE,
+              UnitModelState.capture(tank));
+        var wreck = new BoardScene.Unit(2, -1, "Bulldog", new BoardScene.Waypoint(HEX, 0, 2),
+              null, false, null, 1, false, model, 0);
+        var ghost = wreck.attackGhost();
+        var shot = new UnitAttack(UnitPlaybackFixture.attack(wreck, atlas, ResolvedAttack.Kind.SHOT, false));
+        for (boolean overhead : List.of(true, false)) {
+            for (float seconds : new float[] { 0, UnitAttack.ANTICIPATION_SECONDS, shot.contactSeconds, shot.duration }) {
+                shot.seconds = seconds;
+                place(ghost, BoardGeometry.center(HEX, 0), 120, overhead);
+                MeepleAnimator.attacks(ghost, instance, List.of(shot), ignored -> null, true);
+                assertTrue(new Vector3(Vector3.Z).rot(instance.transform).nor().z > .99f,
+                      "Recoil must not turn the tank onto its side");
+            }
+        }
+        assertTrue(wreck.dead() && !ghost.dead(), "Only the visual copy may aim and fire");
+        assertEquals(wreck.model().state().appearance(), ghost.model().state().appearance());
     }
 
     /** A standing token closes in for a punch and comes back; a prone one neither approaches nor swings. */

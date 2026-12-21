@@ -521,14 +521,14 @@ final class VulkanBoardLoop {
                 board.depthCues(tuning.depthCues());
                 board.vignette(tuning.vignette());
                 board.eid(tuning.wireframe());
-                if (source instanceof GpuBoardSource game) {
+                if (source instanceof GpuBoardSource) {
                     view.display(tuning.unitDisplayMode());
                     var hud = battle.hud.state;
                     var current = timeline.presented().withScene(installed);
                     var field = battle.fieldOfView;
                     board.fieldOfView(field.prepare(current.scene().fieldOfView(), tuning, battle.hud) ? field : null);
                     view.units().marks(view.ui(), current, hud, battle.hovered(), pick.coords(), preferences.overlays());
-                    view.units().route(view.ui().route(current, game.workGhosts(), preferences.movementColors()));
+                    view.units().route(view.ui().route(current, preferences.movementColors()));
                 } else {
                     view.ui().mapMarks(board, frame, overlays, elapsed);
                 }

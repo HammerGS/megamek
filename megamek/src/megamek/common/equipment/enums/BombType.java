@@ -259,6 +259,10 @@ public class BombType extends AmmoType {
         return bombType;
     }
 
+    public int getBlastRadius() {
+        return blastRadius;
+    }
+
     public static void initializeTypes() {
         EquipmentType.addType(BombType.createHighExplosiveBomb());
         EquipmentType.addType(BombType.createClusterBomb());

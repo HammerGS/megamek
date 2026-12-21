@@ -1536,6 +1536,11 @@ class GpuHudInputTest {
         assertEquals(0, hud.stage.getRoot().<ScrollPane>findActor("dock-more-scroll").getMaxY(), .5f);
         Actor first = hud.stage.getRoot().findActor("dock-more-moveCharge");
         Actor last = hud.stage.getRoot().findActor("dock-more-moveSelfDestruct");
+        for (String id : List.of("MoveAccNext", "MoveDecNext")) {
+            UiButton row = hud.stage.getRoot().findActor("dock-more-" + id);
+            assertTrue(row.getLabel().getText().toString().endsWith("NEXT TURN"));
+            assertTrue(row.getLabel().getPrefWidth() <= row.getLabel().getWidth());
+        }
         assertTrue(GpuHudTestStage.bounds(first).x < GpuHudTestStage.bounds(last).x);
         assertSame(last.getParent(), hud.stage.getRoot().findActor("dock-more-moveEject").getParent());
         assertTrue(press(Keys.UP, KeyEvent.VK_UP, 0));

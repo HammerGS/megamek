@@ -63,6 +63,7 @@ import megamek.common.actions.ArtilleryAttackAction;
 import megamek.common.actions.AttackAction;
 import megamek.common.actions.EnemyArtilleryInbound;
 import megamek.common.actions.EntityAction;
+import megamek.common.actions.MovementAttack;
 import megamek.common.actions.RamAttackAction;
 import megamek.common.actions.TeleMissileAttackAction;
 import megamek.common.board.Board;
@@ -184,6 +185,7 @@ public final class Game extends AbstractGame implements Serializable,
     // phase state
     private Vector<AttackAction> pendingDisplacementAttacks = new Vector<>();
     private Vector<AttackAction> pendingRams = new Vector<>();
+    private Map<Integer, MovementAttack> movementAttacks = new LinkedHashMap<>();
     private Vector<AttackAction> pendingTeleMissileAttacks = new Vector<>();
     private final ArrayList<PilotingRollData> pilotingRolls = new ArrayList<>();
     private final Vector<PilotingRollData> extremeGravityRolls = new Vector<>();
@@ -1101,6 +1103,7 @@ public final class Game extends AbstractGame implements Serializable,
                 clearActions();
                 resetCharges();
                 resetRams();
+                movementAttacks().clear();
                 break;
             // TODO Is there better solution to handle charges?
             case PHYSICAL_REPORT:
@@ -1723,6 +1726,7 @@ public final class Game extends AbstractGame implements Serializable,
         turnVector.clear();
 
         clearActions();
+        movementAttacks().clear();
         resetCharges();
         resetRams();
         resetPSRs();
@@ -2848,6 +2852,32 @@ public final class Game extends AbstractGame implements Serializable,
     public void addRam(AttackAction ea) {
         pendingRams.addElement(ea);
         processGameEvent(new GameNewActionEvent(this, ea));
+    }
+
+    /** Older saves have no declarations. These orders survive ordinary phase action resets. */
+    private Map<Integer, MovementAttack> movementAttacks() {
+        if (movementAttacks == null) {
+            movementAttacks = new LinkedHashMap<>();
+        }
+        return movementAttacks;
+    }
+
+    public @Nullable MovementAttack getMovementAttack(int actorId) {
+        return movementAttacks().get(actorId);
+    }
+
+    public boolean addMovementAttack(int actorId, MovementAttack attack) {
+        return getPhase().isMovement() && movementAttacks().putIfAbsent(actorId, attack) == null;
+    }
+
+    /** Take the pending batch before processing it: both firing entry and a skipped firing phase reach this point. */
+    public Map<Integer, MovementAttack> takeMovementAttacks() {
+        if (!getPhase().isFiring() || movementAttacks().isEmpty()) {
+            return Map.of();
+        }
+        var pending = movementAttacks;
+        movementAttacks = new LinkedHashMap<>();
+        return pending;
     }
 
     /**

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -17,7 +18,11 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
@@ -27,6 +32,11 @@ import java.util.stream.Stream;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.Report;
+import megamek.common.ResolvedAttack;
+import megamek.common.actions.AirGroundAttack;
+import megamek.common.actions.AirGroundAttack.Kind;
+import megamek.common.actions.MovementAttack;
+import megamek.common.actions.WeaponAttackAction;
 import megamek.common.battleArmor.BattleArmor;
 import megamek.common.battleArmor.BattleArmorHandles;
 import megamek.common.bays.ASFBay;
@@ -35,12 +45,16 @@ import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
+import megamek.common.equipment.AmmoType;
+import megamek.common.equipment.BombLoadout;
+import megamek.common.equipment.enums.BombType.BombTypeEnum;
 import megamek.common.event.GameReportEvent;
 import megamek.common.game.Game;
 import megamek.common.game.GameTurn;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.moves.MovePath;
 import megamek.common.net.enums.PacketCommand;
+import megamek.common.net.marshalling.SanityInputFilter;
 import megamek.common.net.packets.Packet;
 import megamek.common.options.OptionsConstants;
 import megamek.common.rolls.PilotingRollData;
@@ -48,8 +62,11 @@ import megamek.common.rolls.Roll;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.IAero;
+import megamek.common.units.IBomber;
 import megamek.common.units.InfantryCompartment;
+import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
+import megamek.common.util.SerializationHelper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -72,6 +89,235 @@ class ExteriorMovementUpdatesTest {
         }).when(manager).send(any(Packet.class));
         doNothing().when(manager).sendServerChat(anyString());
         return updates;
+    }
+
+    /** A test-only non-aerospace order: pay heat on arrival, fire only if the target remains in the chosen hex. */
+    private record FixedShot(int weapon, int target, Coords hex) implements MovementAttack {
+        @Override
+        public boolean canDeclare(MovePath path) {
+            return path.getFinalCoords().distance(hex) == 1;
+        }
+
+        @Override
+        public boolean canCommit(Entity actor, MovePath path) {
+            return actor.getPosition().distance(hex) == 1 && canFire(actor);
+        }
+
+        @Override
+        public List<Report> commit(Entity actor) {
+            actor.heatBuildup++;
+            return List.of();
+        }
+
+        @Override
+        public boolean canFire(Entity actor) {
+            Entity other = actor.getGame().getEntity(target);
+            return other != null && hex.equals(other.getPosition());
+        }
+
+        @Override
+        public List<WeaponAttackAction> attacks(Entity actor) {
+            return List.of(new WeaponAttackAction(actor.getId(), Targetable.TYPE_ENTITY, target, weapon));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void movementAttackReservesAGroundUnitsTurnEvenIfTheTargetLaterMoves(boolean targetMoves) throws Exception {
+        var previousRules = Game.rulesManager;
+        try {
+            var manager = spy(new TWGameManager());
+            captureUpdates(manager);
+            doNothing().when(manager).send(anyInt(), any(Packet.class));
+            Game game = manager.getGame();
+            game.initializeRulesManager(OptionsConstants.RULES_TW);
+            game.setBoard(new Board(9, 9, Stream.generate(Hex::new).limit(81).toArray(Hex[]::new)));
+            game.setPhase(GamePhase.MOVEMENT);
+            for (int id = 1; id <= 2; id++) {
+                game.addPlayer(id, new Player(id, "Player " + id));
+                var unit = new MekFileParser(new File("testresources/megamek/common/units", "Atlas AS7-D.mtf"))
+                      .getEntity();
+                unit.setOwner(game.getPlayer(id));
+                unit.setId(id);
+                unit.setFacing(0);
+                unit.setPosition(new Coords(4, id == 1 ? 6 : 4));
+                unit.setDeployed(true);
+                game.addEntity(unit);
+            }
+            Entity actor = game.getEntity(1);
+            var path = new MovePath(game, actor).addStep(MoveStepType.FORWARDS);
+            var order = new FixedShot(actor.getWeaponList().getFirst().getEquipmentNum(), 2, new Coords(4, 4));
+            path.setMovementAttack(order);
+            assertTrue(order.canDeclare(path));
+            new MovePathHandler(manager, actor, path, null).processMovement();
+            assertEquals(1, actor.heatBuildup);
+            assertFalse(game.addMovementAttack(1, order));
+            game.setPhase(GamePhase.PRE_FIRING);
+            manager.queueMovementAttacks();
+            assertEquals(order, game.getMovementAttack(1));
+            if (targetMoves) {
+                game.getEntity(2).setPosition(new Coords(5, 4));
+            }
+            game.setPhase(GamePhase.FIRING);
+            manager.resetEntityPhase(GamePhase.FIRING);
+            manager.setIneligible(GamePhase.FIRING);
+            assertFalse(actor.isSelectableThisTurn());
+            assertTrue(game.getActionsVector().isEmpty());
+            manager.queueMovementAttacks();
+            manager.queueMovementAttacks();
+            assertEquals(targetMoves ? 0 : 1, game.getActionsVector().size());
+            assertFalse(actor.isSelectableThisTurn());
+            assertEquals(1, actor.heatBuildup);
+            if (targetMoves) {
+                assertTrue(manager.getMainPhaseReport().stream().anyMatch(r -> r.messageId == 9618));
+            } else {
+                var shot = (WeaponAttackAction) game.getActionsVector().getFirst();
+                assertTrue(shot.isDeclaredInMovement());
+                assertEquals(2, shot.getTargetId());
+            }
+        } finally {
+            Game.rulesManager = previousRules;
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"STRAFE,3,Total Warfare", "STRIKE,2,Core Rules", "ALTITUDE,3,Core Rules", "DIVE,1,Total Warfare"})
+    void groundAttackCommitsInMovementAndOnlyFiresOnce(Kind kind, int endAltitude, String rules) throws Exception {
+        var previousRules = Game.rulesManager;
+        try {
+            var manager = spy(new TWGameManager());
+            captureUpdates(manager);
+            doNothing().when(manager).send(anyInt(), any(Packet.class));
+            Game game = manager.getGame();
+            game.initializeRulesManager(rules);
+            List<ResolvedAttack> playback = new ArrayList<>();
+            doAnswer(call -> {
+                Packet packet = call.getArgument(1);
+                if (packet.command() == PacketCommand.ENTITY_ATTACK_RESOLVED) {
+                    playback.add((ResolvedAttack) packet.getObject(0));
+                }
+                return null;
+            }).when(manager).send(eq(0), any(Packet.class));
+            game.addPlayer(0, new Player(0, "Flight"));
+            game.addPlayer(1, new Player(1, "Ground"));
+            game.setBoard(new Board(11, 24, Stream.generate(Hex::new).limit(264).toArray(Hex[]::new)));
+            game.setPhase(GamePhase.MOVEMENT);
+            var fighter = new MekFileParser(new File("testresources/megamek/common/units", "Cheetah F-11.blk"))
+                  .getEntity();
+            fighter.setId(1);
+            fighter.setOwner(game.getPlayer(0));
+            fighter.setPosition(new Coords(5, 21));
+            fighter.setFacing(0);
+            fighter.setAltitude(kind == Kind.DIVE ? 4 : 3);
+            // Keep even the lowest bomb roll's scatter on this small board so a landing is always emitted.
+            fighter.getCrew().setGunnery(0, 0);
+            fighter.setDeployed(true);
+            game.addEntity(fighter);
+            var bomber = (IBomber) fighter;
+            BombLoadout loadout = new BombLoadout();
+            loadout.put(BombTypeEnum.HE, 2);
+            bomber.setExtBombChoices(loadout);
+            bomber.applyBombs();
+            fighter.newRound(1);
+            ((IAero) fighter).setCurrentVelocity(1);
+            var target = new MekFileParser(new File("testresources/megamek/common/units", "Atlas AS7-D.mtf"))
+                  .getEntity();
+            target.setId(2);
+            target.setOwner(game.getPlayer(1));
+            target.setPosition(new Coords(5, 14));
+            target.setDeployed(true);
+            game.addEntity(target);
+            MovePath path = new MovePath(game, fighter);
+            if (kind == Kind.DIVE) {
+                path.addStep(MoveStepType.DOWN);
+            }
+            for (int i = 0; i < 16; i++) {
+                path.addStep(MoveStepType.FORWARDS);
+            }
+            var bombs = fighter.getBombs(AmmoType.F_GROUND_BOMB);
+            // Two identical stores: selecting the external one must leave the first, internal one aboard.
+            bombs.getFirst().setInternalBomb(true);
+            var cells = AirGroundAttack.run(AirGroundAttack.track(path), target.getPosition(), kind, 2);
+            var weapons = kind.bombing() ? List.<Integer>of()
+                  : AirGroundAttack.mounts(fighter, kind).stream().limit(kind == Kind.STRAFE ? 2 : 1)
+                        .map(weapon -> weapon.getEquipmentNum()).toList();
+            var payload = kind.bombing() ? bombs.reversed().stream().limit(cells.size()).map(b -> List.of(b.getEquipmentNum()))
+                  .toList() : List.<List<Integer>>of();
+            var run = new AirGroundAttack(kind, fighter.getBoardId(), cells, Targetable.TYPE_ENTITY, target.getId(),
+                  weapons, payload);
+            assertTrue(run.canDeclare(path), () -> "Flight " + path + ", cells " + cells + ", payload " + payload);
+            path.setMovementAttack(run);
+            MovePath received = path.clone();
+            received.compile(game, fighter, false);
+            assertTrue(run.canDeclare(received));
+            var bytes = new ByteArrayOutputStream();
+            try (var out = new ObjectOutputStream(bytes)) {
+                out.writeObject(path.clone().getMovementAttack());
+            }
+            try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+                in.setObjectInputFilter(new SanityInputFilter());
+                assertEquals(run, in.readObject());
+            }
+            if (kind == Kind.ALTITUDE) {
+                assertFalse(new AirGroundAttack(kind, fighter.getBoardId(), cells, 0, 0, weapons,
+                      List.of(payload.getFirst(), payload.getFirst())).canDeclare(path));
+            }
+            new MovePathHandler(manager, fighter, path, null).processMovement();
+            assertEquals(run, game.getMovementAttack(fighter.getId()));
+            assertEquals(cells, fighter.getGroundAttackHexes());
+            assertEquals(kind, fighter.getGroundAttack().kind());
+            String saved = SerializationHelper.getSaveGameXStream().toXML(game.getMovementAttack(fighter.getId()));
+            assertEquals(run, SerializationHelper.getLoadSaveGameXStream().fromXML(saved));
+            assertEquals(endAltitude, fighter.getAltitude());
+            assertTrue(game.getActionsVector().isEmpty());
+            assertEquals(2, fighter.getBombs(AmmoType.F_GROUND_BOMB).size());
+            if (kind == Kind.DIVE) {
+                var checks = java.util.Collections.list(game.getControlRolls());
+                assertEquals(1, checks.size());
+                assertEquals(3, checks.getFirst().getValue());
+            }
+            game.setPhase(GamePhase.FIRING);
+            manager.resetEntityPhase(GamePhase.FIRING);
+            manager.setIneligible(GamePhase.FIRING);
+            assertFalse(fighter.isSelectableThisTurn());
+            manager.queueMovementAttacks();
+            manager.queueMovementAttacks();
+            assertFalse(fighter.isSelectableThisTurn());
+            assertEquals(endAltitude, fighter.getAltitude());
+            var shots = game.getActionsVector().stream().map(WeaponAttackAction.class::cast).toList();
+            assertEquals(kind == Kind.STRAFE ? 3 * weapons.size() : cells.size(), shots.size());
+            if (kind == Kind.STRAFE) {
+                assertEquals(weapons, shots.stream().filter(WeaponAttackAction::isStrafingFirstShot)
+                      .map(WeaponAttackAction::getWeaponId).toList());
+                assertEquals(weapons, shots.subList(0, weapons.size()).stream().map(WeaponAttackAction::getWeaponId).toList());
+            } else if (kind.bombing()) {
+                assertEquals(cells.size(), shots.stream().map(WeaponAttackAction::getWeaponId).distinct().count());
+                assertEquals(1, shots.getFirst().getBombPayload().getCount(BombTypeEnum.HE));
+            }
+            manager.resolveOnlyWeaponAttacks();
+            assertTrue(game.getActionsVector().isEmpty());
+            assertFalse(game.getAttacksVector().isEmpty());
+            manager.handleAttacks();
+            var fired = playback.stream().filter(event -> event.kind() == ResolvedAttack.Kind.SHOT).toList();
+            assertFalse(fired.isEmpty());
+            for (var event : fired) {
+                var aim = event.target().coords();
+                assertEquals(kind.bombing() ? aim : aim.translated(3), event.attacker().coords());
+                assertEquals(0, event.attacker().facing());
+                assertEquals(endAltitude + kind.loss, event.attacker().form().altitude());
+                assertEquals(kind.bombing(), event.shot().artillery());
+            }
+            assertEquals(path.getFinalCoords(), fighter.getPosition());
+            if (kind.bombing()) {
+                assertEquals(2 - cells.size(), fighter.getBombs(AmmoType.F_GROUND_BOMB).size());
+                assertEquals(kind == Kind.ALTITUDE ? 1 : 0, bomber.getUsedInternalBombs());
+                assertFalse(bombs.getLast().hasUsableShotsLeft());
+            }
+            fighter.newRound(2);
+            assertTrue(fighter.getGroundAttackHexes().isEmpty());
+        } finally {
+            Game.rulesManager = previousRules;
+        }
     }
 
     @ParameterizedTest

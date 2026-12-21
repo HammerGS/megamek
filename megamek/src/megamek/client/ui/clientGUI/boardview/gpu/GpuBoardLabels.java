@@ -8,6 +8,7 @@ import static megamek.client.ui.toolkit.UiTheme.rgba;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import megamek.client.ui.clientGUI.boardview.BoardTactical.GroundRun;
 import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.toolkit.UiTheme;
@@ -27,6 +29,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
+import megamek.common.actions.AirGroundAttack.Kind;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import org.megamek.render.math.Color;
@@ -154,6 +157,8 @@ final class GpuBoardLabels implements GpuHud.Component {
     private final Table rear = new Table();
     private final Group pins = new Group();
     private final Group badges = new Group();
+    private final List<RunBadge> runs = new ArrayList<>();
+    private final Map<Kind, Texture> runIcons = new EnumMap<>(Kind.class);
     /** The playback pop-ups, oldest first: they age, then stack. */
     private final Group pops = new Group() {
         @Override
@@ -204,6 +209,19 @@ final class GpuBoardLabels implements GpuHud.Component {
         root.addActor(rear);
         root.addActor(pins);
         root.addActor(badges);
+        root.addActor(new Actor() {
+            @Override
+            public void draw(Batch batch, float parentAlpha) {
+                var previous = batch.getColor().cpy();
+                for (RunBadge badge : runs) {
+                    float size = state.hoveredRun == badge.run() ? 28 : 23;
+                    batch.setColor(1, 1, 1, parentAlpha);
+                    batch.draw(runIcons.computeIfAbsent(badge.run().area().kind(), GpuBoardLabels::runIcon),
+                          badge.at().x - size / 2, badge.at().y - size / 2, size, size);
+                }
+                batch.setColor(previous);
+            }
+        });
         root.addActor(pops);
     }
 
@@ -233,6 +251,7 @@ final class GpuBoardLabels implements GpuHud.Component {
         Set<Integer> badged = new LinkedHashSet<>();
         strokes.round = view.tactical();
         rear(scene, inputs.frame().status(), view);
+        groundRuns(scene, view);
         plan(scene, panels.move(), view);
         preview(scene, panels.preview(), panels.move(), view, badged);
         fire(panels.fire(), view, badged);
@@ -335,6 +354,118 @@ final class GpuBoardLabels implements GpuHud.Component {
     public void dispose() {
         ramp.dispose();
         disc.dispose();
+        runIcons.values().forEach(Texture::dispose);
+    }
+
+    private record RunBadge(GroundRun run, Vector2 at) { }
+
+    private void groundRuns(BoardScene scene, GpuHud.HudView view) {
+        runs.clear();
+        state.hoveredRun = null;
+        if (scene == null || scene.tiles().isEmpty() || scene.tactical().runs().isEmpty() || root.getStage() == null) {
+            return;
+        }
+        var stage = root.getStage();
+        var pointer = stage.screenToStageCoordinates(new Vector2(stage.host().pointerX(), stage.host().pointerY()));
+        boolean overPanel = inputs.panelBounds().stream().anyMatch(panel -> panel.contains(pointer.x, pointer.y));
+        root.stageToLocalCoordinates(pointer);
+        var unit = state.presented(view.hoveredUnit());
+        Coords hovered = unit != null && !unit.sensorContact() ? unit.position() : view.hovered();
+        GroundRun overIcon = null;
+        for (GroundRun run : scene.tactical().runs()) {
+            if (hovered != null && run.area().hexes().contains(hovered)) { state.hoveredRun = run; }
+            Coords first = run.area().hexes().getFirst();
+            if (scene.tile(first) == null) { continue; }
+            var centre = GpuBoardTagProjection.hexPoint(scene, first);
+            Vector2 at = screen(centre);
+            if (at == null) { continue; }
+            // Take the lower right edge in screen space so the badge stays clear of the unit's nameplate.
+            Vector2 edge = at;
+            for (int corner = 0; corner < 6; corner++) {
+                var point = screen(BoardGeometry.corner(first, centre.z / BoardGeometry.level(), corner));
+                if (point != null && point.x - point.y > edge.x - edge.y) { edge = point; }
+            }
+            var badge = edge.cpy().add(5, -5);
+            for (RunBadge other : runs) {
+                if (other.at().dst(badge) < 23) { badge.x = other.at().x + 25; }
+            }
+            runs.add(new RunBadge(run, badge));
+            if (pointer.dst(badge) <= 13) { overIcon = run; }
+        }
+        if (overIcon != null) { state.hoveredRun = overIcon; }
+        if (overPanel || stage.host().touched() || view.playbackBusy() || inputs.dialog() != null
+              || state.dialog != GpuHudState.Dialog.NONE) { state.hoveredRun = null; }
+        if (state.hoveredRun != null) { highlightRun(scene, view, state.hoveredRun); }
+    }
+
+    private void highlightRun(BoardScene scene, GpuHud.HudView view, GroundRun run) {
+        Vector2 previous = null;
+        for (Coords cell : run.track()) {
+            Vector2 point = hex(scene, cell);
+            if (previous != null && point != null) {
+                strokes.add(previous, point, null, null, 2, UiTheme.AMBER, 6, 4, true, true);
+            }
+            previous = point;
+        }
+        for (Coords cell : run.area().hexes()) {
+            if (scene.tile(cell) == null) { continue; }
+            float elevation = BoardTacticalGeometry.floatingZ(scene, cell) / BoardGeometry.level();
+            previous = screen(BoardGeometry.corner(cell, elevation, 0));
+            for (int corner = 1; corner <= 6; corner++) {
+                var point = screen(BoardGeometry.corner(cell, elevation, corner));
+                if (previous != null && point != null) {
+                    strokes.add(previous, point, null, null, 2, UiTheme.AMBER, 0, 0, false, false);
+                }
+                previous = point;
+            }
+        }
+        var bounds = view.unitRects().get(run.actor());
+        if (bounds != null) {
+            float x = bounds.x - 4, y = bounds.y - 4;
+            for (int dx : new int[] { 1, -1 }) {
+                for (int dy : new int[] { 1, -1 }) {
+                    var corner = new Vector2(dx > 0 ? x : x + bounds.width + 8, dy > 0 ? y : y + bounds.height + 8);
+                    strokes.add(corner, corner.cpy().add(7 * dx, 0), null, null, 2, UiTheme.AMBER, 0, 0, false, false);
+                    strokes.add(corner, corner.cpy().add(0, 7 * dy), null, null, 2, UiTheme.AMBER, 0, 0, false, false);
+                }
+            }
+        }
+    }
+
+    private static Texture runIcon(Kind kind) {
+        var image = new java.awt.image.BufferedImage(96, 96, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var g = image.createGraphics();
+        try {
+            g.scale(4, 4);
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(new java.awt.Color(21, 30, 30, 245));
+            g.fillOval(0, 0, 24, 24);
+            g.setColor(new java.awt.Color(255, 194, 96));
+            g.drawOval(1, 1, 22, 22);
+            g.setStroke(new java.awt.BasicStroke(1.7f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+            switch (kind) {
+                case STRAFE -> {
+                    g.drawLine(5, 13, 12, 6);
+                    g.drawLine(7, 17, 17, 7);
+                    g.drawLine(12, 18, 19, 11);
+                }
+                case STRIKE -> {
+                    g.drawOval(7, 7, 10, 10);
+                    for (int arm = 0; arm < 4; arm++) {
+                        g.drawLine(12, 4, 12, 9);
+                        g.rotate(Math.PI / 2, 12, 12);
+                    }
+                }
+                case ALTITUDE, DIVE -> {
+                    if (kind == Kind.DIVE) { g.rotate(Math.PI / 2, 12, 12); }
+                    g.fillOval(8, 9, 12, 6);
+                    g.fillPolygon(new int[] { 5, 11, 11, 5 }, new int[] { 8, 11, 13, 16 }, 4);
+                }
+            }
+        } finally {
+            g.dispose();
+        }
+        return UiPixels.rgba(image, Texture.Filter.LINEAR);
     }
 
     // The movement plan: the waypoint numbers (A.7 G8).

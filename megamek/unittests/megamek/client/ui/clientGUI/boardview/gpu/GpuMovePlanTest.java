@@ -51,6 +51,7 @@ import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.common.Hex;
 import megamek.common.ManeuverType;
 import megamek.common.Player;
+import megamek.common.actions.AirGroundAttack;
 import megamek.common.bays.ASFBay;
 import megamek.common.bays.SmallCraftBay;
 import megamek.common.board.Board;
@@ -1600,6 +1601,98 @@ class GpuMovePlanTest {
             Snapshot home = shown(moving);
             assertEquals(start.route(), home.route());
             assertFalse(home.canUndo());
+        }
+    }
+
+    @Test
+    void groundAttackPinsOnlyFlownHexesAndUndoLeavesTheFlight() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            megamekClick(moving, new Coords(4, 6));
+            Snapshot plotted = shown(moving);
+            assertTrue(plotted.traits().flight().actions().ground());
+            plan.groundRun();
+            assertFalse(shown(moving).traits().flight().actions().run().pinned());
+            plan.groundMode(AirGroundAttack.Kind.STRAFE);
+            var high = shown(moving).traits().flight().actions().run();
+            assertTrue(high.warning());
+            assertFalse(high.ready());
+            megamekClick(moving, new Coords(4, 10));
+            Snapshot preview = shown(moving);
+            var pinned = preview.traits().flight().actions().run();
+            assertTrue(pinned.pinned());
+            assertEquals("Ranged Attack Phase", pinned.attackPhase());
+            assertEquals(new Coords(4, 10), pinned.preview().hexes().getFirst());
+            assertEquals(5, pinned.preview().hexes().size());
+            assertEquals(List.of("0 enemy / 0 friendly"), preview.rolls().stream()
+                  .filter(roll -> pinned.preview().hexes().contains(roll.coords())).map(GpuMovePlan.Roll::text).toList());
+            plan.editGroundRun(GpuGroundRun.Edit.SHORTER);
+            assertEquals(4, shown(moving).traits().flight().actions().run().preview().hexes().size());
+            megamekClick(moving, new Coords(3, 6));
+            assertEquals(new Coords(4, 10), shown(moving).traits().flight().actions().run().preview().hexes().getFirst());
+            plan.undo();
+            assertNull(shown(moving).traits().flight().actions().run());
+            assertEquals(plotted.route(), shown(moving).route());
+            plan.undo();
+            assertFalse(shown(moving).canUndo());
+        }
+    }
+
+    @Test
+    void groundAttackFootprintOutlastsTheEditorButNotFiring() throws Exception {
+        try (GpuBoardFixture board = GpuBoardFixture.create()) {
+            onSwing(() -> {
+                var fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+                fighter.setOwner(board.player);
+                fighter.setId(2);
+                fighter.setDeployed(true);
+                fighter.setPosition(new Coords(4, 6));
+                fighter.setAltitude(3);
+                board.game.addEntity(fighter, false);
+                var marks = new BoardTacticalMarks();
+                var view = board.view;
+                board.entity.setPosition(new Coords(4, 9));
+                var before = marks.capture(view, true);
+                board.game.getOptions().getOption(OptionsConstants.RULES_SYSTEM).setValue(OptionsConstants.RULES_TW);
+                fighter.getPassedThrough().addAll(List.of(new Coords(4, 10), new Coords(4, 9), new Coords(4, 8),
+                      new Coords(4, 7), fighter.getPosition()));
+                view.addFlyOverPath(fighter);
+                var flown = marks.capture(view, true);
+                var ribbon = flown.fills().stream().filter(fill -> !before.fills().contains(fill)).toList();
+                assertFalse(ribbon.isEmpty());
+                fighter.setGroundAttack(new AirGroundAttack.Footprint(AirGroundAttack.Kind.STRAFE,
+                      List.of(new Coords(4, 10), new Coords(4, 9))));
+                var declared = marks.capture(view, true);
+                assertEquals(1, declared.runs().size());
+                assertEquals("Weapon Attack Phase", declared.runs().getFirst().attackPhase());
+                assertEquals(fighter.getGroundAttack(), declared.runs().getFirst().area());
+                assertEquals(1, declared.runs().getFirst().friends());
+                var runs = declared.fills().stream().filter(fill -> !flown.fills().contains(fill)).toList();
+                assertEquals(2, runs.size());
+                var moving = before.duringPlayback(declared, true);
+                assertTrue(moving.fills().containsAll(ribbon));
+                assertTrue(moving.fills().containsAll(runs));
+                assertEquals(declared.runs(), moving.runs());
+                assertTrue(declared.duringPlayback(before, true).runs().isEmpty());
+                board.game.setPhase(GamePhase.FIRING);
+                assertTrue(marks.capture(view, true).fills().containsAll(runs));
+                Player enemy = new Player(42, "Red");
+                enemy.setTeam(2);
+                board.game.addPlayer(enemy.getId(), enemy);
+                fighter.setOwner(enemy);
+                board.game.getOptions().getOption(OptionsConstants.ADVANCED_DOUBLE_BLIND).setValue(true);
+                board.game.getOptions().getOption(OptionsConstants.ADVANCED_TAC_OPS_SENSORS).setValue(true);
+                assertTrue(marks.capture(view, true).runs().isEmpty());
+                fighter.addBeenDetectedBy(board.player);
+                assertTrue(marks.capture(view, true).runs().isEmpty());
+                fighter.addBeenSeenBy(board.player);
+                assertEquals(1, marks.capture(view, true).runs().size());
+                board.game.setPhase(GamePhase.PHYSICAL);
+                assertTrue(marks.capture(view, true).fills().stream().noneMatch(runs::contains));
+                assertTrue(marks.capture(view, true).runs().isEmpty());
+                return null;
+            });
         }
     }
 

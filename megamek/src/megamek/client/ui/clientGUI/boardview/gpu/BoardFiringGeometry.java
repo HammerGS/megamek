@@ -110,7 +110,7 @@ final class BoardFiringGeometry {
             int rgb = attacker == null ? line.rgb()
                   : Color.rgb888(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL : UiTheme.MINT);
             shown.add(rgb == line.rgb() ? line : new BoardScene.FiringLine(line.source(), line.target(), rgb,
-                  line.indirect(), line.attackerId(), line.targetKey()));
+                  line.indirect(), line.attackerId(), line.targetKey(), line.draft()));
         }
         return shown;
     }

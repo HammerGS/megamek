@@ -564,8 +564,8 @@ final class GpuBattleStatus {
     /**
      * The attack actions the units have declared in a phase, one per weapon, from the game's pending actions (the list
      * BoardView.refreshAttacks draws its arrows from). Searchlight illumination is no attack and is left out. In a
-     * {@code physical} phase the charges, death from above attacks and rams declared while moving count too, although
-     * the board draws no arrow for them: the game keeps them in lists of their own until they resolve at the end of
+     * {@code physical} phase the charges, death from above attacks and rams declared while moving count too:
+     * the game keeps them in lists of their own until they resolve at the end of
      * that phase. As in BoardView.addAttack, a handheld weapon's attack counts for the unit carrying it
      * ({@link #attacker}, never null here), and an artillery attack aimed at a hex stays secret when its owner is the
      * local player's enemy. During the local player's firing turn the pending actions also hold the attacks

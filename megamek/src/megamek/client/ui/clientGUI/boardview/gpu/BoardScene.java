@@ -37,7 +37,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
       List<Waypoint> plannedPath, int selectedId, String phase, List<Command> commands, Light light,
       List<FiringLine> firingLines, List<RangeBorder> rangeBorders, List<BoardMarker> markers, BoardTactical tactical,
       List<RangeLabel> rangeLabels, BoardFieldOfView fieldOfView, BoardElectronicWarfare electronicWarfare,
-      List<Designation> designations, List<StarShell> starShells, BoardGround ground) {
+      List<Designation> designations, List<StarShell> starShells, BoardGround ground, GpuEditorPreview.Data workGhosts) {
 
     BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Unit> units,
           List<Waypoint> plannedPath, int selectedId, String phase, List<Command> commands, Light light,
@@ -46,7 +46,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
           List<Designation> designations, List<StarShell> starShells) {
         this(boardId, width, height, tiles, units, plannedPath, selectedId, phase, commands, light, firingLines,
               rangeBorders, markers, tactical, rangeLabels, fieldOfView, electronicWarfare, designations, starShells,
-              null);
+              null, GpuEditorPreview.Data.NONE);
     }
 
     BoardScene withGround(BoardGround retained) {
@@ -282,7 +282,11 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
      * attacker and the target the attack names.
      */
     record FiringLine(Waypoint source, Waypoint target, int rgb, boolean indirect, int attackerId,
-          TargetKey targetKey) { }
+          TargetKey targetKey, boolean draft) {
+        FiringLine(Waypoint source, Waypoint target, int rgb, boolean indirect, int attackerId, TargetKey targetKey) {
+            this(source, target, rgb, indirect, attackerId, targetKey, false);
+        }
+    }
 
     /**
      * A TAG that hit, still marking its target for semi-guided and homing rounds: a laser designator line from the
@@ -920,6 +924,15 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
             return !sensorContact && model != null && model.state() != null && model.state().pose().dead();
         }
 
+        /** Render only: pose the captured participant for combat without reviving it on the board. */
+        Unit attackGhost() {
+            if (!dead()) { return this; }
+            var ghost = new UnitModel(model.asset(), model.fallback(), model.variant(), model.figures(), model.twist(),
+                  model.damage(), model.state().withDead(false));
+            return new Unit(id, part, name, location, image, false, annotations, height, airborne, ghost, outlineRgb,
+                  footprint, attachment, heat);
+        }
+
         /** The model is the armament of the building drawn as terrain on this hex. */
         boolean armedBuilding() {
             return model != null && model.state() != null && model.state().structure().building() != null;
@@ -1128,20 +1141,25 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         if (shown == tiles && retained == ground) { return this; }
         return new BoardScene(boardId, width, height, shown, units, plannedPath, selectedId, phase, commands, light,
               firingLines, rangeBorders, markers, tactical, rangeLabels, fieldOfView, electronicWarfare, designations,
-              starShells, retained);
+              starShells, retained, workGhosts);
     }
 
     BoardScene withUnits(List<Unit> shown) {
         return new BoardScene(boardId, width, height, tiles, shown, plannedPath, selectedId, phase, commands, light,
               firingLines, rangeBorders, markers, tactical, rangeLabels, fieldOfView, electronicWarfare, designations,
-              starShells, ground);
+              starShells, ground, workGhosts);
+    }
+
+    private List<FiringLine> declaredLines() {
+        return firingLines.stream().noneMatch(FiringLine::draft) ? firingLines
+              : firingLines.stream().filter(line -> !line.draft()).toList();
     }
 
     /** Keep the displayed selection without exposing the next turn's commands, route or firing guides. */
     BoardScene withPlaybackSelection(int id) {
         return new BoardScene(boardId, width, height, tiles, units, List.of(), id, phase,
-              List.of(), light, List.of(), List.of(), markers, tactical, List.of(), fieldOfView,
-              electronicWarfare, designations, starShells, ground);
+              List.of(), light, declaredLines(), List.of(), markers, tactical, List.of(), fieldOfView,
+              electronicWarfare, designations, starShells, ground, workGhosts);
     }
 
     /** Board artwork, terrain and authorized contacts advance with the queue; interactive tools stay live. */
@@ -1157,10 +1175,11 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
               markers.stream().filter(marker -> marker.kind() == BoardMarker.Kind.PLAYER_NOTE)).toList();
         return new BoardScene(boardId, width, height, world.tiles, world.units,
               hideMovement ? List.of() : world.plannedPath, selectedId, phase, commands, light,
-              hideMovement ? List.of() : world.firingLines, hideMovement ? List.of() : world.rangeBorders, shownMarkers,
+              settled == null ? List.of() : settled.declaredLines(), hideMovement ? List.of() : world.rangeBorders, shownMarkers,
               tactical.duringPlayback(settled == null ? BoardTactical.EMPTY : settled.tactical, hideMovement),
               hideMovement ? List.of() : world.rangeLabels, hideMovement ? BoardFieldOfView.EMPTY : world.fieldOfView,
-              world.electronicWarfare, world.designations, world.starShells, world.ground);
+              world.electronicWarfare, world.designations, world.starShells, world.ground,
+              settled == null ? GpuEditorPreview.Data.NONE : settled.workGhosts);
     }
 
     /** Excludes HUD commands and other live controls, which do not need a playback checkpoint. */
@@ -1171,7 +1190,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
               && firingLines.equals(other.firingLines) && rangeBorders.equals(other.rangeBorders)
               && rangeLabels.equals(other.rangeLabels) && fieldOfView.equals(other.fieldOfView)
               && electronicWarfare.equals(other.electronicWarfare) && designations.equals(other.designations)
-              && starShells.equals(other.starShells);
+              && starShells.equals(other.starShells) && workGhosts.equals(other.workGhosts);
     }
 
     /**
@@ -1396,13 +1415,21 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         public int boardId() { return result.boardId(); }
     }
 
+    /** The flight on either side of a release, retained for replay after the map markings expire. */
+    record FlightLeg(Waypoint before, Waypoint after) { }
+
     /**
      * Target type is captured with the visible event, independently of its chosen model or sprite. An attacker off the
      * map (off-board artillery) has no place on the board to show, so the camera frames only its target.
      * {@code attackerClan} decides a mixed-tech weapon's look (laser colour).
      */
     record Combat(megamek.common.ResolvedAttack result, Unit attacker, Unit target, Waypoint destination,
-          boolean conventionalInfantryTarget, boolean attackerOffBoard, boolean attackerClan) implements Animation {
+          boolean conventionalInfantryTarget, boolean attackerOffBoard, boolean attackerClan, FlightLeg flight) implements Animation {
+        Combat(megamek.common.ResolvedAttack result, Unit attacker, Unit target, Waypoint destination,
+              boolean conventionalInfantryTarget, boolean attackerOffBoard, boolean attackerClan) {
+            this(result, attacker, target, destination, conventionalInfantryTarget, attackerOffBoard, attackerClan, null);
+        }
+
         Combat(megamek.common.ResolvedAttack result, Unit attacker, Unit target, Waypoint destination) {
             this(result, attacker, target, destination, false, false);
         }

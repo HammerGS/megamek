@@ -44,6 +44,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Slider;
 import megamek.common.ManeuverType;
 import megamek.common.ResolvedAttack;
+import megamek.common.actions.AirGroundAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
@@ -378,6 +379,51 @@ class GpuCommandDockTest {
             press(hud, dock, vtol, "dock-go-up");
             assertEquals(List.of("moveRaiseElevation"), ran);
             assertEquals(List.of("moveFlee"), usable(dock));
+        });
+    }
+
+    @Test
+    void groundAttackUsesThePinnedOrderInsteadOfOrdinaryMoveOrFlyOn() {
+        GpuHudTestStage.run(hud -> {
+            var commands = List.of(command(DONE, "Move", true));
+            var turn = new GpuFlight.Turn(true, 1, null, null);
+            var actions = GpuFlightActions.NONE.withGround(null);
+            var flight = new GpuFlight(1, 1, 0, 0, 5, 8, 0, 16, 16, turn, turn, List.of(), null, List.of(), 40, 0,
+                  actions);
+            Case normal = flight(flight, commands, true);
+            Dock dock = dock(hud, normal);
+            show(hud, dock, normal);
+            press(hud, dock, normal, "dock-ground-run");
+            verify(moves).groundRun();
+            var attack = new AirGroundAttack(AirGroundAttack.Kind.STRAFE, 0, List.of(new Coords(4, 5)),
+                  -1, -1, List.of(0, 1), List.of());
+            var run = new GpuGroundRun.View(attack.kind(), 5, 5, "0506", 0, "Large Laser", "1 / 2", true, 2,
+                  "2 weapons \u00b7 16 heat", "ALT 3", "Friendly at risk: Wolverine in 0506. Shift or shorten the run.",
+                  true, "", Set.of(new Coords(4, 5)), attack, true, true, "Weapon Attack Phase");
+            Case editing = flight(flight.withActions(actions.withGround(run)), commands, true);
+            for (int[] size : new int[][] { { 900, 600 }, { 1280, 720 } }) {
+                hud.size(size[0], size[1]);
+                show(hud, dock, editing);
+                assertNull(dock.find("dock-accelerate"));
+                assertTrue(button(dock, "dock-run-longer").isDisabled());
+                assertFalse(button(dock, "dock-main").isDisabled());
+                Label foot = dock.find("dock-foot");
+                assertTrue(foot.getText().toString().contains(run.attackPhase()));
+                assertTrue(foot.getPrefWidth() <= foot.getWidth() + .5f, "Attack phase clipped at " + size[0]);
+                for (String id : List.of("dock-run-strafe", "dock-run-strike", "dock-run-altitude", "dock-run-dive",
+                      "dock-run-toggle", "dock-main", "dock-secondary")) {
+                    Label label = button(dock, id).getLabel();
+                    assertTrue(label.getPrefWidth() <= label.getWidth() + .5f, id + " clipped at " + size[0]);
+                }
+            }
+            press(hud, dock, editing, "dock-run-strike", "dock-run-shorter", "dock-run-toggle", "dock-main",
+                  "dock-secondary");
+            verify(moves).groundMode(AirGroundAttack.Kind.STRIKE);
+            verify(moves).editGroundRun(GpuGroundRun.Edit.SHORTER);
+            verify(moves).editGroundRun(GpuGroundRun.Edit.TOGGLE);
+            verify(moves).confirmGroundRun(run);
+            verify(moves).leaveGroundRun();
+            assertTrue(ran.isEmpty());
         });
     }
 
