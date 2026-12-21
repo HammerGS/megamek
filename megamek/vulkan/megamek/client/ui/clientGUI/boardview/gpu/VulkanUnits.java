@@ -306,6 +306,7 @@ final class VulkanUnits implements AutoCloseable {
           VulkanArtwork baseArtwork, boolean streaming) {
         this.mode = mode;
         this.ground = ground;
+        surfaces.installed(ground.surfaces()::get);
         for (var part : ground.buildings()) {
             var deck = part.deck();
             if (deck != null) { decks.computeIfAbsent(part.owner(), ignored -> new ArrayList<>()).add(deck); }

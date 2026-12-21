@@ -49,6 +49,7 @@ final class VulkanPlayback {
         wake = view.assets().wake;
         installedFalls = view.board().falls();
         spans = view.board().picking().bridges();
+        playback.movementSurfaces.installed(view.board().picking().surfaces()::get);
     }
 
     boolean collapsing() {

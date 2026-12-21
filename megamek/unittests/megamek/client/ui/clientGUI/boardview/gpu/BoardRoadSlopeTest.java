@@ -837,6 +837,44 @@ class BoardRoadSlopeTest {
     }
 
     @Test
+    void cameraAndWalkerSampleTheInstalledRampAcrossTerrainChanges() {
+        var scene = BoardScenes.roadScene(false);
+        var from = new BoardScene.Waypoint(BoardScenes.FIRST, 2, 1);
+        var to = new BoardScene.Waypoint(BoardScenes.SECOND, 0, 1);
+        var road = new BoardSurface.Cache();
+        var movement = new UnitMotion(from, road);
+        movement.append(List.of(from, to), EntityMovementType.MOVE_WALK, 0);
+        var high = new BoardSurface(scene, scene.tile(from.coords()));
+        var low = new BoardSurface(scene, scene.tile(to.coords()));
+        var surfaces = Map.of(from.coords(), BoardTacticalGeometry.Surface.of(high, scene, -BoardGeometry.level()),
+              to.coords(), BoardTacticalGeometry.Surface.of(low, scene, -BoardGeometry.level()));
+        var queried = new ArrayList<Coords>();
+        road.installed(coords -> {
+            queried.add(coords);
+            return surfaces.get(coords);
+        });
+        movement.framingPath(scene, UnitPlaybackFixture.unit(1, 0));
+        assertTrue(queried.containsAll(surfaces.keySet()));
+        queried.clear();
+        double frame = movement.remainingSeconds() / 110;
+        for (int i = 0; i < 110; i++) {
+            var p = movement.surfacePosition(scene);
+            var tile = BoardGeometry.contains(from.coords(), p.x, p.y) ? high : low;
+            assertEquals(tile.height(p.x, p.y), p.z, .001f);
+            movement.advance(frame, 1);
+        }
+        assertEquals(110, queried.size());
+        // A board installation swaps the surface lookup while the movement object stays alive.
+        road.installed(coords -> null);
+        movement.append(List.of(to, from), EntityMovementType.MOVE_WALK, 0);
+        movement.advance(movement.remainingSeconds() / 2, 1);
+        var p = movement.surfacePosition(scene);
+        var tile = BoardGeometry.contains(from.coords(), p.x, p.y) ? high : low;
+        assertEquals(tile.height(p.x, p.y), p.z, .001f);
+        assertEquals(110, queried.size());
+    }
+
+    @Test
     void aRoadEndingAtUnpavedGroundCarriesTheWholeRampInEveryDirection() {
         for (int direction = 0; direction < 6; direction++) {
             for (boolean roadOnHighSide : List.of(true, false)) {

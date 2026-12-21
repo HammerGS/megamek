@@ -446,6 +446,7 @@ final class UnitMotion {
               Float.POSITIVE_INFINITY, null);
     }
     private final ArrayDeque<Playback> remaining = new ArrayDeque<>();
+    private final BoardSurface.Cache surfaces;
     private final Vector3 position = new Vector3();
     private float facing;
     private double elapsed;
@@ -458,6 +459,11 @@ final class UnitMotion {
     private ProneCause arrivedProne;
 
     public UnitMotion(BoardScene.Waypoint initial) {
+        this(initial, new BoardSurface.Cache());
+    }
+
+    UnitMotion(BoardScene.Waypoint initial, BoardSurface.Cache surfaces) {
+        this.surfaces = surfaces;
         snap(initial);
     }
 
@@ -1039,7 +1045,7 @@ final class UnitMotion {
         return surfacePosition(remaining.getFirst(), elapsed, position, scene);
     }
 
-    private static Vector3 surfacePosition(Playback playback, double seconds, Vector3 position, BoardScene scene) {
+    private Vector3 surfacePosition(Playback playback, double seconds, Vector3 position, BoardScene scene) {
         if (playback.jump() != null) { return position; }
         int index = Math.min((int) (progress(playback, seconds) * (playback.path().size() - 1)), playback.path().size() - 2);
         BoardScene.Waypoint from = playback.path().get(index), to = playback.path().get(index + 1);
@@ -1052,7 +1058,7 @@ final class UnitMotion {
             if (from.coords().translated(direction).equals(to.coords())
                   && BoardSurface.hasRoadApproach(start, end, direction)) {
                 BoardScene.Tile tile = BoardGeometry.contains(from.coords(), position.x, position.y) ? start : end;
-                return new Vector3(position.x, position.y, new BoardSurface(scene, tile).height(position.x, position.y));
+                return new Vector3(position.x, position.y, surfaces.height(scene, tile, position.x, position.y));
             }
         }
         return position;

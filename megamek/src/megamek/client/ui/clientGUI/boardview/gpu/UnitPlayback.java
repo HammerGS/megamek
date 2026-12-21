@@ -32,6 +32,8 @@ final class UnitPlayback {
     /** A brief contact edge lets the camera settle before the scheduled strike and its final terrain appear together. */
     static final float DETONATION_CONTACT_SECONDS = .05f;
     final Map<Integer, UnitMotion> motions = new HashMap<>();
+    /** Camera framing and live movement sample the same road surface across the whole board. */
+    final BoardSurface.Cache movementSurfaces = new BoardSurface.Cache();
     /** A mine laid in play lands after the replay of its move. */
     final BoardMinefields minefields = new BoardMinefields();
     /** Render-thread visual preview; NaN keeps each event's captured game gravity. Read only when a jump starts. */
@@ -1052,7 +1054,8 @@ final class UnitPlayback {
 
     private UnitMotion start(BoardScene.Movement movement) {
         arrived.remove(movement.entityId());
-        var motion = motions.computeIfAbsent(movement.entityId(), ignored -> new UnitMotion(movement.path().getFirst()));
+        var motion = motions.computeIfAbsent(movement.entityId(),
+              ignored -> new UnitMotion(movement.path().getFirst(), movementSurfaces));
         var unit = movement.unit();
         int members = unit != null && unit.model() != null && unit.model().state() != null
               && unit.model().state().structure().activeTroopers() > 0 ? unit.model().figures() : 0;
