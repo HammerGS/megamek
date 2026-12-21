@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import java.nio.FloatBuffer;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
@@ -61,6 +62,11 @@ public final class TestBatch implements Batch {
           float scaleX, float scaleY, float rotation, int sourceX, int sourceY, int sourceWidth, int sourceHeight,
           boolean flipX, boolean flipY) {
         quads.merge(texture, 1, Integer::sum);
+    }
+
+    @Override
+    public void drawSignal(TextureRegion region, float x, float y, float width, float height, FloatBuffer reception) {
+        draw(region, x, y, width, height);
     }
 
     @Override

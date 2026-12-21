@@ -108,7 +108,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     @Override public void close() {
         UiScene.renderer(null);
         scene.close();
-        batch.dispose();
+        batch.close();
         if (chart != null) { chart.close(); }
         if (command != null) { command.close(); }
         if (battle != null) { battle.close(); }

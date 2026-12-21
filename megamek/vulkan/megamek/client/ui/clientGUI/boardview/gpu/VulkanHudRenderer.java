@@ -70,7 +70,7 @@ final class VulkanHudRenderer implements AutoCloseable {
 
     @Override
     public void close() {
-        try (services; var tooltips = batch.tooltips) {
+        try (services; batch) {
             clear();
             theme.release();
         }

@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.toolkit;
 
+import java.nio.FloatBuffer;
 import java.util.Random;
 
 import megamek.client.ui.widgets.Batch;
@@ -44,7 +45,8 @@ public class UiSignalFeed extends Widget {
     private final float prefHeight;
     private final Random random = new Random();
     private final Color before = new Color();
-    private final Random noise = new Random();
+    // Seven vec4s for the portrait. The batch copies them into the run before drawing another speaker.
+    private final FloatBuffer reception = FloatBuffer.allocate(28);
     private float stepTime;
     private int step;
     private int glitchSteps;
@@ -161,61 +163,20 @@ public class UiSignalFeed extends Widget {
         float height = getHeight();
         if (width <= 0 || height <= 0 || alpha <= 0) { return; }
         before.set(batch.getColor());
-        float snow = 1 - boot;
-        float top = glitchSteps > 0 ? Math.min(glitchTop, height) : 0;
-        float bottom = glitchSteps > 0 ? Math.min(top + glitchHeight, height) : 0;
-        batch.setColor(1, 1, 1, alpha * boot * flicker);
-        if (glitchSteps > 0) {
-            strip(batch, x, y, width, height, 0, top, 0);
-            strip(batch, x, y, width, height, top, bottom, glitchShift);
-            strip(batch, x, y, width, height, bottom, height, 0);
-        } else {
-            batch.draw(picture, x, y, width, height);
-        }
-
-        // Keep the remaining quads together on the same atlas page as the frame.
-        batch.setColor(tint.r, tint.g, tint.b, alpha * (signal.tintOpacity() + .3f * snow));
-        batch.draw(white, x, y, width, height);
-        if (voice > 0) {
-            batch.setColor(1, 1, 1, .18f * voice * alpha);
-            batch.draw(white, x, y, width, height);
-        }
-        batch.setColor(0, 0, 0, signal.scanlineOpacity() * alpha);
-        float gap = Math.max(2, signal.scanlineGap());
-        for (float row = gap; row <= height; row += gap) {
-            batch.draw(white, x, y + height - row, width, 1);
-        }
-        if (motion) {
-            batch.setColor(tint.r, tint.g, tint.b, (.05f + .1f * roughness()) * alpha);
-            batch.draw(white, x, y + height * .94f * (1 - bar), width, height * .06f);
-            if (glitchSteps > 0) {
-                batch.setColor(line.r, line.g, line.b, signal.glitchLineOpacity() * alpha);
-                batch.draw(white, x, y + height - top - 1, width, 1);
-            }
-            // Fixed work limit even on large portraits. Redrawing a frame does not advance the static.
-            int flecks = Math.min(256, Math.round((signal.noiseDensity() + snow) * width * height / 12));
-            if (flecks > 0) {
-                noise.setSeed(snow > 0 ? snowFrame : step);
-                float w = Math.min(6, width), h = Math.min(2, height);
-                batch.setColor(1, 1, 1, alpha * Math.max(snow, signal.noiseOpacity()));
-                for (int i = 0; i < flecks; i++) {
-                    batch.draw(white, x + noise.nextFloat() * (width - w), y + noise.nextFloat() * (height - h), w, h);
-                }
-            }
-        }
+        boolean glitch = glitchSteps > 0;
+        reception.clear()
+              .put(picture.getU()).put(picture.getV()).put(picture.getU2()).put(picture.getV2())
+              .put(width).put(height).put(Math.max(2, signal.scanlineGap())).put(signal.scanlineOpacity())
+              .put(tint.r).put(tint.g).put(tint.b).put(signal.tintOpacity())
+              .put(line.r).put(line.g).put(line.b).put(glitch ? signal.glitchLineOpacity() : 0)
+              .put(glitch ? glitchTop : -1).put(glitch ? glitchTop + glitchHeight : -1)
+              .put(glitch ? glitchShift : 0).put(boot)
+              .put(motion ? signal.noiseDensity() : 0).put(signal.noiseOpacity()).put(step % 977).put(snowFrame)
+              .put(motion ? bar : -1).put(voice).put(roughness()).put(flicker).flip();
+        batch.setColor(1, 1, 1, alpha);
+        batch.drawSignal(picture, x, y, width, height, reception);
         brackets(batch, x, y, width, height, alpha * Math.min(1, boot * 1.5f));
         batch.setColor(before);
-    }
-
-    /** Clip the shifted strip in the portrait's own coordinates so adjacent atlas cells never bleed in. */
-    private void strip(Batch batch, float x, float y, float width, float height, float top, float bottom, float shift) {
-        float w = width - Math.abs(shift);
-        if (w <= 0 || bottom <= top) { return; }
-        float du = (picture.getU2() - picture.getU()) / width;
-        float dv = (picture.getV2() - picture.getV()) / height;
-        float u = picture.getU() + Math.max(0, -shift) * du;
-        batch.draw(picture.getTexture(), x + Math.max(0, shift), y + height - bottom, w, bottom - top,
-              u, picture.getV() + bottom * dv, u + w * du, picture.getV() + top * dv);
     }
 
     /** The feed's frame: a faint outline and bright corner brackets. */

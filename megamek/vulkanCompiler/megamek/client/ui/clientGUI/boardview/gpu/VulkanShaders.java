@@ -523,6 +523,8 @@ public final class VulkanShaders {
             }
             compiler.compile("ghost.vert", shaderc_vertex_shader, read("ghost.vert"));
             compiler.compile("ghost.frag", shaderc_fragment_shader, read("ghost.frag"));
+            compiler.compile("signal.frag", shaderc_fragment_shader, read("signal.frag")
+                  .replace("// FEED_COMMON", String.join("\n", noise, read("color-space.glsl"))));
             compiler.compile("unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true));
             compiler.finish();
         }

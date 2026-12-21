@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import java.nio.FloatBuffer;
+
 import org.megamek.render.math.Color;
 
 /**
@@ -70,6 +72,9 @@ public interface Batch {
           boolean flipX, boolean flipY);
 
     void draw(TextureRegion region, float x, float y, float width, float height);
+
+    /** One transmission portrait. Reception parameters are borrowed only for this call. */
+    void drawSignal(TextureRegion region, float x, float y, float width, float height, FloatBuffer reception);
 
     void draw(TextureRegion region, float x, float y, float originX, float originY, float width, float height,
           float scaleX, float scaleY, float rotation);
