@@ -506,12 +506,13 @@ final class VulkanBoardLoop {
                     mapHud.editing(changing);
                 }
                 battle.prepare(frame, view.units(), pick, timeline.hudBusy(), elapsed, factor);
+                battle.tuning.syncCamera();
+                board.eid(battle.tuning.wireframe());
             }
             view.ui().update(board, withHud ? frame.scene() : null, overlays.hexTypes(),
                   overlays.hexLabelOutline(), map ? frame.tooltip() : "", factor, frame.panels().los());
             if (battle != null) {
                 var tuning = battle.tuning;
-                tuning.syncCamera();
                 tuning.terrainProgress(changing ? update.percent() : -1);
                 board.setGrass(tuning.grass(), tuning.grassHeight());
                 board.tuneWeather(tuning.atmosphereOptions());
@@ -520,7 +521,6 @@ final class VulkanBoardLoop {
                 board.normalMaps(tuning.normalMaps());
                 board.depthCues(tuning.depthCues());
                 board.vignette(tuning.vignette());
-                board.eid(tuning.wireframe());
                 if (source instanceof GpuBoardSource game) {
                     view.display(tuning.unitDisplayMode());
                     var hud = battle.hud.state;

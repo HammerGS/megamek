@@ -70,8 +70,15 @@ public final class VulkanSceneSamples implements AutoCloseable {
     long descriptors() { return descriptors; }
     long set() { return set; }
 
+    /** Projected UI still needs the table and output depth when its ink is fixed and no sampling runs. */
+    public void bind(VulkanTarget source, VulkanTarget output) {
+        if (color == source.color() && depth == output.depth()) { return; }
+        try (var stack = MemoryStack.stackPush()) {
+            bind(stack, source.color(), output.depth());
+        }
+    }
+
     private void bind(MemoryStack stack, VulkanImage source, VulkanImage outputDepth) {
-        if (color == source && depth == outputDepth) { return; }
         var writes = VkWriteDescriptorSet.calloc(TYPES.length, stack);
         for (int i = 0; i < TYPES.length; i++) {
             writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).descriptorType(TYPES[i]);
@@ -88,8 +95,8 @@ public final class VulkanSceneSamples implements AutoCloseable {
 
     /** Read the scene in place before upscaling. The UI tests depth at the final output resolution. */
     public void sample(VkCommandBuffer cmd, VulkanTarget source, VulkanTarget output, float[] parameters, int x, int y) {
+        bind(source, output);
         try (var stack = MemoryStack.stackPush()) {
-            bind(stack, source.color(), output.depth());
             var image = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(color.handle())
                   .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                   .oldLayout(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL).newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)

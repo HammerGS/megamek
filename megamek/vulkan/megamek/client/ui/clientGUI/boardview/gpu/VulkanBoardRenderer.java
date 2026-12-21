@@ -937,7 +937,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             fieldOfView.draw(cmd, target);
             calls++;
         }
-        calls += ink().draw(cmd, target, output, board, camera.camera, picking.scene(), eid);
+        // Keep the same sample descriptor across EID toggles, even when EID bypasses upscaling.
+        calls += ink().draw(cmd, filters.fsr().scene(output), output, board, camera.camera, picking.scene(), eid);
         if (target != output) { calls += filters.fsr().draw(cmd, output); }
         if (measureFilters) { timings.mark(cmd); }
         calls += combatDraws + units.drawOverlays(cmd, output, target, camera);
