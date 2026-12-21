@@ -1259,8 +1259,7 @@ final class BoardFeatures {
      * instead: they dig none there.
      */
     static BoardScene.Tile withTrench(BoardScene.Tile tile, int holes) {
-        if (tile.features().stream().anyMatch(feature -> feature.authoredPlacement() && feature.decoration() == null
-              && BoardGroundCut.digs(feature.asset()))) { return tile; }
+        if (BoardGroundCut.digs(tile)) { return tile; }
         List<BoardScene.Feature> features = new ArrayList<>(tile.features());
         features.add(new BoardScene.Feature(TRENCH, 0, 0, 60 * Math.floorMod(tile.coords().hashCode(), 6), 1, 1, 0,
               BoardScene.FeatureKind.SCENERY, 0, true, null, megamek.common.board.BoardDecoration.Stretch.NONE,

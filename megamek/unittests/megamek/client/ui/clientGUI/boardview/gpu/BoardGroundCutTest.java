@@ -87,6 +87,13 @@ class BoardGroundCutTest {
         var vehicles = kind(surface, BoardGroundCut.Kind.VEHICLE);
         assertEquals(2, vehicles.size(), "Two transports side by side");
         assertEquals(-PIT, (surface.height(cx, cy) - ground) / BoardRelief.metres(1), .01f, "A hull-down tank parks on its floor");
+        var cache = new BoardSurface.Cache();
+        var token = new Vector3(cx, cy, ground);
+        UnitPlacement.pit(level, tile, cache, token);
+        assertEquals(surface.height(cx, cy), token.z, .001f);
+        cache.columns(true);
+        UnitPlacement.pit(level, tile, cache, token.set(cx, cy, ground));
+        assertEquals(ground, token.z, .001f, "Classic has the same fortification without its cut");
         for (var vehicle : vehicles) {
             assertEquals(-PIT, (surface.height(cx + vehicle.x(), cy + vehicle.y()) - ground) / BoardRelief.metres(1), .01f,
                   "A transport parks on its floor: " + vehicle);
@@ -121,6 +128,7 @@ class BoardGroundCutTest {
               0, 1, 1, 0, BoardScene.FeatureKind.SCENERY, 0, true)));
         BoardSurface surface = surfaceWith(level, tile);
         assertFalse(surface.dug(), "Pavement is not dug");
+        assertFalse(BoardGroundCut.digs(tile), "Stands alone do not cut a pit");
         assertEquals(5, kind(surface, BoardGroundCut.Kind.TROOP).size(), "A stand behind each firing notch");
         assertEquals(2, kind(surface, BoardGroundCut.Kind.VEHICLE).size(), "Two transports in the revetment");
         assertEquals(1, kind(surface, BoardGroundCut.Kind.HIDE).size());

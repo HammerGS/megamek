@@ -229,8 +229,9 @@ final class UnitGroundContact {
      */
     private boolean standUpright(Body body, BoardScene scene, BoardScene.Unit unit, boolean dug) {
         var tile = scene.tile(unit.location().coords());
-        BoardSurface surface = tile == null ? null : surfaces.get(scene, tile);
-        if (surface == null || (dug ? !surface.dug() : surface.rough.isEmpty())) { return false; }
+        if (tile == null || (dug ? !UnitPlacement.dug(scene, tile, surfaces) : surfaces.get(scene, tile).rough.isEmpty())) {
+            return false;
+        }
         List<Vector3> points = new ArrayList<>();
         for (var contact : body.contacts) {
             points.add(new Vector3(contact.point).mul(contact.node.globalTransform).mul(instance.transform));

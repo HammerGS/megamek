@@ -317,6 +317,16 @@ final class BoardGroundCut {
         return point -> nx * (point.x - a.x) + ny * (point.y - a.y);
     }
 
+    /** Only placed scenery with a cut can dig into this tile. Sandbags can provide stands without a cut. */
+    static boolean digs(BoardScene.Tile tile) {
+        var features = tile.features();
+        for (int i = 0; i < features.size(); i++) {
+            var feature = features.get(i);
+            if (feature.authoredPlacement() && feature.decoration() == null && digs(feature.asset())) { return true; }
+        }
+        return false;
+    }
+
     /** Whether {@code asset}'s model digs into its hex: whether it has a cut. */
     static boolean digs(String asset) {
         return !model(asset).cut().isEmpty();

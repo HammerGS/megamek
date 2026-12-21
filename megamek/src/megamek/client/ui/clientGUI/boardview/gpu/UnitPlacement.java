@@ -84,9 +84,14 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
         return 0;
     }
 
+    /** Avoid building a second terrain mesh at an ordinary stop. A candidate cut still needs a dug surface. */
+    static boolean dug(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces) {
+        return BoardGroundCut.digs(tile) && surfaces.get(scene, tile).dug();
+    }
+
     /** Unrigged tokens have no feet to sample a strongpoint's cut floor. */
     static void pit(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces, Vector3 position) {
-        if (!surfaces.get(scene, tile).dug()) { return; }
+        if (tile == null || !dug(scene, tile, surfaces)) { return; }
         float dug = UnitLandingSupports.terrain(scene, position.x, position.y, surfaces);
         if (dug < position.z && position.z - dug < BoardGeometry.level()) { position.z = dug; }
     }
