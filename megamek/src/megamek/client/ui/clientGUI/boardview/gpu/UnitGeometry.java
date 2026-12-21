@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.BitSet;
+
 import org.megamek.render.math.BoundingBox;
 import org.megamek.render.math.Vector3;
 
@@ -16,6 +18,7 @@ record UnitGeometry(float[] vertices, short[] indices, int stride, int position,
         final int count;
         final Vector3 center = new Vector3();
         final Vector3 halfExtents = new Vector3();
+        private volatile short[] contactIndices;
 
         Range(UnitGeometry geometry, int first, int count) {
             this.geometry = geometry;
@@ -24,6 +27,21 @@ record UnitGeometry(float[] vertices, short[] indices, int stride, int position,
             var box = UnitBounds.extend(new BoundingBox().inf(), geometry, first, count, null);
             box.getCenter(center);
             box.getDimensions(halfExtents).scl(.5f);
+        }
+
+        /** Project each referenced vertex once, in memory order. Only parts that can touch down need this list. */
+        short[] contactIndices() {
+            if (geometry.indices.length == 0) { return geometry.indices; }
+            var result = contactIndices;
+            if (result == null) {
+                var used = new BitSet(geometry.count());
+                for (int i = first, end = first + count; i < end; i++) { used.set(geometry.index(i)); }
+                result = new short[used.cardinality()];
+                int at = 0;
+                for (int i = used.nextSetBit(0); i >= 0; i = used.nextSetBit(i + 1)) { result[at++] = (short) i; }
+                contactIndices = result;
+            }
+            return result;
         }
     }
 

@@ -11,6 +11,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 import megamek.common.units.EntityMovementType;
+import megamek.common.units.FallSide;
 import megamek.common.units.ProneCause;
 import org.megamek.render.math.MathUtils;
 import org.megamek.render.math.Matrix4;
@@ -39,6 +40,9 @@ final class UnitAnimator {
     /** Maximum lead/lag within the shared hover cycle, stable for each formation member. */
     private static final float MEEPLE_HOVER_PHASE_SECONDS = .2f;
     private static final float ARM_AIM_LIMIT_DEGREES = 120;
+    /** A folded hull lands closer to its feet than a fully extended biped. */
+    private static final float FOLDED_REACH = .8f;
+    private static final float SHOULDER_ROLL = .4f;
     private final List<Body> bodies = new ArrayList<>();
     private final List<Joint> mounts = new ArrayList<>();
     private final InfantryMotion formation = new InfantryMotion();
@@ -59,7 +63,7 @@ final class UnitAnimator {
     private boolean initialized;
     private ProneCause posture = ProneCause.NONE;
     private float crouch, fallen, kneel, airborne;
-    private megamek.common.units.FallSide fallSide;
+    private FallSide fallSide;
     /** How far a falling or fallen body is turned from its reported facing ({@link UnitMotion.Posture#turn}). */
     private float fallTurn;
     /** The way a falling body's middle comes down beside its feet, in model space, and how far it has, 0 to 1. */
@@ -124,6 +128,8 @@ final class UnitAnimator {
         final float groundReach;
         final float stepLift;
         final float memberScale;
+        final boolean forwardShoulders;
+        UnitBounds.Floor floor;
         float wheelSteps, lastSteps;
         /** This frame's hop of a meeple figure, in model units, added once it stands on the ground. */
         float hop;
@@ -143,6 +149,10 @@ final class UnitAnimator {
                     }
                 }
             }
+            // The Marauder carries both shoulders out in front of the waist. Other reverse-knee
+            // bipeds (Locust, King Crab) mount them above it and still need the upright fall.
+            forwardShoulders = "biped-v1".equals(rig.type()) && rig.kneeDirection("leftLeg") < 0
+                  && rig.kneeDirection("rightLeg") < 0 && reachesForward("leftArm") && reachesForward("rightArm");
             var sourceRoot = rest.joint(rig, rig.joints().get("root"));
             var restBounds = sourceRoot.bounds();
             restFloor = restBounds.min.z;
@@ -166,6 +176,11 @@ final class UnitAnimator {
             // Slightly flex the support leg so the longer step remains inside its physical reach.
             groundReach = Float.isFinite(shortestLeg) ? shortestLeg * (longStride ? .9f : .94f) : 0;
             stepLift = longStride ? MEK_STEP_LIFT : .12f;
+        }
+
+        private boolean reachesForward(String arm) {
+            Joint shoulder = joints.get(arm);
+            return shoulder != null && shoulder.translation.y > Math.abs(shoulder.translation.z);
         }
 
         private static float pitch(Vector3 bone) {
@@ -573,7 +588,12 @@ final class UnitAnimator {
                 var bounds = root.bounds();
                 if (bounds.isValid()) {
                     float scale = root.parent == null ? 1 : root.parent.globalTransform.getScaleZ();
-                    root.translation.z += (body.restFloor + formation.verticalOffset(body.rig.container()) - bounds.min.z) / scale;
+                    float bottom = bounds.min.z;
+                    if (body.forwardShoulders && fallen > 0 && !dying) {
+                        if (body.floor == null) { body.floor = new UnitBounds.Floor(root); }
+                        bottom = body.floor.height();
+                    }
+                    root.translation.z += (body.restFloor + formation.verticalOffset(body.rig.container()) - bottom) / scale;
                     if (body.rig.mek() && fallen > 0 && !dying) {
                         // A fall topples the body over its feet, which keep their spot: its middle comes down beside them
                         // toward the side it fell on, and lies from where it stood, inside its hex. A hip pivot would
@@ -591,11 +611,15 @@ final class UnitAnimator {
 
     private void fallenPose(Body body, boolean rising, float progress) {
         if (fallen <= 0 || !body.joints.containsKey("root")) { return; }
-        var side = fallSide == null ? megamek.common.units.FallSide.FRONT : fallSide;
+        var side = fallSide == null ? FallSide.FRONT : fallSide;
         float lead = UnitMotion.Posture.lead(side);
         // Where its middle comes down beside its feet (settleContacts): as far as it has toppled, back as it gets up.
         fallDirection.set(MathUtils.sinDeg(lead), MathUtils.cosDeg(lead), 0)
               .rotate(Vector3.Z, rising ? UnitMotion.Posture.lyingTurn(side) : fallTurn);
+        if (body.forwardShoulders) {
+            foldedFall(body, side, rising, progress);
+            return;
+        }
         fallReach = rising ? 1 - UnitMotion.Posture.rise(progress) : MathUtils.sinDeg(90 * fallen);
         if (rising) {
             // Roll onto the front or not (UnitMotion.Posture#rising), brace on the arms, draw the legs beneath the body,
@@ -644,6 +668,108 @@ final class UnitAnimator {
             body.rotate("leftForearm", Vector3.X, 40 * struggle + 25 * brace);
             body.rotate("rightForearm", Vector3.X, 30 * struggle + 25 * brace);
         }
+    }
+
+    /**
+     * Let the hips tip under the long horizontal hull. Counter-pitch at the waist so the arms and legs take
+     * the load instead of balancing on the gun barrels. The brief brace peaks halfway down and releases on impact.
+     */
+    private void foldedFall(Body body, FallSide side, boolean rising, float progress) {
+        float down = rising ? fallen : fallen * (2 - fallen);
+        var root = body.joints.get("root").node().rotation;
+        if (rising && UnitMotion.Posture.lyingTurn(side) != 0) {
+            // Total Warfare faces where the Mek fell. Roll off the back onto the left shoulder,
+            // away from the cannon, then push up from that side without spinning around the vertical.
+            if (side == FallSide.REAR) {
+                float roll = Math.min(1, progress / SHOULDER_ROLL);
+                if (roll < 1) {
+                    fallReach = FOLDED_REACH;
+                    root.mul(lyingRotation(side).slerp(lyingRotation(FallSide.LEFT), roll));
+                    float clear = 4 * roll * (1 - roll);
+                    body.rotate("rightArm", Vector3.Z, -20 * clear);
+                    body.rotate("leftLeg", Vector3.X, -14 * clear);
+                    body.rotate("rightLeg", Vector3.X, 14 * clear);
+                    foldedLimbs(body, side, 1 - roll, 0);
+                    foldedLimbs(body, FallSide.LEFT, roll, 0);
+                    return;
+                }
+                side = FallSide.LEFT;
+                down = (1 - progress) / (1 - SHOULDER_ROLL);
+            }
+            root.mul(new Quaternion().slerp(lyingRotation(side), down));
+        } else {
+            root.mul(new Quaternion(Vector3.Z, fallTurn)).mul(UnitMotion.Posture.tip(side, foldedTip(side) * down));
+        }
+        fallReach = FOLDED_REACH * MathUtils.sinDeg(90 * down);
+        float brace = 4 * down * (1 - down);
+        legs(body, 0, 0, .42f * brace, 0, 0);
+        foldedLimbs(body, side, down, brace);
+    }
+
+    private static float foldedTip(FallSide side) {
+        return switch (side) {
+            case FRONT -> 96;
+            case REAR -> 68;
+            case LEFT, RIGHT -> 94;
+        };
+    }
+
+    private static Quaternion lyingRotation(FallSide side) {
+        return new Quaternion(Vector3.Z, UnitMotion.Posture.lyingTurn(side)).mul(UnitMotion.Posture.tip(side, foldedTip(side)));
+    }
+
+    private static void foldedLimbs(Body body, FallSide side, float down, float brace) {
+        if (side == FallSide.LEFT || side == FallSide.RIGHT) {
+            // The lower arm braces ahead of the cockpit. The upper leg swings clear of the lower shin.
+            boolean right = side == FallSide.RIGHT;
+            float sign = right ? 1 : -1;
+            body.rotate("torso", Vector3.Z, -sign * 4 * down);
+            body.rotate("torso", Vector3.Y, sign * (16 * down - 8 * brace));
+            body.rotate(right ? "rightArm" : "leftArm", Vector3.Z, sign * 10 * down);
+            foldArm(body, right, 52 * down + 12 * brace, sign * 5 * down, -42 * down - 18 * brace, -sign * 5 * down);
+            // Turn the grip parallel to the deck so a held weapon (e.g. the MAD-3H's mace) lies flat.
+            body.rotate(right ? "rightForearm" : "leftForearm", Vector3.Y, -sign * 29 * down);
+            foldArm(body, !right, 22 * down + 20 * brace, -sign * 53 * down, -39 * down, -sign * 36 * down);
+            foldLeg(body, right, -29 * down - 15 * brace, sign * 2 * down, 0, 11 * down, 10 * down);
+            foldLeg(body, !right, 38 * down + 15 * brace, -sign * 65 * down, 0, -35 * down, 0);
+        } else if (side == FallSide.REAR) {
+            // Roll onto a shoulder beside the dorsal gun as the feet slide out in front.
+            body.rotate("torso", Vector3.X, 95 * down);
+            body.rotate("torso", Vector3.Y, 26 * down);
+            body.rotate("rightArm", Vector3.Z, -7 * down);
+            body.rotate("leftArm", Vector3.Z, 13 * down);
+            foldArm(body, true, 153 * down, -19 * down, -81 * down, -19 * down);
+            foldArm(body, false, 136 * down, down, -115 * down, 20 * down);
+            body.rotate("rightForearm", Vector3.Y, 60 * down);
+            body.rotate("leftForearm", Vector3.Y, 78 * down);
+            foldLeg(body, true, 3 * down, -14 * down, 9 * down, -48 * down, -18 * down);
+            foldLeg(body, false, 0, 8 * down, -12 * down, -43 * down, -25 * down);
+        } else {
+            // The knees buckle first. Then the forearms spread and the shins trail behind the pelvis.
+            body.rotate("torso", Vector3.X, 83 * down - 9 * brace);
+            foldArm(body, true, 14 * down + 18 * brace, -34 * down, -5 * down - 27 * brace, -22 * down);
+            foldArm(body, false, 16 * down + 8 * brace, 34 * down, -7 * down - 22 * brace, 25 * down);
+            foldLeg(body, true, 25 * down, -14 * down, 9 * down, -55 * down, 110 * down);
+            foldLeg(body, false, 8 * down, 19 * down, -14 * down, -42 * down, 94 * down);
+        }
+    }
+
+    private static void foldArm(Body body, boolean right, float pitch, float roll, float elbow, float spread) {
+        var arm = right ? "rightArm" : "leftArm";
+        var forearm = right ? "rightForearm" : "leftForearm";
+        body.rotate(arm, Vector3.Y, roll);
+        body.rotate(arm, Vector3.X, pitch);
+        body.rotate(forearm, Vector3.Z, spread);
+        body.rotate(forearm, Vector3.X, elbow);
+    }
+
+    private static void foldLeg(Body body, boolean right, float pitch, float roll, float spread, float knee, float ankle) {
+        var leg = LEGS[right ? 1 : 0];
+        body.rotate(leg[0], Vector3.Z, spread);
+        body.rotate(leg[0], Vector3.Y, roll);
+        body.rotate(leg[0], Vector3.X, pitch);
+        body.rotate(leg[1], Vector3.X, knee);
+        body.rotate(leg[2], Vector3.X, ankle);
     }
 
     /** Called after footprint fitting and world placement, before final bounds, picking, shadows and drawing. */

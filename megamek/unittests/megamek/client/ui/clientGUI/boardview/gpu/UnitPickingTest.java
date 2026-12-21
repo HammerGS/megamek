@@ -37,6 +37,32 @@ class UnitPickingTest {
         UnitBounds.extend(bounds, cut, 1, 3, new Matrix4().translate(20, 0, 0).scale(-2, 1, 1));
         assertEquals(new Vector3(-5, -2, -6), bounds.min);
         assertEquals(new Vector3(30, 8, 4), bounds.max);
+
+        // Contact must use those same vertices, even after a cached pose moves or loses its lowest part.
+        var pose = new UnitPose();
+        var root = new UnitPose.Joint("root");
+        var surface = UnitTestGeometry.triangle().surface();
+        var part = new UnitPose.Part(new UnitGeometry.Range(mesh, 3, 3), surface);
+        root.parts.add(part);
+        var face = new UnitPose.Part(new UnitGeometry.Range(cut, 1, 3), surface);
+        root.parts.add(face);
+        pose.roots.add(root);
+        pose.index();
+        pose.calculateTransforms();
+        var floor = new UnitBounds.Floor(root);
+        face.enabled(false);
+        assertEquals(-6, floor.height(), .001f);
+        root.translation.z = 8;
+        pose.calculateTransforms();
+        assertEquals(2, floor.height(), .001f);
+        part.remove();
+        face.enabled(true);
+        root.rotation.setFromAxisRad(Vector3.Y, -1.25f);
+        pose.calculateTransforms();
+        assertEquals(pose.meshBounds().min.z, floor.height(), .001f);
+        root.rotation.setFromAxisRad(Vector3.X, -.4f);
+        pose.calculateTransforms();
+        assertEquals(pose.meshBounds().min.z, floor.height(), .001f);
     }
 
     @Test

@@ -18,9 +18,13 @@ import megamek.common.Configuration;
 import megamek.common.ResolvedAttack;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.GunEmplacement;
+import megamek.common.game.Game;
 import megamek.common.loaders.MekFileParser;
+import megamek.common.rules.totalwarfare.TWRulesManager;
 import megamek.common.units.BipedMek;
 import megamek.common.units.EntityMovementMode;
+import megamek.common.units.EntityMovementType;
+import megamek.common.units.FallSide;
 import megamek.common.units.Mek;
 import megamek.common.units.ProneCause;
 import org.junit.jupiter.api.Test;
@@ -29,6 +33,10 @@ import org.megamek.render.math.Quaternion;
 import org.megamek.render.math.Vector3;
 
 class GpuUnitModelsCpuTest {
+    private static final String MAD_3R = "3039u/Marauder MAD-3R.mtf";
+    private static final String MAD_3H = "Gothic/Marauder MAD-3H.mtf";
+    private static final String BOUNTY_HUNTER = "Rec Guides ilClan/Vol 6/Marauder Bounty Hunter 3015.mtf";
+
     @Test
     void uprootedTreeKeepsItsBoardMaterialsAndSitsInEitherPalmWithoutGl() throws Exception {
         var models = new GpuUnitModels();
@@ -80,9 +88,9 @@ class GpuUnitModelsCpuTest {
                 assertEquals(1f, finish.roughness());
                 assertEquals(1f, finish.metal());
             }
-            checkMarauder(models, "3039u/Marauder MAD-3R.mtf", "wrist", "wrist");
-            checkMarauder(models, "Gothic/Marauder MAD-3H.mtf", "hand", "wrist");
-            checkMarauder(models, "Rec Guides ilClan/Vol 6/Marauder Bounty Hunter 3015.mtf", "elbow", "elbow");
+            checkMarauder(models, MAD_3R, "wrist", "wrist");
+            checkMarauder(models, MAD_3H, "hand", "wrist");
+            checkMarauder(models, BOUNTY_HUNTER, "elbow", "elbow");
         } finally {
             models.dispose();
         }
@@ -93,12 +101,15 @@ class GpuUnitModelsCpuTest {
               .filter(part -> material.equals(part.material())).findFirst().orElseThrow().finish();
     }
 
-    private static void checkMarauder(GpuUnitModels models, String file, String left, String right) throws Exception {
+    private static BoardScene.UnitModel marauder(String file) throws Exception {
         var archive = new File(Configuration.dataDir(), "mekfiles/unit_files.zip");
         var mek = new MekFileParser(archive, "meks/" + file).getEntity();
-        var selected = new BoardScene.UnitModel("units/modular/meks/marauder.json", null, file, 1, 0,
+        return new BoardScene.UnitModel("units/modular/meks/marauder.json", null, file, 1, 0,
               BoardScene.LocationDamage.NONE, UnitModelState.capture(mek));
-        var model = models.get(selected, 1);
+    }
+
+    private static void checkMarauder(GpuUnitModels models, String file, String left, String right) throws Exception {
+        var model = models.get(marauder(file), 1);
         assertNotNull(model, file);
         assertFalse(model.equipment().isEmpty(), file);
         var instance = new GpuUnitInstance(model);
@@ -121,6 +132,61 @@ class GpuUnitModelsCpuTest {
         assertEquals(0, instance.detailLevel());
         assertFalse(arm.visible(), "Focusing cannot restore the removed near mesh");
         assertTrue(pose.joint("LA").visible());
+    }
+
+    @Test
+    void marauderFoldsOntoLimbsAndKeepsContactOnEverySide() throws Exception {
+        var models = new GpuUnitModels();
+        var rules = Game.rulesManager;
+        try {
+            Game.rulesManager = new TWRulesManager();
+            for (String file : List.of(MAD_3R, MAD_3H, BOUNTY_HUNTER)) {
+                checkFall(models, file);
+            }
+        } finally {
+            Game.rulesManager = rules;
+            models.dispose();
+        }
+    }
+
+    private static void checkFall(GpuUnitModels models, String file) throws Exception {
+        var selection = marauder(file);
+        var model = models.get(selection, 1);
+        var instance = new GpuUnitInstance(model);
+        var animator = new UnitAnimator();
+        var from = UnitPlaybackFixture.unit(1, 0).location().withProneCause(ProneCause.NONE);
+        var standing = instance.meshBounds();
+        float floor = standing.min.z;
+        float height = standing.getDepth();
+        for (var side : FallSide.values()) {
+            String label = file + " " + side;
+            var to = from.withProneCause(ProneCause.FORCED).withFallSide(side);
+            var unit = new BoardScene.Unit(1, -1, file, to, null, false, null, 2, false, selection, 0);
+            var motion = new UnitMotion(from);
+            motion.append(List.of(from, to), EntityMovementType.MOVE_NONE, 0);
+            for (int i = 0; i < 12; i++) {
+                motion.advance(UnitMotion.POSTURE_SECONDS / 12, 1);
+                animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
+                assertEquals(floor, instance.meshBounds().min.z, .01f, label + " frame " + i);
+            }
+            motion.advance(1, 1);
+            animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
+            assertTrue(instance.meshBounds().getDepth() < .65f * height, label + " must lie low");
+            float foot = Math.min(instance.joint("LL-foot").meshBounds().min.z, instance.joint("RL-foot").meshBounds().min.z);
+            float arm = Math.min(instance.joint("LA").meshBounds().min.z, instance.joint("RA").meshBounds().min.z);
+            assertEquals(floor, foot, .03f * height, label + " foot");
+            assertEquals(floor, arm, .03f * height, label + " arm");
+            instance.bodyDetail(.01f, false);
+            animator.apply(model, instance, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+            assertEquals(floor, instance.meshBounds().min.z, .01f, label + " distant model");
+            instance.bodyDetail(.01f, true);
+            motion.append(List.of(to, from), EntityMovementType.MOVE_NONE, 0);
+            for (int i = 0; i < 11; i++) {
+                motion.advance(UnitMotion.POSTURE_SECONDS / 12, 1);
+                animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
+                assertEquals(floor, instance.meshBounds().min.z, .01f, label + " rising " + i);
+            }
+        }
     }
 
     @Test
