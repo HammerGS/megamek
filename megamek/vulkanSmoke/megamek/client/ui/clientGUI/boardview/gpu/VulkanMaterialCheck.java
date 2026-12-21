@@ -75,9 +75,14 @@ final class VulkanMaterialCheck {
                 board.setHex(x, y, new Hex(x < 3 ? 2 : 0, "pavement:1", ""));
             }
         }
-        var scene = GpuEditorTerrainPreviews.scene(board);
-        if (new VulkanScene.Load(scene, camera, DAY).build().projectedOnly()) {
-            throw new AssertionError("Cast retaining walls need their own panel coordinates");
+        // A natural hex adds terrain profiles to the entire board, including the concrete wall.
+        for (boolean profile : new boolean[] { false, true }) {
+            if (profile) { board.setHex(4, 4, new Hex(0, "", "grass")); }
+            var scene = GpuEditorTerrainPreviews.scene(board);
+            var revision = new VulkanScene.Load(scene, camera, DAY).build();
+            if (revision.planting().needsProfile() != profile || revision.projectedOnly()) {
+                throw new AssertionError("Cast retaining walls need panel coordinates with terrain profile " + profile);
+            }
         }
     }
 
