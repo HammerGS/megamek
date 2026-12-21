@@ -12,7 +12,12 @@ import org.megamek.render.math.Vector3;
 
 /** Resolve the material families and coverage carried by each terrain triangle before packing either mesh. */
 final class TerrainBlend {
-    private TerrainBlend() {}
+    // Material classification waits until all adaptive edge samples are known.
+    private record Face(int family, Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
+          Point a, Point b, Point c) {}
+
+    private final List<Face> faces = new ArrayList<>();
+    private BoardRelief.TopEdges splits;
 
     record Palette(int base, int first, int second, int third) {
         Palette(int base, int first, int second) { this(base, first, second, base); }
@@ -67,7 +72,7 @@ final class TerrainBlend {
     private static Map<Palette, List<Triangle>> prepare(int family, List<BoardSurface.Face> faces,
           Function<Vector3, TerrainVertex> vertices,
           Function<TerrainVertex, BoardSurfaceBlend.Footing> cover, float spacing) {
-        Map<Palette, List<Triangle>> groups = new LinkedHashMap<>();
+        var blend = new TerrainBlend();
         // Coincident cliff/top vertices deliberately carry different packed roles and UV meanings.
         Map<Vector3, Point> points = new IdentityHashMap<>();
         Function<Vector3, Point> point = p -> points.computeIfAbsent(p, key -> {
@@ -75,18 +80,18 @@ final class TerrainBlend {
             return new Point(v, cover.apply(v));
         });
         for (var face : faces) {
-            append(groups, family, cover, point.apply(face.a()), point.apply(face.b()), point.apply(face.c()), spacing, 0);
+            blend.append(family, cover, point.apply(face.a()), point.apply(face.b()), point.apply(face.c()), spacing, 0);
         }
-        return groups;
+        return blend.finish();
     }
 
     /** Water coverage may split a bank first; retain those vertices and their dry/submerged shading data. */
-    static void appendPolygon(Map<Palette, List<Triangle>> groups, BoardScene.Surface family,
+    void appendPolygon(BoardScene.Surface family,
           List<TerrainVertex> polygon, Function<Vector3, BoardSurfaceBlend.Cover> cover, float spacing) {
-        appendPolygon(groups, family.ordinal(), polygon, cover, spacing);
+        appendPolygon(family.ordinal(), polygon, cover, spacing);
     }
 
-    static void appendPolygon(Map<Palette, List<Triangle>> groups, int family,
+    void appendPolygon(int family,
           List<TerrainVertex> polygon, Function<Vector3, BoardSurfaceBlend.Cover> cover, float spacing) {
         List<Point> points = new ArrayList<>(polygon.size());
         Function<TerrainVertex, BoardSurfaceBlend.Footing> vertexCover
@@ -95,7 +100,7 @@ final class TerrainBlend {
         for (int i = 1; i + 1 < points.size(); i++) {
             Point a = points.getFirst(), b = points.get(i), c = points.get(i + 1);
             if (degenerate(a.vertex().position, b.vertex().position, c.vertex().position)) { continue; }
-            append(groups, family, vertexCover, a, b, c, spacing, 0);
+            append(family, vertexCover, a, b, c, spacing, 0);
         }
     }
 
@@ -107,26 +112,45 @@ final class TerrainBlend {
         return x * x + y * y + z * z <= 1e-8f;
     }
 
-    private static void append(Map<Palette, List<Triangle>> groups, int family,
-          Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
+    private void append(int family, Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
           Point a, Point b, Point c, float spacing, int depth) {
-        int mask = a.cover().mask() | b.cover().mask() | c.cover().mask();
+        int ma = a.cover().mask(), mb = b.cover().mask(), mc = c.cover().mask();
+        int mask = ma | mb | mc;
         float ab = a.vertex().position.dst2(b.vertex().position), bc = b.vertex().position.dst2(c.vertex().position);
         float ca = c.vertex().position.dst2(a.vertex().position);
         boolean crowded = Integer.bitCount(mask) > 4;
-        boolean mixedPoint = Integer.bitCount(a.cover().mask()) > 4 || Integer.bitCount(b.cover().mask()) > 4
-              || Integer.bitCount(c.cover().mask()) > 4;
+        boolean mixedPoint = Integer.bitCount(ma) > 4 || Integer.bitCount(mb) > 4 || Integer.bitCount(mc) > 4;
         // A long top fan must not stretch a four-metre boundary into a half-hex fade. Linear cover needs no
         // extra geometry; probe its edges and interior before subdividing a mixed triangle.
         float longest = Math.max(ab, Math.max(bc, ca));
         if (depth < 12 && (crowded || Integer.bitCount(mask) > 1 && longest > spacing * spacing)
               && !(crowded && mixedPoint && longest <= spacing * spacing)) {
             boolean split;
-            if (bc > ab && bc >= ca) { split = appendSplit(groups, family, cover, b, c, a, spacing, depth, mask); }
-            else if (ca > ab) { split = appendSplit(groups, family, cover, c, a, b, spacing, depth, mask); }
-            else { split = appendSplit(groups, family, cover, a, b, c, spacing, depth, mask); }
+            if (bc > ab && bc >= ca) { split = appendSplit(family, cover, b, c, a, spacing, depth, mask); }
+            else if (ca > ab) { split = appendSplit(family, cover, c, a, b, spacing, depth, mask); }
+            else { split = appendSplit(family, cover, a, b, c, spacing, depth, mask); }
             if (split) { return; }
         }
+        faces.add(new Face(family, cover, a, b, c));
+    }
+
+    Map<Palette, List<Triangle>> finish() {
+        Map<Palette, List<Triangle>> groups = new LinkedHashMap<>();
+        for (var f : faces) { emit(groups, f, f.a, f.b, f.c); }
+        if (splits != null) {
+            splits.release();
+            splits = null;
+        }
+        return groups;
+    }
+
+    // Match any edge that a neighbour divided, including nested cuts. Only the position is shared.
+    // A cliff, bank and top can all have different material samples, normals and water heights there.
+    private void emit(Map<Palette, List<Triangle>> groups, Face face, Point a, Point b, Point c) {
+        if (splits != null && (stitch(groups, face, a, b, c) || stitch(groups, face, b, c, a)
+              || stitch(groups, face, c, a, b))) { return; }
+        int family = face.family;
+        int mask = a.cover().mask() | b.cover().mask() | c.cover().mask();
         // Authored mixtures can put more than four families at one point; subdivision cannot separate those.
         // Keep the strongest four on this already small carrier instead of growing an unbounded mesh.
         while (Integer.bitCount(mask) > 4) {
@@ -154,8 +178,7 @@ final class TerrainBlend {
         groups.computeIfAbsent(new Palette(base, first, second, third), key -> new ArrayList<>()).add(new Triangle(a, b, c));
     }
 
-    private static boolean appendSplit(Map<Palette, List<Triangle>> groups, int family,
-          Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
+    private boolean appendSplit(int family, Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
           Point a, Point b, Point c, float spacing, int depth, int mask) {
         var mid = between(cover, a, b, .5f);
         if (Integer.bitCount(mask) <= 4 && accurate(mid, a, b, c, .5f, .5f, 0)
@@ -164,14 +187,20 @@ final class TerrainBlend {
               && accurate(between(cover, mid, c, 1 / 3f), a, b, c, 1 / 3f, 1 / 3f, 1 / 3f)) {
             return false;
         }
-        append(groups, family, cover, a, mid, c, spacing, depth + 1);
-        append(groups, family, cover, mid, b, c, spacing, depth + 1);
+        var p = mid.vertex.position;
+        if (p.equals(a.vertex.position) || p.equals(b.vertex.position)) { return false; }
+        if (splits == null) { splits = BoardRelief.TopEdges.acquire(); }
+        splits.put(a.vertex.position, b.vertex.position, p);
+        append(family, cover, a, mid, c, spacing, depth + 1);
+        append(family, cover, mid, b, c, spacing, depth + 1);
         return true;
     }
 
     private static Point between(Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
           Point a, Point b, float amount) {
         var v = a.vertex().interpolate(b.vertex(), amount);
+        // The same midpoint must round identically from either side of an edge.
+        if (amount == .5f) { v.position.set(a.vertex.position).add(b.vertex.position).scl(.5f); }
         // Subdivision across a whole water level puts part of the fraction in green. Move it back to
         // blue before packing the channels to bytes, or the riverbed shows a dry wedge under water.
         if (v.color.a < .25f && v.color.b <= .125f && a.vertex().color.g != b.vertex().color.g) {
@@ -181,12 +210,22 @@ final class TerrainBlend {
         return new Point(v, cover.apply(v));
     }
 
+    private boolean stitch(Map<Palette, List<Triangle>> groups, Face face, Point a, Point b, Point c) {
+        if (splits.middle(a.vertex.position, b.vertex.position) == null) { return false; }
+        var mid = between(face.cover, a, b, .5f);
+        emit(groups, face, a, mid, c);
+        emit(groups, face, mid, b, c);
+        return true;
+    }
+
     private static boolean accurate(Point sample, Point a, Point b, Point c, float wa, float wb, float wc) {
         float interpolation = a.cover().interpolation() * wa + b.cover().interpolation() * wb + c.cover().interpolation() * wc;
         if (Math.abs(sample.cover().interpolation() - interpolation) > .04f) { return false; }
         for (int family = 0; family < BoardSurfaceBlend.FAMILIES; family++) {
             float expected = a.cover().weight(family) * wa + b.cover().weight(family) * wb + c.cover().weight(family) * wc;
-            if (Math.abs(sample.cover().weight(family) - expected) > .04f) { return false; }
+            // Reserve twice the precision for the end of a blend so pure ground stays clean.
+            float actual = sample.cover().weight(family);
+            if (Math.abs(actual - expected) > (actual == 0 ? .025f : .05f)) { return false; }
             float foot = a.foot().weight(family) * wa + b.foot().weight(family) * wb + c.foot().weight(family) * wc;
             if (Math.abs(sample.foot().weight(family) - foot) > .04f) { return false; }
         }
