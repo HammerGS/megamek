@@ -184,6 +184,34 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
     bool glazed = u_iceMode > 4.5;
     bool lead = slab > .5 && v_color.r < .5;
     vec2 world = v_cloudPosition.xy / u_iceMetre;
+#ifndef ICE_COAT
+    if (abs(face.z) < .5 && !lead) {
+        // The section below ordinary lake ice shares the water palette without a wave field or water pass.
+        if (v_color.g > .5 && v_diffuseUV.x > 0.0) {
+            vec4 palette = waterPalette(v_diffuseUV.y);
+            float levels = v_diffuseUV.x / u_iceLevel;
+            vec3 light = u_illumination[1].rgb + sun * max(L.z, 0.0);
+            if (localLights()) light += lavaIrradiance(v_cloudPosition, vec3(0.0, 0.0, 1.0));
+            fragColor.a = 1.0;
+            return waterScatter(palette) * light * waterTransmission(palette, levels);
+        }
+        // A vertical section exposes blue ice and trapped air. Project along the face and down through
+        // the slab so that the top's snow pattern cannot stretch into stripes on a deep frozen river.
+        vec2 along = normalize(vec2(-face.y, face.x));
+        vec2 section = vec2(dot(world, along), v_cloudPosition.z / u_iceMetre);
+        float size = 8.0 * u_iceCoverage;
+        vec2 dx = vec2(dot(worldDx.xy, along), worldDx.z) / (size * u_iceMetre);
+        vec2 dy = vec2(dot(worldDy.xy, along), worldDy.z) / (size * u_iceMetre);
+        vec4 data = textureGrad(ICE_MAPS, vec3(section / size, ICE_SURFACE), dx, dy);
+        float frost = smoothstep(.27, .76, .65 * data.a + .35 * iceNoise(section, .64, vec2(7.3, 9.1)).x);
+        vec3 lit, reflection, sheen;
+        float fresnel;
+        iceOptics(face, geometric, max(data.g, .16), vec3(.018), lit, reflection, sheen, fresnel);
+        vec3 edge = mix(vec3(.14, .46, .62), ICE_SNOW, .1 + .52 * frost + .26 * data.b) * lit;
+        fragColor.a = .94;
+        return fragColor.a * (edge * (1.0 - fresnel) + reflection + sheen);
+    }
+#endif
     vec2 metres = vec2(world.x, -world.y), uv = metres / (24.0 * u_iceCoverage);
     // The caller captured derivatives before the supporting surface's road/scar coverage discard.
     vec2 metresDx = vec2(worldDx.x, -worldDx.y) / u_iceMetre;
@@ -249,17 +277,6 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         return water * alpha * (1.0 - fresnel) + reflection + sheen * (1.0 - slush);
     }
     float cloudy = clamp(properties.a * mix(.3, .9, floes.g), 0.0, 1.0);
-    if (slab > .5 && face.z < .5) {
-        // A cut face exposes the sheet's ice, not its snow cover.
-        float roughness = clamp(properties.g, MIN_ROUGHNESS, 1.0);
-        roughness = mix(roughness, max(roughness, .22), 1.0 - detail);
-        vec3 lit, reflection, sheen;
-        float fresnel;
-        iceOptics(face, geometric, roughness, vec3(.018), lit, reflection, sheen, fresnel);
-        vec3 edge = mix(vec3(.42, .70, .76), ICE_SNOW, .25 + .4 * cloudy) * lit;
-        fragColor.a = .94;
-        return fragColor.a * (edge * (1.0 - fresnel) + reflection + sheen);
-    }
     // Fine wind-packed powder follows the drifts. Filter out the narrow streaks as their
     // projected size approaches one pixel. The noise is fixed in world space.
     vec3 grain = vec3(0.0);

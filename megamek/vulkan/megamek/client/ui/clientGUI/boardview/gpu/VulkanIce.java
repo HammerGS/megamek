@@ -116,10 +116,13 @@ final class VulkanIce {
         private final Vector3 normal = new Vector3(), edge = new Vector3();
         private Map<Vector3, BoardSurface.FrozenStream> stream;
         private boolean vacuum;
+        private float bottom, palette;
 
         Patch build(BoardSurface surface) {
             stream = surface.frozenStream();
             vacuum = surface.tile.vacuumIce();
+            bottom = surface.iceBottom();
+            palette = WaterField.palette(surface.tile.liquid());
             if (surface.farHex() || surface.columns()) {
                 // The distant fan is also the support plane. Classic keeps its own liquid artwork just below it.
                 for (var f : surface.faces) {
@@ -159,7 +162,11 @@ final class VulkanIce {
                 var current = interior == 1 ? stream.get(point) : null;
                 if (current != null) {
                     vertex(point, current.normal(), current.across(), current.along(), 1, 1, 3, offset, current.flow());
-                } else { vertex(point, normal, 0, 0, solid, previous == null ? interior : 1, 3, offset, 0); }
+                } else {
+                    // Only exposed sides of a lake can extend below the floating slab. A frozen stream is solid.
+                    float depth = !vacuum && interior == 0 ? bottom - point.z : 0;
+                    vertex(point, normal, depth, palette, solid, previous == null ? interior : 1, 3, offset, 0);
+                }
             }
         }
 

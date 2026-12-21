@@ -1370,7 +1370,7 @@ final class BoardSurface {
         // Mouths a fall pours in over: the pool below opens wide and deep round its foot.
         boolean[] plunge = new boolean[6];
         for (int edge = 0; edge < 6; edge++) {
-            BoardScene.Tile neighbor = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(edge)));
+            BoardScene.Tile neighbor = neighbor(scene, edge);
             boolean bank = neighbor != null && !form.joins(neighbor, BoardGeometry.edgeDirection(edge));
             // A bank; where a slope beside it reaches into the hex, only a wet margin where the water meets it. A slope
             // up from the water runs on under it to the bed.
@@ -1459,6 +1459,10 @@ final class BoardSurface {
     /** Tile pixels a slab breaks off short of an ice-free shore at most, opening a lead along it. */
     private static final float ICE_LEAD = 4;
 
+    float iceBottom() {
+        return BoardGeometry.waterZ(tile) - ICE_DRAFT * BoardGeometry.hexScale();
+    }
+
     private boolean frozenBank(BoardScene scene, float[] shore, int edge) {
         if (shore[edge] <= 0 || relief.wetCliff(edge)) { return false; }
         var land = neighbor(scene, edge);
@@ -1474,7 +1478,8 @@ final class BoardSurface {
      */
     private void freeze(BoardScene scene, float[] shore, Vector3[] surface, boolean[] plunge) {
         float scale = BoardGeometry.hexScale(), top = BoardGeometry.surfaceZ(tile), water = BoardGeometry.waterZ(tile);
-        float bottom = water - ICE_DRAFT * scale;
+        float bottom = iceBottom();
+        int cuts = TerrainEdits.boundary(scene, tile.coords()) ? boardEdges(scene, tile) : 0;
         int n = waterline.length;
         float area = 0;
         for (int i = 0; i < n; i++) {
@@ -1489,7 +1494,8 @@ final class BoardSurface {
             if (Arrays.equals(surface, waterline)) { faces.addAll(iceSlab); }
             else { slopingSurface(waterline, faces, Finish.ICE); }
             for (int edge = 0; edge < 6; edge++) {
-                if (shore[edge] == 0 ? neighbor(scene, edge) != null : frozenBank(scene, shore, edge)) { continue; }
+                if ((cuts & 1 << edge) != 0) { iceCut(edge, rim, outward); continue; }
+                if (shore[edge] == 0 || frozenBank(scene, shore, edge)) { continue; }
                 for (int j = 0; j < SHORE_SEGMENTS; j++) {
                     int i = edge * SHORE_SEGMENTS + j;
                     iceSkirt(iceBroken, rim[i], rim[(i + 1) % n], rim[i].z - (top - bottom), outward);
@@ -1591,7 +1597,7 @@ final class BoardSurface {
             int edge = edges.get(k), next = (k + 1) % m;
             boolean pocket = opened[k] || opened[next];
             if (!pocket && (continuous[edge] || iced[edge] || ragged[edge] || crests[edge] != null || plunge[edge])) { continue; }
-            iceSkirt(iceBroken, drawn[k], drawn[next], bottom, outward);
+            if ((cuts & 1 << edge) == 0) { iceSkirt(iceBroken, drawn[k], drawn[next], bottom, outward); }
             if (pocket || recess[k] > 0 || recess[next] > 0) {
                 Vector3 a = new Vector3(drawn[k].x, drawn[k].y, water), b = new Vector3(drawn[next].x, drawn[next].y, water);
                 Vector3 c = new Vector3(base.get(next).x, base.get(next).y, water);
@@ -1611,6 +1617,7 @@ final class BoardSurface {
         }
         for (int i = 0; i < n; i++) { slab[i] = drawn[samples[i]]; }
         for (int edge = 0; edge < 6; edge++) {
+            if ((cuts & 1 << edge) != 0) { iceCut(edge, slab, outward); }
             if (!ragged[edge]) { continue; }
             int first = edge * SHORE_SEGMENTS;
             Vector3 start = slab[first], end = slab[(first + SHORE_SEGMENTS) % n];
@@ -1790,8 +1797,19 @@ final class BoardSurface {
 
     /** The ice's exposed edge below a to b, facing out of it. */
     private static void iceSkirt(List<Face> into, Vector3 a, Vector3 b, float bottom, float outward) {
+        iceSkirt(into, a, b, new Vector3(a.x, a.y, bottom), new Vector3(b.x, b.y, bottom + (b.z - a.z)), outward);
+    }
+
+    /** At the board boundary the section through the lake reaches its actual bed, even under a sloping sheet. */
+    private void iceCut(int edge, Vector3[] rim, float outward) {
+        for (int j = 0; j < SHORE_SEGMENTS; j++) {
+            int a = edge * SHORE_SEGMENTS + j, b = (a + 1) % rim.length;
+            iceSkirt(iceBroken, rim[a], rim[b], bedOutline[a], bedOutline[b], outward);
+        }
+    }
+
+    private static void iceSkirt(List<Face> into, Vector3 a, Vector3 b, Vector3 lowA, Vector3 lowB, float outward) {
         Vector3 facing = new Vector3(b.y - a.y, a.x - b.x, 0).scl(outward);
-        Vector3 lowA = new Vector3(a.x, a.y, bottom), lowB = new Vector3(b.x, b.y, bottom + (b.z - a.z));
         iceFace(into, a, b, lowB, facing);
         iceFace(into, a, lowB, lowA, facing);
     }
@@ -2700,7 +2718,7 @@ final class BoardSurface {
     }
 
     private BoardScene.Tile neighbor(BoardScene scene, int edge) {
-        return scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(edge)));
+        return scene.neighbor(tile, BoardGeometry.edgeDirection(edge));
     }
 
     /** Water depth of a liquid tile, from its surface to its bed. */
@@ -3837,7 +3855,7 @@ final class BoardSurface {
     private static int boardEdges(BoardScene scene, BoardScene.Tile tile) {
         int edges = 0;
         for (int e = 0; e < 6; e++) {
-            if (scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e))) == null) { edges |= 1 << e; }
+            if (scene.neighbor(tile, BoardGeometry.edgeDirection(e)) == null) { edges |= 1 << e; }
         }
         return edges;
     }
@@ -4715,7 +4733,7 @@ final class BoardSurface {
         for (int edge = 0; edge < 6; edge++) {
             // The edge as the shore moves its corners, where both hexes' tops meet.
             Vector3 a = moved(edge), b = moved((edge + 1) % 6);
-            BoardScene.Tile neighbor = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(edge)));
+            BoardScene.Tile neighbor = neighbor(scene, edge);
             // An aerospace picking plane has no solid ground to hide this column's exposed side.
             if (neighbor != null && neighbor.backdrop().present()) { neighbor = null; }
             // The basin already joins the bed to this apron. Its nominal uphill level is not a second wall.

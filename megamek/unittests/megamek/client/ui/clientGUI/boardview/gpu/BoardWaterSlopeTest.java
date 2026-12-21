@@ -58,6 +58,46 @@ class BoardWaterSlopeTest {
     }
 
     @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE)
+    void frozenBoardEdgesMeetTheBedWithoutClosingSharedMouths(TerrainLod lod) {
+        for (boolean vacuum : new boolean[] { false, true }) {
+            List<BoardScene.Tile> tiles = new ArrayList<>();
+            for (int x = 0; x < 3; x++) {
+                for (int y = 0; y < 3; y++) {
+                    tiles.add(BoardScenes.newTile(new Coords(x, y), vacuum ? y : 0, x + 1, !vacuum, 0,
+                          BoardScene.Surface.SAND, List.of(), List.of()));
+                }
+            }
+            var scene = new BoardScene(0, 3, 3, tiles, List.of(), List.of(), -1, "", List.of());
+            if (vacuum) { scene = BoardScene.Landscape.of(scene, BoardScene.Environment.VACUUM, null).shown(); }
+            boolean graded = false;
+            for (var tile : scene.tiles()) {
+                var surface = new BoardSurface(scene, tile, lod);
+                var geometry = surface.waterGeometry();
+                graded |= geometry.graded();
+                assertTrue(surface.waterFaces.isEmpty() && surface.cutFaces.isEmpty());
+                int exposed = 0;
+                for (int edge = 0; edge < 6; edge++) {
+                    if (scene.neighbor(tile, BoardGeometry.edgeDirection(edge)) != null) { continue; }
+                    exposed++;
+                    for (int j = 0; j < BoardSurface.SHORE_SEGMENTS; j++) {
+                        int i = edge * BoardSurface.SHORE_SEGMENTS + j;
+                        var bed = geometry.bedOutline()[i];
+                        var rim = new Vector3(geometry.waterline()[i]).add(0, 0, BoardGeometry.hexScale());
+                        for (var point : List.of(bed, new Vector3(bed).lerp(rim, .5f), rim)) {
+                            assertTrue(geometry.iceBroken().stream().anyMatch(f -> distanceToFace(point, f) < .003f),
+                                  "Missing ice section at " + tile.coords() + " edge " + edge + " point " + point);
+                        }
+                    }
+                }
+                assertEquals(2 * exposed * BoardSurface.SHORE_SEGMENTS, geometry.iceBroken().size(),
+                      "Close only the outside of the board");
+            }
+            assertEquals(vacuum, graded);
+        }
+    }
+
+    @ParameterizedTest
     @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR has no bank walls
     void descendingDomeVentBanksMeetAcrossGradedStripsAndRemainingWalls(TerrainLod lod) {
         BoardScene lava = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
