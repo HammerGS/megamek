@@ -68,6 +68,31 @@ vec3 magmaDrift(vec3 face, vec2 current) {
     return mix(velocity, down * 4.8, smoothstep(.48, .65, length(down)));
 }
 
+// Preserve the UI melt coordinates, skin and current in the same moving frame.
+vec3 magmaHash(vec2 cell) {
+    vec3 p = fract(vec3(cell, cell.x + cell.y) * vec3(.1031, .1030, .0973));
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.xxy + p.yzz) * p.zyx);
+}
+
+Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin) {
+    vec3 random = magmaHash(vec2(17.0, 83.0));
+    float angle = random.x * 6.2831853;
+    mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+    float scale = mix(.8, 1.2, random.z);
+    uv = rotation * uv * scale + random.yz;
+    dx = rotation * dx * scale;
+    dy = rotation * dy * scale;
+    eye.xy = rotation * eye.xy * scale;
+    skin.xy = rotation * skin.xy * scale;
+    Volcanic material = magmaLayer(uv, dx, dy, eye, skin);
+    // Rotate the height gradient back with the texture. Rotating colour alone mislights the fissures.
+    material.normal.xy = transpose(rotation) * material.normal.xy * (scale * 12.0 / magmaRepeatMetres())
+          / max(material.normal.z, .15);
+    material.normal.z = 0.0;
+    return material;
+}
+
 Volcanic magmaSurface(MagmaProjection projection, vec3 face, vec3 eye, vec3 origin, float mobility, vec4 waves);
 
 // Evaluate the eddies at the traced source too. An eddy travels with the raft instead of

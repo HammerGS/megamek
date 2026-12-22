@@ -261,7 +261,7 @@ public final class VulkanShaders {
                 String molten = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", flow);
                 return prefix + source.replace("MODEL_LIGHTING",
                       String.join("\n", "#define WAVE_METRES " + GpuOcean.LAVA_PATCH, lighting,
-                            read("liquid-history.glsl"), groundPatches(), molten));
+                            read("liquid-history.glsl"), molten));
             }
             lighting += "\n" + read("model-frame.glsl");
             if (file.equals("mesh.frag")) { lighting += "\n" + read("model-parallax.glsl"); }
