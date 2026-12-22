@@ -39,7 +39,8 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water, Wat
         progress.begin("route supports", chunkTiles.size());
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> {
             check.run();
-            if (GpuTilesetTerrain.infrastructure(scene, tile)) {
+            // VulkanIce collects the sheet from a surface even when the frozen hex has no road or prop.
+            if (tile.frozen() && tile.water() || GpuTilesetTerrain.infrastructure(scene, tile)) {
                 surfaces.put(tile.coords(), BoardSurface.columns(scene, tile, TerrainLod.FULL));
             }
             progress.advance();
