@@ -15,12 +15,14 @@ import megamek.common.game.Game;
 import megamek.common.rules.core.CoreRulesManager;
 import megamek.common.rules.totalwarfare.TWRulesManager;
 import megamek.common.units.BipedMek;
+import megamek.common.units.EntityMovementType;
 import megamek.common.units.FallSide;
 import megamek.common.units.ProneCause;
 import megamek.common.units.Tank;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.BoundingBox;
 import org.megamek.render.math.Vector3;
 
 /** A token's posture as both board views draw it: the shared placement of meeples. */
@@ -74,6 +76,85 @@ class MeepleAnimatorTest {
         } finally {
             Game.rulesManager = rules;
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void tokensRollOutOfTheirRestingPoseAndStepOrTurnWithoutSnapping(boolean totalWarfare) {
+        var rules = Game.rulesManager;
+        try {
+            Game.rulesManager = totalWarfare ? new TWRulesManager() : new CoreRulesManager();
+            var up = new BoardScene.Waypoint(HEX, -1, 0, ProneCause.NONE);
+            var walk = new BoardScene.Waypoint(HEX.translated(0), -1, 0, ProneCause.NONE);
+            var pivot = new BoardScene.Waypoint(HEX, -1, 5, ProneCause.NONE);
+            for (var side : FallSide.values()) {
+                var down = up.withProneCause(ProneCause.FORCED).withFallSide(side);
+                for (var end : List.of(walk, pivot)) {
+                    var motion = new UnitMotion(down);
+                    motion.append(List.of(down, up, end), EntityMovementType.MOVE_WALK, 0);
+                    place(atlas.at(down), motion.position(), 0, false);
+                    var rest = instance.transform.cpy();
+                    var unit = atlas.at(end);
+                    var forward = new Vector3(Vector3.Y).rot(rest).nor();
+                    for (int frame = 0; frame <= 100; frame++) {
+                        if (frame > 0) { motion.advance(UnitMotion.POSTURE_SECONDS / 96, 1); }
+                        MeepleAnimator.place(token, instance, unit, motion.sample(), UP, motion.position(),
+                              motion.facing(), null, false);
+                        if (frame == 0) { assertArrayEquals(rest.val, instance.transform.val, .001f); }
+                        var next = new Vector3(Vector3.Y).rot(instance.transform).nor();
+                        assertTrue(forward.dot(next) > .99f, side + " rotation at " + frame);
+                        assertEquals(rest.det(), instance.transform.det(), .001f);
+                        float clearance = meshFloor(instance) - motion.position().z - .5f;
+                        assertTrue(clearance >= -.001f, "A token never sinks through its support");
+                        if (frame == 95) {
+                            assertTrue(motion.sample().posture().rising());
+                            if (end.equals(walk)) { assertTrue(clearance > 0, "The first hop starts while rising"); }
+                            else { assertTrue(next.x < 0, "The turn starts while rising"); }
+                        }
+                        forward = next;
+                    }
+                }
+            }
+        } finally {
+            Game.rulesManager = rules;
+        }
+    }
+
+    @Test
+    void anIrregularTokenRestsOnItsOutlineThroughTheRollAndInTacticalView() {
+        var image = new BufferedImage(48, 48, BufferedImage.TYPE_INT_ARGB);
+        var graphics = image.createGraphics();
+        graphics.fillOval(0, 0, 48, 48);
+        graphics.dispose();
+        var model = GpuUnitModel.meeple(new BoardScene.Pixels(image));
+        var actor = new GpuUnitInstance(model);
+        var rules = Game.rulesManager;
+        try {
+            Game.rulesManager = new TWRulesManager();
+            var up = atlas.location().withProneCause(ProneCause.NONE);
+            var down = up.withProneCause(ProneCause.FORCED).withFallSide(FallSide.REAR);
+            var motion = new UnitMotion(down);
+            motion.append(List.of(down, up), EntityMovementType.MOVE_WALK, 0);
+            for (int frame = 0; frame <= 48; frame++) {
+                if (frame > 0) { motion.advance(UnitMotion.POSTURE_SECONDS / 48, 1); }
+                MeepleAnimator.place(model, actor, atlas.at(up), motion.sample(), UP, motion.position(), 0);
+                assertEquals(motion.position().z + .5f, meshFloor(actor), .001f, "Support at " + frame);
+            }
+            var root = actor.joint(MeepleVisual.ROOT);
+            root.parts.forEach(part -> part.enabled(MeepleVisual.ARTWORK.equals(part.material())));
+            MeepleAnimator.place(model, actor, atlas.at(up), motion.sample(), UP, motion.position(), 0, null, true);
+            assertEquals(motion.position().z + .5f, meshFloor(actor), .001f, "The icon has no walls or underside");
+        } finally {
+            Game.rulesManager = rules;
+        }
+    }
+
+    private static float meshFloor(GpuUnitInstance actor) {
+        var bounds = new BoundingBox().inf();
+        for (var part : actor.joint(MeepleVisual.ROOT).parts) {
+            if (part.enabled()) { UnitBounds.extend(bounds, part.geometry(), part.first(), part.count(), actor.transform); }
+        }
+        return bounds.min.z;
     }
 
     /** A voluntarily prone or hull-down token kneels at half height; any token rests on its hex's support plane. */

@@ -154,7 +154,7 @@ final class MeepleAnimator {
         if (converting) { pitch -= conversion.fold() * 12; }
         instance.transform.set(position, orientation)
               .rotate(Vector3.X, pitch).rotate(Vector3.Y, bank).scale(horizontal, horizontal, vertical);
-        support(instance, position.z + .5f + lift);
+        instance.transform.trn(0, 0, .5f + lift - MeepleVisual.bottom(root, instance.transform));
         return model.anchor(instance, cameraUp);
     }
 
@@ -263,9 +263,5 @@ final class MeepleAnimator {
         instance.transform.mulLeft(change);
         float below = floor - instance.world().min.z;
         if (below > 0) { instance.transform.trn(0, 0, below); }
-    }
-
-    private static void support(UnitPose instance, float floor) {
-        instance.transform.trn(0, 0, floor - instance.world().min.z);
     }
 }

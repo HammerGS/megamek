@@ -63,6 +63,22 @@ final class MeepleVisual {
               new UnitGeometry.Material(id, finish));
     }
 
+    /** Both caps have the same outline. Only the lower visible one can touch the ground. */
+    static float bottom(UnitPose.Joint root, Matrix4 placement) {
+        if (root.parts.isEmpty()) { return 0; }
+        var m = placement.val;
+        float x = m[Matrix4.M20], y = m[Matrix4.M21], z = m[Matrix4.M22];
+        var underside = root.parts.getLast();
+        var face = (z > 0 && underside.enabled() ? underside : root.parts.getFirst()).range;
+        // Upright, or lying flat on one edge, a single extent suffices. During a roll a box
+        // corner can be empty space far outside the cutout, leaving the figure floating.
+        if (x == 0 || y == 0) {
+            return x * face.center.x + y * face.center.y + z * face.center.z
+                  - Math.abs(x) * face.halfExtents.x - Math.abs(y) * face.halfExtents.y;
+        }
+        return UnitBounds.Floor.project(face, x, y, z);
+    }
+
     /** Actual alpha-contour grips: friendly riders use the rear, hostile swarmers the front. */
     static Matrix4 socket(UnitPose host, int index, boolean hostile, Matrix4 suit, Vector3 suitSize,
           UnitPicking picking) {

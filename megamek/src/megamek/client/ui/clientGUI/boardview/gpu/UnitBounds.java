@@ -108,7 +108,7 @@ final class UnitBounds {
             return lowest;
         }
 
-        private static float project(UnitGeometry.Range range, float x, float y, float z) {
+        static float project(UnitGeometry.Range range, float x, float y, float z) {
             var mesh = range.geometry;
             float[] vertices = mesh.vertices();
             short[] indices = range.contactIndices();
