@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -108,6 +109,33 @@ class MekFallTest {
             hips.globalTransform.getTranslation(current);
             assertTrue(previous.dst(current) < .22f * height, label + " hip jump " + i);
             previous.set(current);
+        }
+        // Start from the actual settled pose, even when the unit snapshot already describes the destination.
+        var walk = new BoardScene.Waypoint(up.coords().translated((int) up.facing()), 0, up.facing(), ProneCause.NONE);
+        var pivot = new BoardScene.Waypoint(up.coords(), 0, (up.facing() + 1) % 6, ProneCause.NONE);
+        for (var destination : List.of(walk, pivot)) {
+            var moving = unit.at(destination);
+            motion = new UnitMotion(to);
+            motion.append(List.of(to, up, destination), EntityMovementType.MOVE_WALK, 0, false, 4);
+            animator.apply(model, actor, moving, motion.sample(), 0, 0, false, 0);
+            for (String name : rig.joints().values()) {
+                assertArrayEquals(reloaded.joint(rig, name).globalTransform.val, actor.joint(rig, name).globalTransform.val,
+                      .001f, label + " recovery starts at rest " + name);
+            }
+            motion.advance(UnitMotion.POSTURE_SECONDS - .0005, 1);
+            animator.apply(model, actor, moving, motion.sample(), 0, 0, false, 0);
+            assertEquals(floor, actor.meshBounds().min.z, .01f, label + " last rising frame");
+            var positions = new HashMap<String, Vector3>();
+            for (String name : rig.joints().values()) {
+                positions.put(name, actor.joint(rig, name).globalTransform.getTranslation(new Vector3()));
+            }
+            motion.advance(.001, 1);
+            animator.apply(model, actor, moving, motion.sample(), 0, 0, false, 0);
+            assertEquals(floor, actor.meshBounds().min.z, .01f, label + " first upright frame");
+            for (String name : rig.joints().values()) {
+                actor.joint(rig, name).globalTransform.getTranslation(current);
+                assertTrue(positions.get(name).dst(current) < .01f * height, label + " snapped " + name);
+            }
         }
     }
 

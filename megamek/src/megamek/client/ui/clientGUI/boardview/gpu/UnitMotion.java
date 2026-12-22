@@ -313,6 +313,8 @@ final class UnitMotion {
      */
     record Posture(float crouch, float fallen, megamek.common.units.FallSide side, boolean rising, float progress, float kneel,
           float upright, float lying) {
+        static final float ROLL_END = .8f;
+
         static Posture of(ProneCause cause, megamek.common.units.FallSide side, boolean hullDown) {
             return new Posture(cause == ProneCause.VOLUNTARY ? 1 : 0,
                   cause == ProneCause.FORCED || cause == ProneCause.UNKNOWN ? 1 : 0, side, false, 1,
@@ -360,11 +362,15 @@ final class UnitMotion {
          */
         static Quaternion rising(megamek.common.units.FallSide side, float progress) {
             float turned = lyingTurn(side);
-            // Progress is eased by the posture timeline. Give a rear fall time to roll over a shoulder
-            // instead of spinning 180 degrees in the first few frames.
-            float roll = turned == lead(side) ? Math.min(1, progress / .65f) : 0;
-            return new Quaternion(Vector3.Z, turned).mul(tip(side, 90))
-                  .slerp(tip(megamek.common.units.FallSide.FRONT, 90), roll).slerp(new Quaternion(), progress);
+            if (turned == 0) { return tip(side, 90 * (1 - progress)); }
+            // Roll around the body's length, easing out before the feet take over the turn.
+            return tip(megamek.common.units.FallSide.FRONT, 90 * (1 - progress))
+                  .mul(new Quaternion(Vector3.Z, turned * (1 - roll(progress, ROLL_END))));
+        }
+
+        static float roll(float progress, float duration) {
+            float t = Math.min(1, progress / duration);
+            return t + t * t * (1 - t);
         }
 
         /** Where the side the unit falls on faces, in degrees clockwise from its front. */

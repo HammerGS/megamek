@@ -23,6 +23,7 @@ final class MekFall {
     private record Target(UnitPose.Joint joint, Quaternion rotation) { }
 
     final FallSide side;
+    final boolean flatHull;
     private final int lateral;
     private final float height;
     private final List<Target> targets = new ArrayList<>();
@@ -35,7 +36,7 @@ final class MekFall {
         var root = body.node("root");
         var tipped = new Quaternion(root.rotation).mul(UnitMotion.Posture.tip(side, 90));
         root.rotation.set(tipped);
-        fit(body, root);
+        flatHull = fit(body, root);
         // Playback supplies the main tip. Keep only the corrections from the neutral, tipped pose.
         for (var joint : body.joints.values()) {
             var node = joint.node();
@@ -53,7 +54,7 @@ final class MekFall {
         }
     }
 
-    private void fit(UnitAnimator.Body body, UnitPose.Joint root) {
+    private boolean fit(UnitAnimator.Body body, UnitPose.Joint root) {
         var upper = new ArrayList<>(root.subtree());
         var lower = new ArrayList<UnitPose.Joint>();
         for (var leg : LEGS) {
@@ -77,7 +78,7 @@ final class MekFall {
         root.updateSubtree();
 
         float ground = hull.height();
-        if (!Float.isFinite(ground)) { return; }
+        if (!Float.isFinite(ground)) { return flat; }
         var torso = body.node("torso");
         if (!flat && torso != null && left != null && right != null) {
             ground = clearWeapon(torso, left, right, hull, ground);
@@ -95,6 +96,7 @@ final class MekFall {
         settle(left, ground, 45);
         settle(right, ground, 45);
         for (var leg : LEGS) { settle(body.node(leg[0]), ground, 38); }
+        return flat;
     }
 
     /** A long gun can prop up the entire hull. Roll clear only if the lower shoulder also has room. */

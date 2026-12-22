@@ -96,11 +96,15 @@ final class UnitBounds {
                     if (x != projections[at] || y != projections[at + 1] || z != projections[at + 2]) {
                         var range = part.range;
                         float center = x * range.center.x + y * range.center.y + z * range.center.z;
-                        if (offset + center - verticalExtent(m, range) >= lowest) { continue; }
+                        float bottom = center - verticalExtent(m, range);
+                        if (offset + bottom >= lowest) { continue; }
                         projections[at] = x;
                         projections[at + 1] = y;
                         projections[at + 2] = z;
-                        projections[at + 3] = project(range, x, y, z);
+                        // A planted sole is level to within joint roundoff. When the horizontal
+                        // contribution is negligible the box misses the mesh by at most twice that.
+                        float tilt = Math.abs(x) * range.halfExtents.x + Math.abs(y) * range.halfExtents.y;
+                        projections[at + 3] = tilt < .00001f ? bottom : project(range, x, y, z);
                     }
                     lowest = Math.min(lowest, offset + projections[at + 3]);
                 }

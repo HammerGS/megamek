@@ -186,23 +186,27 @@ class UnitLegBendTest {
             var fixture = new Fixture(reverse);
             var standing = fixture.unit.location().withProneCause(ProneCause.NONE);
             var fallen = standing.withProneCause(ProneCause.FORCED).withFallSide(side);
-            var motion = new UnitMotion(fallen);
-            motion.append(List.of(fallen, standing), EntityMovementType.MOVE_WALK, 0);
-            int risingSamples = 0;
-            for (int frame = 0; frame <= 128; frame++) {
-                if (frame > 0) { motion.advance(UnitMotion.POSTURE_SECONDS / 128, 1); }
-                var sample = motion.sample();
-                if (sample.posture() != null && sample.posture().rising()) { risingSamples++; }
-                fixture.apply(sample, motion.position());
-                // Ignore the fall/roll orientation and placement; inspect the articulated body's own bend plane.
-                var rootCoordinates = fixture.instance.joint("root").globalTransform.cpy().inv();
-                for (String leg : List.of("L", "R")) {
-                    fixture.assertKneeSide(leg, Vector3.Y, reverse ? -1 : 1, rootCoordinates,
-                          side + " recovery frame " + frame + " reverse=" + reverse);
+            var walk = new BoardScene.Waypoint(standing.coords().translated(0), 0, 0, ProneCause.NONE);
+            var pivot = new BoardScene.Waypoint(standing.coords(), 0, 1, ProneCause.NONE);
+            for (var path : List.of(List.of(fallen, standing), List.of(fallen, standing, walk), List.of(fallen, standing, pivot))) {
+                var motion = new UnitMotion(fallen);
+                motion.append(path, EntityMovementType.MOVE_WALK, 0, false, 10);
+                int risingSamples = 0;
+                for (int frame = 0; frame <= 128; frame++) {
+                    if (frame > 0) { motion.advance(UnitMotion.POSTURE_SECONDS / 128, 1); }
+                    var sample = motion.sample();
+                    if (sample.posture() != null && sample.posture().rising()) { risingSamples++; }
+                    fixture.apply(sample, motion.position());
+                    // Ignore the fall/roll orientation and placement; inspect the articulated body's own bend plane.
+                    var rootCoordinates = fixture.instance.joint("root").globalTransform.cpy().inv();
+                    for (String leg : List.of("L", "R")) {
+                        fixture.assertKneeSide(leg, Vector3.Y, reverse ? -1 : 1, rootCoordinates,
+                              side + " recovery frame " + frame + " reverse=" + reverse);
+                    }
                 }
+                assertTrue(risingSamples > 100, "The test must exercise the transition through its deep supported bend");
+                assertEquals(path.size() > 2, motion.isMoving(), "Only a stand in place ends here");
             }
-            assertTrue(risingSamples > 100, "The test must exercise the transition through its deep supported bend");
-            assertTrue(!motion.isMoving(), "The final sample must reach the standing pose");
         }
     }
 
