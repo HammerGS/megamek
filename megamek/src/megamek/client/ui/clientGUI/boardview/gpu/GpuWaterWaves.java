@@ -21,8 +21,8 @@ final class GpuWaterWaves {
     /**
      * A level surface resampled on a world-aligned triangular lattice, so waves keep their shape across every hex
      * and chunk. Every boundary sample is kept at every LOD but the most distant, so neighbours still share their
-     * edges; concave bays keep only triangles inside their outline. Sloping channels keep their rounded descent down to
-     * MEDIUM; coarser, their outline as it is and MEDIUM's lattice at the descent's height there.
+     * edges; concave bays keep only triangles inside their outline. On a descent the canonical rings suffice at
+     * MEDIUM. Up close, sample the same profile more finely so the surface can carry short breaking waves.
      */
     static List<BoardSurface.Face> faces(List<BoardSurface.Face> source, TerrainLod lod) {
         return faces(source, lod, false);
@@ -48,7 +48,7 @@ final class GpuWaterWaves {
             area += Math.abs(cross(face.a(), face.b(), face.c()));
         }
         if (!level) {
-            if (molten || lod.compareTo(TerrainLod.COARSE) < 0) { return source; }
+            if (molten || lod == TerrainLod.MEDIUM || boundary.size() == edges.size()) { return source; }
             // Of a descent only the outline's points: the lattice replaces those inside.
             boundary.clear();
             for (var face : source) {
@@ -82,7 +82,7 @@ final class GpuWaterWaves {
             }
         } else {
             addLattice(points, source, edges.keySet(), BoardRelief.metres(switch (lod) {
-                case FULL -> molten ? 1.65f : 3;
+                case FULL -> molten ? 1.65f : level ? 3 : 1.05f;
                 case MEDIUM -> molten ? 3.3f : 6;
                 default -> level ? 12 : 6;
             }));

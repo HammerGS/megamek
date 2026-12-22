@@ -55,7 +55,7 @@ float currentLift(vec2 uv, vec2 scale, float weight) {
 
 // Follow only wavelengths the triangulation can carry. The short ripples stay in the normal map.
 // Use the projected size at the shared vertex, independent of the chunk and its mesh LOD.
-float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing) {
+float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing, vec3 normal) {
     restHeight = p.z;
     rowBearing = u_waterWind.z > WINDROW_START ? foamBearing() : vec4(0.0);
     currentShape = vec4(0.0);
@@ -68,8 +68,9 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing) {
     bool anchored = patchData.x > 0.0 || (patchData.x < 0.0 && contact.g > .0001);
     windLee = breeze > 0.0 && u_wavePixels > 0.0 && !anchored ? breeze * windShadow(p.xyz) : 0.0;
     bool plunge = pool && contact.x < 3.0;
+    bool rapid = pool && u_waterEffects > 0.0 && normal.z < .999;
     if (anchored || visible <= 0.0
-          || (breeze <= 0.0 && u_transportMix < 0.0 && !plunge && u_wakeEnabled <= 0.0)) return 0.0;
+          || (breeze <= 0.0 && u_transportMix < 0.0 && !plunge && !rapid && u_wakeEnabled <= 0.0)) return 0.0;
     vec2 fieldPixel = 1.0 / vec2(textureSize(u_field, 0).xy);
     vec2 uv = (p.xy * patchData.y - patchData.zw) * fieldPixel;
     vec4 field = textureLod(u_field, vec3(uv, 0.0), 0.0);
@@ -81,6 +82,34 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing) {
     vec2 velocity = waterSurfaceCurrent(field);
     if (u_transportMix >= 0.0 && reach > 0.0 && field.r >= .5 && dot(velocity, velocity) > .002 * .002) {
         height = currentLift(uv, fieldPixel * (patchData.y * u_metre), reach);
+    }
+    if (rapid) {
+        // Equal heights on either side of the mouth see the same crest. Advancing
+        // the phase in elevation sends it downhill regardless of the channel bearing.
+        vec2 metres = p.xy / u_metre;
+        float vertical = .25 * WATER_COLUMN_METRES * u_metre / u_levelHeight;
+        float head = p.z / u_metre * vertical;
+        float strength = smoothstep(.045, .24, length(normal.xy)) * smoothstep(.0, .05, bank)
+              * smoothstep(.02, .14, length(velocity)) * (.58 + .76 * contact.z);
+        vec2 k = vec2(.82, .47), h = vec2(-.61, .94);
+        float bend = dot(metres, k) + 1.3 * u_fallTime;
+        float crest = 1.12 * head + 6.8 * u_fallTime + 1.26 * sin(bend);
+        float riffle = dot(metres, h) + 1.45 * head + .68 * sin(2.9 * u_fallTime);
+        vec2 grade = -vertical * normal.xy / max(normal.z, .35);
+        height += strength * (.33 * sin(crest) + .22 * sin(riffle));
+        currentShape.xy += strength * (.33 * cos(crest) * (1.12 * grade + 1.26 * cos(bend) * k)
+              + .22 * cos(riffle) * (h + 1.45 * grade));
+        // A standing crest piles up against the upstream face of a rock. The local current
+        // has already turned, so use the bed's fall line for the direction of incidence.
+        float gap = bank * HEX_METRES;
+        if (gap > 0.0 && gap < 2.8 && length(grade) > .24) {
+            vec2 seaward = coastNormal(u_field, uv, fieldPixel * (patchData.y * u_metre));
+            float hit = smoothstep(.24, .65, dot(grade, seaward));
+            float pile = hit * (1.0 - smoothstep(.35, 2.8, gap)) * (.59 + .17 * sin(crest));
+            height += pile;
+            currentShape.xy -= seaward * pile * smoothstep(.2, 1.3, gap);
+            pressure.z += .32 * pile;
+        }
     }
     if (breeze > 0.0) {
         vec3 energy = waterWaveEnergy(p.xy, field, fetch) * exposedBands(windLee);

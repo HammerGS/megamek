@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
@@ -494,6 +496,225 @@ class BoardWaterSlopeTest {
                 float bottom = BoardSurface.sampleHeight(bed, interior.x, interior.y, Float.NaN);
                 assertTrue(bottom < pool.waterHeight(interior.x, interior.y), "Exposed ridge at " + interior);
             }
+        }
+    }
+
+    @Test
+    void koziceRapidsMeetOnTheGradeAndBreakInTheLowerPool() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var upper = new Coords(8, 12);
+        var lower = new Coords(7, 11);
+        var a = new BoardSurface(scene, scene.tile(upper), TerrainLod.FULL);
+        var b = new BoardSurface(scene, scene.tile(lower), TerrainLod.MEDIUM);
+        var above = a.streamNormals(GpuWaterWaves.faces(a.waterFaces, a.lod()), 0);
+        var below = b.streamNormals(b.waterFaces, 0);
+        int joined = 0;
+        for (var point : above.keySet()) {
+            if (!below.containsKey(point)) { continue; }
+            assertTrue(above.get(point).epsilonEquals(below.get(point), .001f), "Shared tangent at " + point);
+            joined++;
+        }
+        assertEquals(BoardSurface.SHORE_SEGMENTS + 1, joined, "Whole mouth including the two corners at 0913/0812");
+        var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of(upper, a, lower, b));
+        var jumps = WaterField.impacts(scene, b.tile, pools).stream().filter(WaterField.Impact::jump).toList();
+        assertEquals(1, jumps.size());
+        var hit = jumps.getFirst();
+        assertTrue(hit.radius() > BoardRelief.metres(1), "A two-level drop carries air down into the pool");
+        for (var p : List.of(hit.from(), hit.to())) {
+            assertTrue(BoardGeometry.contains(lower, p.x, p.y));
+            assertEquals(b.waterHeight(p.x, p.y), p.z, .01f);
+            assertTrue(p.z < BoardGeometry.waterZ(b.tile) + BoardGeometry.level() * .2f);
+        }
+        assertTrue(WaterField.impacts(scene, a.tile, pools).stream().noneMatch(WaterField.Impact::jump));
+    }
+
+    @Test
+    void koziceCutBanksJoinTheBedAndDryCliffsAcrossDetailChanges() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var upper = new Coords(8, 12);
+        var lower = new Coords(7, 11);
+        var middle = BoardGeometry.center(upper, 0).lerp(BoardGeometry.center(lower, 0), .5f);
+        var flow = BoardFlow.direction(upper, lower);
+        float m = BoardRelief.metres(1);
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
+            Map<Set<Vector3>, Integer> joins = new HashMap<>();
+            for (var at : List.of(upper, lower, new Coords(7, 12), new Coords(8, 11))) {
+                // Exercise a full/medium chunk boundary through the mouth too.
+                var detail = lod == TerrainLod.MEDIUM && at.getX() == upper.getX() ? TerrainLod.FULL : lod;
+                var surface = new BoardSurface(scene, scene.tile(at), detail);
+                var faces = new ArrayList<>(surface.faces);
+                faces.addAll(surface.walls(scene, BoardGeometry.floor(scene)));
+                var outward = BoardGeometry.center(lower, 0).sub(BoardGeometry.center(at, 0)).nor();
+                for (var face : faces) {
+                    if (face.finish() == BoardSurface.Finish.OUTCROP || face.finish() == BoardSurface.Finish.DRESSING) {
+                        continue;
+                    }
+                    if (!surface.tile.liquid().present() && face.finish() == BoardSurface.Finish.WALL) {
+                        // The foot rises sharply near the mouth. A complete set of shared
+                        // edges can still fold back through itself if the columns slide sideways.
+                        var p = face.a().cpy().sub(middle);
+                        float along = Math.abs(p.x * flow.x + p.y * flow.y) / m;
+                        float across = Math.abs(p.y * flow.x - p.x * flow.y) / m;
+                        var normal = face.b().cpy().sub(face.a()).crs(face.c().cpy().sub(face.a()));
+                        if (along < 2.5f && across < 11) {
+                            assertTrue(normal.dot(outward) >= -.001f, () -> "Inverted wall at " + at + " / " + lod);
+                        }
+                        if (detail == TerrainLod.FULL && along < 8 && across < 14) {
+                            // A long diagonal across the right ledge used to leave a black sliver here.
+                            var shade = surface.relief.shade(face.a()).normal().cpy()
+                                  .add(surface.relief.shade(face.b()).normal()).add(surface.relief.shade(face.c()).normal());
+                            assertTrue(normal.dot(shade) > 0, () -> "Reversed lighting on " + at + " at " + face.a());
+                        }
+                    }
+                    Vector3 previous = face.c();
+                    for (var p : List.of(face.a(), face.b(), face.c())) {
+                        var mid = previous.cpy().lerp(p, .5f);
+                        float x = (mid.x - middle.x) / m, y = (mid.y - middle.y) / m;
+                        // The four hexes enclose the entire cut, from the two shoulders down to the pool.
+                        if (Math.abs(x * flow.x + y * flow.y) < 8 && Math.abs(y * flow.x - x * flow.y) < 14) {
+                            joins.merge(Set.of(previous, p), 1, Integer::sum);
+                            if (!surface.tile.liquid().present() && detail == TerrainLod.FULL
+                                  && face.finish() == BoardSurface.Finish.TOP) {
+                                assertEquals(surface.relief.groundHeight(mid.x, mid.y), mid.z, m * .25f,
+                                      "A long triangle stretched across the cut at " + mid);
+                            }
+                        }
+                        previous = p;
+                    }
+                }
+            }
+            assertFalse(joins.isEmpty());
+            joins.forEach((edge, count) -> assertEquals(2, count, () -> "Unmatched bank edge " + edge + " at " + lod));
+        }
+    }
+
+    @Test
+    void koziceWaterDropsOverFourLedgesWithSprayBelowEachOne() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var upper = new Coords(8, 12);
+        var lower = new Coords(7, 11);
+        var middle = BoardGeometry.center(upper, 0).lerp(BoardGeometry.center(lower, 0), .5f);
+        var flow = BoardFlow.direction(upper, lower);
+        float m = BoardRelief.metres(1);
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM)) {
+            var a = new BoardSurface(scene, scene.tile(upper), lod);
+            var b = new BoardSurface(scene, scene.tile(lower), lod);
+            // Count separate runs steeper than 0.7 m per metre, with calmer reaches in between.
+            int drops = 0;
+            boolean falling = false;
+            float previous = BoardGeometry.waterZ(a.tile);
+            for (int i = -19; i <= 19; i++) {
+                float along = i * .5f * m;
+                float water = (i < 0 ? a : b).waterHeight(middle.x + along * flow.x, middle.y + along * flow.y);
+                assertTrue(water <= previous + .001f, "The channel turned uphill at " + along / m);
+                boolean steep = previous - water > .35f * m;
+                if (steep && !falling) { drops++; }
+                falling = steep;
+                previous = water;
+            }
+            assertEquals(4, drops, "Two distinct falls per half at " + lod);
+            for (var surface : List.of(a, b)) {
+                int edge = surface == a ? 2 : 5;
+                List<Float> stations = new ArrayList<>();
+                GpuWaterfall.cascadeSpray(surface, edge, surface.cascade(edge), (hit, aim, data) -> {
+                    var p = hit.point();
+                    assertEquals(surface.waterHeight(p.x, p.y), p.z, .01f);
+                    assertTrue(p.z > surface.height(p.x, p.y), "Splash inside rock");
+                    assertTrue(aim.z > 0 && aim.x * flow.x + aim.y * flow.y > 0 && data.b > 0);
+                    float distance = ((p.x - middle.x) * flow.x + (p.y - middle.y) * flow.y) / m;
+                    stations.add(surface == a ? -distance : distance);
+                });
+                assertTrue(stations.stream().anyMatch(d -> d > 0 && d < 3.5f), "Inner shelf spray at " + lod);
+                assertTrue(stations.stream().anyMatch(d -> d > 4.5f), "Outer shelf spray at " + lod);
+            }
+        }
+    }
+
+    @Test
+    void koziceCurrentSplitsAroundTheRocksAndSpraysOnTheirUpstreamFaces() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var upper = new Coords(8, 12);
+        var lower = new Coords(7, 11);
+        var flow = BoardFlow.direction(upper, lower);
+        var currents = WaterField.surfaceCurrents(scene, BoardFlow.calculate(scene));
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM)) {
+            var a = new BoardSurface(scene, scene.tile(upper), lod);
+            var b = new BoardSurface(scene, scene.tile(lower), lod);
+            var field = WaterField.prepare(scene, currents, Map.of(upper, a, lower, b));
+            for (var surface : List.of(a, b)) {
+                var at = surface.tile.coords();
+                var anchor = BoardGeometry.center(at, surface.tile.elevation());
+                for (var face : surface.faces) {
+                    if (face.finish() != BoardSurface.Finish.OUTCROP || face.landEdge() < 0
+                          || !surface.mouth(face.landEdge())) { continue; }
+                    assertEquals(BoardScene.Surface.DESERT, surface.family(face));
+                    for (var p : List.of(face.a(), face.b(), face.c())) {
+                        assertTrue(Math.hypot(p.x - anchor.x, p.y - anchor.y) > BoardGeometry.width() * .2f);
+                        assertTrue(p.z <= anchor.z + BoardRelief.headroom(surface.tile) + .001f);
+                    }
+                }
+                List<Vector3> jets = new ArrayList<>();
+                for (var rock : field.pools().breakers(at)) {
+                    assertTrue(rock.outward().dot(flow) < 0, "The sheltered side cannot take a direct hit");
+                    var p = rock.point();
+                    assertTrue(p.z > surface.height(p.x, p.y), "Spray must start in open water");
+                    assertEquals(surface.waterHeight(p.x, p.y), p.z, .01f);
+                    GpuWaterfall.spray(surface, rock, (hit, aim, data) -> {
+                        assertEquals(p, hit.point());
+                        assertTrue(aim.z > 0 && data.b > 0);
+                        jets.add(aim.cpy());
+                    });
+                }
+                for (int side : new int[] { -1, 1 }) {
+                    assertTrue(jets.stream().anyMatch(jet -> side * (flow.x * jet.y - flow.y * jet.x) > .3f));
+                }
+            }
+            // Sample the same filtered field the shader uses, on opposite shoulders of the lower block.
+            var middle = BoardGeometry.center(upper, 0).lerp(BoardGeometry.center(lower, 0), .5f);
+            for (float cross : new float[] { -3.8f, 1.9f }) {
+                var p = middle.cpy().add(BoardRelief.metres(4 * flow.x - cross * flow.y),
+                      BoardRelief.metres(4 * flow.y + cross * flow.x), 0);
+                var jet = BoardFlowTest.sampledCurrent(field, p);
+                assertTrue(flow.dot(jet) > 0 && flow.crs(jet) * Math.signum(cross) > 1,
+                      "Downstream and out around the rock at " + cross + " m: " + jet);
+            }
+        }
+    }
+
+    @Test
+    void flatWaterTricklesGentleGradesAndFreeFallsHaveNoRapidRockSpray() {
+        var high = new Coords(3, 3);
+        var low = high.translated(0);
+        for (int drop = 0; drop <= 3; drop++) {
+            var scene = scene(Map.of(high, drop, low, 0), Map.of(high, drop == 2 ? 0 : 1, low, 2));
+            var field = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of());
+            assertTrue(field.breakers(high).isEmpty());
+            assertTrue(field.breakers(low).isEmpty());
+        }
+    }
+
+    @Test
+    void sprayFollowsTheDownhillCurrentInEveryDirection() {
+        var upper = new Coords(3, 3);
+        for (int direction = 0; direction < 6; direction++) {
+            var lower = upper.translated(direction);
+            var scene = scene(Map.of(upper, 2, lower, 0), Map.of(upper, 1, lower, 2));
+            var surface = new BoardSurface(scene, scene.tile(lower), TerrainLod.FULL);
+            var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of(lower, surface));
+            var downstream = BoardFlow.direction(upper, lower);
+            var impacts = WaterField.impacts(scene, scene.tile(lower), pools);
+            assertEquals(1, impacts.size());
+            var jump = impacts.getFirst();
+            assertTrue(jump.jump());
+            List<GpuWaterfall.Landing> launches = new ArrayList<>();
+            GpuWaterfall.spray(surface, jump, (hit, aim, data) -> {
+                assertTrue(BoardGeometry.contains(lower, hit.point().x, hit.point().y));
+                assertEquals(surface.waterHeight(hit.point().x, hit.point().y), hit.point().z, .01f);
+                assertTrue(aim.x * downstream.x + aim.y * downstream.y > 0 && aim.z > 0);
+                launches.add(hit);
+            });
+            assertTrue(launches.stream().anyMatch(hit -> hit.delay() == 0));
+            assertTrue(launches.stream().anyMatch(hit -> hit.delay() < 0));
         }
     }
 

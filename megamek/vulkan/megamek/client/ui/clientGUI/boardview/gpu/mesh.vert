@@ -68,7 +68,7 @@ void main() {
     if (tipped) { p.xyz = place.xyz + rotation * (p.xyz - place.xyz); }
 #endif
 #ifdef WATER_PASS
-    p.z += waveLift(p, material, color, uv);
+    p.z += waveLift(p, material, color, uv, normal);
 #elif defined(LIQUID_PASS)
     p.z += waveLift(p, material, color);
 #endif

@@ -502,6 +502,128 @@ final class GpuWaterfall {
         void launch(Landing hit, Vector3 direction, Color data);
     }
 
+    private static Random sprayRandom(Vector3 origin) {
+        return new Random(Float.floatToIntBits(origin.x) * 31L + Float.floatToIntBits(origin.y));
+    }
+
+    /** Project the incoming jet along the exposed rock face. A square hit turns up and fans
+     * both ways, while a grazing hit carries most of its speed along the shoulder. */
+    static void spray(BoardSurface surface, WaterField.Breaker rock, SpraySink sink) {
+        var point = rock.point();
+        var n = rock.outward();
+        var flow = rock.flow();
+        float incidence = -flow.dot(n);
+        float metre = BoardRelief.metres(1);
+        int bursts = Math.round(rock.span() / metre * incidence * 10);
+        if (bursts == 0) { return; }
+        var random = sprayRandom(point);
+        float across = (point.y * flow.x - point.x * flow.y) / BoardGeometry.width();
+        float thickness = .69f + .22f * incidence;
+        var direction = new Vector3();
+        var data = new Color();
+        float rebound = 1.06f * incidence;
+        for (int i = 0; i < 4 * bursts; i++) {
+            boolean bead = i >= bursts;
+            float fan = (random.nextFloat() - .5f) * 2.2f * incidence;
+            float lift = .38f + incidence * (.42f + .71f * random.nextFloat());
+            direction.set(flow.x + rebound * n.x - fan * n.y, flow.y + rebound * n.y + fan * n.x, lift).nor();
+            float speed = (3.5f + (bead ? 3.6f : 1.9f) * random.nextFloat()) * (.7f + .3f * incidence);
+            data.set(random.nextFloat(), thickness, speed / SPRAY_SPEED, bead ? .5f : 0);
+            launch(surface, sink, point, across, direction, data);
+        }
+    }
+
+    /** Measure the slope under this arc. The negative delay slot carries the downhill grade. */
+    private static void launch(BoardSurface surface, SpraySink sink, Vector3 point, float across,
+          Vector3 direction, Color data) {
+        float speed = data.b * SPRAY_SPEED;
+        float travel = 2 * speed * speed * direction.z / BoardAtmosphere.STANDARD_GRAVITY;
+        float length = BoardRelief.metres(travel);
+        float end = surface.waterHeight(point.x + length * direction.x, point.y + length * direction.y);
+        float run = travel * (float) Math.hypot(direction.x, direction.y);
+        float grade = Math.max(.01f, (point.z - end) / (Math.max(.1f, run) * verticalMetre()));
+        sink.launch(new Landing(point, across, -grade, data.g), direction, data);
+    }
+
+    /** A shallow roller at the foot of each rock shelf. Only launch where the actual sheet
+     * drops into exposed water. A block interrupting the sheet has its own impact spray. */
+    static void cascadeSpray(BoardSurface surface, int edge, BoardSurface.StreamSlope slope, SpraySink sink) {
+        var line = surface.waterBoundary(edge);
+        var flow = slope.flow();
+        float metre = BoardRelief.metres(1);
+        int columns = Math.round(line.getFirst().dst(line.getLast()) / (.34f * metre));
+        var random = sprayRandom(line.getFirst());
+        var direction = new Vector3();
+        var data = new Color();
+        for (int i = 0; i < 2 * columns; i++) {
+            float t = (i % columns + random.nextFloat()) / columns;
+            var point = line.getFirst().cpy().lerp(line.getLast(), t);
+            float station = slope.ledgeDistance(point, i >= columns, true) + (random.nextFloat() - .5f) * .4f * metre;
+            point.add(flow.x * station, flow.y * station, 0);
+            point.z = BoardSurface.sampleHeight(surface.waterFaces, point.x, point.y, Float.NaN);
+            if (!Float.isFinite(point.z) || point.z <= surface.height(point.x, point.y)) { continue; }
+            float top = surface.waterHeight(point.x - 1.6f * metre * flow.x, point.y - 1.6f * metre * flow.y);
+            float fall = (top - point.z) / verticalMetre();
+            if (fall < .65f) { continue; }
+            float speed = (float) Math.sqrt(2 * BoardAtmosphere.STANDARD_GRAVITY * fall);
+            for (int j = 0; j < 4; j++) {
+                float fan = 1.2f * (random.nextFloat() - .5f);
+                direction.set(flow.x - fan * flow.y, flow.y + fan * flow.x, .65f + random.nextFloat()).nor();
+                float rebound = .38f + (j == 0 ? .21f : .43f) * random.nextFloat();
+                data.set(random.nextFloat(), .78f, speed * rebound / SPRAY_SPEED, j == 0 ? 0 : .5f);
+                launch(surface, sink, point, t, direction, data);
+            }
+        }
+    }
+
+    /** A hydraulic jump throws low arcs downstream. Tie the spray to the same moving discharge as the boil. */
+    static void spray(BoardSurface surface, WaterField.Impact jump, SpraySink sink) {
+        Vector3 along = jump.to().cpy().sub(jump.from());
+        along.z = 0;
+        float width = along.len() / BoardRelief.metres(1);
+        along.nor();
+        Vector3 downstream = new Vector3(along.y, -along.x, 0);
+        int puffs = Math.round(width * jump.rate() * 3.5f);
+        int mist = Math.round(width * jump.rate() * .43f);
+        var random = sprayRandom(jump.from());
+        var direction = new Vector3();
+        var data = new Color();
+        for (int i = 0; i < 3 * puffs + mist; i++) {
+            boolean vapour = i >= 3 * puffs;
+            boolean bead = i >= puffs && !vapour;
+            int column = vapour ? i - 3 * puffs : i % puffs;
+            float t = (column + random.nextFloat()) / (vapour ? mist : puffs);
+            Landing hit = jump.start().lerp(jump.end(), t);
+            hit.point.z = surface.waterHeight(hit.point.x, hit.point.y);
+            direction.set(downstream).scl(.46f + random.nextFloat())
+                  .mulAdd(along, random.nextFloat() - .5f).add(0, 0, .72f + random.nextFloat()).nor();
+            float rise = jump.rate() * (.18f + (bead ? 1.42f : .7f) * random.nextFloat());
+            float speed = vapour ? .45f + .35f * random.nextFloat()
+                  : (float) Math.sqrt(2 * BoardAtmosphere.STANDARD_GRAVITY * rise) / direction.z;
+            data.set(random.nextFloat(), hit.thickness, speed / SPRAY_SPEED, vapour ? 1 : bead ? .5f : 0);
+            sink.launch(hit, direction, data);
+        }
+        // Smaller bursts skim the fast reach above the jump. Measure the local fall over a short
+        // flight, so a drop thrown off a crest can land farther down the same sloping surface.
+        float metres = 3, run = BoardRelief.metres(metres);
+        int flecks = Math.round(width * jump.rate() * 21);
+        for (int i = 0; i < flecks; i++) {
+            float t = random.nextFloat();
+            var origin = jump.from().cpy().lerp(jump.to(), t);
+            origin.mulAdd(downstream, -run * (.95f + 1.85f * random.nextFloat()));
+            origin.z = surface.waterHeight(origin.x, origin.y);
+            float end = surface.waterHeight(origin.x + run * downstream.x, origin.y + run * downstream.y);
+            float grade = (origin.z - end) / (metres * verticalMetre());
+            if (grade < .08f) { continue; }
+            direction.set(downstream).mulAdd(along, (random.nextFloat() - .5f) * .33f)
+                  .add(0, 0, .24f + .23f * random.nextFloat()).nor();
+            float speed = (4 + 4 * random.nextFloat()) * (float) Math.sqrt(jump.rate());
+            data.set(random.nextFloat(), jump.start().thickness, speed / SPRAY_SPEED, i % 4 == 0 ? 0 : .5f);
+            // Unlike a free fall, this has no travel delay. Its negative slot carries the downhill grade.
+            sink.launch(new Landing(origin, t, -grade, jump.start().thickness), direction, data);
+        }
+    }
+
     static void spray(BoardSurface surface, BoardSurface.Side drop, Sheet sheet, SpraySink sink) {
         BoardSurface.Crest crest = surface.crest(drop);
         float metre = BoardRelief.metres(1), height = BoardGeometry.waterZ(surface.tile) - drop.lowA();
@@ -517,7 +639,7 @@ final class GpuWaterfall {
         int droplets = Math.clamp(Math.round(width / .23f), 3, 64);
         int mists = Math.clamp(Math.round(width / 1.5f), 1, 12);
         float from = sheet.start(), to = sheet.end();
-        Random random = new Random(Float.floatToIntBits(crest.a().x) * 31L + Float.floatToIntBits(crest.a().y));
+        var random = sprayRandom(crest.a());
         Color data = new Color();
         Vector3 direction = new Vector3();
         for (int i = 0; i < puffs + droplets + mists; i++) {

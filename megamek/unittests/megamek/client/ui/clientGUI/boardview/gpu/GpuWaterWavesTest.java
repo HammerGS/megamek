@@ -49,7 +49,7 @@ class GpuWaterWavesTest {
     }
 
     @Test
-    void descentsBelowMediumKeepTheirOutlineAndFollowTheirHeight() {
+    void sampledDescentsKeepTheirOutlineAndFollowTheirHeight() {
         List<BoardScene.Tile> tiles = new ArrayList<>();
         for (int x = 0; x < 5; x++) {
             for (int y = 0; y < 5; y++) {
@@ -61,10 +61,14 @@ class GpuWaterWavesTest {
         var surface = new BoardSurface(scene, scene.tile(new Coords(2, 2)));
         List<BoardSurface.Face> original = List.copyOf(surface.waterFaces);
         assertTrue(original.stream().anyMatch(face -> face.a().z != face.b().z), "The fixture's water must descend");
-        assertSame(original, GpuWaterWaves.faces(original, TerrainLod.MEDIUM), "Close levels keep the rounded descent");
-        for (TerrainLod lod : List.of(TerrainLod.COARSE, TerrainLod.DISTANT)) {
+        assertSame(original, GpuWaterWaves.faces(original, TerrainLod.MEDIUM));
+        for (TerrainLod lod : List.of(TerrainLod.FULL, TerrainLod.COARSE, TerrainLod.DISTANT)) {
             var faces = GpuWaterWaves.faces(original, lod);
-            assertTrue(faces.size() * 4 < original.size(), lod + " keeps " + faces.size() + " of " + original.size());
+            if (lod == TerrainLod.FULL) {
+                assertTrue(faces.size() > original.size(), "Short crests need samples between the rings");
+            } else {
+                assertTrue(faces.size() * 4 < original.size(), lod + " keeps " + faces.size() + " of " + original.size());
+            }
             assertEquals(area(original), area(faces), .01, "LOD may not add water across its shore");
             var vertices = new HashSet<Vector3>();
             for (var face : faces) {
@@ -77,7 +81,7 @@ class GpuWaterWavesTest {
                           "Shared boundary sample missing at " + lod + ": " + p);
                 }
             }
-            // Between its samples the coarse surface stays within a tenth of a level of the drawn descent.
+            // Between samples the surface stays within a tenth of a level of the drawn descent.
             for (var face : original) {
                 for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
                     assertEquals(p.z, BoardSurface.sampleHeight(faces, p.x, p.y, Float.NaN), .1f * BoardGeometry.level(),

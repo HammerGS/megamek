@@ -4,6 +4,13 @@ vec4 riverSample(vec2 at, vec2 dx, vec2 dy) {
     return textureGrad(u_detail, vec3(at, 0.0), dx, dy) - .5;
 }
 
+// Stretch foam along a fixed bearing. Filter the same footprint as the source
+// so even a thread narrower than a pixel fades without sparkling.
+float foamThread(vec2 axis, vec2 scale, vec2 at, vec2 dx, vec2 dy) {
+    mat2 project = mat2(axis.x, -axis.y, axis.y, axis.x);
+    return riverSample(scale * (project * at), scale * (project * dx), scale * (project * dy)).b;
+}
+
 float riverShore(vec2 at) {
     return (textureLod(u_field, vec3(at, 0.0), 0.0).r * 2.0 - 1.0) * SHORE_RANGE;
 }
@@ -27,10 +34,12 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
     // a tile through the narrow strip where bottom drag slows the water, leaving parallel lines.
     vec2 stirA = liquidFlowUv(position, current, flow, 0, vec2(.271, .173), 1.0);
     vec2 stirB = liquidFlowUv(position, current, flow, 1, vec2(.271, .173), 1.0) + .37;
-    vec2 rapidA = crossing * stirA * 1.8, rapidB = crossing * stirB * 1.8;
     // Capture the complete advected footprint before the spatial skip, including current and phase variation.
-    vec2 rapidDxA = dFdx(rapidA), rapidDyA = dFdy(rapidA);
-    vec2 rapidDxB = dFdx(rapidB), rapidDyB = dFdy(rapidB);
+    vec2 dxA = dFdx(stirA), dyA = dFdy(stirA);
+    vec2 dxB = dFdx(stirB), dyB = dFdy(stirB);
+    vec2 rapidA = crossing * stirA * 1.8, rapidB = crossing * stirB * 1.8;
+    vec2 rapidDxA = crossing * dxA * 1.8, rapidDyA = crossing * dyA * 1.8;
+    vec2 rapidDxB = crossing * dxB * 1.8, rapidDyB = crossing * dyB * 1.8;
     vec4 rapidDetail = vec4(0.0);
     vec2 capillary = vec2(0.0);
     // Running water carries foam downstream (drift) and air under it (milk, which lightens the water below).
@@ -66,6 +75,31 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
             rapids = dot(cover, flow.weight) * smoothstep(0.0, .61, breaking);
             milk = smoothstep(.03, .92, breaking) * (.53 + .47 * rapids);
             rapidDetail.rg += bed.rg * (.42 * descent);
+            // Accelerating water draws bubbles into long ropes, then tears them apart.
+            // Blend the three channel axes at bends. Rotating the world UV by the
+            // local velocity would drag streaks sideways across the entire board.
+            float rush = descent * smoothstep(.08, .31, length(current));
+            if (rush > 0.0) {
+                const vec2 axes[3] = vec2[3](vec2(0, 1), vec2(.8660254, .5), vec2(.8660254, -.5));
+                vec2 downstream = normalize(current);
+                vec2 ropes = vec2(0.0);
+                float sum = 0.0;
+                for (int i = 0; i < 3; ++i) {
+                    float w = smoothstep(.63, .99, abs(dot(downstream, axes[i])));
+                    if (w > 0.0) {
+                        vec2 scale = vec2(1.22, 6.5);
+                        ropes.x += w * foamThread(axes[i], scale, stirA + .057 * first.rg, dxA, dyA);
+                        ropes.y += w * foamThread(axes[i], scale, stirB + .057 * second.rg, dxB, dyB);
+                        sum += w * w;
+                    }
+                }
+                ropes *= inversesqrt(sum);
+                float air = rush * smoothstep(.0, .53, agitation);
+                vec2 threads = ropes + .68 * vec2(first.b, second.b) + .71 * lace + .42 * small.b;
+                vec2 white = smoothstep(vec2(-.13), vec2(.15), threads + .27 * bed.b + .30 * air - .19);
+                rapids = max(rapids, dot(white, flow.weight) * air);
+                milk = max(milk, air * (.53 + .47 * rapids));
+            }
         }
         if (running > 0.0 && shore < .22) {
             // Foam has a cause. Where the current comes out of open water onto a bank, a bar or a rock (the bank is
@@ -89,7 +123,11 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
             vec2 patchy = vec2(first.b, second.b) * .8 + small.b * .2 + .5;
             vec2 core = smoothstep(vec2(driftEdge), vec2(driftEdge + .14), patchy);
             vec2 around = smoothstep(vec2(driftEdge - .3), vec2(driftEdge - .06), patchy);
-            vec2 strand = vec2(first.a, second.a) + small.a * .3;
+            // Fast water tears the coarse foam into flecks. Carry each phase with
+            // its own ripples so the strands break up before they reach the drop.
+            float speed = smoothstep(.06, .24, length(current));
+            vec2 flecks = .8 * vec2(fineA.b, fineB.b) + .39 * vec2(first.r, second.r) + .31 * small.g - .09;
+            vec2 strand = mix(vec2(first.a, second.a) + small.a * .3, flecks, speed);
             vec2 net = smoothstep(vec2(.06) - .1 * around, vec2(.26) - .1 * around, strand);
             // Beside a bank the shear draws what little foam the water carries into thin lines that follow the bank,
             // wandering and broken; from afar they fade before they could shimmer.
@@ -101,10 +139,18 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
                   * smoothstep(0.0, .3, running);
             milk = max(milk, dot(smoothstep(vec2(driftEdge - .42), vec2(driftEdge + .04), patchy),
                   vec2(weightA, weightB)) * running);
+            // A submerged shoulder splits the fast sheet. Air entrained there travels on both
+            // sides of the lee, thinning into streaks where the two jets meet again.
+            float lee = descent * smoothstep(.005, .065, shore - nearShore)
+                  * (1.0 - smoothstep(.012, .082, nearShore));
+            float skirt = descent * bend * (1.0 - smoothstep(.025, .115, shore));
+            float churn = max(lee, skirt) * (1.0 - smoothstep(.12, .22, shore));
+            drift = max(drift, churn * (.23 + .77 * dot(smoothstep(vec2(-.19), vec2(.13), flecks), flow.weight)));
+            milk = max(milk, churn * (.6 + .4 * drift));
+            rapidDetail.rg *= 1.0 + .54 * churn;
             // Passing crests break against steep walls. Evaluate the foam in each phase
             // before blending so it keeps its coverage through the advection cycle.
             if (wall > 0.0) {
-                float speed = smoothstep(.06, .24, length(current));
                 vec2 surge = vec2(first.r, second.r) + vec2(first.b, second.b) * .55;
                 float crest = smoothstep(-.32, .38, dot(surge, flow.weight) * liquidFlowVariance(flow));
                 drawdown = wall * mix(.21, .38, speed) * (1.0 - crest);

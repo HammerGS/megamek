@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -28,10 +29,13 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         void water(Coords owner, float[] vertices, int[] indices, Layout atlas);
     }
 
-    private record Patch(Coords owner, float[] vertices, int[] indices) {
-        long bytes() { return 96L + 4L * vertices.length + 4L * indices.length; }
+    private record Patch(Coords owner, float[] vertices, int[] indices, Spray spray) {
+        long bytes() {
+            return 96L + 4L * vertices.length + 4L * indices.length
+                  + (spray == null ? 0 : 160L + 4L * spray.launches.length);
+        }
     }
-    private record Curtain(Patch sheet, int rates, float[] launches, BoundingBox bounds) { }
+    private record Curtain(Patch sheet, int rates) { }
     private record Fan(Vector3 point, float nx, float ny, int palette, float seed) { }
 
     /** Local mesh indices and field pixels survive atlas moves without retaining the pool samplers or their scene. */
@@ -51,7 +55,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             this.fans = List.copyOf(fans);
             long size = 176L + field.pixels().length + 72L * fans.size();
             for (var patch : patches) { size += patch.bytes(); }
-            for (var fall : curtains) { size += 176L + fall.sheet.bytes() + 4L * fall.launches.length; }
+            for (var fall : curtains) { size += 24L + fall.sheet.bytes(); }
             bytes = size;
         }
 
@@ -235,6 +239,13 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     record Spray(float[] launches, BoundingBox bounds) { }
 
+    private Patch patch(Coords owner, float[] points, int[] order) {
+        Spray spray = launches.size == 0 ? null : new Spray(launches.toArray(), new BoundingBox(sprayBounds));
+        launches.clear();
+        sprayBounds.inf();
+        return new Patch(owner, points, order, spray);
+    }
+
     /** One instance per launch. The vertex stage expands its four corners from the same seeds as the water sheet. */
     @Override
     public void launch(GpuWaterfall.Landing hit, Vector3 direction, Color data) {
@@ -253,17 +264,17 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     }
 
     Spray spray() {
-        int words = 0;
-        for (var fall : curtains) { words += fall.launches.length; }
+        var clouds = ordered().map(Patch::spray).filter(Objects::nonNull).toList();
+        int words = clouds.stream().mapToInt(cloud -> cloud.launches.length).sum();
         if (words == 0 && fans.isEmpty()) { return null; }
         // Keep just the contact points in cached sections. Expand once into the same immutable
         // instance buffer as waterfall spray. A negative palette identifies a wall impact.
         int count = 4; // Two overlapping sheets and two fast drops per sample.
         var data = new FloatArray(words + fans.size() * count * 13);
         var bounds = new BoundingBox().inf();
-        for (var fall : curtains) {
-            data.addAll(fall.launches);
-            bounds.ext(fall.bounds);
+        for (var cloud : clouds) {
+            data.addAll(cloud.launches);
+            bounds.ext(cloud.bounds);
         }
         float reach = 6 * Math.max(BoardRelief.metres(1), GpuWaterfall.verticalMetre());
         for (var fan : fans) {
@@ -317,8 +328,9 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     private void emit(BoardScene.Tile tile, BoardSurface surface, BoardTacticalGeometry.Surface picking) {
         // Preserve real openings in ice and the canonical banks and channel heights. Only the wave lattice is visual.
         // Close molten crust buckles over shorter distances than water waves.
-        var faces = GpuWaterWaves.faces(picking.water(), surface.lod(), molten);
-        var normals = BoardSurface.vertexNormals(faces);
+        // The cascade mesh already resolves each ledge. A coarser lattice can bridge its lip and toe.
+        var faces = surface.steppedWater() ? picking.water() : GpuWaterWaves.faces(picking.water(), surface.lod(), molten);
+        var normals = molten ? BoardSurface.vertexNormals(faces) : surface.streamNormals(faces, 0);
         var cuts = surface.cutFaces;
         palette = molten ? 0 : WaterField.palette(tile.liquid());
         top = BoardGeometry.waterZ(tile);
@@ -352,13 +364,21 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
                 order[at++] = vertex(face.b(), normal, CUT);
                 order[at++] = vertex(face.c(), normal, CUT);
             }
-            patches.add(new Patch(tile.coords(), vertices, order));
+            for (var impact : impacts) {
+                if (impact.jump()) { GpuWaterfall.spray(surface, impact, this); }
+            }
+            if (!molten) {
+                for (var rock : field.pools().breakers(tile.coords())) { GpuWaterfall.spray(surface, rock, this); }
+                for (int edge = 0; edge < 6; edge++) {
+                    var slope = surface.cascade(edge);
+                    if (slope != null) { GpuWaterfall.cascadeSpray(surface, edge, slope, this); }
+                }
+            }
+            patches.add(patch(tile.coords(), vertices, order));
         }
         if (!tile.frozen() && !picking.waterfalls().isEmpty()) {
             if (falls == null) { falls = new VulkanMeshWriter(GpuWaterfall.SHEET_FLOATS); }
             int rates = 0;
-            launches.clear();
-            sprayBounds.inf();
             for (var side : picking.waterfalls()) {
                 var sheet = field.pools().sheet(surface, side);
                 sheet.draw(falls, surface, side, field.pools());
@@ -383,9 +403,9 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
                     sheet[i + 15] = pool;
                 }
             }
-            var patch = new Patch(tile.coords(), sheet, order);
+            var patch = patch(tile.coords(), sheet, order);
             if (molten) { patches.add(patch); }
-            else { curtains.add(new Curtain(patch, rates, launches.toArray(), new BoundingBox(sprayBounds))); }
+            else { curtains.add(new Curtain(patch, rates)); }
             falls.clear();
         }
     }

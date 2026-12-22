@@ -99,12 +99,13 @@ final class TerrainSculpt {
                             p -> sampler.sample(p.x, p.y, p.z), spacing));
             }
             float shore = surface.bedUnderLevelWater() ? WaterField.palette(tile.liquid()) : Float.NaN;
+            boolean fringe = tile.waterDepth() == 0 || surface.steppedWater();
             Function<Vector3, TerrainVertex> vertices = p -> bedVertex(p, surface, bedNormals, shore);
             for (var face : bed) {
                 Consumer<List<TerrainVertex>> blend = polygon -> {
-                    if (tile.waterDepth() == 0) {
-                        // An exposed bar still belongs to this shallow pool. Keep its water reference across the
-                        // clipping boundary so sediment fades into dry cover instead of stopping at a triangle edge.
+                    if (fringe) {
+                        // A bar or the edge of a rapid can rise above the drawn water between samples.
+                        // Maintain the local damp margin on both sides of the clipping boundary.
                         for (var vertex : polygon) {
                             if (vertex.color.a < .25f) { continue; }
                             var p = vertex.position;
