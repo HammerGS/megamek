@@ -509,10 +509,12 @@ final class GpuMaterialMaps {
                     MaterialPixels mask = map(material.extra(molten ? "coverage" : "glow"));
                     float power = material.parameterNumber("emission_power", 1);
                     float[] tint = material.emissionColor();
-                    byte[] red = response(power, GpuColor.linear(tint[0]));
-                    byte[] green = response(power, GpuColor.linear(tint[1]));
-                    byte[] blue = response(power, GpuColor.linear(tint[2]));
-                    byte[] coverage = response(material.parameterNumber("mask_power", 1), 1);
+                    float heatLimit = molten ? 0 : material.parameterNumber("heat_height", 0);
+                    float glowLimit = molten ? 0 : material.parameterNumber("glow_height", 0);
+                    byte[] red = response(power, GpuColor.linear(tint[0]), heatLimit);
+                    byte[] green = molten ? response(power, GpuColor.linear(tint[1]), 0) : null;
+                    byte[] blue = molten ? response(power, GpuColor.linear(tint[2]), 0) : null;
+                    byte[] coverage = response(material.parameterNumber("mask_power", 1), 1, glowLimit);
                     for (int pixel = 0, at = 0; pixel < width * height; pixel++, at += 4) {
                         out[at] = red[primary.value(pixel, 0)];
                         // The crust's renderer reads heat (R) and glow (A); its G and B are unused and stay neutral.
@@ -525,11 +527,13 @@ final class GpuMaterialMaps {
             return out;
         }
 
-        /** The two powers in the lava shaders map the same source to radiance and coverage independently. */
-        private static byte[] response(float power, float gain) {
+        /** A positive height limit exposes heat in the low fissures of a relief map. Emission maps use zero. */
+        private static byte[] response(float power, float gain, float heightLimit) {
             byte[] values = new byte[256];
             for (int i = 0; i < values.length; i++) {
-                values[i] = (byte) Math.clamp(Math.round(255 * gain * Math.pow(i / 255.0, power)), 0, 255);
+                double signal = i / 255.0;
+                if (heightLimit > 0) { signal = Math.max(0, 1 - signal / heightLimit); }
+                values[i] = (byte) Math.clamp(Math.round(255 * gain * Math.pow(signal, power)), 0, 255);
             }
             return values;
         }

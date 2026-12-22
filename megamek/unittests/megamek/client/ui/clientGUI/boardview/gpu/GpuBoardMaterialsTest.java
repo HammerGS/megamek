@@ -618,6 +618,29 @@ class GpuBoardMaterialsTest {
     }
 
     @Test
+    void solidCrustUsesOneHeightMapForHotCracksAndTheirWiderGlow() throws Exception {
+        String name = "terrain/lava/lava-crust";
+        var plates = new BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB);
+        for (int x = 0; x < 4; x++) { plates.setRGB(x, 0, 0xff000000 | 32 * x << 16); }
+        BoardMaterialFiles.relief(textures, name, plates, plates, plates);
+        BoardMaterialFiles.heat(textures, name, plates, 1);
+        Path shader = textures.resolve(name + ".gdshader");
+        Files.writeString(shader, Files.readString(shader).replace("void fragment()", """
+              uniform float heat_height = 0.25;
+              uniform float glow_height = 0.5;
+              void fragment()"""));
+        Path resource = textures.resolve(name + ".tres");
+        Files.writeString(resource, Files.readString(resource)
+              .replace("ExtResource(\"emission\")", "ExtResource(\"heightmap\")")
+              .replace("ExtResource(\"glow\")", "ExtResource(\"heightmap\")"));
+        var pixels = GpuMaterialMaps.packPixels(new GpuAssets().definition(name), GpuMaterialMaps.Layout.CRUST_HEAT);
+        for (int x = 0; x < 4; x++) {
+            assertEquals(Math.max(0, 255 - 128 * x), pixels.value(x, 0));
+            assertEquals(255 - 64 * x, pixels.value(x, 3));
+        }
+    }
+
+    @Test
     void modelsTakeEachMapInTheBoardsLayoutForItsGltfRole() throws Exception {
         File folder = textures.resolve("terrain/surfaces").toFile();
         File root = textures.toFile();
