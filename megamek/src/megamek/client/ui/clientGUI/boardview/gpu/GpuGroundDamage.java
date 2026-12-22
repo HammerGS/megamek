@@ -874,31 +874,11 @@ final class GpuGroundDamage {
         return keys.size();
     }
 
-    /** A surface sample supplies grain. Its footprint in the damage mask comes from the weapon. */
-    static float impactCoverage(Style style, float x, float y, float grain) {
-        // A furrow has nearly parallel sides, with rounded ends. Radial hits leave a broken rim.
-        float distance = (float) Math.sqrt((style.cut() ? x * x * x * x : x * x) + y * y);
-        if (distance >= 1) { return 0; }
-        if (distance <= .4f) { return 1; }
-        float edge = switch (style) {
-            case LASER, LASER_BLAST -> .09f;
-            case PPC, PPC_BLAST, PLASMA -> .31f;
-            default -> .21f;
-        };
-        float wave = style.cut() ? x * 20 + y * 4 : (float) Math.atan2(y, x) * 9;
-        float chips = Math.clamp(.5f + .23f * (float) Math.sin(wave) + .14f * (float) Math.sin(2 * wave + 1)
-              + (grain - .25f), 0, 1);
-        float feather = style == Style.BURN ? .39f : .25f;
-        return BoardRelief.smooth((1 - distance - edge * chips) / feather);
-    }
-
-    /** Alpha cutouts supply their own outline. Opaque scans are sampled inside the impact footprint. */
+    /** Editable RGBA artwork: alpha is coverage; dark values are char/melt, light values disturbed debris. */
     private static BrushArt loadBrush(Style style) {
         String material = "terrain/damage/" + style.file;
         try {
-            var surface = GpuMaterialMaps.board(material);
-            boolean grain = !surface.blended();
-            var source = GpuMaterialMaps.packPixels(surface, GpuMaterialMaps.Layout.COLOR);
+            var source = GpuMaterialMaps.packPixels(GpuMaterialMaps.board(material), GpuMaterialMaps.Layout.COLOR);
             var rgba = ByteBuffer.wrap(source.bytes()).asIntBuffer();
             int left = source.width(), top = source.height(), right = -1, bottom = -1;
             for (int y = 0; y < source.height(); y++) {
@@ -914,7 +894,7 @@ final class GpuGroundDamage {
             // Gouges retain their authored 4:1 canvas even when exported to a square texture.
             // Empty margins are measured as fractions of that canvas, before selecting mip levels.
             float aspect = (float) mask.height / mask.width;
-            if (style.cut()) { aspect = grain ? .2f : aspect * .25f * source.width() / source.height(); }
+            if (style.cut()) { aspect *= .25f * source.width() / source.height(); }
             float depth = switch (style) {
                 case BURN -> 0;
                 case PLASMA -> .18f;
@@ -928,13 +908,6 @@ final class GpuGroundDamage {
                     float alpha = (color & 255) / 255f;
                     float shade = ((color >>> 24) * .2126f + (color >>> 16 & 255) * .7152f
                           + (color >>> 8 & 255) * .0722f) / 255;
-                    if (grain) {
-                        float u = (2 * x + 1f) / mask.width - 1;
-                        float v = (2 * y + 1f) / mask.height - 1;
-                        alpha *= impactCoverage(style, u, v, shade);
-                        // The centre chars, the shoulder catches lighter debris. No baked light on the receiving face.
-                        shade *= .53f + .89f * BoardRelief.smooth(u * u + v * v);
-                    }
                     float glass = style.thermal() ? alpha * (1 - .65f * shade) : 0;
                     float relief = alpha * (1 - shade) * depth;
                     // Premultiply coverage before filtering, avoiding dark fringes from transparent RGB.

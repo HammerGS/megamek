@@ -208,12 +208,6 @@ final class BoardDecals {
         static final Alpha SOLID = new Alpha(1, 1, new byte[] { -1 });
 
         static Alpha of(String id) {
-            if (BoardDecalArt.footprint(id).material() != null) {
-                var ink = DecalInk.read(id);
-                byte[] values = new byte[ink.width() * ink.height()];
-                for (int i = 0; i < values.length; i++) { values[i] = ink.bytes()[4 * i + 3]; }
-                return new Alpha(ink.width(), ink.height(), values);
-            }
             File file = BoardDecalArt.image(id);
             try {
                 BufferedImage image = file.isFile() ? ImageIO.read(file) : null;

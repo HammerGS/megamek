@@ -39,8 +39,7 @@ final class GpuEditorPictures {
     }
 
     void load(String file) {
-        reading.put(file, reader.submit(() -> file.startsWith("decal/") ? DecalInk.read(file)
-              : MaterialPixels.decode(Files.readAllBytes(Path.of(file)), 0)));
+        reading.put(file, reader.submit(() -> MaterialPixels.decode(Files.readAllBytes(Path.of(file)), 0)));
     }
 
     /** The file's picture, or {@code null} until it has arrived. */

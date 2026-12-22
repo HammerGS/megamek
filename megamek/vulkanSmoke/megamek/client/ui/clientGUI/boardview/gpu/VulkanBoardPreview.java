@@ -1186,13 +1186,19 @@ public final class VulkanBoardPreview {
             int z = 4 * (2 * count + p);
             boolean waterEdge = owner != next && wet.get(owner) && wet.get(next);
             if (waterEdge) {
-                // An oblique ray can cross the shared edge of two moving water faces. Require both owners
-                // within one pixel in both frames and the stationary gameplay pick on that same boundary.
+                // An oblique ray can cross the shared edge of two moving water faces. Keep the one-pixel
+                // check on level water. A rapid can move the join by the projected height of its crest.
                 var a = scene.tiles().get(owner - 1);
                 var b = scene.tiles().get(next - 1);
                 var hit = board.pick(p % WIDTH, p / WIDTH, WIDTH, HEIGHT);
+                int radius = 1;
+                if (a.elevation() != b.elevation() && BoardSurface.waterSlope(a, b)) {
+                    var center = BoardGeometry.center(a.coords(), a.elevation());
+                    float pixel = BoardCamera.worldUnitsPerPixel(camera.camera, center);
+                    radius = (int) Math.ceil(BoardRelief.metres(1) / pixel);
+                }
                 if (!waves || a.frozen() || b.frozen() || a.coords().distance(b.coords()) != 1
-                      || !nearby(later, p, 1, id -> id == owner) || !nearby(first, p, 1, id -> id == next)
+                      || !nearby(later, p, radius, id -> id == owner) || !nearby(first, p, radius, id -> id == next)
                       || hit == null || (!hit.coords().equals(a.coords()) && !hit.coords().equals(b.coords()))) {
                     throw new AssertionError("Unexpected water boundary change at " + p + " from " + owner + " to " + next);
                 }
@@ -1206,14 +1212,29 @@ public final class VulkanBoardPreview {
                 }
             }
             if ((owner == next || waterEdge) && first.getInt(z) != later.getInt(z)) {
-                // Keep the one-metre limit for this wind, even across a shared water edge.
+                // On a steep rapid the two intersections can be several metres apart along the ray.
+                // Measure the motion relative to the stationary picking mesh at each intersection.
                 float x = (2f * (p % WIDTH) + 1) / WIDTH - 1, y = 1 - (2f * (p / WIDTH) + 1) / HEIGHT;
                 var inverse = camera.camera.invProjectionView;
                 float before = position.set(x, y, 1 - 2 * first.getFloat(z)).prj(inverse).z;
+                float startX = position.x, startY = position.y;
                 float after = position.set(x, y, 1 - 2 * later.getFloat(z)).prj(inverse).z;
                 float travel = waves && wet.get(owner) ? 1
                       : reach > 0 && molten.get(owner) ? GpuWaterWaves.MAX_LAVA_LIFT : 0;
-                if (travel == 0 || !(Math.abs(before - after) <= BoardRelief.metres(travel))) {
+                float change = before - after;
+                if (waves && wet.get(owner) && Math.abs(change) > BoardRelief.metres(1)) {
+                    var surfaces = board.picking().surfaces();
+                    var a = surfaces.get(scene.tiles().get(owner - 1).coords());
+                    var b = surfaces.get(scene.tiles().get(next - 1).coords());
+                    float start = BoardSurface.sampleHeight(a.water(), startX, startY, Float.NaN, true);
+                    float end = BoardSurface.sampleHeight(b.water(), position.x, position.y, Float.NaN, true);
+                    // Both points must be on the water mesh, within its maximum possible wave amplitude.
+                    float limit = BoardRelief.metres(.5f * GpuOcean.MAX_WAVE_HEIGHT);
+                    if (Math.abs(before - start) <= limit && Math.abs(after - end) <= limit) {
+                        change -= start - end;
+                    }
+                }
+                if (travel == 0 || !(Math.abs(change) <= BoardRelief.metres(travel))) {
                     throw new AssertionError("Unexpected liquid depth change at pixel " + p + ": " + before + " to " + after);
                 }
             }

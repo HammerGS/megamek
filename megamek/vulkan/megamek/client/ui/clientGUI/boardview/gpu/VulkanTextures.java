@@ -270,7 +270,7 @@ final class VulkanTextures {
         private static String colorKey(VulkanModel.Material m) {
             if (m.id().startsWith("flag:")) { return m.id(); }
             String key = key(m.albedo());
-            if (VulkanModel.Material.EMISSION_MAP.equals(m.id()) || DecalInk.stencil(m.id())) {
+            if (VulkanModel.Material.EMISSION_MAP.equals(m.id())) {
                 return m.id() + ":" + key;
             }
             return switch (colorKind(m)) {
@@ -522,8 +522,6 @@ final class VulkanTextures {
     }
 
     private String cacheKey(VulkanModel.Material m, VulkanModel[] plant) {
-        // The coverage of a projected decal belongs to this draw. Only its raw source files persist.
-        if (DecalInk.stencil(m.id())) { return null; }
         String format = "Vulkan material " + SIZE;
         if (plant != null) {
             var mesh = plant[TreeLod.IMPOSTOR - 1];
@@ -616,10 +614,6 @@ final class VulkanTextures {
     }
 
     private void color(int slot, VulkanModel.Material m, ByteBuffer scratch) {
-        if (DecalInk.stencil(m.id())) {
-            cutout(standard, slot, DecalInk.read(m.id()));
-            return;
-        }
         if (GpuBiomeVegetation.SEDGE.equals(m.id())) {
             var sedge = GpuMaterialMaps.board(GpuBiomeVegetation.SEDGE);
             cutout(standard, slot, GpuMaterialMaps.packPixels(sedge, GpuMaterialMaps.Layout.COLOR));
