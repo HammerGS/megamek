@@ -26,66 +26,13 @@ float safetyBands(float run, float aa) {
     return smoothstep(-aa, aa, abs(fract(run) - .5) - .25);
 }
 
-vec4 paintedCar(vec2 uv, vec3 roof, float aa, vec3 metal) {
-    // The front of the car is at the left of both the elevation and plan.
-    bool end = uv.x > .70, lower = uv.y > .44;
-    vec2 p = (uv - vec2(end ? .70 : 0.0, lower ? .44 : 0.0)) / vec2(end ? .30 : .70, lower ? .56 : .44);
-    float glass, rubber, lamp, chrome;
-    bool rear = lower;
-    if (end) {
-        float edge = abs(p.x - .5);
-        glass = panelBox(vec2(edge + .21 * (.34 - p.y), p.y), vec4(-1, .065, .43, .31), aa);
-        rubber = panelBand(p.y, .714, .797, aa);
-        if (!rear) { rubber += panelBox(vec2(edge, p.y), vec4(-1, .499, .213, .649), aa); }
-        lamp = panelBox(vec2(edge, p.y), vec4(.273, .478, .472, .609), aa);
-        chrome = panelBox(vec2(edge, p.y), vec4(-1, .638, .126, .726), aa);
-    } else if (lower) {
-        float edge = abs(p.y - .5);
-        float x = p.x - sign(.5 - p.x) * edge * edge * .11;
-        glass = max(panelBand(x, roof.x, roof.y, aa), panelBand(x, roof.z, min(.968, roof.z + .129), aa))
-              * panelBand(edge, -1.0, .412, aa);
-        glass = max(glass, panelBox(vec2(p.x, edge), vec4(roof.x + .017, .365, roof.z, .407), aa));
-        rubber = panelBand(edge, .409, .424, aa) * panelBand(p.x, roof.x, roof.z, aa);
-        lamp = panelBand(edge, .299, .456, aa) * (1.0 - panelBand(p.x, .061, .94, aa));
-        rear = p.x > .5;
-        chrome = 0.0;
-    } else {
-        float post = roof.y + .132;
-        float belt = roof.x < .18 ? .383 : .312;
-        float slope = clamp((belt - p.y) / (belt - .067), 0.0, 1.0);
-        float start = mix(roof.x, roof.y, slope);
-        glass = panelBox(p, vec4(start, .066, roof.z + .076 * (1.0 - slope), belt), aa)
-              * (1.0 - panelBand(p.x, post - .013, post + .013, aa));
-        rubber = panelBand(p.y, .732, .792, aa);
-        metal *= 1.0 - .58 * (panelBand(p.x, post - .004, post + .004, aa)
-              + panelBand(p.x, roof.z - .004, roof.z + .004, aa)) * panelBand(p.y, .405, .745, aa);
-        lamp = (1.0 - panelBand(p.x, .076, .925, aa)) * panelBand(p.y, .456, .582, aa);
-        rear = p.x > .5;
-        chrome = (panelBand(p.x, post - .074, post - .021, aa) + panelBand(p.x, roof.z - .075, roof.z - .026, aa))
-              * panelBand(p.y, .478, .501, aa);
-    }
-    vec3 pane = vec3(.031, .057, .085) * (.69 + p.y);
-    pane += vec3(.058, .079, .102) * panelBand(p.y + .65 * p.x, .48, .704, aa + .022);
-    vec3 body = mix(metal, pane, glass);
-    body = mix(body, vec3(.011), min(rubber, 1.0));
-    body = mix(body, vec3(.51), chrome);
-    body = mix(body, rear ? vec3(.54, .013, .003) : vec3(.84, .88, .9), lamp);
-    // Alpha is the paint slot here. All four body shells are opaque.
-    return vec4(body, 1.0 - clamp(glass + rubber + lamp + chrome, 0.0, 1.0));
-}
-
 vec3 wheelFace(vec2 p, vec3 hub, float aa, vec3 steel) {
     float r = length(p);
     float run = hub.y * atan(p.y, p.x) * .15915494;
     float disk = r / hub.x;
     float bolt = length(vec2(disk - .42, (fract(run) - .5) * .41));
     vec3 alloy = steel * (.72 + .28 * panelBand(disk, .86, .97, aa));
-    if (hub.y <= 6.0) {
-        float spokes = panelBand(fract(run), .28, .72, aa);
-        alloy *= 1.0 - .93 * panelBand(disk, .26, .85, aa) * (1.0 - spokes);
-    } else {
-        alloy *= .6 + .4 * panelBand(disk, -.2, .58, aa);
-    }
+    alloy *= .6 + .4 * panelBand(disk, -.2, .58, aa);
     alloy *= 1.0 - .55 * panelBand(bolt, -.2, .068, aa) - .38 * panelBand(disk, .23, .28, aa);
     vec3 rubber = (steel * hub.z + .006) * (.51 + .49 * panelBand(r, hub.x + .052, .94, aa));
     rubber *= 1.0 - .45 * panelBand(r, .875, 1.1, aa) * safetyBands(run * 6.0 + r, aa * 4.0);
@@ -124,7 +71,6 @@ vec3 machinery(int kind, vec2 uv, vec3 cab, float aa, vec3 steel) {
 
 vec4 fittedFinish(vec4 spec, vec2 uv, float aa, vec4 base) {
     int kind = int(spec.x);
-    if (kind == 1) { return paintedCar(uv, spec.yzw, aa, base.rgb); }
     if (kind == 2) { base.rgb = wheelFace(2.0 * uv - 1.0, spec.yzw, aa, base.rgb); }
     if (kind >= 4 && kind <= 8) { base.rgb = machinery(kind, uv, spec.yzw, aa, base.rgb); }
     if (kind == 9) {
