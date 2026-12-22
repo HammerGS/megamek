@@ -791,6 +791,11 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
             // Worn level dirt opens onto solid rock. Keep loose debris along the crest and foot.
             rubble = max(rubble, .82 * chips);
             bedrock = apron == 1 && bankProfile.y == 0.0 && .9 * bare > rubble;
+            // The crater rim can expose chunks of rock. Only isolated chips break
+            // through the dust on the level plain between craters.
+            if (apron == int(LUNAR_FAMILY)) {
+                bare = max(.66 * bare, smoothstep(.015, .18, lowerCover.y));
+            }
             rubble = max(rubble, .9 * bare);
         }
         float settled = 1.0 - smoothstep(-u_levelHeight, 0.0, world.z);
@@ -840,6 +845,9 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
         grain.rgb *= authoredPigmentGain(tone) * (1.0 - (basalt ? .34 : .19) * fissure);
     } else {
         weight = materialWeights(vec4(1.0 - want, want, 0.0, 0.0), vec4(base.a, grain.a, 0.0, 0.0)).y;
+        if (apron == int(LUNAR_FAMILY)) {
+            weight *= mix(smoothstep(.33, .77, grain.a), 1.0, smoothstep(.57, .93, want));
+        }
     }
     base = mix(base, grain, weight);
     orm = mix(orm, finish, weight);
@@ -1582,6 +1590,15 @@ void main() {
             bankDeposits(p, fields, sandstone, earth, apron, slopeNormal, side, wx.xy, wy.xy, base, orm, N);
         }
     }
+    // A common film of neutral regolith settles on both the loose grains and the
+    // exposed rocks. Preserve their luminance, relief and lighting at crater lips.
+    if (natural && !gravelOnly) {
+        float lunar = dot(coverShares, vec4(equal(families, ivec4(int(LUNAR_FAMILY)))));
+        if (lunar > 0.0) {
+            float dust = dot(base.rgb, vec3(.2126, .7152, .0722));
+            base.rgb = mix(base.rgb, vec3(dust), .83 * smoothstep(.16, .91, lunar));
+        }
+    }
     if (natural && !topOnly && hasDesert && desert > 0.0 && texCoord.x >= 0.0 && bankProfile.y <= 0.0
           && texCoord.y >= 0.0 && !gravelOnly && slopeNormal.z < .98) {
         cutBank(slopeNormal, face, wx, wy, side, desert, base, orm, N);
@@ -1634,6 +1651,15 @@ void main() {
         orm = mix(orm, finish, weight);
         if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight)); }
         gravelCover = weight;
+    }
+    if (natural && !gravelOnly && up > .7 && texCoord.y >= 0.0) {
+        float sand = dot(coverShares, vec4(equal(families, ivec4(2))));
+        if (sand > 0.0) {
+            float dry = sand * (1.0 - gravelCover) * smoothstep(.7, .95, up);
+            if (bankProfile.y < 0.0) { dry *= smoothstep(.0, .6, bankProfile.x); }
+            vec2 slope = sandDrifts(world.xy / u_metre, groundFields, dry, pixelMetres, base.a, base.rgb);
+            if (u_normalMaps > .5) { N = normalize(N + vec3(slope, 0.0) * side); }
+        }
     }
     if (hasShore && natural && u_beachMaterial.x >= 0.0 && texCoord.y >= 0.0) {
         loadBeach(objectID);

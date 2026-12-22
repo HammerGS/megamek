@@ -288,9 +288,35 @@ vec3 cliffFinish(vec3 uv, mat2 grad, float blend, out vec2 normal) {
     return a;
 }
 
+// Flat, bent blades lying below the moving meadow. A root sends three narrow leaves
+// across the turf. Taper both ends and integrate the width over a pixel before fading.
+float meadowThatch(vec2 point, float pixel) {
+    float seed = biomeHash(ivec2(floor(point)));
+    vec3 n = fract(seed * vec3(13.71, 165.3, 7654.3));
+    vec2 p = fract(point) - .5 + (n.xy - .5) * .08;
+    vec2 axis = normalize(vec2(n.z - .5, seed - .5) + .00001);
+    p = vec2(dot(p, axis), dot(p, vec2(-axis.y, axis.x)));
+    float t = clamp(.5 + 1.37 * p.x, .0, 1.0);
+    float arch = 4.0 * t * (1.0 - t);
+    vec3 line = (n - .5) * arch * .35 + vec3(-.16, .0, .13) * t;
+    vec3 d = abs(p.y - line);
+    float width = .019 * arch;
+    vec3 coverage = clamp((width - d) / pixel + .5, .0, min(1.0, 2.0 * width / pixel));
+    float brightness = dot(coverage, n * 1.72 - .58 + .53 * (t - .5));
+    return clamp(brightness, -.54, 1.1);
+}
+
 void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields, float foot,
       inout vec4 base, inout vec3 orm, inout vec3 N) {
     vec3 color = turf.rgb;
+    if (pixelMetres < .13 && face.z > .54) {
+        float detail = (1.0 - smoothstep(.032, .13, pixelMetres)) * smoothstep(.54, .96, face.z);
+        vec2 p = worldMetres.xy;
+        float px = max(pixelMetres, .003);
+        float straw = meadowThatch(p * 1.7, px * 1.7) + meadowThatch(TURN * p * 2.19, px * 2.19)
+              + meadowThatch((p * TURN) * 1.27, px * 1.27);
+        color *= 1.0 + detail * (clamp(straw, -.62, 1.5) * vec3(1.08, .93, .78) - .051);
+    }
     float share = 0.0;
     if (texCoord.x >= 0.0 && u_mantleSlot >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > 0.0)) {
         share = wornSoil(worldMetres, grad, fields, turf.a, face, base, orm, N, color);

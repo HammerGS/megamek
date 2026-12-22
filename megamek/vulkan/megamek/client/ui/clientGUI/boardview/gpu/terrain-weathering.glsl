@@ -85,7 +85,7 @@ float wornTurf(float broad, float fine, float region, float up) {
 
 vec3 grassWeathering(vec4 wear) {
     // Soil in worn turf, straw-coloured tips.
-    return vec3(.24, .11, .025) * mix(wear.z, wear.w, .70) - vec3(.12, .24, .18) * mix(wear.x, wear.y, .25);
+    return vec3(.34, .18, .046) * mix(wear.z, wear.w, .74) - vec3(.18, .30, .24) * mix(wear.x, wear.y, .25);
 }
 
 vec3 fungalWeathering(vec4 wear) {
@@ -112,7 +112,7 @@ vec3 materialWeathering(float familyId, vec4 wear, vec3 fields, float cavity) {
     } else if (abs(familyId - 2.0) < .5) {
         return vec3(0.0); // SAND is a tile cover, not a theme. Only exposed substrate weathers.
     } else if (abs(familyId - 3.0) < .5) { // Rock: fissures and pale mineral edges.
-        recess = vec3(.27, .28, .28); crest = vec3(.22, .21, .18); grain = vec2(0.0, .04);
+        recess = vec3(.36, .34, .33); crest = vec3(.33, .32, .3); grain = vec2(.15, .41);
     } else if (abs(familyId - 4.0) < .5) {
         // Ground concrete collects a light, uneven film of grime, strongest in pores. Its height is a float finish,
         // not rocky relief: brightening its crests made false raised outlines across the pavement.

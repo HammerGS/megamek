@@ -75,6 +75,8 @@ Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin) {
     Volcanic a = magmaView(cells.a, dx, dy, eye, skin);
     Volcanic b = magmaView(cells.b, dx, dy, eye, skin);
     Volcanic c = magmaView(cells.c, dx, dy, eye, skin);
-    vec3 w = cells.weight;
+    // At a patch boundary, the highest rock occludes a fissure underneath it.
+    vec3 w = cells.weight * exp2(8.0 * (vec3(a.surface.r, b.surface.r, c.surface.r) - .5));
+    w /= dot(w, vec3(1.0));
     return magmaMix(magmaMix(a, b, w.y / max(w.x + w.y, 1e-8)), c, w.z);
 }
