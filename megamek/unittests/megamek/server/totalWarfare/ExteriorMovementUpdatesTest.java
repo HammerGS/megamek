@@ -371,6 +371,51 @@ class ExteriorMovementUpdatesTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"GET_UP, 1, true", "GET_UP, 4, true", "CAREFUL_STAND, 1, true", "GET_UP, 1, false"})
+    void gettingUpPublishesTheAttemptBeforeTheNextStepOrAnotherFall(MoveStepType action, int die, boolean fail)
+          throws Exception {
+        var previousRules = Game.rulesManager;
+        try {
+            var manager = spy(TWGameManager.class);
+            var updates = captureUpdates(manager);
+            var game = manager.getGame();
+            game.setBoard(new Board(9, 9, Stream.generate(Hex::new).limit(81).toArray(Hex[]::new)));
+            var start = new Coords(4, 4);
+            var unit = walker(manager, start, 3, 0, 0, OptionsConstants.RULES_TW);
+            unit.setProne(ProneCause.FORCED);
+            unit.setFallSide(FallSide.FRONT);
+            var path = new MovePath(game, unit).addStep(action);
+            if (action == MoveStepType.GET_UP) {
+                path.addStep(MoveStepType.TURN_RIGHT).addStep(MoveStepType.FORWARDS);
+            }
+            assertTrue(path.isMoveLegal());
+            var check = roll(fail ? 2 : 10);
+            var safe = roll(8);
+            try (var dice = mockStatic(Compute.class, CALLS_REAL_METHODS)) {
+                dice.when(Compute::d6).thenReturn(die);
+                dice.when(() -> Compute.d6(2)).thenReturn(7);
+                dice.when(() -> Compute.rollD6(2)).thenReturn(check, safe);
+                new MovePathHandler(manager, unit, path, null).processMovement();
+            }
+
+            assertEquals(1, updates.size());
+            var steps = updates.getFirst().path();
+            assertEquals(fail ? 2 : 3, steps.size());
+            assertEquals(start, steps.getFirst().coords());
+            assertEquals(3, steps.getFirst().facing());
+            assertEquals(ProneCause.NONE, steps.getFirst().proneCause());
+            assertEquals(fail, unit.isProne());
+            assertEquals(fail ? start : start.translated(4), unit.getPosition());
+            assertEquals(unit.getPosition(), steps.getLast().coords());
+            assertEquals(unit.getFacing(), steps.getLast().facing());
+            assertEquals(unit.getProneCause(), steps.getLast().proneCause());
+            assertEquals(unit.getFallSide(), steps.getLast().fallSide());
+        } finally {
+            Game.rulesManager = previousRules;
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"0, 0, false, true", "0, 0, true, true", "0, 0, false, false", "0, 0, true, false",
           "0, 1, false, true", "1, 1, false, true", "0, 1, true, true", "1, 1, true, true", "1, 2, false, true",
           "0, 1, false, false", "1, 1, false, false", "0, 1, true, false", "1, 1, true, false"})

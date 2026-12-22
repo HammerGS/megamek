@@ -3178,7 +3178,13 @@ class MovePathHandler extends AbstractTWRuleHandler {
                 // entity.setHullDown(false);
                 wasProne = false;
                 getGame().resetPSRs(entity);
+                var rise = stepLocation(curPos, curFacing, step.getElevation());
                 entityFellWhileAttemptingToStand = !gameManager.doSkillCheckInPlace(entity, rollTarget);
+                // A failed stand can land on exactly the same side and facing. Keep the attempt
+                // in the replay path before recordFall() publishes the actual landing.
+                if (entityFellWhileAttemptingToStand && entity.getProneCause() == ProneCause.FORCED) {
+                    movePath.add(rise);
+                }
             }
             // did the entity just fall?
             if (entityFellWhileAttemptingToStand) {
