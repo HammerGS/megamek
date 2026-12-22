@@ -18,14 +18,15 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
     vec4 entry = u_terrain[int(u_mantleSlot)];
     vec3 uv = vec3(worldMetres.xy * vec2(entry.y, -entry.y), entry.x);
     mat2 soilGrad = grad * entry.y;
-    vec4 ground = textureGrad(u_groundAlbedo, uv, soilGrad[0], soilGrad[1]);
+    GroundPatch soilUVs = groundPatch(uv);
+    vec4 ground = patchRead(albedoMap, soilUVs, soilGrad);
     float share = materialWeights(vec4(1.0 - soil, soil, 0.0, 0.0), vec4(base.a, ground.a, 0.0, 0.0)).y;
     if (share > 0.0) {
         color = mix(color, ground.rgb * weight, share);
         float amount = share * weight;
         base.a = mix(base.a, ground.a, amount);
         vec2 xy;
-        orm = mix(orm, groundFinish(uv, soilGrad, xy) * vec3(1.0, entry.zw), amount);
+        orm = mix(orm, patchFinish(soilUVs, soilGrad, xy) * vec3(1.0, entry.zw), amount);
         if (u_normalMaps > .5) {
             xy = xy * 2.0 - 1.0;
             vec3 soilNormal = vec3(face.x + xy.x, face.y - xy.y, face.z * sqrt(max(0.0, 1.0 - dot(xy, xy))));
@@ -47,14 +48,14 @@ struct DesertSample {
     vec4 finish;
 };
 DesertSample desertSample;
-vec4 phaseOffset = vec4(0.0);
 
 void sampleDesert(vec4 ground, vec3 fields, mat2 metres) {
     vec2 p = world.xy * vec2(1, -1) / u_metre;
     mat2 grad = metres * ground.y;
-    vec3 uv = vec3(p * ground.y + phaseOffset.xy, ground.x);
-    vec4 fine = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
-    vec4 grain = textureGrad(u_groundFinish, uv, grad[0], grad[1]);
+    vec3 uv = vec3(p * ground.y, ground.x);
+    GroundPatch dust = groundPatch(uv);
+    vec4 fine = patchRead(albedoMap, dust, grad);
+    vec4 grain = patchBlend(finishMap, dust, grad, true);
     // Gently veil the fine grains in dust. Retain the high frequency grit in the roughness map.
     fine.rgb = mix(fine.rgb, vec3(.453, .236, .104), .079);
     fine.rgb *= authoredPigmentGain(vec3(.956, .952, .941));
@@ -73,9 +74,10 @@ void sampleDesert(vec4 ground, vec3 fields, mat2 metres) {
     if (share >= .01) {
         float frequency = wide.y / 3.26;
         mat2 footprint = TURN * metres * frequency;
-        vec3 b = vec3(TURN * p * frequency + .31 + phaseOffset.zw, wide.x);
-        vec4 plate = textureGrad(u_groundAlbedo, b, footprint[0], footprint[1]);
-        vec4 crust = textureGrad(u_groundFinish, b, footprint[0], footprint[1]);
+        vec3 b = vec3(TURN * p * frequency + .31, wide.x);
+        GroundPatch hardpan = groundPatch(b);
+        vec4 plate = patchRead(albedoMap, hardpan, footprint);
+        vec4 crust = patchBlend(finishMap, hardpan, footprint, true);
         plate.rgb *= authoredPigmentGain(mix(vec3(1.042, 1.045, 1.060), vec3(1.0), low));
         // Retain fractures in the thin dust and rotate the plate slopes back to the ground basis.
         share = clamp(share + (fine.a - plate.a + .115) * (1.78 * share * (1.0 - share)), 0.0, 1.0);
@@ -93,8 +95,8 @@ void sampleDesert(vec4 ground, vec3 fields, mat2 metres) {
     if (pixelMetres < .081) {
         float strength = 1.0 - smoothstep(.025, .081, pixelMetres);
         const float gritPeriod = 10.3;
-        vec3 gritUV = vec3(p / gritPeriod + phaseOffset.xy, wide.x);
-        vec4 gritFinish = textureGrad(u_groundFinish, gritUV, metres[0] / gritPeriod, metres[1] / gritPeriod);
+        vec3 gritUV = vec3(p / gritPeriod, wide.x);
+        vec4 gritFinish = patchBlend(finishMap, groundPatch(gritUV), metres / gritPeriod, true);
         desertSample.pigment.rgb *= 1.0 + max(gritFinish.r - .903, -.46) * (.84 * strength);
         desertSample.finish.ba += (gritFinish.ba - .5) * (.425 * strength);
         desertSample.finish.g += (gritFinish.g - .9) * (.4 * strength);
@@ -167,7 +169,7 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
         float noise = GROUND_NOISE((p.xy + p.z * vec2(.47, .29)) / 9.5).b;
         cliff.contactNoise = (noise - .5) * (ids[a] < ids[b] ? .3 : -.3);
     }
-    groundFields = groundPatches(p, phaseOffset);
+    groundFields = groundPatches(p);
     float rock = clamp(-1.0 - texCoord.x, 0.0, 1.0);
     for (int i = 0; i < 2; i++) {
         if (i == 1 && cliff.share == 0.0) { break; }
@@ -370,9 +372,10 @@ void tundraGround(vec2 p, vec2 dx, vec2 dy, vec3 face, ivec4 families, float amo
         vec2 scale = vec2(mat.y, -mat.y);
         vec3 uv = vec3(p * scale, mat.x);
         mat2 grad = mat2(dx * scale, dy * scale);
-        vec3 color = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]).rgb;
+        GroundPatch matUVs = groundPatch(uv);
+        vec3 color = patchRead(albedoMap, matUVs, grad).rgb;
         vec2 xy;
-        finish += groundFinish(uv, grad, xy) * vec3(1.0, mat.zw) * shares[i];
+        finish += patchFinish(matUVs, grad, xy) * vec3(1.0, mat.zw) * shares[i];
         relief += (xy * 2.0 - 1.0) * shares[i];
         if (i == 1) {
             color = mix(base.rgb, color, .88);
@@ -382,7 +385,7 @@ void tundraGround(vec2 p, vec2 dx, vec2 dy, vec3 face, ivec4 families, float amo
         } else {
             mat2 turned = TURN * grad / 2.37;
             vec3 wide = vec3(TURN * uv.xy / 2.37 + .31, uv.z);
-            color = mix(color, textureGrad(u_groundAlbedo, wide, turned[0], turned[1]).rgb, .5 * groundFields.x);
+            color = mix(color, patchRead(albedoMap, groundPatch(wide), turned).rgb, .5 * groundFields.x);
             if (concrete > 0.0) {
                 float warmth = (color.r - color.b) / max(color.r + color.b, .001);
                 lichen += smoothstep(.073, .196, dot(color, luma)) * (1.0 - smoothstep(.25, .55, warmth)) * shares[i];
@@ -408,28 +411,22 @@ void tundraGround(vec2 p, vec2 dx, vec2 dy, vec3 face, ivec4 families, float amo
     }
 }
 
-// Match the packed top projection in terrain-biome.glsl. Mud carries its own puddle heights,
-// including the unbroken walking surface on a muddy natural bridge.
+// Puddle height, soil and reflections share the same patches, even across a muddy natural bridge.
 void mudSurface(vec2 p, vec2 dx, vec2 dy, vec3 face, float cover, inout vec4 base,
       inout vec3 orm, inout vec3 N, inout vec2 wet) {
     vec2 scale = vec2(1.0, -1.0) * u_mudMaterial.y;
     mat2 grad = mat2(dx * scale, dy * scale);
-    vec2 a, b;
-    float blend;
-    translatedTop(p * scale, groundFields.z, a, b, blend);
-    vec3 first = vec3(a, u_mudMaterial.x), second = vec3(b, u_mudMaterial.x);
-    vec4 mud = mix(textureGrad(u_groundAlbedo, first, grad[0], grad[1]),
-          textureGrad(u_groundAlbedo, second, grad[0], grad[1]), blend);
+    GroundPatch patches = groundPatch(vec3(p * scale, u_mudMaterial.x));
+    vec4 mud = patchRead(albedoMap, patches, grad);
     float amount = materialWeights(vec4(1.0 - cover, cover, 0.0, 0.0), vec4(base.a, mud.a, 0.0, 0.0)).y;
     if (amount <= 0.0) { return; }
-    vec2 na, nb;
-    vec3 fa = materialAt(first, 0.0, grad, true, na), fb = materialAt(second, 0.0, grad, true, nb);
-    vec3 finish = mix(fa, fb, blend) * vec3(1.0, u_mudMaterial.zw);
-    float rough2 = mix(fa.y * fa.y, fb.y * fb.y, blend) * u_mudMaterial.z * u_mudMaterial.z;
-    finish.y = sqrt(mix(orm.y * orm.y, rough2, amount));
-    orm = vec3(mix(orm.x, finish.x, amount), finish.y, mix(orm.z, finish.z, amount));
+    vec2 normal;
+    vec3 finish = patchFinish(patches, grad, normal, true);
+    float rough2 = finish.y * u_mudMaterial.z * u_mudMaterial.z;
+    orm = vec3(mix(orm.x, finish.x, amount), sqrt(mix(orm.y * orm.y, rough2, amount)),
+          mix(orm.z, finish.z * u_mudMaterial.w, amount));
     if (u_normalMaps > .5) {
-        vec2 xy = (mix(na, nb, blend) * 2.0 - 1.0) * vec2(1.0, -1.0);
+        vec2 xy = (normal * 2.0 - 1.0) * vec2(1.0, -1.0);
         vec3 detail = normalize(vec3(face.xy + xy, face.z * sqrt(max(.001, 1.0 - dot(xy, xy)))));
         N = normalize(mix(N, detail, amount));
     }
@@ -458,18 +455,18 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
     float broad, grain;
     fieldNoise(worldMetres.xy, pixelMetres, broad, grain);
 
-    // Match biomePlanar and planarFinish. Height and finish share two rotated repeats and their mip levels.
+    // Height and finish share the translated samples of both projections and their mip levels.
     vec4 soil = u_terrain[int(u_soilSlot)];
     vec2 scale = vec2(soil.y, -soil.y);
     vec3 uv = vec3(worldMetres.xy * scale, soil.x);
     vec3 wide = vec3(TURN * uv.xy / 2.37 + .31, soil.x);
     mat2 grad = mat2(dx.xy * scale, dy.xy * scale);
     mat2 wideGrad = TURN * grad / 2.37;
-    float height = mix(textureGrad(u_groundAlbedo, uv, grad[0], grad[1]).a,
-          textureGrad(u_groundAlbedo, wide, wideGrad[0], wideGrad[1]).a, broad);
+    GroundPatch fineSoil = groundPatch(uv), broadSoil = groundPatch(wide);
+    float height = mix(patchRead(albedoMap, fineSoil, grad).a, patchRead(albedoMap, broadSoil, wideGrad).a, broad);
     // Each material uses the same first repeat for relief, with world +X and -Y as tangent axes.
     vec2 xy;
-    vec3 finish = groundFinish(uv, grad, xy);
+    vec3 finish = patchFinish(fineSoil, grad, xy);
     vec3 soilNormal = face;
     if (u_normalMaps > .5) {
         xy = xy * 2.0 - 1.0;
@@ -482,7 +479,7 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
         if (field.amount > 0.0) {
             base.rgb = mix(base.rgb, field.color, field.amount);
             vec2 unused;
-            finish = mix(finish, groundFinish(wide, wideGrad, unused), broad);
+            finish = mix(finish, patchFinish(broadSoil, wideGrad, unused), broad);
             orm = mix(orm, finish * vec3(1.0, soil.zw), field.amount);
             if (u_normalMaps > .5) { N = normalize(mix(N, soilNormal, field.amount)); }
         }

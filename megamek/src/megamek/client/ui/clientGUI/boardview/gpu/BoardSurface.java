@@ -2523,9 +2523,10 @@ final class BoardSurface {
         List<Integer> perimeter = new ArrayList<>();
         for (int edge = 0; edge < 6; edge++) {
             int first = edge * SHORE_SEGMENTS;
-            // The liquid rim is refined against the final cliff later; that pass needs its individual segments.
-            boolean straight = (paired == boundary || !relief.wetCliff(edge)) && straightEdge(boundary, first)
-                  && (paired == boundary || straightEdge(paired, first));
+            // The cliff refinement and the moving top of a board cut both need each rim vertex.
+            // A straight edge at rest can split open when the lava lifts its intermediate samples.
+            boolean straight = straightEdge(boundary, first) && (paired == boundary
+                  || (!relief.wetCliff(edge) && neighbor(scene, edge) != null && straightEdge(paired, first)));
             for (int i = 0; i < SHORE_SEGMENTS; i += straight ? SHORE_SEGMENTS : 1) { perimeter.add(first + i); }
         }
         return perimeter;

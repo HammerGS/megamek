@@ -30,14 +30,14 @@ class ColorMipmapsTest {
     }
 
     @Test
-    void lowCutoffCanopiesKeepGapsWithoutChangingColourOrSharingOrdinaryMips() {
+    void sparseSpraysKeepTheirSilhouetteWithoutChangingColourOrSharingOrdinaryMips() {
         assertEquals(Kind.CANOPY, Kind.albedo("canopy-cutout", .30f, null));
-        assertEquals(Kind.COLOR, Kind.albedo("canopy-snow-cutout", .30f, null));
+        assertEquals(Kind.CANOPY, Kind.albedo("canopy-snow-cutout", .30f, null));
         assertEquals(Kind.COLOR, Kind.albedo("canopy-cutout", .50f, null));
         assertEquals(Kind.COLOR, Kind.albedo("impostor", .30f, null));
 
-        // Alternating three leaves and five holes per row. Plain averaging closes every gap at mip four.
-        Texel leaf = i -> i % 8 < 3 ? new int[] { 10, 90, 15, 255 } : new int[] { 220, 0, 0, 0 };
+        // One thin sprig per eight texels disappears with plain averaging.
+        Texel leaf = i -> i % 8 == 0 ? new int[] { 10, 90, 15, 255 } : new int[] { 220, 0, 0, 0 };
         var plain = levels(leaf, Kind.COLOR);
         var canopy = levels(leaf, Kind.CANOPY);
         assertArrayEquals(plain[0], canopy[0]);
@@ -51,8 +51,8 @@ class ColorMipmapsTest {
                 }
             }
         }
-        assertTrue((plain[4][3] & 255) > .30f * 255);
-        assertTrue((canopy[4][3] & 255) < .30f * 255);
+        assertTrue((plain[4][3] & 255) < .30f * 255);
+        assertTrue((canopy[4][3] & 255) > .30f * 255);
     }
 
     @Test
@@ -88,7 +88,13 @@ class ColorMipmapsTest {
         Texel needles = i -> i % 32 < 11
               ? new int[] { 20, 60, 10, 255 } : new int[] { 80, 0, 0, 0 };
         var chain = levels(needles, Kind.CONIFER);
-        sameColors(levels(needles, Kind.COLOR), chain, 5);
+        byte[][] plain = levels(needles, Kind.COLOR);
+        sameColors(plain, chain, 1);
+        // Eleven opaque pixels per 32 leave this mixed cell below the half-coverage test at mip three.
+        assertTrue((plain[3][7] & 255) < 128);
+        assertTrue((chain[3][7] & 255) >= 128);
+        assertEquals(0, chain[3][11]);
+        assertEquals(255, chain[3][3] & 255);
         assertTrue((chain[6][3] & 255) >= 128);
         assertTrue((chain[7][3] & 255) < 128);
     }

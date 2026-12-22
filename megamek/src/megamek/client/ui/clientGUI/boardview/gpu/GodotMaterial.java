@@ -313,7 +313,7 @@ final class GodotMaterial {
     private File parameterTexture(String parameter) { return declares(parameter) ? texture(PARAMETER + parameter) : null; }
 
     /** A number parameter: the resource's value, else the shader's default, else Godot's zero; undeclared, absent. */
-    private float parameterNumber(String parameter, float absent) {
+    float parameterNumber(String parameter, float absent) {
         if (!declares(parameter)) { return absent; }
         String value = properties.getOrDefault(PARAMETER + parameter, uniforms.get(parameter));
         return value == null ? 0 : parseNumber(PARAMETER + parameter, value);
@@ -336,6 +336,76 @@ final class GodotMaterial {
     }
 
     float[] albedoColor() { return kind == Kind.SHADER ? parameterColor("albedo") : color("albedo_color", 1, 1, 1, 1); }
+
+    /** An independent linear coverage map, on the albedo's own texel grid. */
+    File opacity() { return texture("metadata/mmOpacity"); }
+
+    /** The sprig on the original atlas and its coverage as fewer branches represent the same crown. */
+    record Card(float x, float y, float width, float height, int turn, float near, float middle, float far) {
+        float cutoff(int level, float authored) {
+            float value = switch (level) {
+                case 0 -> near;
+                case 1 -> middle;
+                case 2 -> far;
+                default -> 0;
+            };
+            return value > 0 ? value : authored;
+        }
+
+        /** Orient the stem before scaling the UVs. */
+        void apply(float[] vertices, int offset, int end, int stride) {
+            for (int i = offset; i < end; i += stride) {
+                float u = vertices[i], v = vertices[i + 1];
+                vertices[i] = x + width * switch (turn) {
+                    case 1 -> 1 - v;
+                    case 2 -> 1 - u;
+                    case 3 -> v;
+                    default -> u;
+                };
+                vertices[i + 1] = y + height * switch (turn) {
+                    case 1 -> u;
+                    case 2 -> 1 - v;
+                    case 3 -> 1 - u;
+                    default -> v;
+                };
+            }
+        }
+    }
+
+    Card card() {
+        if (!has("uv1_scale") && !has("uv1_offset")) { return null; }
+        float[] scale = vector3("uv1_scale", 1), origin = vector3("uv1_offset", 0);
+        float[] cutoff = vector3("metadata/mmMeshCutoffs", 0);
+        return new Card(origin[0], origin[1], scale[0], scale[1], Math.floorMod(integer("metadata/mmQuarterTurns", 0), 4),
+              cutoff[0], cutoff[1], cutoff[2]);
+    }
+
+    /** The fitted model's UV layout followed by three dimensions, exported by its Material node. */
+    float[] fittings() {
+        String key = "metadata/mmFittings";
+        String value = properties.get(key);
+        if (value == null) { return null; }
+        if (value.startsWith("Vector4(") && value.endsWith(")")) {
+            String[] parts = value.substring(8, value.length() - 1).split(",");
+            if (parts.length == 4) {
+                return new float[] { parseNumber(key, parts[0]), parseNumber(key, parts[1]),
+                      parseNumber(key, parts[2]), parseNumber(key, parts[3]) };
+            }
+        }
+        throw new IllegalArgumentException(key + " must be a Vector4 in " + file);
+    }
+
+    private float[] vector3(String key, float fallback) {
+        String value = properties.get(key);
+        if (value == null) { return new float[] { fallback, fallback, fallback }; }
+        if (value.startsWith("Vector3(") && value.endsWith(")")) {
+            String[] parts = value.substring(8, value.length() - 1).split(",");
+            if (parts.length == 3) {
+                return new float[] { parseNumber(key, parts[0]), parseNumber(key, parts[1]), parseNumber(key, parts[2]) };
+            }
+        }
+        throw new IllegalArgumentException(key + " must be a Vector3 in " + file);
+    }
 
     /**
      * Godot's alpha blending: a StandardMaterial3D's {@code transparency} ALPHA (1) or ALPHA_DEPTH_PRE_PASS (4). Its
@@ -363,11 +433,20 @@ final class GodotMaterial {
 
     int occlusionChannel() { return kind == Kind.SHADER ? RED : channel("ao_texture_channel"); }
 
-    File roughnessMap() { return kind == Kind.SHADER ? parameterTexture("texture_orm") : texture("roughness_texture"); }
+    File roughnessMap() {
+        if (kind == Kind.STANDARD) { return texture("roughness_texture"); }
+        return parameterTexture(declares("texture_roughness") ? "texture_roughness" : "texture_orm");
+    }
 
-    int roughnessChannel() { return kind == Kind.SHADER ? GREEN : channel("roughness_texture_channel"); }
+    int roughnessChannel() {
+        if (kind == Kind.STANDARD) { return channel("roughness_texture_channel"); }
+        return declares("texture_roughness") ? RED : GREEN;
+    }
 
     float roughness() { return kind == Kind.SHADER ? parameterNumber("roughness", 1) : number("roughness", 1); }
+
+    /** Material Maker's dry surface control blends mapped roughness towards a diffuse dust layer. */
+    float dryness() { return Math.clamp(number("metadata/mmDryness", 0), 0, 1); }
 
     File metallicMap() { return kind == Kind.SHADER ? parameterTexture("texture_orm") : texture("metallic_texture"); }
 
@@ -399,8 +478,10 @@ final class GodotMaterial {
     /** A board shader's emission is its own; it declares no StandardMaterial3D emission. */
     boolean emissionEnabled() { return kind == Kind.STANDARD && flag("emission_enabled", false); }
 
-    /** The emission colour as Godot stores it, sRGB; black by default. */
-    float[] emissionColor() { return color("emission", 0, 0, 0, 1); }
+    /** Godot stores emission in sRGB. A shader tint multiplies its map and defaults to white. */
+    float[] emissionColor() {
+        return kind == Kind.SHADER ? parameterColor("emission_tint") : color("emission", 0, 0, 0, 1);
+    }
 
     /** How the emission colour combines with its map: {@link #EMISSION_ADD} (Godot's default) or multiply. */
     int emissionOperator() {

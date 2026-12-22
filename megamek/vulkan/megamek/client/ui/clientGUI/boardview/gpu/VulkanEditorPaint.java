@@ -39,9 +39,10 @@ final class VulkanEditorPaint implements AutoCloseable {
         ByteBuffer pixels;
         boolean used;
 
-        Page(int id, java.io.File file) {
+        Page(int id, String asset) {
             this.id = id;
-            var image = MaterialPixels.read(file, 4);
+            var image = BoardDecalArt.footprint(asset).material() == null
+                  ? MaterialPixels.read(BoardDecalArt.image(asset), 4) : DecalInk.read(asset);
             width = image.width();
             height = image.height();
             pixels = ByteBuffer.wrap(image.bytes());
@@ -77,7 +78,7 @@ final class VulkanEditorPaint implements AutoCloseable {
         if (vertices.isEmpty()) { return; }
         var page = pages.computeIfAbsent(object.asset(), asset -> {
             var file = BoardDecalArt.image(asset);
-            return file.isFile() ? new Page(++nextId, file) : null;
+            return file.isFile() ? new Page(++nextId, asset) : null;
         });
         if (page != null) {
             page.used = true;

@@ -177,6 +177,13 @@ final class GpuMaterialMaps {
         boolean mapped = map != null;
         var emission = emission(material);
         boolean glows = material.emissionEnabled();
+        // A vent is an ordinary mesh over the field. It samples the lava shader's original sRGB
+        // radiance through the model lamp path, with the same energy as the animated liquid.
+        if (material.kind == GodotMaterial.Kind.SHADER && material.emission() != null) {
+            float power = material.emissionEnergy();
+            emission = new Emission(new float[] { power, power, power }, new float[3], material.emission());
+            glows = true;
+        }
         File heightmap = material.kind == GodotMaterial.Kind.STANDARD ? material.heightmap() : null;
         float depth = material.heightmapScale() / 100;
         boolean deep = material.flag("heightmap_deep_parallax", false);
@@ -280,8 +287,9 @@ final class GpuMaterialMaps {
     /** Average roughness, metallic and scattering for cutouts. Each shared ORM image is read once. */
     static float[] meanSurface(GodotMaterial material) {
         var maps = new HashMap<File, MaterialPixels>();
+        float roughness = mean(maps, material.roughnessMap(), material.roughnessChannel(), material.roughness());
         return new float[] {
-              mean(maps, material.roughnessMap(), material.roughnessChannel(), material.roughness()),
+              roughness + material.dryness() * (1 - roughness),
               mean(maps, material.metallicMap(), material.metallicChannel(), material.metallic()),
               material.subsurfaceEnabled() ? mean(maps, material.subsurface(), GodotMaterial.RED,
                     material.subsurfaceStrength()) : 0 };
@@ -299,7 +307,10 @@ final class GpuMaterialMaps {
 
     /** A colour map's mean, decoded from sRGB: the linear RGB it averages to. */
     static float[] meanColor(File map) {
-        MaterialPixels decoded = MaterialPixels.read(map, 0);
+        return meanColor(MaterialPixels.read(map, 0));
+    }
+
+    static float[] meanColor(MaterialPixels decoded) {
         double[] sum = new double[3];
         int texels = decoded.width() * decoded.height();
         for (int pixel = 0; pixel < texels; pixel++) {
@@ -310,7 +321,6 @@ final class GpuMaterialMaps {
         return new float[] { (float) (sum[0] / texels), (float) (sum[1] / texels), (float) (sum[2] / texels) };
     }
 
-    /** A map's RGB where every texel shares it, or null where the map varies. */
     /** A map's uniform colour, decoded once while the file is unchanged; models share emission maps. */
     private record Uniform(long modified, long length, int[] color) { }
 
@@ -392,16 +402,20 @@ final class GpuMaterialMaps {
 
         byte[] pack() {
             MaterialPixels primary = map(primary(material, layout));
-            // Only these layouts have a single input. Its bytes belong to this packer and can be reused.
+            // The packer owns these bytes and reads each albedo texel before writing its new coverage.
             boolean reuse = primary.channels() == 4 && (layout == Layout.COLOR || layout == Layout.FLOES);
             byte[] out = reuse ? primary.bytes() : new byte[width * height * 4];
             switch (layout) {
                 case COLOR, COLOR_HEIGHT -> {
                     MaterialPixels heights = layout == Layout.COLOR_HEIGHT
                           ? map(required(material, material.heightmap(), "heightmap")) : null;
+                    MaterialPixels opacity = map(material.opacity());
+                    var openings = VehicleCutout.read(material);
+                    var fittings = material.fittings();
+                    boolean habitat = fittings != null && fittings[0] == 21;
                     float[] tint = material.albedoColor();
                     boolean tinted = tint[0] != 1 || tint[1] != 1 || tint[2] != 1 || tint[3] != 1;
-                    if (reuse && !tinted) { return out; }
+                    if (reuse && !tinted && opacity == null && openings == null && !habitat) { return out; }
                     float[] linear = { GpuColor.linear(tint[0]), GpuColor.linear(tint[1]), GpuColor.linear(tint[2]) };
                     boolean flipped = heights != null && material.heightmapFlipped();
                     for (int pixel = 0, at = 0; pixel < width * this.height; pixel++, at += 4) {
@@ -411,8 +425,15 @@ final class GpuMaterialMaps {
                             out[at + c] = (byte) (tint[c] != 1
                                   ? ColorMipmaps.srgbCode(ColorMipmaps.linearCode((byte) value) * linear[c]) : value);
                         }
-                        out[at + 3] = (byte) (heights != null ? height(heights, pixel, flipped)
-                              : tinted ? Math.round(primary.value(pixel, 3) * tint[3]) : primary.value(pixel, 3));
+                        int alpha = opacity == null ? primary.value(pixel, 3) : opacity.value(pixel, GodotMaterial.RED);
+                        if (openings != null) {
+                            alpha = openings.solid((pixel % width + .5f) / width, (pixel / width + .5f) / height) ? 255 : 0;
+                        }
+                        if (habitat) {
+                            float row = (pixel / width + .5f) * 2 / height % 1;
+                            alpha = row >= fittings[2] && row < .979f ? 255 : 0;
+                        }
+                        out[at + 3] = (byte) (heights != null ? height(heights, pixel, flipped) : Math.round(alpha * tint[3]));
                     }
                 }
                 case HEIGHT -> {
@@ -453,12 +474,17 @@ final class GpuMaterialMaps {
                 case RELIEF, ICE -> {
                     Surface surface = new Surface(this);
                     MaterialPixels cracks = layout == Layout.ICE ? map(material.extra("cracks")) : null;
+                    float crackDepth = material.parameterNumber("crack_depth", 0);
                     int relief = Math.clamp(Math.round(material.heightmapScale() * 25.5f), 0, 255);
                     boolean flipped = material.heightmapFlipped();
                     for (int pixel = 0, at = 0; pixel < width * height; pixel++, at += 4) {
                         out[at] = (byte) height(primary, pixel, flipped);
                         out[at + 1] = (byte) surface.roughness(pixel);
-                        out[at + 2] = (byte) (cracks != null ? cracks.value(pixel, 0) : surface.occlusion(pixel));
+                        int value = cracks != null ? cracks.value(pixel, 0) : surface.occlusion(pixel);
+                        if (cracks != null && crackDepth > 0) {
+                            value = Math.round(255 * BoardRelief.smooth(1 - value / (255 * crackDepth)));
+                        }
+                        out[at + 2] = (byte) value;
                         out[at + 3] = (byte) (cracks != null ? surface.subsurface(pixel) : relief);
                     }
                 }
@@ -481,16 +507,31 @@ final class GpuMaterialMaps {
                 case MOLTEN_HEAT, CRUST_HEAT -> {
                     boolean molten = layout == Layout.MOLTEN_HEAT;
                     MaterialPixels mask = map(material.extra(molten ? "coverage" : "glow"));
+                    float power = material.parameterNumber("emission_power", 1);
+                    float[] tint = material.emissionColor();
+                    byte[] red = response(power, GpuColor.linear(tint[0]));
+                    byte[] green = response(power, GpuColor.linear(tint[1]));
+                    byte[] blue = response(power, GpuColor.linear(tint[2]));
+                    byte[] coverage = response(material.parameterNumber("mask_power", 1), 1);
                     for (int pixel = 0, at = 0; pixel < width * height; pixel++, at += 4) {
-                        out[at] = (byte) primary.value(pixel, 0);
+                        out[at] = red[primary.value(pixel, 0)];
                         // The crust's renderer reads heat (R) and glow (A); its G and B are unused and stay neutral.
-                        out[at + 1] = (byte) (molten ? primary.value(pixel, 1) : 128);
-                        out[at + 2] = (byte) (molten ? primary.value(pixel, 2) : 128);
-                        out[at + 3] = (byte) mask.value(pixel, 0);
+                        out[at + 1] = molten ? green[primary.value(pixel, 1)] : (byte) 128;
+                        out[at + 2] = molten ? blue[primary.value(pixel, 2)] : (byte) 128;
+                        out[at + 3] = coverage[mask.value(pixel, 0)];
                     }
                 }
             }
             return out;
+        }
+
+        /** The two powers in the lava shaders map the same source to radiance and coverage independently. */
+        private static byte[] response(float power, float gain) {
+            byte[] values = new byte[256];
+            for (int i = 0; i < values.length; i++) {
+                values[i] = (byte) Math.clamp(Math.round(255 * gain * Math.pow(i / 255.0, power)), 0, 255);
+            }
+            return values;
         }
 
         /** {@code flipped} is the material's heightmapFlipped, read once per layout: it parses a property. */
@@ -508,7 +549,7 @@ final class GpuMaterialMaps {
         private final Packer packer;
         private final GodotMaterial material;
         private final int occlusionChannel, roughnessChannel, metallicChannel;
-        private final float roughnessFactor, metallicFactor, subsurfaceStrength;
+        private final float roughnessFactor, dryness, metallicFactor, subsurfaceStrength;
         private MaterialPixels occlusion, roughness, metallic, subsurface;
         private boolean occlusionRead, roughnessRead, metallicRead, subsurfaceRead;
 
@@ -519,6 +560,7 @@ final class GpuMaterialMaps {
             roughnessChannel = material.roughnessChannel();
             metallicChannel = material.metallicChannel();
             roughnessFactor = material.roughness();
+            dryness = material.dryness();
             metallicFactor = material.metallic();
             subsurfaceStrength = material.subsurfaceEnabled() ? material.subsurfaceStrength() : 0;
         }
@@ -530,7 +572,8 @@ final class GpuMaterialMaps {
 
         int roughness(int pixel) {
             if (!roughnessRead) { roughness = packer.map(material.roughnessMap()); roughnessRead = true; }
-            return scaled(roughness, pixel, roughnessChannel, roughnessFactor);
+            int value = scaled(roughness, pixel, roughnessChannel, roughnessFactor);
+            return Math.round(value + dryness * (255 - value));
         }
 
         int metallic(int pixel) {

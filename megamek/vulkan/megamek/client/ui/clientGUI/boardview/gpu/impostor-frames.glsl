@@ -1,5 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-// A tree impostor's frames, as mm-data/tools/prepare_tree_lods.py renders them (the two must match): its far mesh seen
+// A tree impostor's frames match VulkanTreeProjection. They show the last mesh seen
 // from IMPOSTOR_AZIMUTHS directions around the plant at each of four elevations, a row of azimuths per elevation, the
 // lowest row on top of the atlas. Directions and axes are in the plant's own unscaled axes; a frame's view points from
 // the plant toward the camera, its right and up axes span the image.

@@ -140,8 +140,8 @@ class BoardOrchardTest {
                     if (cutout) {
                         assertEquals(.3f, ((RigidGlb.Data) data).alphaTests.get(material.id), .0001f);
                     }
-                    // Crowns and bark carry albedo, normal and surface maps; the impostor its colour and shape.
-                    assertEquals(material.id.equals("impostor") ? 2 : 3, material.textures.size(),
+                    // The camera-facing quad samples the crown, bark and fruit materials of the last mesh.
+                    assertEquals(material.id.equals("impostor") ? 0 : 3, material.textures.size(),
                           name + " LOD" + lod + ": " + material.id);
                     for (var texture : material.textures) {
                         var image = ((RigidGlb.Data) data).images.get(texture.fileName);

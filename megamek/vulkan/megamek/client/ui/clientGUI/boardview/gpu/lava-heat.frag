@@ -32,7 +32,10 @@ void main() {
     float halfLength = sqrt(chord2);
     float entry = center - halfLength;
     if (depth.w > .0) entry = max(entry, -depth.y / invSpeed);
-    float hit = distanceToPlane(subpassLoad(surface).r);
+    // The empty backdrop has no scene surface to refract at an exposed board edge.
+    float sceneZ = subpassLoad(surface).r;
+    if (sceneZ == 0.0) discard;
+    float hit = distanceToPlane(sceneZ);
     float path = min(center + halfLength, hit / invSpeed) - entry;
     float heat = smoothstep(.0, 1.7, path) * smoothstep(.0, .78, chord2) * smoothstep(1.2, 5.0, pixels);
     // A distant object refracts more than the incandescent source at the foot of the plume.
@@ -52,6 +55,7 @@ void main() {
     vec2 sampleAt = clamp(gl_FragCoord.xy + shift, limits.xy, limits.zw);
     // Reject a tap crossing onto an occluder, including at the edge of a cliff.
     float other = texelFetch(sceneDepth, ivec2(sampleAt), 0).r;
+    if (other == 0.0) discard;
     heat *= smoothstep(.0, .34, distanceToPlane(other) / invSpeed - entry);
     vec3 rgb = textureLod(scene, sampleAt / vec2(textureSize(scene, 0)), 0.0).rgb;
     result = vec4(toLinear(rgb) * heat, heat);

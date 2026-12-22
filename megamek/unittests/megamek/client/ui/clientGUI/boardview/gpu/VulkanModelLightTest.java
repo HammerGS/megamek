@@ -2,8 +2,10 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
@@ -12,6 +14,28 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.megamek.render.math.Color;
 
 class VulkanModelLightTest {
+    @Test
+    void emissionReadsTheSourceWithoutApplyingTheDiffuseTintTwice() {
+        var root = Path.of("data/models/board").toAbsolutePath();
+        var levels = RigidGlb.loadLods(root.resolve("fungus/cliff-mycelium.glb").toFile(), root);
+        var mesh = VulkanModel.from((RigidGlb.Data) levels.getFirst());
+        var material = mesh.ranges().stream().map(VulkanModel.Range::material)
+              .filter(m -> "mycelium".equals(m.id())).findFirst().orElseThrow();
+        var textures = VulkanTextures.pack(mesh);
+        int index = (int) textures.modelSurface(material) - (1 << 24);
+        float[] data = textures.surfaceData();
+        int layer = textures.layer(material.emission());
+        assertEquals(layer, data[index + 3]);
+        assertArrayEquals(material.light().tint(), Arrays.copyOfRange(data, index, index + 3));
+        var map = GpuMaterialMaps.board("vegetation/fungus/mycelium");
+        assertEquals(map.albedo(), map.emission());
+        var source = MaterialPixels.read(map.emission(), 4);
+        byte[] expected = GpuLinearImage.resize(source, textures.size(), textures.size(), true, false);
+        byte[] uploaded = new byte[expected.length];
+        textures.albedo().get(layer * expected.length, uploaded);
+        assertArrayEquals(expected, uploaded);
+    }
+
     @Test
     void switchedOffAmberKeepsItsDiffuseMaterialWhenPlacedAsASignal() {
         var source = new RigidGlb.Data();
@@ -34,7 +58,7 @@ class VulkanModelLightTest {
         lamp.emissive = new Color(1, .5f, .25f, 1);
         float[] tint = { .5f, .5f, .5f, 2, .125f };
         source.surfaces.put(lamp.id, new RigidGlb.Surface(.75f, .25f, 0, null, tint,
-              new float[] { 0, .25f, .125f }, null, null, false));
+              new float[] { 0, .25f, .125f }, null, null, false, null, null));
         source.emissions.put(lamp.id, mode);
         var material = VulkanModel.Material.read(source, lamp);
         var textures = VulkanTextures.pack();

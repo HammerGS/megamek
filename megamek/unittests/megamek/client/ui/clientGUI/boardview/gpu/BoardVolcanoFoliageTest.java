@@ -108,7 +108,9 @@ class BoardVolcanoFoliageTest {
                     assertTrue(right - left > high, "Low thickets have their own spreading proportions");
                 }
                 assertEquals(lod == 3 ? 1 : 2, level.meshes.getFirst().parts.length, "Shared bark and cutout draw parts");
-                for (var material : level.materials) { assertFalse(material.textures.isEmpty()); }
+                for (var material : level.materials) {
+                    assertEquals(material.id.equals("impostor"), material.textures.isEmpty(), name + " " + material.id);
+                }
             }
         }
     }

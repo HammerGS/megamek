@@ -23,7 +23,9 @@ void prepareCrust(vec3 n, vec3 V) {
     if (!any(greaterThan(solidSlots, vec4(0.0)))) { return; }
 
     bankSlots = vec4(equal(family, ivec4(u_magmaParams.y)));
-    crustCoverage = mixed ? tint : vec4(1.0, 0.0, 0.0, 0.0);
+    // A helper pixel outside the triangle can extrapolate a negative bank weight. Do not let it
+    // cancel a positive crust slot and skip the normal needed by the adjacent specular derivative.
+    crustCoverage = mixed ? max(tint, vec4(0.0)) : vec4(1.0, 0.0, 0.0, 0.0);
     float shore = -.4;
     if (u_magmaFieldMap.x > 0.0 && any(greaterThan(bankSlots, vec4(0.0)))) {
         shore = magmaShore(magmaField(world.xy));

@@ -100,8 +100,8 @@ final class GpuAssets {
         // The Godot material's emission energy is the exported linear emission's scale.
         float scale = lava.emissionEnergy();
         if (scale < 0) { throw new IllegalArgumentException("Lava emission energy must be nonnegative: " + lava.file); }
-        // Unlike a colour map, this RGB is already linear and includes crack coverage. Ignore alpha.
-        var pixels = MaterialPixels.read(emission, 0);
+        // Area lighting and the visible melt must use the same linear radiance, independent of coverage in alpha.
+        var pixels = GpuMaterialMaps.packPixels(lava, GpuMaterialMaps.Layout.MOLTEN_HEAT);
         int texels = pixels.width() * pixels.height();
         long red = 0, green = 0, blue = 0;
         for (int pixel = 0; pixel < texels; pixel++) {

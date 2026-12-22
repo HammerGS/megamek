@@ -15,13 +15,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.common.Configuration;
 
 /**
- * The 3D board's decal art (data/models/board/decals). A decal id {@code decal/<group>/<name>} is the image
- * {@code decals/<group>/<name>.png}, so no catalog is needed to find it. {@code decals/decals.json} gives each decal's
- * footprint and a car park's slots, and decodes the legacy decal ids (the 2D tileset's images) into decals.
+ * The board's decal table describes footprints, optional material sources, parking slots and legacy tile IDs.
+ * Ordinary artwork is stored as {@code decals/<group>/<name>.png}.
  */
 public final class BoardDecalArt {
     /** A hex in model px; a decal without a footprint entry covers one hex. */
-    private static final Footprint HEX = new Footprint(HexTile.MODEL_WIDTH, HexTile.HEIGHT, List.of(), null, null);
+    private static final Footprint HEX = new Footprint(HexTile.MODEL_WIDTH, HexTile.HEIGHT, List.of(), null, null, null);
 
     /** A parking place in the decal's frame: model px from its centre, and the car's heading (CCW degrees). */
     public record Slot(double x, double y, double heading) { }
@@ -30,9 +29,9 @@ public final class BoardDecalArt {
      * The decal's size at scale 1 in model px, centred on the object's position, its car slots, and its paint colour
      * ({@code #rrggbb}) when it is one colour to paint in any other (lettering), else null. {@code fill}: the road
      * material ({@code roads/asphalt}) its whole rectangle lies on, drawn as that road draws it, its image the paint
-     * on it; else null.
+     * on it, else null. A {@code material} gives the board finish for a live stencil.
      */
-    public record Footprint(double width, double height, List<Slot> slots, String paint, String fill) { }
+    public record Footprint(double width, double height, List<Slot> slots, String paint, String fill, String material) { }
 
     /**
      * A legacy decal id's decal. A one-hex variant is the decal at {@code scale} and {@code rotation} (CCW degrees), in
@@ -54,8 +53,12 @@ public final class BoardDecalArt {
 
     private BoardDecalArt() { }
 
-    /** The image of decal {@code id} by path convention; it need not exist. */
+    /** The original pigment file of decal {@code id}. At draw time a stencil can restrict its coverage. */
     public static File image(String id) {
+        String material = footprint(id).material();
+        if (material != null) {
+            return new File(Configuration.dataDir(), "models/board/textures/" + material + "_albedo.png");
+        }
         return new File(Configuration.dataDir(), "models/board/decals/" + id.substring(id.indexOf('/') + 1) + ".png");
     }
 
@@ -93,7 +96,8 @@ public final class BoardDecalArt {
                 }
                 footprints.put(entry.getKey(), new Footprint(size.get(0).asDouble(), size.get(1).asDouble(), List.copyOf(slots),
                       entry.getValue().hasNonNull("colour") ? entry.getValue().get("colour").asText() : null,
-                      entry.getValue().hasNonNull("fill") ? entry.getValue().get("fill").asText() : null));
+                      entry.getValue().hasNonNull("fill") ? entry.getValue().get("fill").asText() : null,
+                      entry.getValue().path("material").asText(null)));
             });
             Map<String, Legacy> legacy = new HashMap<>();
             root.path("legacy").fields().forEachRemaining(entry -> {

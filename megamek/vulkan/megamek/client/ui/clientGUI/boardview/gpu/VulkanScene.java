@@ -1804,7 +1804,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 if (model != previous) {
                     start = indices.size;
                     base = vertices.size / 16;
-                    usesTable |= model.appendTo(textures, vertices);
+                    usesTable |= model.appendTo(textures, vertices, false, level);
+                    if (impostors) {
+                        var source = models[level - 1];
+                        int address = textures.treeSurface(source, model);
+                        // Each luminous colony has one tissue material. Carry its light through the last switch.
+                        var tissue = source.ranges().getFirst().material();
+                        float glow = tissue.fungal() ? textures.modelSurface(tissue) : 0;
+                        for (int i = base * 16 + 12; i < vertices.size; i += 16) {
+                            vertices.items[i] = address;
+                            vertices.items[i + 1] = glow;
+                        }
+                    }
                     indices.addAll(model.indices());
                     previous = model;
                 }
@@ -2058,7 +2069,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
             boolean projected = group.runs().containsKey(VulkanLod.STONES)
                   || group.runs().containsKey(VulkanLod.FINE_STONES);
-            model.appendTo(textures, vertices, projected);
+            model.appendTo(textures, vertices, projected, -1);
             // Coalesce adjacent UV meshes in place. Moving the stones would change depth ties and picks.
             if (!projected && modelRanges != null && start < draws.size()) {
                 if (!modelRanges.isEmpty() && modelRanges.peek() == start) {
@@ -2208,7 +2219,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         var textures = new VulkanTextures(materials, load.progress.task, () -> load.cancelled,
               flags == null ? Map.of() : flags.paints, load.palette.board(), writableLayers,
-              walls.values().stream().map(Surface::material).toList());
+              walls.values().stream().map(Surface::material).toList(), treeModels.values());
         // Model vertices contain offsets into the data following the relief vectors. Keep those offsets stable
         // across small palette changes with at most 31 spare vectors, independent of board size.
         int reliefWords = textures.surfaceData().length;

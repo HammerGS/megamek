@@ -13,7 +13,7 @@ final class ColorMipmaps {
         /** Materials with fine needles or fronds need their own coverage correction at small mip levels. */
         static Kind albedo(String material, float cutoff, RigidGlb.Image image) {
             boolean canopy = "canopy-cutout".equals(material);
-            if (canopy && cutoff == .30f) { return CANOPY; }
+            if (cutoff == .30f && BoardFeatures.canopyCard(material)) { return CANOPY; }
             if (cutoff != .5f || image == null || image.file() == null
                   || !BoardFeatures.canopyCard(material)) { return COLOR; }
             return switch (new File(image.file()).getName()) {
@@ -101,7 +101,7 @@ final class ColorMipmaps {
             height = h;
         }
         switch (kind) {
-            case CANOPY -> canopy(levels);
+            case CANOPY -> sprays(levels, 3);
             case CONIFER -> conifer(levels);
             case FROND -> frond(levels);
             case COLOR, PAINT -> { }
@@ -157,25 +157,29 @@ final class ColorMipmaps {
     }
 
     /**
-     * Keep gaps between leaves open when filtering broadens the edges of low-cutoff cards. Adjust only the
-     * finished mip alpha so the next level still averages the original coverage and linear colour. The curve
-     * fixes zero and one. Ease it out before the last two levels, where a single average could erase a branch.
+     * A mesh card can stand for several overlapping sprays. Use the probability that at least one covers
+     * a sample. Four sprays keep broad leaves visible and fine pine needles need five. Only the final
+     * filtered alpha changes, so colour, source texels and the next average retain their original values.
+     * The shader samples through mip 4.5, including both sides of its interpolation.
      */
-    private static void canopy(byte[][] levels) {
+    private static void sprays(byte[][] levels, int extra) {
         int count = levels.length - 1;
-        for (int mip = 1; mip <= count - 2; mip++) {
-            float strength = Math.min(.65f, Math.min(.17f * mip, .27f * (count - 1 - mip)));
-            adjustCoverage(levels[mip], -strength);
+        for (int mip = 1; mip <= Math.min(5, count - 3); mip++) {
+            int sprays = 1 + Math.min(mip, extra);
+            byte[] pixels = levels[mip];
+            for (int at = 3; at < pixels.length; at += 4) {
+                int alpha = pixels[at] & 255;
+                if (alpha != 0 && alpha != 255) {
+                    pixels[at] = (byte) Math.round(255 * (1 - Math.pow(1 - alpha / 255.0, sprays)));
+                }
+            }
         }
     }
 
-    /**
-     * A distant conifer loses whole sprays as the half-coverage test averages needles with air. Lift only the
-     * 4x4, 2x2 and 1x1 levels after filtering. The last sample must stay below the cutoff for an edge-on card.
-     * The atlas takes over around 24 pixels across the tree, where these levels dominate the coarsest mesh.
-     */
     private static void conifer(byte[][] levels) {
+        sprays(levels, 4);
         int count = levels.length - 1;
+        // Keep the final sample below the half-coverage cutoff on edge-on cards.
         if (count >= 3) { adjustCoverage(levels[count - 2], .24f); }
         if (count >= 2) { adjustCoverage(levels[count - 1], .72f); }
         if (count >= 1) { adjustCoverage(levels[count], .42f); }

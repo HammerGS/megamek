@@ -18,11 +18,12 @@ import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/** Turn the sun across a cutout pine and check silhouettes at the actual palm and pine zoom switches. */
+/** Turn the sun across a cutout pine and check silhouettes at the actual tree and shrub zoom switches. */
 record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
     private static final int SIZE = 480, BYTES = SIZE * SIZE * Integer.BYTES;
     private static final Coords ROOT = new Coords(2, 2);
     private static final String PINE = "vegetation/pine-broad";
+    private static final String CUP = "fungus/cup-chalice";
     private static final BoardAtmosphere.Settings MORNING = new BoardAtmosphere.Settings(8, 0, 0, 2, 0, 0);
     private static final BoardAtmosphere.Settings AFTERNOON = new BoardAtmosphere.Settings(16, 0, 0, 2, 0, 0);
 
@@ -31,10 +32,16 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
 
     static void verify(String device, boolean offsets) throws IOException {
         verify(device, offsets, PINE);
+        verify(device, offsets, CUP);
         verify(device, offsets, "vegetation/palm");
         verify(device, offsets, "vegetation/palm-bent");
         verify(device, offsets, "vegetation/palm-compact");
         verify(device, offsets, "vegetation/palm-arching");
+        verify(device, offsets, "vegetation/birch-forked-snow");
+        verify(device, offsets, "vegetation/foliage-rocky");
+        verify(device, offsets, "vegetation/foliage-barren");
+        verify(device, offsets, "vegetation/foliage-jungle");
+        verify(device, offsets, "vegetation/foliage-jungle-3");
     }
 
     private static void verify(String device, boolean offsets, String species) throws IOException {
@@ -59,7 +66,7 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
               ignored -> new VulkanScene.Load(scene, camera, MORNING).build(), false, offsets, null, view -> {
                   try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
-                      new VulkanCanopyCheck(view, buffer).check(camera, species);
+                      new VulkanCanopyCheck(view, buffer).check(camera, plant);
                   }
                   return false;
               });
@@ -72,14 +79,16 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
         return data.slice(0, 3 * BYTES).order(data.order());
     }
 
-    private void check(BoardCamera camera, String species) throws IOException {
+    private void check(BoardCamera camera, BoardScene.Feature plant) throws IOException {
         view.board().setGrass(false, 1);
-        // The unrotated tree has its authored width and a fitted height of two levels.
+        // Understory width follows fitted height, even in this unrotated test placement.
+        String species = plant.asset();
         float[] box = BoardModelBounds.bounds(species);
-        float scale = BoardGeometry.hexScale();
+        float scale = BoardTreeCoverage.scale(plant, box[5] - box[2]) * BoardGeometry.hexScale();
         float diameter = new Vector3((box[3] - box[0]) * scale, (box[4] - box[1]) * scale,
-              2 * BoardGeometry.level()).len();
+              plant.height() * BoardGeometry.level()).len();
         if (PINE.equals(species)) { checkLight(camera, diameter); }
+        if (CUP.equals(species)) { checkGlow(camera, diameter); }
         checkTransitions(camera, diameter, species);
         if ("vegetation/palm".equals(species)) { checkMulch(camera); }
     }
@@ -109,6 +118,45 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
         }
         if (samples < 500 || earth < samples / 2) {
             throw new AssertionError("Missing bark mulch in the tree pit, " + earth + " of " + samples + " pixels");
+        }
+    }
+
+    /** The stalk stays dark while the lip and gills glow, including in the last projected view. */
+    private void checkGlow(BoardCamera camera, float diameter) {
+        var midnight = new BoardAtmosphere.Settings(0, 0, 0, 2, 0, 0);
+        var inverse = new Matrix4();
+        var point = new Vector3();
+        for (int pixels : new int[] { 320, 64, 38, 21 }) {
+            camera.camera.zoom = diameter / pixels;
+            int stem = 0, cap = 0;
+            long stalkRed = 0, capRed = 0, capGreen = 0;
+            // The distant stem is only a handful of pixels wide. Sample all four sides.
+            for (int angle = 0; angle < 360; angle += 90) {
+                camera.orbit(angle - camera.azimuth(), 0);
+                var image = frame(midnight);
+                VulkanCamera.pixelToWorld(inverse, view.board().projection(), SIZE, SIZE);
+                for (int p = 0; p < SIZE * SIZE; p++) {
+                    int i = p * Integer.BYTES;
+                    float depth = image.getFloat(2 * BYTES + i);
+                    if (depth <= 0) { continue; }
+                    point.set(p % SIZE + .5f, p / SIZE + .5f, depth).prj(inverse);
+                    float height = point.z / BoardGeometry.level();
+                    int red = image.get(i) & 255;
+                    if (height > 1.55f) {
+                        cap++;
+                        capRed += red;
+                        capGreen += image.get(i + 1) & 255;
+                    } else if (height > .55f && height < .95f) {
+                        stem++;
+                        stalkRed += red;
+                    }
+                }
+            }
+            double rim = (double) capRed / Math.max(cap, 1);
+            double stalk = (double) stalkRed / Math.max(stem, 1);
+            if (cap == 0 || stem == 0 || rim < stalk + 30 || capRed <= capGreen + 30L * cap) {
+                throw new AssertionError("Lost fungal glow at " + pixels + " px, cap " + rim + ", stem " + stalk);
+            }
         }
     }
 

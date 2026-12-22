@@ -123,10 +123,10 @@ final class RigidGlb {
      * actually uses it while the material is open, so a packed renderer can reuse the metal channel.
      */
     record Surface(float roughness, float metallic, float scatter, String map, float[] tint, float[] glow, Relief relief,
-          String board, boolean dielectricScatter) {
+          String board, boolean dielectricScatter, GodotMaterial.Card card, float[] fittings) {
         /** glTF's own metallic-roughness: no scattering, emission as glTF's factor and texture give it, no relief. */
         Surface(float roughness, float metallic, String map) {
-            this(roughness, metallic, 0, map, new float[] { 1, 1, 1 }, new float[3], null, null, false);
+            this(roughness, metallic, 0, map, new float[] { 1, 1, 1 }, new float[3], null, null, false, null, null);
         }
     }
 
@@ -721,7 +721,7 @@ final class RigidGlb {
         var surface = result.surfaces.get(id);
         result.surfaces.put(id, new Surface(surface.roughness(), surface.metallic(), surface.scatter(), surface.map(),
               mapped ? colour : surface.tint(), mapped ? surface.glow() : colour, surface.relief(), surface.board(),
-              surface.dielectricScatter()));
+              surface.dielectricScatter(), surface.card(), surface.fittings()));
     }
 
     /** Material {@code id}'s own emission in place of its board material's, as {@link #boardSurface} leaves it: an even glow. */
@@ -772,7 +772,9 @@ final class RigidGlb {
         for (int usage : new int[] { ModelTexture.USAGE_NORMAL, ModelTexture.USAGE_AMBIENT, ModelTexture.USAGE_EMISSIVE }) {
             File map = switch (usage) {
                 case ModelTexture.USAGE_NORMAL -> board.normal();
-                case ModelTexture.USAGE_AMBIENT -> board.occlusion();
+                // A standalone roughness image also identifies the material's occlusion layout.
+                // A missing AO input evaluates to white, just as in the corresponding GLB slot.
+                case ModelTexture.USAGE_AMBIENT -> board.occlusion() != null ? board.occlusion() : board.roughnessMap();
                 default -> ownGlow ? null : finish.emission();
             };
             if (map != null && target.texture(usage) == null) {
@@ -786,7 +788,8 @@ final class RigidGlb {
         return new Surface(finish.roughness(), finish.metallic(), finish.scatter(),
               finish.map() == null ? null : image.apply(finish.map()), finish.tint(), ownGlow ? new float[3] : finish.glow(), relief,
               GpuMaterialMaps.name(board, GpuMaterialMaps.boardTextures()),
-              board.subsurfaceEnabled() && board.subsurfaceStrength() > 0 && board.metallic() == 0);
+              board.subsurfaceEnabled() && board.subsurfaceStrength() > 0 && board.metallic() == 0,
+              board.card(), board.fittings());
     }
 
     private static Path imagePath(File file, Path root, String value) throws IOException {

@@ -1186,7 +1186,7 @@ final class GpuBoardEditor {
         if (entry.preset() != null) { sample(libraryTheme, entry.owner(), "preset:" + entry.preset().id(), image); }
         else if (entry.variant() != null) { preview(entry.variant(), image); }
         else if (!entry.asset().thumbnail().isEmpty()) { thumbnail(entry.asset().thumbnail(), image); }
-        else if (!model(GpuEditorThumbnail.of(entry.asset()), image)) { thumbnail(BoardDecalArt.image(entry.asset().id()), image); }
+        else if (!model(GpuEditorThumbnail.of(entry.asset()), image)) { decalPreview(entry.asset().id(), image); }
     }
 
     /** A design's preview: its thumbnail, else its model, else (a generated building's too) its sample. */
@@ -1234,11 +1234,19 @@ final class GpuBoardEditor {
     }
 
     private void thumbnail(java.io.File source, Image image) {
-        String file = source.getAbsolutePath();
         if (source.isFile()) {
-            if (!thumbnails.contains(file)) { thumbnails.load(file); }
-            previews.add(new Preview(image, file));
+            queuePreview(source.getAbsolutePath(), image);
         } else { image.setUserObject(UiKit.text("BoardEditor.noPreview")); }
+    }
+
+    private void decalPreview(String id, Image image) {
+        if (BoardDecalArt.footprint(id).material() == null) { thumbnail(BoardDecalArt.image(id), image); }
+        else { queuePreview(id, image); }
+    }
+
+    private void queuePreview(String file, Image image) {
+        if (!thumbnails.contains(file)) { thumbnails.load(file); }
+        previews.add(new Preview(image, file));
     }
 
     /**
@@ -2767,7 +2775,7 @@ final class GpuBoardEditor {
     private static String ratioLabel(String ratio) { return ratio.replace('_', ':'); }
 
     private void billboardArt(String decal, Image image) {
-        if (decal.startsWith("decal/")) { thumbnail(BoardDecalArt.image(decal), image); }
+        if (decal.startsWith("decal/")) { decalPreview(decal, image); }
         else { image.setUserObject(UiKit.text(decal.isEmpty() ? "BoardEditor.billboard.blank.note" : "BoardEditor.billboard.random.note")); }
     }
 

@@ -25,10 +25,12 @@ void main() {
     // Vulkan surfaces already applied the shoulder. Recover exposed light for the shared scene grade.
     vec3 linear = inverseShoulder(toLinear(scene.rgb));
     // Reversed depth clears to zero. The sky already carries the time-of-day palette.
-    if (u_nightVision > 0.0 && subpassLoad(u_depth).r > 0.0) linear = nightVision(linear, u_nightVision);
+    bool onBoard = subpassLoad(u_depth).r > 0.0;
+    if (u_nightVision > 0.0 && onBoard) linear = nightVision(linear, u_nightVision);
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_color, 0));
 #ifdef HEAT_GLOW
-    linear += texture(u_heatGlow, uv).rgb * (u_heatGlowStrength * scene.a);
+    // A pool can reach a cut edge. Its heat falls on the scene, leaving the empty backdrop alone.
+    linear += texture(u_heatGlow, uv).rgb * (onBoard ? u_heatGlowStrength * scene.a : 0.0);
 #endif
     if (u_flash.r > 0.0) linear += flashGlare(vec2(uv.x, 1.0 - uv.y), u_flash, u_flashCentre);
     vec3 display = displayScene(linear);

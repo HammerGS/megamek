@@ -171,7 +171,13 @@ final class VulkanReeds implements AutoCloseable {
             buffer = new VulkanBuffer(gpu, indexBytes + INDICES.length * Short.BYTES,
                   VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true);
             var data = buffer.mapped();
-            data.asFloatBuffer().put(VERTICES);
+            var card = GpuMaterialMaps.board(GpuBiomeVegetation.SEDGE).card();
+            float[] vertices = VERTICES;
+            if (card != null) {
+                vertices = VERTICES.clone();
+                card.apply(vertices, 6, vertices.length, 8);
+            }
+            data.asFloatBuffer().put(vertices);
             data.position(instanceBytes).asIntBuffer().put(plan.roots.items, 0, plan.roots.size);
             data.position(indexBytes).asShortBuffer().put(INDICES);
         } catch (RuntimeException | Error failure) {

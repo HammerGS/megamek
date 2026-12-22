@@ -143,6 +143,22 @@ class GroundDamagePlaybackTest {
     }
 
     @Test
+    void opaqueImpactGrainHasAContinuousCoreAndNoRectangularEdge() {
+        for (var style : GpuGroundDamage.Style.values()) {
+            for (float grain : new float[] { 0, .25f, 1 }) {
+                assertEquals(1f, GpuGroundDamage.impactCoverage(style, 0, 0, grain));
+                for (int i = -16; i <= 16; i++) {
+                    float t = i / 16f;
+                    assertEquals(0f, GpuGroundDamage.impactCoverage(style, t, 1, grain));
+                    assertEquals(0f, GpuGroundDamage.impactCoverage(style, -1, t, grain));
+                }
+            }
+        }
+        assertTrue(GpuGroundDamage.impactCoverage(GpuGroundDamage.Style.LASER, .86f, 0, .3f) > 0);
+        assertEquals(0f, GpuGroundDamage.impactCoverage(GpuGroundDamage.Style.BLAST, .75f, .75f, 0));
+    }
+
+    @Test
     void scarSizeFollowsOneProjectileRatherThanTheSalvo() {
         var smallLaser = impact("ISSmallLaser", null);
         var largeLaser = impact("ISLargeLaser", null);

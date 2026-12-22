@@ -1,10 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.awt.image.BufferedImage;
 import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -12,7 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
-import javax.imageio.ImageIO;
 
 import megamek.common.Configuration;
 import megamek.common.board.BoardDecoration;
@@ -103,26 +99,10 @@ final class BoardGroundCut {
         return new float[] { ground[0] / dirt[0], ground[1] / dirt[1], ground[2] / dirt[2] };
     }
 
-    /** A terrain surface material's mean albedo, linear RGB. */
+    /** Include the Material Maker tint and clipping applied to the board's colour layer. */
     private static float[] albedo(String material) {
-        File file = new File(GpuMaterialMaps.boardTextures(), "terrain/surfaces/" + material + "_albedo.png");
-        BufferedImage image;
-        try {
-            image = ImageIO.read(file);
-        } catch (IOException error) {
-            throw new UncheckedIOException("Cannot read " + file, error);
-        }
-        float[] sum = new float[3];
-        for (int y = 0; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) {
-                int rgb = image.getRGB(x, y);
-                for (int channel = 0; channel < 3; channel++) {
-                    sum[channel] += GpuColor.linear((rgb >> (16 - 8 * channel) & 255) / 255f);
-                }
-            }
-        }
-        for (int channel = 0; channel < 3; channel++) { sum[channel] /= image.getWidth() * image.getHeight(); }
-        return sum;
+        var ground = GpuMaterialMaps.board("terrain/surfaces/" + material);
+        return GpuMaterialMaps.meanColor(GpuMaterialMaps.packPixels(ground, GpuMaterialMaps.Layout.COLOR));
     }
 
     /**

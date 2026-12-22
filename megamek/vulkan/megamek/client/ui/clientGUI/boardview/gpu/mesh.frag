@@ -40,6 +40,8 @@ layout(location=4) flat in vec4 surface;
 bool clampedUV() { return surface.w >= 0.0 && fract(surface.w) >= .5; }
 #ifdef IMPOSTOR_PASS
 layout(binding=8) uniform sampler2DArray u_albedo;
+layout(binding=0) uniform texture2DArray albedoMap;
+layout(binding=15) uniform sampler meshFilter;
 #else
 layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=15) uniform sampler meshFilter;
@@ -71,6 +73,16 @@ layout(binding=1) uniform texture2DArray finishMap;
 #define u_groundFinish sampler2DArray(finishMap, groundFilter)
 #endif
 #define specularAntialiasingFlag
+#if defined(THIN_LIGHTING) || defined(IMPOSTOR_PASS)
+vec3 snowOnSpray(vec3 pigment, float up) {
+    // Frost follows the veins. Upward facing needles carry a thicker cap of snow.
+    float leaf = dot(pigment, vec3(.2126, .7152, .0722));
+    vec3 winter = mix(pigment, vec3(leaf), .68);
+    float frost = smoothstep(-.08, .95, up + .6 * leaf);
+    float snow = (.06 + .69 * frost) * smoothstep(.005, .17, leaf);
+    return mix(winter, vec3(.71, .79, .88), snow);
+}
+#endif
 #if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
 layout(location=10) flat in vec2 stoneTurn;
 #define STONE_TURN
@@ -123,6 +135,38 @@ vec2 screenVisibility(float depth) {
 #else
 vec2 screenVisibility(float depth) { return vec2(1.0); }
 #endif
+#if defined(THIN_LIGHTING) || defined(ROAD_PASS) || defined(IMPOSTOR_PASS)
+vec4 materialVector(int at) {
+    return intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1], u_surfaceData[at + 2], u_surfaceData[at + 3]));
+}
+#endif
+#if (defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)) || defined(IMPOSTOR_PASS)
+// On colonies the metal slot holds a light record. Both the mesh and its distant view carry the same UVs.
+vec3 fungalLight(vec2 uv, float lod) {
+    int at = int(surface.y - 16777216.0);
+    vec4 pigment = materialVector(at);
+    vec3 glow = materialVector(at + 4).rgb;
+    if (pigment.w >= 0.0) {
+        glow += pigment.rgb * textureLod(sampler2DArray(albedoMap, meshFilter), vec3(uv, pigment.w), lod).rgb;
+    }
+    if ((int(materialVector(at + 12).w) & 4) != 0) {
+        // The stem, lip, gills and pod skin occupy four islands. Hanging mycelium has no mask.
+        vec3 strength = materialVector(at + 16).yzw;
+        vec2 p = fract(uv);
+        if (p.y < .5) {
+            glow *= p.x < .5 ? 0.0 : strength.x;
+        } else if (p.x < .5) {
+            // Let unresolved gills converge to their mean light without flickering as the camera moves.
+            float ribs = sin(263.9 * p.x + 1.7 * sin(18.0 * p.y + 35.0 * p.x));
+            glow *= strength.y * (1.0 + .93 * ribs * (1.0 - smoothstep(1.0, 2.7, lod)));
+        } else {
+            glow *= strength.z;
+        }
+    }
+    float pulse = .94 + .06 * sin(u_levelClock * .65 + dot(world.xy / u_boardScale.z, vec2(.073, .051)));
+    return glow * (pulse * min(1.0, 10.0 / u_illumination[1].w));
+}
+#endif
 #ifndef IMPOSTOR_PASS
 layout(binding=2) uniform texture2DArray metalMap;
 #define u_metal sampler2DArray(metalMap, meshFilter)
@@ -172,6 +216,16 @@ vec4 contactPatches(vec4 shares, ivec4 ids, vec3 n) {
 }
 #endif
 // SOIL_SURFACE
+#ifdef SOIL_PASS
+int landFlags(int layer) {
+    return layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
+}
+
+GroundPatch coverPatch(vec3 uv) {
+    return groundPatch(uv, (landFlags(int(uv.z)) & 8) != 0);
+}
+#endif
+
 // CRUST_SURFACE
 
 #if defined(SOIL_PASS) || defined(CRUST_PASS)
@@ -218,10 +272,6 @@ void preparePalette(vec3 n) {
 #endif
 
 #if defined(THIN_LIGHTING) || defined(ROAD_PASS)
-vec4 materialVector(int at) {
-    return intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1], u_surfaceData[at + 2], u_surfaceData[at + 3]));
-}
-
 #if defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
 layout(location=12) flat in vec2 structure;
 
@@ -313,10 +363,6 @@ bool mineralCap(int id) {
     return id == int(MARS_FAMILY) || id == int(VOLCANO_FAMILY);
 }
 
-vec2 grainOffset(int id) {
-    if (hasFungus && id == int(FUNGUS_FAMILY)) { return phaseOffset.xy * .42; }
-    return mineralCap(id) || rockyTop(id) ? phaseOffset.xy * 1.2 : vec2(0.0);
-}
 #endif
 
 // A wall's vertical projections must meet at the same bed height.
@@ -329,15 +375,8 @@ vec2 groundShift(int axis) {
 }
 
 // Top projections share one phase across single and mixed materials. Keep vertical strata straight.
-vec3 paletteUV(vec2 projected, int axis, vec4 entry, int palette, int index) {
-    vec2 p = projected * entry.y + groundShift(axis);
-#ifdef SOIL_PASS
-    if (axis == 2) {
-        int family = !topOnly && texCoord.x < 0.0 ? cliff.indices[index / 2] : index;
-        p += grainOffset((palette >> (6 + 4 * family)) & 15);
-    }
-#endif
-    return vec3(p, entry.x);
+vec3 paletteUV(vec2 projected, int axis, vec4 entry) {
+    return vec3(projected * entry.y + groundShift(axis), entry.x);
 }
 
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
@@ -383,12 +422,13 @@ vec4 mixedGround(vec2 projected, int axis, mat2 grad, out vec4 color, out vec3 o
         if (coverage[i] < cutoff) { continue; }
 #endif
         vec4 entry = u_terrain[slots[i]];
-        vec3 uv = paletteUV(projected, axis, entry, palette, i);
+        vec3 uv = paletteUV(projected, axis, entry);
         vec4 pigment;
 #ifdef SOIL_PASS
         if (wall && cliff.rock[i] > 0.0) {
             pigment = cliffPigment(uv, grad * entry.y, joints[i]);
         } else if (hasDesert && slots[i] == desertSlot) { pigment = desertSample.pigment; }
+        else if (axis == 2) { pigment = patchRead(albedoMap, coverPatch(uv), grad * entry.y); }
         else
 #endif
         { pigment = textureGrad(u_groundAlbedo, uv, grad[0] * entry.y, grad[1] * entry.y); }
@@ -447,7 +487,7 @@ vec4 mixedGround(vec2 projected, int axis, mat2 grad, out vec4 color, out vec3 o
         }
 #endif
         vec4 entry = u_terrain[slots[i]];
-        vec3 uv = paletteUV(projected, axis, entry, palette, i);
+        vec3 uv = paletteUV(projected, axis, entry);
         if (u_wetness > 0.0) {
             int family = i;
 #ifdef SOIL_PASS
@@ -461,6 +501,7 @@ vec4 mixedGround(vec2 projected, int axis, mat2 grad, out vec4 color, out vec3 o
         if (wall && cliff.rock[i] > 0.0) {
             finish = cliffFinish(uv, grad * entry.y, joints[i], normal);
         } else if (hasDesert && slots[i] == desertSlot) { finish = desertFinish(normal); }
+        else if (axis == 2) { finish = patchFinish(coverPatch(uv), grad * entry.y, normal); }
         else
 #endif
         { finish = groundFinish(uv, grad * entry.y, normal); }
@@ -487,7 +528,6 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
         pigment = desertSample.pigment;
         return desertFinish(xy) * vec3(1.0, -1.0 - surface.x, surface.y);
     }
-    if (texCoord.y >= 0.0 && topProjection) { p += grainOffset(int(round(tint.a))); }
 #endif
     vec3 uv = vec3(p, surface.w);
 #ifdef SOIL_PASS
@@ -495,6 +535,11 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
         float joints;
         pigment = cliffPigment(uv, grad, joints);
         return cliffFinish(uv, grad, joints, xy) * vec3(1.0, -1.0 - surface.x, surface.y);
+    }
+    if (topProjection && texCoord.y >= 0.0) {
+        GroundPatch patchUVs = coverPatch(uv);
+        pigment = patchRead(albedoMap, patchUVs, grad);
+        return patchFinish(patchUVs, grad, xy) * vec3(1.0, -1.0 - surface.x, surface.y);
     }
 #endif
     pigment = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
@@ -530,13 +575,13 @@ bool gravelBed() {
 // Use explicit gradients even when only a narrow slope contains both materials.
 float lowerCoverShare = 0.0;
 
-vec4 levelLayer(vec4 entry, int id, vec2 wx, vec2 wy, out vec3 finish, out vec2 xy) {
+vec4 levelLayer(vec4 entry, vec2 wx, vec2 wy, out vec3 finish, out vec2 xy) {
     vec2 scale = vec2(1.0, -1.0) * (entry.y / u_metre);
-    float drift = mineralCap(id) || rockyTop(id) ? 1.38 : .42;
-    vec3 at = vec3(world.xy * scale + phaseOffset.xy * drift, entry.x);
+    vec3 at = vec3(world.xy * scale, entry.x);
     mat2 grad = mat2(wx * scale, wy * scale);
-    finish = groundFinish(at, grad, xy) * vec3(1.0, entry.zw);
-    return textureGrad(u_groundAlbedo, at, grad[0], grad[1]);
+    GroundPatch floorUVs = groundPatch(at);
+    finish = patchFinish(floorUVs, grad, xy) * vec3(1.0, entry.zw);
+    return patchRead(albedoMap, floorUVs, grad);
 }
 
 void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 wy,
@@ -552,7 +597,7 @@ void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 w
             if (entry.x < 0.0) { continue; }
             vec3 material;
             vec2 xy;
-            vec4 floorColor = levelLayer(entry, ids[i], wx, wy, material, xy);
+            vec4 floorColor = levelLayer(entry, wx, wy, material, xy);
             float weight = coverShares[i] * floorRoleWeight(base.a, floorColor.a, lowerCoverShare);
             pigment += weight * floorColor;
             finish += weight * material;
@@ -582,7 +627,7 @@ void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 w
         vec4 layer = roles.z > abraded ? u_fungalCrust : u_fungalRock;
         vec3 finish;
         vec2 xy;
-        vec4 pigment = levelLayer(layer, int(FUNGUS_FAMILY), wx, wy, finish, xy);
+        vec4 pigment = levelLayer(layer, wx, wy, finish, xy);
         float share = fungus * materialWeights(vec4(1.0 - amount, amount, 0.0, 0.0), vec4(base.a, pigment.a, 0.0, 0.0)).y;
         base = mix(base, pigment, share);
         turf *= 1.0 - share;
@@ -617,13 +662,13 @@ void beachSurface(ivec4 families, float desert, float sediment, vec3 face, vec2 
     if (amount <= 0.0) { return; }
     vec2 uv = (p.xy * vec2(1, -1) + groundFields.xy * vec2(2.0, .65)) * u_beachMaterial.y;
     mat2 grad = mat2(dx * vec2(1, -1), dy * vec2(1, -1)) * (u_beachMaterial.y / u_metre);
-    vec3 at = vec3(uv, u_beachMaterial.x);
-    vec4 grain = textureGrad(u_groundAlbedo, at, grad[0], grad[1]);
+    GroundPatch at = groundPatch(vec3(uv, u_beachMaterial.x));
+    vec4 grain = patchRead(albedoMap, at, grad);
     amount = beachWeight(amount, grain.a, base.a);
     vec3 tone = groundToneOf(bvec4(true, false, false, false), grain.rgb, p, groundFields.x,
           groundFields.y, groundFields.z, 0.0, 0.0) * mix(vec3(1.0), vec3(1.04, .88, .74), desert);
     vec2 xy;
-    vec3 finish = groundFinish(at, grad, xy) * vec3(1.0, u_beachMaterial.zw);
+    vec3 finish = patchFinish(at, grad, xy) * vec3(1.0, u_beachMaterial.zw);
     beachRidges(bank, groundFields, dry, pixelMetres, grain.a, xy, tone);
     base = mix(base, vec4(tone, grain.a), amount);
     orm = mix(orm, finish, amount);
@@ -632,13 +677,8 @@ void beachSurface(ivec4 families, float desert, float sediment, vec3 face, vec2 
 
 vec4 groundDeposit(float slot, float frequency, vec2 wx, vec2 wy, out vec3 finish, out vec2 xy) {
     vec4 entry = u_terrain[int(slot)];
-    vec2 scale = vec2(1.0, -1.0) * (entry.y * frequency / u_metre);
-    vec3 at = vec3(world.xy * scale, entry.x);
-    mat2 grad = mat2(wx * scale, wy * scale);
-    if (slot == u_desertCap) { at.xy += phaseOffset.yx * .57; }
-    else if (slot != u_gravelSlot && slot != u_aridGravel.x) { at.xy += phaseOffset.yx * .76 + phaseOffset.zw * 1.14; }
-    finish = groundFinish(at, grad, xy) * vec3(1.0, entry.zw);
-    return textureGrad(u_groundAlbedo, at, grad[0], grad[1]);
+    entry.y *= frequency;
+    return levelLayer(entry, wx, wy, finish, xy);
 }
 
 // The coarse relief between islands of hardpan shares the fine material. Turn the explicit
@@ -648,11 +688,12 @@ void coarseGround(int family, float amount, vec3 face, float side, vec2 wx, vec2
     const float period = 2.37;
     vec4 entry = u_terrain[int(u_cliffLayers[family].x)];
     vec2 scale = vec2(1, -1) * (entry.y / (period * u_metre));
-    vec3 at = vec3(TURN * (world.xy * scale) + .31 + phaseOffset.zw, entry.x);
+    vec3 at = vec3(TURN * (world.xy * scale) + .31, entry.x);
     mat2 grad = TURN * mat2(wx * scale, wy * scale);
-    vec4 coarse = textureGrad(u_groundAlbedo, at, grad[0], grad[1]);
+    GroundPatch plate = groundPatch(at);
+    vec4 coarse = patchRead(albedoMap, plate, grad);
     vec2 xy;
-    vec3 material = groundFinish(at, grad, xy) * vec3(1.0, entry.zw);
+    vec3 material = patchFinish(plate, grad, xy) * vec3(1.0, entry.zw);
     amount = clamp(amount + (coarse.a - base.a) * 1.34 * amount * (1.0 - amount), 0.0, 1.0);
     base = mix(base, coarse, amount);
     orm = mix(orm, material, amount);
@@ -877,7 +918,7 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
                                      : bankProfile.y > 0.0 && texCoord.y >= 0.0)) {
         cliffStone(world / u_metre);
     }
-    if (topOnly || texCoord.x >= 0.0) { groundFields = groundPatches(world / u_metre, phaseOffset); }
+    if (topOnly || texCoord.x >= 0.0) { groundFields = groundPatches(world / u_metre); }
     // A single non-volcanic bed can be fully covered by the gravel below. Keep the fields for beach
     // and biome overlays. Even snow's .12 m height offset cannot expose soil below -.16 - .12 m.
     gravelOnly = gravelBed() && bankProfile.y <= -1.0 && bankProfile.x <= -.28 && n.z >= GRAVEL_UP
@@ -896,7 +937,7 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
             int id = int(round(tint.a));
             if (id >= 0 && id < 12 && u_floorLayers[id].x >= 0.0) {
                 vec2 xy;
-                color = levelLayer(u_floorLayers[id], id, wx.xy, wy.xy, orm, xy);
+                color = levelLayer(u_floorLayers[id], wx.xy, wy.xy, orm, xy);
                 normal = u_normalMaps > .5 ? normalize(groundNormal(n, xy, 2)) : n;
                 lowerCoverShare = 0.0;
                 return vec4(0.0);
@@ -1087,9 +1128,10 @@ void main() {
     if (base.a <= (surface.z > 0.0 ? surface.z : 0.5)) { discard; }
     levelDissolve(u_detailTime);
 
-    // The finish layer stores the original object-space mean normal and signed depth about the sphere centre.
+    // The coverage-weighted normal and signed depth use precisely the same samples as the leaf alpha.
     vec4 shape = textureGrad(u_finish, uv, du, dv);
-    vec4 point = vec4(world + impostorOffset(frameView, shape.a), 1.0);
+    float along = .5 + (shape.a - 128.0 / 255.0) / base.a;
+    vec4 point = vec4(world + impostorOffset(frameView, along), 1.0);
     vec4 clip = u_view * point;
     gl_FragDepth = min(gl_FragCoord.z, clip.z / clip.w);
 #ifdef CAMERA_DEPTH
@@ -1097,11 +1139,25 @@ void main() {
 #endif
     lightPosition = vec3(dot(u_light[0], point), dot(u_light[1], point), dot(u_light[2], point));
     vec3 V = towardEye(point.xyz);
-    vec3 meanNormal = (shape.xyz * 255.0 - 128.0) / 127.0;
+    vec3 meanNormal = (shape.xyz * 255.0 - 128.0) / (127.0 * base.a);
     float coherence = min(1.0, length(meanNormal));
     vec3 N = coherence > 1e-5 ? impostorNormal(meanNormal) : normalize(direction);
     if (dot(N, V) < 0.0) { N = -N; }
     vec3 face = N;
+    // The colour plane contains vertex light and coverage. The mesh address selects a real material
+    // at the current palette's layer. Look it up discretely, filtering pigment only on the original map.
+    ivec2 cells = textureSize(u_albedo, 0).xy / 2;
+    ivec2 cell = clamp(ivec2(uv.xy * cells), ivec2(0), cells - 1);
+    int table = int(surface.x) * 4;
+    int address = int(intBitsToFloat(u_surfaceData[table + 4 + cell.y * cells.x + cell.x])) - 1;
+    int side = textureSize(sampler2DArray(albedoMap, meshFilter), 0).x;
+    int pointID = max(address, 0);
+    float layer = intBitsToFloat(u_surfaceData[table + pointID / (side * side)]);
+    vec2 leafUV = (vec2(pointID % side, (pointID / side) % side) + .5) / float(side);
+    // A filtered silhouette can extend beyond the last covered sample. Use the plant's mean there.
+    float lod = address < 0 ? 9.0 : clamp(3.25 + log2(max(length(du * cells), length(dv * cells))), 3.0, 8.0);
+    base.rgb *= textureLod(sampler2DArray(albedoMap, meshFilter), vec3(leafUV, abs(layer) - 1.0), lod).rgb;
+    if (layer < 0.0) { base.rgb = snowOnSpray(base.rgb, N.z); }
     base.rgb *= mix(crownPigment(v_impostorTree.xy), vec3(1.0), tint.g);
     // Unresolved sprays reach unit roughness in branchSurface. Using the baked leaf finish here
     // restores sharp glints at the switch. Keep bark and snow at their solid finish (tint.g).
@@ -1115,6 +1171,9 @@ void main() {
     vec2 dx = dFdx(texels), dy = dFdy(texels);
     float footprint = max(dot(dx, dx), dot(dy, dy));
     float lod = 0.5 * log2(max(1.0, footprint));
+    // A card is one spray on a larger atlas. The last mips average in empty margins and neighbouring
+    // plants. Keep the same footprint in colour, depth and shadows until the directional quad takes over.
+    if (surface.z > 0.0 && (surface.y == -2.0 || surface.y == -3.0)) { lod = min(lod, 4.5); }
     float burned = 0.0;
 #ifdef ROAD_PASS
     const bool mixed = false, coat = true;
@@ -1254,6 +1313,28 @@ void main() {
 #endif
         vec2 xy;
         vec3 tangent, bitangent;
+#if defined(THIN_LIGHTING) || defined(ROAD_PASS)
+        vec4 fittings = vec4(0.0);
+        float aperture = 1.0;
+        if (!plainFoliage && surface.x >= 16777216.0) {
+            int at = int(surface.x - 16777216.0);
+            if ((int(materialVector(at + 12).w) & 4) != 0) { fittings = materialVector(at + 16); }
+        }
+#ifndef ROAD_PASS
+        if (fittings.x == 3.0) {
+            // One circuit of tread follows the strip on the tyre. Differentiate before wrapping.
+            uv.xy = vec2(.04 + fract(texCoord.y) * fittings.w, fittings.y + texCoord.x * fittings.z);
+            du = du.yx * fittings.wz;
+            dv = dv.yx * fittings.wz;
+            float size = float(textureSize(u_albedo, 0).x);
+            lod = .5 * log2(max(1.0, max(dot(du, du), dot(dv, dv)) * size * size));
+        } else if (fittings.x == 25.0) {
+            // The steel grain repeats within the fixed door and warning plate layout.
+            uv.xy *= fittings.w;
+            lod = max(0.0, lod + log2(fittings.w));
+        }
+#endif
+#endif
         bool mapped = u_normalMaps > .5 && modelFrame(N, wx, wy, du, dv, tangent, bitangent);
 #if (defined(THIN_LIGHTING) || defined(ROAD_PASS))
         // Move the material together. The coat mask, silhouette coverage and world-space damage stay fixed.
@@ -1265,11 +1346,22 @@ void main() {
 #endif
         if (!earlyCutout) {
             base = modelSample(albedoMap, uv, lod);
-#if defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
-        if (!plainFoliage && surface.x >= 16777216.0) { base = modelPaint(int(surface.x - 16777216.0), base); }
-        else
+#if defined(THIN_LIGHTING) || defined(ROAD_PASS)
+            if (fittings.x > 0.0) {
+                float aa = max(.0004, max(length(du), length(dv)) * .83);
+#ifdef ROAD_PASS
+                aperture = colonySlab(fittings.yzw, anchored.xy, aa, base.rgb);
+#else
+                if (fittings.x >= 11.0) { aperture = installation(fittings, fract(texCoord), aa, base); }
+                else { base = fittedFinish(fittings, texCoord, aa, base); }
 #endif
-        if (!coat && !tunnel) { base *= tint; }
+            }
+#endif
+#if defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
+            if (!plainFoliage && surface.x >= 16777216.0) { base = modelPaint(int(surface.x - 16777216.0), base); }
+            else
+#endif
+            if (!coat && !tunnel) { base *= tint; }
         }
 #ifdef ROAD_PASS
         int factors = int(surface.x);
@@ -1282,7 +1374,7 @@ void main() {
             base.rgb = levelGrade(base.rgb, world.z / u_boardScale.y);
         }
 #ifdef THIN_LIGHTING
-        if (tunnel || surface.y >= 3.0) { finish.y = 0.0; }
+        if (tunnel || surface.y >= 16777216.0) { finish.y = 0.0; }
 #endif
 #ifdef CRYSTAL_PASS
         if (ruby()) { finish.y = 0.0; }
@@ -1291,7 +1383,7 @@ void main() {
 #if (defined(THIN_LIGHTING) || defined(ROAD_PASS))
         // Ordinary coats use at most 24 bits for their finish. Paint and lights reference four aligned vectors.
         if (!plainFoliage && surface.x >= 16777216.0) {
-            emission = materialEmission(int(surface.x - 16777216.0), uv.xy, lod, dot(face, V), base.rgb, finish);
+            emission = materialEmission(int(surface.x - 16777216.0), uv.xy, lod, dot(face, V), base.rgb, finish) * aperture;
         }
 #endif
         float finishLod = lod;
@@ -1345,7 +1437,7 @@ void main() {
 #ifdef SOIL_PASS
     // Resolve the original terrain family even when other layers blend into it.
     int layer = mixed ? int(u_terrain[int(-1.0 - surface.w) & 63].x) : int(surface.w);
-    int flags = projected && layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
+    int flags = projected ? landFlags(layer) : 0;
     // Sample the tone fields once per pixel even where several families blend by height.
     if (!mixed && (flags & 1) != 0) { turf = vec4(base.rgb, 1.0); }
     ivec4 families = mixed ? (ivec4(int(-1.0 - surface.w)) >> ivec4(6, 10, 14, 18)) & 15
@@ -1491,11 +1583,7 @@ void main() {
     }
 #endif
 #if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
-    if (!projected && surface.y >= 3.0) {
-        vec3 tissue = modelSample(albedoMap, vec3(uv.xy, surface.y - 3.0), lod).rgb;
-        float pulse = .94 + .06 * sin(u_levelClock * .65 + dot(world.xy / u_boardScale.z, vec2(.073, .051)));
-        emission = tissue * (pulse * min(1.0, 10.0 / u_illumination[1].w));
-    }
+    if (!projected && surface.y >= 16777216.0) { emission = fungalLight(uv.xy, lod); }
 #endif
 #ifdef CRUST_PASS
     volcanic = min(volcanic, 1.0);
@@ -1503,9 +1591,18 @@ void main() {
 #endif
 #ifdef SOIL_PASS
     if (hasFungus && natural && fungus > 0.0) {
-        // The cyan strands in each authored skin are faintly self-lit. Violet tissue stays in shade.
-        float veins = smoothstep(.012, .16, base.g - base.r);
-        emission += vec3(.0006, .0046, .0064) * (fungus * (.035 + veins));
+        // Scanned lichen lacks luminous tissue. Trace its relief and pale tips, leaving the low felt violet.
+        // Colonies broaden uphill. Keep the shape in world space through changes of camera and daylight.
+        float grade = clamp(world.z / u_levelHeight, -1.0, 1.0);
+        float skin = .54 * base.a + .32 * groundFields.y + .14 * groundFields.x + .40 * base.g;
+        float veins = smoothstep(.552, .616, skin + grade * .08) * smoothstep(-.85, -.10, grade);
+        base.rgb *= mix(vec3(1.0), vec3(.50, 1.73, 1.13), fungus * veins);
+        // Cliff faces carry isolated luminous growth. Follow the pale tips there so a solid
+        // patch of light cannot hide the rock grain. The upper surface keeps its broader colonies.
+        float veinLight = max(veins, smoothstep(.012, .16, base.g - base.r));
+        float tips = .035 + .62 * smoothstep(.02, .23, base.g);
+        veinLight *= mix(tips, 1.0, smoothstep(.65, .97, slopeNormal.z));
+        emission += vec3(.0006, .0046, .0064) * (fungus * (.035 + veinLight));
     }
 #endif
     // Only terrain and road coats receive ground marks. Use the continuous world gradients computed above
@@ -1527,7 +1624,7 @@ void main() {
                 vec4 soil = u_terrain[int(u_mantleSlot)];
                 float scale = soil.y / u_metre;
                 vec3 at = vec3(world.xy * vec2(scale, -scale), soil.x);
-                substrate = textureGrad(u_groundAlbedo, at, gradient[0] * scale, gradient[1] * scale).rgb;
+                substrate = patchRead(albedoMap, groundPatch(at), gradient * scale).rgb;
             }
 #endif
             scarMaterial(scar, face, substrate, u_normalMaps, base.rgb, N, orm.r, orm.g);
@@ -1543,9 +1640,10 @@ void main() {
             if (top > 0.0 && u_boardScale.w >= 0.0) {
                 vec4 entry = u_terrain[int(u_boardScale.w)];
                 vec2 scale = vec2(entry.y, -entry.y) / u_boardScale.z;
-                vec3 at = vec3(world.xy * scale, entry.x);
-                vec4 reference = textureGrad(u_groundAlbedo, at, wx.xy * scale, wy.xy * scale);
-                vec4 referenceFinish = textureGrad(u_groundFinish, at, wx.xy * scale, wy.xy * scale);
+                GroundPatch burn = groundPatch(vec3(world.xy * scale, entry.x));
+                mat2 grad = mat2(wx.xy * scale, wy.xy * scale);
+                vec4 reference = patchRead(albedoMap, burn, grad);
+                vec4 referenceFinish = patchBlend(finishMap, burn, grad, true);
                 sites = mix(sites, scorchSites(reference.rgb, referenceFinish.g), top);
                 height = mix(height, reference.a, top);
                 referenceRoughness = sqrt(mix(.28 * .28, referenceFinish.g * referenceFinish.g, top));
@@ -1636,6 +1734,11 @@ void main() {
     if (canopy) {
         // The envelope already averages many individual leaf normals. Snow retains its dry finish.
         float wet = surface.y == -2.0 ? u_wetness : 0.0;
+        if (surface.y == -3.0) {
+            // The winter sprig shares its summer silhouette. A light dusting clings to the darker
+            // undersides, with thicker snow on the upper faces. Keep the veins visible in the coat.
+            base.rgb = snowOnSpray(base.rgb, N.z);
+        }
         absorption = .2 * wet;
         film = .15 * wet;
     }
@@ -1761,6 +1864,7 @@ void main() {
     float skyAccess = 1.0 - leaves * .15 * (1.0 - N.z);
     vec3 ambient = (sky * diffuse + ground * through) * (1.0 - f0);
     vec3 linear = sun + (skyAccess * ambient + f0 * sky) * (orm.r * localLight.x);
+    if (surface.y >= 16777216.0 && address >= 0) { linear += fungalLight(leafUV, lod); }
 #else
     // Fetch only for surviving fragments, after cutouts and LOD dithering. No implicit derivatives here.
     vec2 localLight = screenVisibility(gl_FragCoord.z);

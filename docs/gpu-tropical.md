@@ -30,15 +30,12 @@ no separate renderer, animation timeline or picking geometry.
 
 ## Assets in mm-data
 
-- `tools/materials/terrain/surfaces/tropical-ground/tropical-ground.ptex`: Material
-  Maker project and its `sources/` images. `python tools/materials/export.py`, run
-  from the mm-data root, exports it with the other projects.
-- `data/models/board/textures/terrain/surfaces/tropical-ground.tres` and its
-  `_albedo`, `_heightmap`, `_normal` and `_orm` maps: a 512-pixel Godot 4 Standard
-  material ([board materials](gpu-board-materials.md)), four-metre repeat.
-
-Normal relief is an artistic estimate from the generated source, not a measured
-scan.
+The `terrain/surfaces/tropical-ground` and `terrain/surfaces/tropical-floor` projects in
+`tools/materials` use [Mud Forest](https://polyhaven.com/a/mud_forest) and
+[Forest Leaves 03](https://polyhaven.com/a/forest_leaves_03). Each spans 12 m at 1024 pixels.
+Material Maker references the original maps in `data/models/board/textures` and exports
+the Godot descriptor. The [board material guide](gpu-board-materials.md) describes how
+the game samples them across hex boundaries.
 
 ## Verification
 

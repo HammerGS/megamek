@@ -23,27 +23,20 @@ trunk relocation as other woods.
 Orchard fluff allows native ground materials; the Tactical View still shows the
 orchard's tileset artwork.
 
-The six forms are round, spreading, upright, vase, leaning, and young. Each has
-its own mesh and atlas, with a snow-covered counterpart that
-reuses the existing snow texture. Near and middle meshes have hanging fruit;
-the far mesh retains the fruit colour in its canopy texture. Fruit uses solid
-lighting, while leaves retain the existing foliage lighting.
-
-| Forms (including snow counterparts) | Near triangles | Middle triangles | Far triangles |
-| --- | ---: | ---: | ---: |
-| Round, spreading, upright, leaning, young | 408 | 216 | 72 |
-| Vase | 388 | 196 | 64 |
+The six forms are round, spreading, upright, vase, leaning and young. Each GLB
+holds bark, folded leaf sprays and apple geometry at all three mesh levels.
+The `mmSnow` material override and the canopy shader provide winter foliage.
+The distant quad projects the last mesh, including its fruit, onto the current view.
 
 All levels share a ground origin and a 30-unit authored height. The existing
 `GpuTreeInstances` and `TreeLod` select the meshes at 80/48/24 framebuffer pixels
 with 10% hysteresis, including the colour, depth and shadow passes, and below
 24 px the impostor (`-lod3`, 2 triangles) described in
 [gpu-board-performance.md](gpu-board-performance.md); below 4 px a tree draws
-nothing and the ground takes its crown's colour. The atlas is
-shared across parts and LODs through the existing texture cache.
+nothing and the ground takes its crown's colour.
 
-Assets live in the sibling `mm-data` repository:
-
-- `data/models/board/orchard-*.glb`: twelve models, three LOD nodes per file.
-- `data/models/board/textures/vegetation/orchard/orchard-*_albedo.png`: six opaque
-  1254×1254 atlases with canopy, leaf, bark and fruit panels.
+The sibling `mm-data` repository holds the six models in
+`data/models/board/vegetation/orchard-*.glb`. The shared materials are
+`vegetation/bark`, `vegetation/orchard-cutout`, the procedural
+`vegetation/apple-skin` and the winter override. See the
+[board material guide](gpu-board-materials.md) for map handling.

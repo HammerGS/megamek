@@ -1122,7 +1122,7 @@ public final class VulkanBoardPreview {
             animated = verifyLiquids(board, scene, camera, first, later, picks);
             var replay = render(board, target, commands, readback, 0);
             int mismatch = first.mismatch(replay);
-            if (mismatch >= 0 && (picks.lava() == 0 || !roundingAtMoltenEdge(scene, first, replay, mismatch))) {
+            if (mismatch >= 0) {
                 throw new AssertionError("Replay changed " + path + " " + difference(target, first, replay, mismatch));
             }
         }
@@ -1145,36 +1145,6 @@ public final class VulkanBoardPreview {
                     + "%d animated pixels, %d refraction pixels%n",
               path, ids.cardinality(), covered, picks.ground(), picks.water(), picks.lava(), picks.bridges(),
               animated, board.snapshotPixels());
-    }
-
-    /**
-     * Stationary captures can round a few dry pixels beside molten light to adjacent 8-bit values.
-     * Keep this below one pixel per 100,000. Alpha, ownership and depth must always replay exactly.
-     */
-    private static boolean roundingAtMoltenEdge(BoardScene scene, ByteBuffer first, ByteBuffer replay, int mismatch) {
-        int count = WIDTH * HEIGHT;
-        if (mismatch >= 4 * count || !first.slice(4 * count, 8 * count).equals(replay.slice(4 * count, 8 * count))) {
-            return false;
-        }
-        int changed = 0;
-        for (int i = mismatch & ~3; i < 4 * count; i += 4) {
-            if (first.getInt(i) == replay.getInt(i)) { continue; }
-            if (++changed * 100_000L >= count || first.get(i + 3) != replay.get(i + 3)) { return false; }
-            for (int c = i; c < i + 3; c++) {
-                if (Math.abs((first.get(c) & 255) - (replay.get(c) & 255)) > 1) { return false; }
-            }
-            int id = first.getInt(4 * count + i);
-            if (id == 0) { return false; }
-            var tile = scene.tiles().get(id - 1);
-            if (tile.liquid().present()) { return false; }
-            boolean bank = false;
-            for (int side = 0; side < 6 && !bank; side++) {
-                var other = scene.neighbor(tile, side);
-                bank = other != null && other.liquid().molten();
-            }
-            if (!bank) { return false; }
-        }
-        return true;
     }
 
     private static int verifyLiquids(VulkanBoardRenderer board, BoardScene scene, BoardCamera camera, ByteBuffer first,
