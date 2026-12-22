@@ -235,14 +235,37 @@ void cliffStone(vec3 p) {
     cliffOffsets(p, cliff.faults, cliff.first, cliff.second, cliff.blend);
 }
 
+const float CHIP_SCALE = 3.4;
+
+vec3 cliffChips(vec3 uv) {
+    return vec3(uv.xy * CHIP_SCALE + cliff.faults.rg * .31, uv.z);
+}
+
+// Fade chips by the footprint on the projected plane. An oblique shelf
+// can still resolve detail across the view even when it recedes sharply.
+float cliffGrain(mat2 grad) {
+    return 1.0 - smoothstep(.0018, .0062, sqrt(abs(determinant(grad))));
+}
+
 vec4 cliffPigment(vec3 uv, mat2 grad, out float blend) {
     vec4 a = textureGrad(u_groundAlbedo, vec3(uv.xy + cliff.first, uv.z), grad[0], grad[1]);
     blend = cliff.blend;
-    if (blend == 0.0) { return a; }
-    vec4 b = textureGrad(u_groundAlbedo, vec3(uv.xy + cliff.second, uv.z), grad[0], grad[1]);
-    // Let raised plates win the contact. Apply their share to every channel of the finish.
-    blend = smoothstep(.15, .85, blend + (b.a - a.a) * 1.65 * blend * (1.0 - blend));
-    return mix(a, b, blend);
+    if (blend > 0.0) {
+        vec4 b = textureGrad(u_groundAlbedo, vec3(uv.xy + cliff.second, uv.z), grad[0], grad[1]);
+        // Let raised plates win the contact. Apply their share to every channel of the finish.
+        blend = smoothstep(.15, .85, blend + (b.a - a.a) * 1.65 * blend * (1.0 - blend));
+        a = mix(a, b, blend);
+    }
+    float grain = cliffGrain(grad);
+    if (grain > 0.0) {
+        // Keep only the fine contrast so the second scale cannot tint an entire bed.
+        vec3 at = cliffChips(uv);
+        vec4 chips = textureGrad(u_groundAlbedo, at, grad[0] * CHIP_SCALE, grad[1] * CHIP_SCALE);
+        vec3 mean = textureLod(u_groundAlbedo, at, 4.0).rgb;
+        vec3 contrast = clamp((chips.rgb + .028) / (mean + .028), .34, 1.76);
+        a.rgb *= mix(vec3(1.0), contrast, .74 * grain);
+    }
+    return a;
 }
 
 vec3 cliffFinish(vec3 uv, mat2 grad, float blend, out vec2 normal) {
@@ -254,12 +277,11 @@ vec3 cliffFinish(vec3 uv, mat2 grad, float blend, out vec2 normal) {
         a = mix(a, b, blend);
     }
     // Resolve small chips within the larger plates only when close enough to see them.
-    float grain = 1.0 - smoothstep(.026, .105, pixelMetres);
+    float grain = cliffGrain(grad);
     if (grain > 0.0) {
-        vec3 at = vec3(uv.xy * 3.4 + cliff.faults.rg * .31, uv.z);
-        vec4 detail = textureGrad(u_groundFinish, at, grad[0] * 3.4, grad[1] * 3.4);
-        normal += (detail.ba - .5) * (.38 * grain);
-        a.r *= 1.0 - .18 * grain * (1.0 - detail.r);
+        vec4 detail = textureGrad(u_groundFinish, cliffChips(uv), grad[0] * CHIP_SCALE, grad[1] * CHIP_SCALE);
+        normal += (detail.ba - .5) * (.67 * grain);
+        a.r *= 1.0 - .36 * grain * (1.0 - detail.r);
     }
     return a;
 }

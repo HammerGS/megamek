@@ -68,7 +68,7 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing, vec3 normal) 
     bool anchored = patchData.x > 0.0 || (patchData.x < 0.0 && contact.g > .0001);
     windLee = breeze > 0.0 && u_wavePixels > 0.0 && !anchored ? breeze * windShadow(p.xyz) : 0.0;
     bool plunge = pool && contact.x < 3.0;
-    bool rapid = pool && u_waterEffects > 0.0 && normal.z < .999;
+    bool rapid = pool && u_waterEffects > 0.0 && normal.z < .99998;
     if (anchored || visible <= 0.0
           || (breeze <= 0.0 && u_transportMix < 0.0 && !plunge && !rapid && u_wakeEnabled <= 0.0)) return 0.0;
     vec2 fieldPixel = 1.0 / vec2(textureSize(u_field, 0).xy);
@@ -89,14 +89,27 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing, vec3 normal) 
         vec2 metres = p.xy / u_metre;
         float vertical = .25 * WATER_COLUMN_METRES * u_metre / u_levelHeight;
         float head = p.z / u_metre * vertical;
-        float strength = smoothstep(.045, .24, length(normal.xy)) * smoothstep(.0, .05, bank)
-              * smoothstep(.02, .14, length(velocity)) * (.58 + .76 * contact.z);
+        float tilt = length(normal.xy);
+        float speed = length(velocity);
+        float strength = smoothstep(.008, .08, tilt) * smoothstep(.0, .05, bank)
+              * smoothstep(.009, .074, speed) * (.58 + .76 * contact.z);
         vec2 k = vec2(.82, .47), h = vec2(-.61, .94);
         float bend = dot(metres, k) + 1.3 * u_fallTime;
         float crest = 1.12 * head + 6.8 * u_fallTime + 1.26 * sin(bend);
         float riffle = dot(metres, h) + 1.45 * head + .68 * sin(2.9 * u_fallTime);
         vec2 grade = -vertical * normal.xy / max(normal.z, .35);
-        height += strength * (.33 * sin(crest) + .22 * sin(riffle));
+        // Short standing waves lift the last part of the approach. The same current
+        // draws them out and flattens them as the water accelerates over the brow.
+        float jet = max(smoothstep(.072, .13, speed), smoothstep(.014, .16, contact.z));
+        float roll = smoothstep(.007, .044, tilt) * (1.0 - smoothstep(.21, .48, tilt))
+              * smoothstep(.0, .046, bank) * smoothstep(.003, .038, speed) * (1.0 - jet);
+        float boil = 2.08 * dot(metres, h) + 1.69 * sin(bend) + 1.8 * u_fallTime;
+        height += roll * (.24 + .21 * sin(boil));
+        currentShape.xy += roll * .21 * cos(boil) * (2.08 * h + 1.69 * cos(bend) * k);
+        pressure.z += roll * .27 * (1.0 + sin(boil));
+        // Preserve the fine chop in the normals. A full height wave on a short
+        // landing would fold the sheet over the jet behind it.
+        height += strength * (1.0 - .78 * jet) * (.33 * sin(crest) + .22 * sin(riffle));
         currentShape.xy += strength * (.33 * cos(crest) * (1.12 * grade + 1.26 * cos(bend) * k)
               + .22 * cos(riffle) * (h + 1.45 * grade));
         // A standing crest piles up against the upstream face of a rock. The local current

@@ -6,9 +6,11 @@ vec4 riverSample(vec2 at, vec2 dx, vec2 dy) {
 
 // Stretch foam along a fixed bearing. Filter the same footprint as the source
 // so even a thread narrower than a pixel fades without sparkling.
-float foamThread(vec2 axis, vec2 scale, vec2 at, vec2 dx, vec2 dy) {
+vec4 foamThread(vec2 axis, vec2 scale, vec2 at, vec2 dx, vec2 dy) {
     mat2 project = mat2(axis.x, -axis.y, axis.y, axis.x);
-    return riverSample(scale * (project * at), scale * (project * dx), scale * (project * dy)).b;
+    vec4 thread = riverSample(scale * (project * at), scale * (project * dx), scale * (project * dy));
+    thread.rg = thread.rg * project;
+    return thread;
 }
 
 float riverShore(vec2 at) {
@@ -25,7 +27,7 @@ struct RiverDetail {
 };
 
 RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float running, float descent,
-      float wall, float shore, float pixel, float agitation, vec4 broad, vec4 small, vec2 fieldUV, vec2 fieldPerHex) {
+      float wall, float shore, float pixel, float agitation, vec4 broad, inout vec4 small, vec2 fieldUV, vec2 fieldPerHex) {
     mat2 crossing = CROSSING;
     float weightA = flow.weight.x, weightB = flow.weight.y;
     // Carry foam and fine ripples with the same current. Even a small fixed drift can reverse
@@ -37,6 +39,15 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
     // Capture the complete advected footprint before the spatial skip, including current and phase variation.
     vec2 dxA = dFdx(stirA), dyA = dFdy(stirA);
     vec2 dxB = dFdx(stirB), dyB = dFdy(stirB);
+    // A jet travels faster down the face than across it. Trace a shorter
+    // horizontal path through tight turns and put the rest of the travel
+    // on the vertical axis. Both axes reset with the same parcel of foam.
+    vec2 age = (flow.phase - .5) * flow.duration;
+    vec2 head = restHeight / WATER_WIDTH + .15 * age;
+    vec3 runA = vec3(stirA + current * (.38 * age.x), head.x);
+    vec3 runB = vec3(stirB + current * (.38 * age.y), head.y);
+    vec3 runAx = dFdx(runA), runAy = dFdy(runA);
+    vec3 runBx = dFdx(runB), runBy = dFdy(runB);
     vec2 rapidA = crossing * stirA * 1.8, rapidB = crossing * stirB * 1.8;
     vec2 rapidDxA = crossing * dxA * 1.8, rapidDyA = crossing * dyA * 1.8;
     vec2 rapidDxB = crossing * dxB * 1.8, rapidDyB = crossing * dyB * 1.8;
@@ -49,7 +60,6 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
     if (agitation > 0.0 || running > 0.0) {
         vec4 first = riverSample(rapidA, rapidDxA, rapidDyA);
         vec4 second = riverSample(rapidB, rapidDxB, rapidDyB);
-        rapidDetail = (first * weightA + second * weightB) * liquidFlowVariance(flow);
         // Capillary ripples catch the light between foam trails. Filter both phases with their own
         // footprints so the reflections settle into a broad sheen in the distance.
         // The two crossing wave trains have different wavelengths. Bending their crests around
@@ -57,10 +67,51 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
         vec4 fineA = riverSample(rapidA * 11.3 + first.bg * .48, rapidDxA * 11.3, rapidDyA * 11.3);
         vec4 fineB = riverSample(crossing * (rapidB * 14.7 + second.bg * .48),
               crossing * rapidDxB * 14.7, crossing * rapidDyB * 14.7);
+        first.rg = first.rg * crossing;
+        second.rg = second.rg * crossing;
         // Isotropic turbulence scatters the long, wind-aligned highlights on the ripple map.
-        capillary = (mix(fineA.gb, fineA.rg, .22) * weightA
-              + mix(fineB.bg, fineB.rg, .22) * crossing * weightB) * liquidFlowVariance(flow);
-        if (agitation > 0.0) {
+        vec2 slopeA = mix(fineA.gb, fineA.rg, .22);
+        vec2 slopeB = mix(fineB.bg, fineB.rg, .22) * crossing;
+        // On a drop, horizontal distance stops advancing. Carry both phases down
+        // the face in world metres. Blend fixed bearings at bends so the current
+        // can turn without rotating an entire texture about the board origin.
+        if (descent > 0.0) {
+            const vec2 axes[3] = vec2[3](vec2(0, 1), vec2(.8660254, .5), vec2(.8660254, -.5));
+            vec2 downstream = normalize(normalize(current) + .83 * direction.xy);
+            vec4 jetA = vec4(0.0), jetB = vec4(0.0);
+            vec4 sprayA = vec4(0.0), sprayB = vec4(0.0);
+            float sum = 0.0;
+            for (int i = 0; i < 3; ++i) {
+                float alignment = dot(downstream, axes[i]);
+                float w = smoothstep(.63, .99, abs(alignment));
+                if (w > 0.0) {
+                    vec2 along = axes[i] * sign(alignment);
+                    mat3x2 drop = mat3x2(vec2(1, 0), vec2(0, 1), -.67 * along);
+                    vec2 a = drop * runA, ax = drop * runAx, ay = drop * runAy;
+                    vec2 b = drop * runB, bx = drop * runBx, by = drop * runBy;
+                    const vec2 ropes = vec2(2.68, 6.35), spray = vec2(7.6, 19.4);
+                    jetA += w * foamThread(along, ropes, a, ax, ay);
+                    jetB += w * foamThread(along, ropes, b, bx, by);
+                    sprayA += w * foamThread(along, spray, a, ax, ay);
+                    sprayB += w * foamThread(along, spray, b, bx, by);
+                    sum += w * w;
+                }
+            }
+            float gain = inversesqrt(sum);
+            first = mix(first, jetA * gain, descent);
+            second = mix(second, jetB * gain, descent);
+            fineA = mix(fineA, sprayA * gain, descent);
+            fineB = mix(fineB, sprayB * gain, descent);
+            slopeA = mix(slopeA, sprayA.rg * gain, descent);
+            slopeB = mix(slopeB, sprayB.rg * gain, descent);
+            // The ordinary ripple layer is projected from overhead. On an
+            // upright sheet that turns tiny flecks into full-height stripes.
+            vec4 drops = (sprayA * weightA + sprayB * weightB) * (gain * liquidFlowVariance(flow));
+            small = mix(small, drops, descent);
+        }
+        rapidDetail = (first * weightA + second * weightB) * liquidFlowVariance(flow);
+        capillary = (slopeA * weightA + slopeB * weightB) * liquidFlowVariance(flow);
+        if (agitation > 0.0 || descent > 0.0) {
             // Standing riffles stay over the bed. The foam they shed travels through the riffles in two
             // phases. Break each phase into strands before fading it, so a reset never switches a patch on.
             vec4 bed = riverSample(bedUV + .23, bedDx, bedDy);
@@ -74,28 +125,11 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
             vec2 cover = smoothstep(vec2(.30), vec2(.59), streak + lace);
             rapids = dot(cover, flow.weight) * smoothstep(0.0, .61, breaking);
             milk = smoothstep(.03, .92, breaking) * (.53 + .47 * rapids);
-            rapidDetail.rg += bed.rg * (.42 * descent);
+            rapidDetail.rg += bed.rg * crossing * (.42 * descent);
             // Accelerating water draws bubbles into long ropes, then tears them apart.
-            // Blend the three channel axes at bends. Rotating the world UV by the
-            // local velocity would drag streaks sideways across the entire board.
-            float rush = descent * smoothstep(.08, .31, length(current));
-            if (rush > 0.0) {
-                const vec2 axes[3] = vec2[3](vec2(0, 1), vec2(.8660254, .5), vec2(.8660254, -.5));
-                vec2 downstream = normalize(current);
-                vec2 ropes = vec2(0.0);
-                float sum = 0.0;
-                for (int i = 0; i < 3; ++i) {
-                    float w = smoothstep(.63, .99, abs(dot(downstream, axes[i])));
-                    if (w > 0.0) {
-                        vec2 scale = vec2(1.22, 6.5);
-                        ropes.x += w * foamThread(axes[i], scale, stirA + .057 * first.rg, dxA, dyA);
-                        ropes.y += w * foamThread(axes[i], scale, stirB + .057 * second.rg, dxB, dyB);
-                        sum += w * w;
-                    }
-                }
-                ropes *= inversesqrt(sum);
-                float air = rush * smoothstep(.0, .53, agitation);
-                vec2 threads = ropes + .68 * vec2(first.b, second.b) + .71 * lace + .42 * small.b;
+            if (descent > 0.0) {
+                float air = descent * (.62 + .38 * smoothstep(.0, .53, agitation));
+                vec2 threads = vec2(first.b, second.b) + .32 * vec2(first.a, second.a) + 1.45 * lace;
                 vec2 white = smoothstep(vec2(-.13), vec2(.15), threads + .27 * bed.b + .30 * air - .19);
                 rapids = max(rapids, dot(white, flow.weight) * air);
                 milk = max(milk, air * (.53 + .47 * rapids));
@@ -167,7 +201,6 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
             }
         }
     }
-    rapidDetail.rg = rapidDetail.rg * crossing;
     return RiverDetail(rapidDetail.rgb, capillary, drift, milk, rapids, drawdown);
 }
 

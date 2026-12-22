@@ -1903,16 +1903,27 @@ final class BoardSurface {
     /** Erode between resistant spurs. Move along the shore rays, keeping their order, both
      * ends of the shared mouth and the central two fifths of the hex open for the stream. */
     private void shapeShore(int edge, int sample, Vector3 point) {
-        boolean start = 2 * sample <= SHORE_SEGMENTS;
-        var slope = cascade((edge + (start ? 5 : 1)) % 6);
+        var first = cascade((edge + 5) % 6);
+        var last = cascade((edge + 1) % 6);
+        boolean start = last == null || first != null && 2 * sample <= SHORE_SEGMENTS;
+        var slope = start ? first : last;
         if (slope == null || !slope.layeredBank() || !relief.sharedStreamBank(start ? edge : (edge + 1) % 6)) { return; }
         float width = Math.abs(slope.across(point.x, point.y));
         if (width <= .21f) { return; }
         float m = BoardRelief.metres(1);
-        float t = Math.min(sample, SHORE_SEGMENTS - sample) / (float) SHORE_SEGMENTS;
+        float t = (start ? sample : SHORE_SEGMENTS - sample) / (float) SHORE_SEGMENTS;
         float joint = BoardRelief.gradient(point.x / (2.7f * m), point.y / (2.7f * m));
         float out = Math.max(0, .83f + 2.82f * joint) * BoardRelief.smooth((.5f - t) / .22f);
-        point.lerp(center, Math.min(1 - .21f / width, m * out / radius(point)));
+        float inset = out * m / radius(point);
+        if (slope.change() < 0 && (first == null || last == null)) {
+            // A wide feeder can spill a shallow sheet over the whole shoulder.
+            // Converge toward the throat, easing out at the feeder's shared rim.
+            // At a fork each cascade keeps its own half of the bank.
+            float reach = BoardRelief.smooth((.96f - t) / .45f);
+            float channel = .222f + .082f * t + .038f * joint;
+            inset = Math.max(inset, (1 - channel / width) * reach);
+        }
+        point.lerp(center, Math.min(1 - .21f / width, inset));
     }
 
     /** Open water connected by gentle steps at this corner, in a canonical order for water heights. */
@@ -2396,6 +2407,12 @@ final class BoardSurface {
             scour[edge] = plunge[edge] ? 1 : 0;
             // Under a slope that runs on down to the bed the bed takes its full depth near the slope's foot.
             steep[edge] = relief.slope(edge) ? 2 : bankSteep(shore[edge] == 0 ? Float.NaN : rise[edge], form.waterDepth());
+            // A cascade cuts a channel even beside level ground. Keep the shared waterline
+            // and full depth, but scour the bed just inside the banks of the chute.
+            if (cascade(edge) != null || shore[edge] > 0
+                  && (cascade((edge + 5) % 6) != null || cascade((edge + 1) % 6) != null)) {
+                steep[edge] = Math.max(steep[edge], .51f);
+            }
         }
         float[] rim = new float[count];
         for (int i = 0; i < count; i++) {

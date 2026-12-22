@@ -206,6 +206,14 @@ void main() {
     }
     bool pool = !cut && spill < 1.0;
     vec2 current = effects ? waterSurfaceCurrent(field) : vec2(0.0);
+    // A steep runnel between rock and bank can be narrower than a field texel.
+    // Recover the surface slip lost to the stationary taps on either side, in
+    // the direction of the local fall. Keep the faster jets and eddies intact.
+    if (effects && pool && !fall) {
+        float slip = smoothstep(.19, .62, length(N.xy)) * smoothstep(.0, .12, depth)
+              * smoothstep(-.004, .012, shore) * (1.0 - smoothstep(.013, .13, length(current)));
+        current += .116 * slip * N.xy;
+    }
     vec4 carried = vec4(0.0);
     if (effects && pool && u_transportMix >= 0.0 && (dot(current, current) > .002 * .002 || (!fall && field.r < .90))) {
         carried = liquidHistory(uv);
@@ -343,8 +351,8 @@ void main() {
                 const float c = cos(WINDROW_STEP), s = sin(WINDROW_STEP);
                 const mat2 turn = mat2(c, s, -s, c);
                 vec2 scale = vec2(.19, 1.72);
-                float first = foamThread(rowBearing.xy, scale, at, rowDx, rowDy);
-                float next = rowBearing.w > 0.0 ? foamThread(turn * rowBearing.xy, scale, at, rowDx, rowDy) : 0.0;
+                float first = foamThread(rowBearing.xy, scale, at, rowDx, rowDy).b;
+                float next = rowBearing.w > 0.0 ? foamThread(turn * rowBearing.xy, scale, at, rowDx, rowDy).b : 0.0;
                 ribbon = dot(vec2(first, next), rowBearing.zw) + .22 * (gust - .5);
             }
             vec2 shortA = a - offset + bend;
