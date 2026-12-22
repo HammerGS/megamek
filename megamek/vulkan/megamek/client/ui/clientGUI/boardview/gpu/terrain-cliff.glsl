@@ -157,10 +157,16 @@ vec3 cliffPlanes(vec3 n, vec3 geometric) {
     // The area retained by each projection is the matching component of the
     // facet normal. Drop grazing projections even where vertex normals turn
     // around a corner and would pull a horizontal layer down a vertical face.
-    vec3 support = smoothstep(vec3(.20), vec3(.53), abs(geometric));
-    vec3 axis = support * max(abs(n) - .04, .06);
+    vec3 support = smoothstep(vec3(.11), vec3(.39), abs(geometric));
+    vec3 axis = max(abs(n) - .09, 0.0);
+    // Keep bedding horizontal as the wall rounds over its shoulder.
+    axis.z *= smoothstep(.60, .86, min(abs(n.z), abs(geometric.z) + .08));
     axis *= axis;
-    return axis / dot(axis, vec3(1.0));
+    axis *= axis * support;
+    // At a fold all three preferred planes can be grazing. Fade to the physical face there.
+    float sum = dot(axis, vec3(1.0));
+    axis += max(0.0, .004 - sum) * geometric * geometric;
+    return axis / max(sum, .004);
 }
 
 // Choose neighbouring patches once in world space. A bed wraps around a corner

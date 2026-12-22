@@ -1316,8 +1316,8 @@ final class BoardSurface {
     }
 
     private static boolean onContact(Vector3 p, Vector3 a, Vector3 b) {
-        float dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
-        float t = length == 0 ? 0 : Math.clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / length, 0, 1);
+        float dx = b.x - a.x, dy = b.y - a.y;
+        float t = BoardRelief.segmentFraction(p.x - a.x, p.y - a.y, dx, dy);
         return square(p.x - a.x - t * dx) + square(p.y - a.y - t * dy) < .000004f;
     }
 
@@ -2205,8 +2205,8 @@ final class BoardSurface {
             for (int i = 0; i < count; i++) {
                 Vector3 a = contact == null ? waterline[edge * SHORE_SEGMENTS + i] : contact.get(i);
                 Vector3 b = contact == null ? waterline[(edge * SHORE_SEGMENTS + i + 1) % waterline.length] : contact.get(i + 1);
-                float dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
-                float t = length == 0 ? 0 : Math.clamp(((x - a.x) * dx + (y - a.y) * dy) / length, 0, 1);
+                float dx = b.x - a.x, dy = b.y - a.y;
+                float t = BoardRelief.segmentFraction(x - a.x, y - a.y, dx, dy);
                 float distance = square(x - a.x - t * dx) + square(y - a.y - t * dy);
                 if (distance < nearest) {
                     nearest = distance;
@@ -2214,10 +2214,11 @@ final class BoardSurface {
                 }
             }
         }
-        // Outside the drawn channel the nearest waterline still wets the gravel, but its influence
-        // fades inland even where the bank slopes below a higher pool.
-        float dry = BoardRelief.smooth((float) Math.sqrt(nearest) / BoardRelief.metres(1.8f));
-        return Math.min(height, bankZ - dry * BoardGeometry.hexScale());
+        // Use the same distance in metres for the inland fade and the material's waterline.
+        // Otherwise even a dry spur below the upper pool stays dark up to the hex boundary.
+        float reach = BoardRelief.metres(1.8f);
+        float dry = BoardRelief.smooth((float) Math.sqrt(nearest) / reach);
+        return Math.min(height, bankZ - dry * reach);
     }
 
     /** Emerged ground follows the damp margin, but never acquires a water column from a higher pool upstream. */

@@ -622,6 +622,56 @@ class BoardWaterSlopeTest {
     }
 
     @Test
+    void koziceBanksShareLightingAtTheUpperShoreAndBothEndsOfTheCliff() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var upper = new Coords(8, 12);
+        var lower = new Coords(7, 11);
+        var middle = BoardGeometry.center(upper, 0).lerp(BoardGeometry.center(lower, 0), .5f);
+        var flow = BoardFlow.direction(upper, lower);
+        // The bank can belong to a different chunk and detail tier from the cliff above it.
+        var upstream = new BoardSurface(scene, scene.tile(upper), TerrainLod.MEDIUM);
+        var downstream = new BoardSurface(scene, scene.tile(lower), TerrainLod.MEDIUM);
+        float m = BoardRelief.metres(1);
+        for (var at : List.of(new Coords(8, 11), new Coords(7, 12))) {
+            var land = new BoardSurface(scene, scene.tile(at), TerrainLod.FULL);
+            var walls = land.walls(scene, BoardGeometry.floor(scene));
+            for (var side : List.of(upstream, downstream, land)) {
+                Map<Vector3, BoardRelief.Shade> contact = new HashMap<>();
+                for (var face : side.faces) {
+                    if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                    for (var p : List.of(face.a(), face.b(), face.c())) {
+                        contact.put(p, side.relief.shade(p));
+                    }
+                }
+                int shared = 0;
+                for (var face : side == upstream ? land.faces : walls) {
+                    if (side == upstream ? face.finish() != BoardSurface.Finish.TOP
+                          : face.landEdge() < 0 || !at.translated(BoardGeometry.edgeDirection(face.landEdge())).equals(lower)) {
+                        continue;
+                    }
+                    for (var p : List.of(face.a(), face.b(), face.c())) {
+                        float along = ((p.x - middle.x) * flow.x + (p.y - middle.y) * flow.y) / m;
+                        float across = ((p.y - middle.y) * flow.x - (p.x - middle.x) * flow.y) / m;
+                        // Stop before the third cliff at either end of the sculpted slope.
+                        if (Math.abs(along) < .1f || Math.abs(along) > 8 || Math.abs(across) > 14) { continue; }
+                        var adjacent = contact.remove(p);
+                        if (adjacent == null) { continue; }
+                        var cliff = land.relief.shade(p);
+                        assertEquals(1, adjacent.normal().dot(cliff.normal()), .0001f, "Lighting seam at " + p);
+                        assertEquals(adjacent.occlusion(), cliff.occlusion(), .001f, "Contact shadow at " + p);
+                        if (side == upstream && Math.abs(across) > 10) {
+                            assertTrue(p.z - upstream.bankWaterHeight(p) >= 1.65f * m,
+                                  "The dry shoulder must clear the splash tint at " + p);
+                        }
+                        shared++;
+                    }
+                }
+                assertTrue(shared > 5, "Missing contact between " + at + " and " + side.tile.coords());
+            }
+        }
+    }
+
+    @Test
     void koziceWaterDropsOverFourLedgesWithSprayBelowEachOne() throws Exception {
         var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
         var upper = new Coords(8, 12);
