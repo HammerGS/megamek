@@ -53,28 +53,38 @@ colour and energy, then pulses with the terrain clock. Distant cups and pods rea
 light record and the UV of the projected surface. `VulkanCanopyCheck` measures cap and
 stem brightness at midnight from four bearings at each level.
 
+Light transmission follows the viewing angle, pigment and upward tilt of the
+surface at every detail level. After decimation, `alien_lods.py` blends the linear vertex
+colours where the stalk meets the outside of the cup. The weld is continuous
+at each mesh LOD. The lip and gills retain their own colours.
+
 All installed fungal models also contribute colored spill through the existing
 `GpuLavaLighting` light list, filtered by the captured field of view. Each lit pixel
 evaluates only the emitters whose reach covers its grid cell, so every colony and
-scatter light counts. Emission color and reach follow the actual placed model:
-warm lips/gills and cyan hanging mycelium light the nearby terrain and ordinary
-objects. The existing diffuse-area approximation does not cast obstacle shadows;
-it retains lava's response. Lights install and retire with their terrain chunks,
-and native fungal prop lights are omitted from Tactical View.
+scatter light counts. A cup lights the scene from inside its bowl and a spore
+body from its centre. The shader wraps diffuse light inside the glowing volume,
+then blends into directional lighting on nearby terrain and objects. This
+avoids a horizontal band where a stem passes through the light's height.
+These local lights cast no obstacle shadows. They install and retire with
+their terrain chunks and are omitted from Tactical View.
 
-`GpuFungus` derives emitter anchors once from the installed large cover prop bounds
-when a chunk is assembled. Each occupied hex receives one broad, low violet cloud,
-regardless of woods density, plus a small wisp starting inside each large cup or
-spore body. Cup wisps start one wisp radius below the upper rim and rise through
-the opening, expanding and fading as they clear it. Cliff and scatter fungi do
-not emit mist, but retain their glow.
+`GpuFungus` derives a low violet cloud from the bounds of each occupied
+hex's colony. Small overlapping puffs drift between the stems at different
+heights. Each cup also emits pink wisps from its authored openings. The wisps
+follow a curling column, widening, slowing and fading to violet above the rim.
+Small glowing spores travel with the mist. Spore bodies, cliff and scatter
+fungi retain their glow without emitting individual wisps.
 Replacing the chunk replaces its emitters, so board edits and scene changes retire
 the old clouds. Both native camera projections use those same emitters and clock.
 
-The existing `GpuEffectBatch` draws seeded, drifting magenta-violet billboards with the
-`fungus-spores.frag` noise shader. Wisps fade in and out, are depth-tested against
-the scene, and do not write depth or cast shadows. Visibility and projected size
-filter emitters; a bounded 4096-quad batch retains the nearest colonies if full.
+The existing `GpuEffectBatch` draws the billboards back to front. In
+`fungus-spores.frag` a negative phase selects low haze, a phase from zero
+to one selects a spore, and higher phases encode the seed and age of a wisp.
+Layers of moving noise break up the edges. The mist respects scene depth
+without writing depth or casting shadows. Visibility and projected size
+filter emitters. The 4096-quad batch reserves space for clouds and plumes
+before spending the remainder on individual spores. The nearest colonies
+take priority when the batch fills.
 Tactical View keeps its original tileset artwork and does not draw these effects.
 The shader is editable under **Terrain** in the existing shader editor.
 

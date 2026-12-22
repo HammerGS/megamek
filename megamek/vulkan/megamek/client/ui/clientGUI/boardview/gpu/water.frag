@@ -21,14 +21,6 @@ layout(set=0,binding=8) uniform sampler2DArray u_ocean;
 #define WATER_PASS
 MODEL_LIGHTING
 
-// Stretch the same foam as the breaking crests into windrows. Use explicit
-// gradients so a narrow ribbon filters away when viewed from a distance.
-float windrow(vec2 axis, vec2 at, vec2 dx, vec2 dy) {
-    mat2 project = mat2(axis.x, -axis.y, axis.y, axis.x);
-    vec2 scale = vec2(.19, 1.72);
-    return riverSample(scale * (project * at), scale * (project * dx), scale * (project * dy)).b;
-}
-
 // Only water uses these bindings for contacts. The first 32 bytes describe a field
 // that can persist long after the last hull has cleared the surface.
 layout(set=0,binding=12) uniform sampler2DArray u_waterWake;
@@ -191,10 +183,13 @@ void main() {
     float sight = depth;
     float wetBank = 0.0;
     float lip = fall ? 1.0 - smoothstep(0.0, .25, texCoord.y) : 1.0;
+    // Looking uphill from the receiving pool, the bed can be above the eye and still
+    // several metres below the flow. Only the approach to a free fall stays horizontal.
+    float incidence = fall ? V.z : clamp(dot(V, N), 0.0, 1.0);
     float beyond = 0.0;
     if (!cut && lip > 0.0) {
         float z = texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r;
-        sight = z > 0.0 ? submergedDepth(V, z) : depth + 2.0;
+        sight = z > 0.0 ? submergedDepth(V, gl_FragCoord.z, z, incidence) : depth + 2.0;
         // A grazing ray through a sloping pool can leave it above the bed and hit
         // distant terrain or sky. Keep nearby submerged detail, then scatter the rest.
         beyond = smoothstep(max(.03, depth * .6), depth + .3, sight) * smoothstep(.08, .48, length(N.xy));
@@ -347,8 +342,9 @@ void main() {
                 vec2 rowDx = dx + .49 * bendDx, rowDy = dy + .49 * bendDy;
                 const float c = cos(WINDROW_STEP), s = sin(WINDROW_STEP);
                 const mat2 turn = mat2(c, s, -s, c);
-                float first = windrow(rowBearing.xy, at, rowDx, rowDy);
-                float next = rowBearing.w > 0.0 ? windrow(turn * rowBearing.xy, at, rowDx, rowDy) : 0.0;
+                vec2 scale = vec2(.19, 1.72);
+                float first = foamThread(rowBearing.xy, scale, at, rowDx, rowDy);
+                float next = rowBearing.w > 0.0 ? foamThread(turn * rowBearing.xy, scale, at, rowDx, rowDy) : 0.0;
                 ribbon = dot(vec2(first, next), rowBearing.zw) + .22 * (gust - .5);
             }
             vec2 shortA = a - offset + bend;
@@ -535,7 +531,7 @@ void main() {
                 burst = impactRings(world, small, river.capillary, slope);
             }
             vec3 broadNormal = normalize(N - vec3(large, 0.0));
-            N = normalize(mix(N, vec3(0.0, 0.0, 1.0), .62 * descent * river.milk) - vec3(slope * edge, 0.0));
+            N = normalize(mix(N, vec3(0.0, 0.0, 1.0), .23 * descent * river.milk) - vec3(slope * edge, 0.0));
             light += sun * (.8 * (max(dot(broadNormal, L), 0.0) - max(L.z, 0.0)));
             light *= clamp(1.0 - dot(large, normalize(L.xy + vec2(0.0, .001))) * 1.1, .6, 1.4);
 
@@ -596,18 +592,27 @@ void main() {
             // the moving lace, even when a strong jump aerates the full width of the river.
             float rising = smoothstep(-.004, .021, dot(currentShape.xy, current));
             carriedFoam = max(carriedFoam, standing * smoothstep(-.035, .24, strands + .20 * rising));
+            // Break at the actual raised lip of a travelling wave. Its back drains
+            // before the next crest, leaving darker, translucent water in the trough.
+            float lift = (world.z - restHeight) / u_metre;
+            float curl = descent * smoothstep(.02, .39, lift) * (.56 + .44 * rising);
+            whitecap = max(whitecap, curl * smoothstep(-.24, .15, strands + .19 * river.capillary.x));
             whitecap = max(whitecap, .87 * carriedFoam);
             foam = max(max(river.rapids, river.drift), max(landing, whitecap)) * churn * wash;
             foam = max(foam, min(1.0, surf * churn));
             foam *= 1.0 - wetShore * .94;
             froth = mix(.78 + .34 * (small.b + .5), 1.25 + small.b, boil);
+            froth *= 1.0 + descent * clamp(.57 * lift, -.24, .26);
             aerated = max(agitation * mix(.10, .35, river.rapids) + channel * (.023 + .13 * river.milk),
                   boil * boil * .5) * churn * wash;
             aerated = max(aerated, max(.10 * carried.r + .025 * riffle, submergedAir) * wash);
             aerated = max(aerated, (.17 + .15 * rising) * standing * wash);
+            aerated = max(aerated, descent * river.milk * .26 * wash + .17 * curl);
             vec2 footprint = (abs(dx) + abs(dy)) * (OCEAN_SIZE * WATER_WIDTH / (u_metre * WAVE_PATCHES.z));
             rough = clamp(.16 + .04 * localWind + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
             rough = waterSlopeRoughness(tilt, max(rough, .22 * running));
+            // Clear tongues retain sharp highlights between the broad lobes of the breakers.
+            rough = mix(rough, .17 + .14 * river.milk + .12 * foam, descent * detail);
             rough = mix(rough, .52, submergedAir);
         }
         vec3 poolNormal = N;
@@ -660,7 +665,9 @@ void main() {
                   && (u_waterWind.z * (1.0 - windLee) > WINDROW_START || waterOpen > 0.0
                   || (u_wavePixels > 0.0 && u_wavePixels * gl_FragCoord.w < 64.0));
             vec4 hit = waterReflection(reflect(-V, mirror), rough, sparse);
-            reflection += (hit.rgb - hit.a * reflection) * (1.0 - spill);
+            // The steepening surface breaks up a reflected cliff even before the water turns white.
+            float coherence = 1.0 - descent * (.61 + .32 * river.milk);
+            reflection += (hit.rgb - hit.a * reflection) * (1.0 - spill) * coherence;
         }
         float glint = pointReflectance(N, L, V, rough, f0).r;
         if (orthographicView()) {
@@ -672,8 +679,15 @@ void main() {
         // strands with the current's small eddies and scatter light as in the free fall.
         float steep = smoothstep(.46, .92, tilt);
         float bubbles = dot(river.capillary, vec2(.83, .71)) + .32 * river.rapid.g;
-        foam *= 1.0 - steep * detail * .64 * (1.0 - smoothstep(-.36, .12, bubbles));
-        froth *= 1.0 + .56 * bubbles * steep * detail;
+        foam *= 1.0 - steep * detail * .32 * (1.0 - smoothstep(-.36, .12, bubbles));
+        // The lit faces of small breakers stand out against the air suspended in their troughs.
+        // Keep their relief on a shaded reach, where the spray receives mostly skylight.
+        float facet = dot(N, L) - dot(baseNormal, L);
+        float textureLight = 1.12 * bubbles + .64 * river.rapid.b + .60 * facet;
+        froth *= 1.0 + clamp(textureLight - .11, -.64, .68) * descent * detail;
+        float broken = smoothstep(-.055, .31, bubbles + .56 * small.a + .37 * small.g);
+        float lather = smoothstep(.0, .45, agitation) * descent * detail * foamCoverage(optical, shore);
+        foam = mix(foam, max(foam * (.73 + .27 * broken), .82 * broken), lather);
         // A dense stream carries more colour over the rim. As air fills it on the way down,
         // it approaches the lighter foam of the landing pool without losing its source palette.
         float stain = .42 + .16 * steep;
@@ -685,21 +699,36 @@ void main() {
         if (pool) {
             // Retain the moving part of the refraction. In a channel the mean deflection
             // alone would saturate the bounded search and freeze the wall against the bed.
-            vec3 ray = refract(-V, N, .7502);
+            // The many tiny facets of a rapid scatter an image of the bed. Only the
+            // resolved waves can bend it coherently over the whole column.
+            vec3 refractor = normalize(mix(N, baseNormal, .71 * descent));
+            vec3 ray = refract(-V, refractor, .7502);
             float shear = running * (1.0 - smoothstep(.21, .36, shore));
             ray -= .90 * shear * (V + refract(-V, baseNormal, .7502));
-            vec2 pixel = refractedPixel(ray, depth * edge * (1.0 - spill), planeSlope);
+            vec2 pixel = refractedPixel(ray, depth * edge * (1.0 - spill) * (1.0 - .77 * descent), planeSlope);
+            float z = texelFetch(u_depth, ivec2(pixel), 0).r;
             float hidden = beyond * (1.0 - wetBank);
-            bed = mix(incident(pixel), .28 * waterShallows(palette) * light, hidden);
+            if (z <= 0.0 && (V.z <= 0.0 || descent > 0.0)) hidden = 1.0;
+            vec3 scattered = .28 * waterShallows(palette) * light;
+            bed = mix(incident(pixel), scattered, hidden);
             // The colour is the column the light actually crosses: down to whatever the refracted ray reaches, a bed,
             // a rock or a unit, and back up along that ray. From above, that is its depth. Where the snapshot lacks
             // what lies below (sky, terrain beyond the pool, a fall's lower pool), the column's own depth stands in.
-            float z = texelFetch(u_depth, ivec2(pixel), 0).r;
             float seen = z > 0.0
-                  ? max(0.0, submergedDepth(V, gl_FragCoord.z + dot(planeSlope, pixel - gl_FragCoord.xy), z)) : depth;
+                  ? max(0.0, submergedDepth(V, gl_FragCoord.z + dot(planeSlope, pixel - gl_FragCoord.xy), z, incidence)) : depth;
             seen = mix(depth, seen, lip * (1.0 - hidden));
+            // At grazing angles the bounded screen-space ray can still hit the near bank
+            // far above the refracted bed. Fade the stretched image into the local column.
+            // Keep contacts at the surface and the inclined water over a ledge sharp.
+            if (!fall) {
+                float grazing = (1.0 - smoothstep(.115, .43, incidence)) * (1.0 - smoothstep(.03, .29, tilt));
+                float bank = 1.0 - smoothstep(.14, .34, shore);
+                float missed = grazing * bank * smoothstep(.008, .10, depth - seen) * smoothstep(.0, .017, seen);
+                bed = mix(bed, scattered, missed);
+                seen = mix(seen, depth, missed);
+            }
             // .5628: the squared ratio of refractive indices. Below the surface the ray is steeper than V.
-            float slant = inversesqrt(1.0 - .5628 * (1.0 - V.z * V.z));
+            float slant = inversesqrt(1.0 - .5628 * (1.0 - incidence * incidence));
             optical = seen * (WATER_PATH - 1.0 + slant) / WATER_PATH;
             vec3 body;
             float opacity;
@@ -718,6 +747,11 @@ void main() {
             // Apply the column tint once, across the entire visible bed.
             waterCoast = 0.0;
             vec3 transmission = waterBedTint(palette, optical);
+            // Air in fast water scatters light from the bed. With motion off, estimate
+            // that loss of clarity from the slope. Shallow margins stay transparent.
+            float scatter = (effects ? descent * (.34 + .66 * river.milk) : .83 * smoothstep(.09, .60, tilt))
+                  * smoothstep(.015, .29, optical);
+            bed = mix(bed, scattered, scatter);
             // The turbulent sheet scatters light that otherwise draws a bright,
             // stationary line of focused sunlight across the incoming crests.
             float frothy = swash * (1.0 - smoothstep(.03, .34, optical));
@@ -744,7 +778,7 @@ void main() {
         }
         vec3 water = mix(column, reflection, fresnel) + sun * glint * float(dot(face, L) > 0.0) + localGlint;
         vec3 lit = mix(water, white * froth, foam);
-        if (pool) { lit *= mix(grid, 1.0, spill); }
+        if (pool) { lit *= mix(grid, 1.0, orthographicView() ? spill : max(spill, .86 * descent * foam)); }
         if (fall) {
             coverage = edge * (1.0 - through);
             if (!blendStreams && coverage <= dissolveThreshold()) discard;

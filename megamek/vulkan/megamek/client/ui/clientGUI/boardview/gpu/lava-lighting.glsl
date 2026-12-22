@@ -113,6 +113,7 @@ vec3 lavaLighting(vec3 position, vec3 normal, vec3 view, vec3 f0, int facets, ve
     vec3 illumination = vec3(0.0);
     for (int at = first; at < limit;) {
         vec4 light, color;
+        bool volume = false;
         vec4 far = vec4(0.0, 0.0, 0.0, -1.0);
         if (at < end) {
             int record = lightWord(at++);
@@ -124,6 +125,8 @@ vec3 lavaLighting(vec3 position, vec3 normal, vec3 view, vec3 f0, int facets, ve
             }
             vec4 point = intBitsToFloat(lightData[index]);
             vec4 pigment = intBitsToFloat(lightData[int(u_lightGrid.w) - int(uint(record) >> 24)]);
+            volume = pigment.w < 0.0;
+            pigment.w = abs(pigment.w);
             if (point.w < 0.0) {
                 if (u_daylight >= 1.0) continue;
                 far = intBitsToFloat(lightData[index + 1]);
@@ -162,14 +165,23 @@ vec3 lavaLighting(vec3 position, vec3 normal, vec3 view, vec3 f0, int facets, ve
         } else {
             distanceSquared = dot(source.toLight, source.toLight);
             if (distanceSquared > 4.0) continue;
-            // Closest point on a broad emitting disk; the small source lift gives low banks a warm grazing wash.
-            float horizontal = length(source.toLight.xy);
-            source.toLight.xy *= max(0.0, 1.0 - .42 / max(horizontal, .001));
+            // Project onto the disk for flat emitters only. Inside a glowing cap this would flip
+            // the light direction from straight up to straight down across a single horizontal plane.
+            if (!volume) {
+                float horizontal = length(source.toLight.xy);
+                source.toLight.xy *= max(0.0, 1.0 - .42 / max(horizontal, .001));
+            }
             source.squared = dot(source.toLight, source.toLight);
             source.direction = source.toLight * inversesqrt(max(source.squared, .00001));
         }
         source.strength = lavaFalloff(power, distanceSquared, source.squared);
         float facing = max(0.0, dot(normal, source.direction) * .92 + .08);
+        // Within the emitting tissue light arrives from all directions. Outside, the same
+        // source illuminates adjacent stems and the floor from the centre of the cap.
+        if (volume) {
+            float inside = .17 + .12 * dot(normal, source.toLight);
+            facing = mix(inside, facing, smoothstep(.015, .26, distanceSquared));
+        }
         float contribution = source.strength * facing;
         energy += contribution;
         illumination += color.rgb * contribution;

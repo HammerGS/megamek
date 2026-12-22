@@ -89,6 +89,7 @@ class BoardConcreteShoreTest {
     }
 
     private static final Coords CENTER = new Coords(3, 3);
+    private static final String HPG_COMPLEX = "Map Pack City/HPG Complex/48x34 HPG Complex.board2";
 
     @ParameterizedTest
     @ValueSource(floats = { .5f, 1, 2 })
@@ -674,6 +675,129 @@ class BoardConcreteShoreTest {
                   shape.corner(new Coords(end[2][0], end[2][1]), end[2][2]), fitted), .01f, "Straight to the edge: " + at);
             assertEquals(0, distance(corner, far, fitted), .01f, "On the board's outline: " + at);
         }
+    }
+
+    @Test
+    void hpgTerracesKeepStraightRimsWhereThePavingChangesLevel() throws Exception {
+        BoardScene scene = BoardScenes.capturedScene(HPG_COMPLEX);
+        // Both sides of the long grass strips, including their closed ends.
+        assertTerraceRim(scene, 20, 14, 20, 0, .01f);
+        assertTerraceRim(scene, 22, 14, 18, 3, .01f);
+        assertTerraceRim(scene, 41, 15, 18, 0, .01f);
+        assertTerraceRim(scene, 43, 14, 18, 3, .01f);
+
+        // At a step's foot the visible edge includes the setback of the adjoining slope.
+        assertTerraceRim(scene, 19, 21, 22, 0, 1);
+        assertTerraceRim(scene, 35, 22, 23, 3, 1);
+        assertTerraceRim(scene, 37, 22, 24, 3, 1);
+        assertTerraceRim(scene, 44, 12, 13, 3, 1);
+
+        // The upper diagonal must reach the turn without a kink or a pointed extension into the grass.
+        BoardConcrete fit = BoardConcrete.of(scene);
+        Vector3 a = fit.corner(new Coords(40, 12), 2), b = fit.corner(new Coords(41, 12), 0);
+        assertEquals(0, distance(a, b, fit.corner(new Coords(42, 13), 1)), .01f);
+
+        // The grass edge continues all the way to the back of the ramp. Its road mouth stays fixed.
+        BoardRelief grass = hpgRelief(scene, 35, 14);
+        assertEquals(0, distance(grass.seam(4, 4, 0), grass.seam(5, 5, 0), grass.seam(0, 0, 0)), BoardGeometry.hexScale());
+        Coords ramp = new Coords(35, 12);
+        for (int k : new int[] { 1, 2 }) {
+            assertEquals(0, fit.corner(ramp, k).dst(BoardGeometry.corner(ramp, 0, k)), .01f);
+        }
+    }
+
+    @Test
+    void hpgLowerPavementHasStraightSidesThroughTheStaggeredRowAndSteps() throws Exception {
+        BoardScene scene = BoardScenes.capturedScene(HPG_COMPLEX);
+        // The west return spans alternating hex rows. Both sides must line up with the end of the vertical run.
+        float inner = hpgRelief(scene, 19, 23).seam(0, 0, 0).y;
+        float outer = hpgRelief(scene, 19, 24).seam(4, 4, 0).y;
+        for (int column = 20; column <= 23; column++) {
+            BoardRelief row = hpgRelief(scene, column, 23 + column % 2);
+            for (int k : new int[] { 1, 2 }) {
+                assertEquals(inner, row.seam(k, k, 0).y, .01f, "Inner edge at column " + column);
+                assertEquals(outer, row.seam(k + 3, k + 3, 0).y, .01f, "Outer edge at column " + column);
+            }
+        }
+
+        // The three short joins run straight down the step on both sides, including the slope's setback.
+        for (int[] step : new int[][] { { 24, 22 }, { 30, 24 }, { 32, 22 } }) {
+            BoardRelief top = hpgRelief(scene, step[0], step[1]), foot = hpgRelief(scene, step[0], step[1] + 1);
+            assertEquals(top.seam(0, 0, 0).x, top.seam(5, 5, 0).x, .01f);
+            assertEquals(top.seam(3, 3, 0).x, top.seam(4, 4, 0).x, .01f);
+            assertEquals(foot.seam(0, 0, 0).x, foot.seam(1, 1, 0).x, BoardGeometry.hexScale());
+            assertEquals(foot.seam(3, 3, 0).x, foot.seam(2, 2, 0).x, BoardGeometry.hexScale());
+        }
+
+        // The two diagonals enclosing grass must stay parallel from the first bend to the next step.
+        Vector3 a = hpgRelief(scene, 25, 22).seam(5, 5, 0), b = hpgRelief(scene, 29, 24).seam(5, 5, 0);
+        Vector3 c = hpgRelief(scene, 25, 24).seam(2, 2, 0), d = new Vector3(b).sub(a).add(c);
+        for (int i = 0; i < 4; i++) {
+            BoardRelief top = hpgRelief(scene, 26 + i, 22 + (i + 1) / 2);
+            BoardRelief bottom = hpgRelief(scene, 25 + i, 24 + i / 2);
+            for (int k = 0; k < 3; k++) {
+                assertEquals(0, distance(a, b, top.seam(k + 3, k + 3, 0)), .01f);
+                assertEquals(0, distance(c, d, bottom.seam(k, k, 0)), .01f);
+            }
+        }
+    }
+
+    @Test
+    void hpgRoadsideKeepsAnEvenStripOfConcreteAroundTheBends() throws Exception {
+        assertHpgRoadside(BoardScenes.capturedScene(HPG_COMPLEX), 0, 0);
+        // The same street belongs to a shorter outline when the quarter is loaded on its own.
+        assertHpgRoadside(BoardScenes.capturedScene("Map Pack City/HPG Complex/16x17 Family Quarters (Real HPG).board2"),
+              16, 17);
+    }
+
+    private static void assertHpgRoadside(BoardScene scene, int offsetX, int offsetY) {
+        BoardConcrete fit = BoardConcrete.of(scene);
+        // Follow the street from the west leg through both bends to the long southeast diagonal.
+        for (int[] hex : new int[][] { { 20, 30 }, { 20, 29 }, { 20, 28 }, { 20, 27 }, { 20, 26 }, { 21, 26 },
+              { 22, 26 }, { 23, 27 }, { 24, 27 }, { 25, 27 }, { 26, 26 }, { 27, 27 }, { 28, 27 } }) {
+            Coords at = new Coords(hex[0] - 1 - offsetX, hex[1] - 1 - offsetY);
+            BoardScene.Tile tile = scene.tile(at);
+            var roads = BoardRoad.nearbyWays(scene, tile);
+            float near = Float.POSITIVE_INFINITY, far = Float.NEGATIVE_INFINITY;
+            for (int e = 0; e < 6; e++) {
+                var other = scene.neighbor(tile, BoardGeometry.edgeDirection(e));
+                if (other.surface() == BoardScene.Surface.CONCRETE) { continue; }
+                Vector3 a = fit.corner(at, e), b = fit.corner(at, e + 1);
+                for (int i = 0; i <= 16; i++) {
+                    Vector3 p = new Vector3(a).lerp(b, i / 16f);
+                    float gap = BoardRoad.distance(roads, p.x, p.y) - BoardRoad.SHOULDER;
+                    near = Math.min(near, gap);
+                    far = Math.max(far, gap);
+                }
+            }
+            float halfWidth = BoardRoad.Kind.PAVED.halfWidth;
+            assertTrue(near <= far && near >= halfWidth / 2 && far <= 1.5f * halfWidth, "No pinch or spike at " + at);
+            if (BoardRoad.Node.of(tile).straight()) {
+                assertEquals(near, far, .01f, "Parallel to the straight road at " + at);
+            }
+        }
+    }
+
+    private static BoardRelief hpgRelief(BoardScene scene, int column, int row) {
+        Coords at = new Coords(column - 1, row - 1);
+        BoardSurface surface = new BoardSurface(scene, scene.tile(at));
+        assertUnfolded(surface, "HPG " + at);
+        return surface.relief;
+    }
+
+    private static void assertTerraceRim(BoardScene scene, int column, int first, int last, int tip, float tolerance) {
+        float low = Float.POSITIVE_INFINITY, high = Float.NEGATIVE_INFINITY;
+        for (int row = first; row <= last; row++) {
+            BoardRelief relief = hpgRelief(scene, column, row);
+            // Include the corner between consecutive hex tips, where a hex-shaped tooth can survive.
+            int between = tip == 0 ? 5 : 4;
+            for (int k : row < last ? new int[] { tip, between } : new int[] { tip }) {
+                float x = relief.seam(k, k, 0).x;
+                low = Math.min(low, x);
+                high = Math.max(high, x);
+            }
+        }
+        assertEquals(low, high, tolerance * BoardGeometry.hexScale(), "HPG rim in column " + column);
     }
 
     @Test

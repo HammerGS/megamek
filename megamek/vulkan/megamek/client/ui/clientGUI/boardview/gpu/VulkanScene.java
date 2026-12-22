@@ -313,9 +313,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     unpowered.set(scene.index(member));
                 }
             }
-            if (tile.fireSmoke().fire() > 0) { lights.add(GpuLavaLighting.fire(i, tile), false); }
+            if (tile.fireSmoke().fire() > 0) { lights.add(GpuLavaLighting.fire(i, tile), VulkanLocalLights.Kind.DISK); }
             if (tile.liquid().volcanic() && !tile.liquid().molten()) {
-                lights.add(GpuLavaLighting.lava(i, tile, assets), false);
+                lights.add(GpuLavaLighting.lava(i, tile, assets), VulkanLocalLights.Kind.DISK);
             }
         }
         ice = frozen ? new VulkanIce() : null;
@@ -1146,10 +1146,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (!planting.needsProfile()) {
             single(layer);
         } else if (shore != null && v.color.b >= .999f) {
-            // Dry rocks have no terrain rim. Use that distance for the height above the local
-            // waterline without assigning them an underwater tint or a water column.
+            // Spray coats exposed rocks near a cascade. Continue the shore profile onto them
+            // with a nonnegative height so they never receive an underwater tint.
             float height = (v.position.z - shore.bankWaterHeight(v.position)) / metres;
-            vertices.add(-1, height, groundTag(99, 0), -1 - terrainSlot(layer));
+            float tag = shore.steppedWater() ? shoreTag(true, false, false, v.uv.x) : groundTag(99, 0);
+            vertices.add(-1, height, tag, -1 - terrainSlot(layer));
         } else {
             profile(v, -1, terrainSlot(layer));
         }
@@ -1744,14 +1745,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private void nightLights(Coords at, Matrix4 transform, List<RigidGlb.NightLight> lamps) {
         if (lamps.isEmpty()) { return; }
         for (var lamp : BoardPropPlacement.placedLights(lamps, transform, id(scene, at) - 1)) {
-            lights.add(lamp, true);
+            lights.add(lamp, VulkanLocalLights.Kind.NIGHT_LAMP);
         }
     }
 
     @Override
     public void light(Coords at, String asset, BoundingBox placed) {
         var source = GpuFungus.light(scene.height(), at, asset, placed);
-        if (source != null) { lights.add(source, false); }
+        if (source != null) { lights.add(source, VulkanLocalLights.Kind.VOLUME); }
     }
 
     @Override

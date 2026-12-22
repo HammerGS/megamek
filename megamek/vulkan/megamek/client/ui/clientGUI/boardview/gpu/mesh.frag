@@ -142,7 +142,7 @@ vec4 materialVector(int at) {
 #endif
 #if (defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)) || defined(IMPOSTOR_PASS)
 // On colonies the metal slot holds a light record. Both the mesh and its distant view carry the same UVs.
-vec3 fungalLight(vec2 uv, float lod) {
+vec3 fungalLight(vec2 uv, float lod, vec3 pigmentColor, vec3 N, vec3 V) {
     int at = int(surface.y - 16777216.0);
     vec4 pigment = materialVector(at);
     vec3 glow = materialVector(at + 4).rgb;
@@ -164,7 +164,12 @@ vec3 fungalLight(vec2 uv, float lod) {
         }
     }
     float pulse = .94 + .06 * sin(u_levelClock * .65 + dot(world.xy / u_boardScale.z, vec2(.073, .051)));
-    return glow * (pulse * min(1.0, 10.0 / u_illumination[1].w));
+    // Light travels further through a folded lip seen edge-on. Upward-facing gills light the bowl.
+    float facing = abs(dot(N, V));
+    float flesh = max(pigmentColor.r, max(pigmentColor.g, pigmentColor.b));
+    float transmission = (.53 + .47 * sqrt(facing)) * mix(.65, 1.08, sqrt(clamp(flesh, 0.0, 1.0)));
+    transmission *= mix(.84, 1.19, smoothstep(-.35, .85, N.z));
+    return glow * (transmission * pulse * min(1.0, 10.0 / u_illumination[1].w));
 }
 #endif
 #ifndef IMPOSTOR_PASS
@@ -568,7 +573,8 @@ const float GRAVEL_UP = .68;
 bool gravelOnly = false;
 
 bool gravelBed() {
-    return hasShore && u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5;
+    // Project sediment onto the bed, never down the vertical sides of immersed boulders.
+    return hasShore && u_gravelSlot >= 0.0 && texCoord.y >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5;
 }
 
 // Ground, its settled floor and the raised fungal crust share the same world projection.
@@ -889,6 +895,48 @@ vec2 groundPlane(vec3 p, vec3 n, int axis) {
     return axis == 2 ? vec2(p.x, -p.y) : vec2(axis == 0 ? p.y * sign(n.x) : -p.x * sign(n.y), -p.z);
 }
 
+#ifdef SOIL_PASS
+// A stream cuts through the cap and into the wall. Continue the surrounding cliff's bedding,
+// joint offsets and normal maps across the steep parts of the dry banks.
+void cutBank(vec3 n, vec3 face, vec3 wx, vec3 wy, float side, float share,
+      inout vec4 color, inout vec3 finish, inout vec3 normal) {
+    float slot = u_cliffLayers[int(DESERT_FAMILY)].w;
+    if (slot < 0.0) return;
+    vec3 p = world / u_metre;
+    vec3 plane = normalize(mix(n, face * side, .28));
+    float bare = 1.0 - smoothstep(.62, .935, plane.z + .26 * (groundFields.y - .5));
+    if (bare <= .001) return;
+    cliffStone(p);
+    vec4 entry = u_terrain[int(slot)];
+    float scale = entry.y / u_metre;
+    vec3 weights = cliffPlanes(plane, face);
+    vec4 stone = vec4(0.0);
+    vec3 orm = vec3(0.0), mapped = vec3(0.0);
+    for (int axis = 0; axis < 3; axis++) {
+        float weight = weights[axis];
+        if (weight == 0.0) continue;
+        vec2 uv = groundPlane(world, plane, axis) * scale + (axis == 1 ? CLIFF_Y_OFFSET : vec2(0.0));
+        mat2 grad = mat2(groundPlane(wx, plane, axis), groundPlane(wy, plane, axis)) * scale;
+        float blend;
+        vec2 xy;
+        stone += weight * cliffPigment(vec3(uv, entry.x), grad, blend);
+        orm += weight * cliffFinish(vec3(uv, entry.x), grad, blend, xy) * vec3(1.0, entry.zw);
+        if (u_normalMaps > .5) mapped += weight * groundNormal(plane, xy, axis);
+    }
+    float foot = bankProfile.y < 0.0 ? max(bankProfile.x, 0.0) : bankProfile.z;
+    float rim = bankProfile.y < 0.0 ? 4.0 : bankProfile.x;
+    weatherCliff(p, plane.z, foot, rim, .5, 1.0, cliffDeposits(DESERT_FAMILY), cliff.faults,
+          stone.a, orm.r, stone.rgb, orm.g);
+    if (bankProfile.y < 0.0) {
+        stone.rgb *= mix(.48, .86, smoothstep(.05, 2.3, foot + .8 * (stone.a - .5)));
+    }
+    float exposure = share * beachWeight(bare, stone.a, color.a);
+    color = mix(color, stone, exposure);
+    finish = mix(finish, orm, exposure);
+    normal = normalize(mix(normal, side * (u_normalMaps > .5 ? normalize(mapped) : plane), exposure));
+}
+#endif
+
 // Project only the planes that contribute. Flat ground and vertical axis-aligned faces need a single sample set.
 // Derive the footprint from world gradients so changes of projection and material never enter the derivatives.
 vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out vec3 normal, inout vec2 rain) {
@@ -1200,6 +1248,16 @@ void main() {
     vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
     vec3 V = towardEye(world);
     vec3 wx = dFdx(world), wy = dFdy(world);
+#ifdef SOIL_PASS
+    // Rock profiles measure height above the moving stream. Reconstruct its grade from
+    // the same local waterline, independently of the slope of the rock itself.
+    float waterZ = world.z - bankProfile.x * u_metre;
+    vec3 waterPlane = cross(vec3(wx.xy, dFdx(waterZ)), vec3(wy.xy, dFdy(waterZ)));
+    // Near vertical rock the footprint in XY degenerates. Keep water height rounding
+    // from turning one face into a speckled patch of alternating dry and soaked pixels.
+    float waterArea = max(abs(waterPlane.z), .28 * length(cross(wx, wy)));
+    float rush = smoothstep(.20, .78, length(waterPlane.xy) / max(1.e-9, waterArea));
+#endif
     vec3 face = visibleFace(wx, wy, V);
     vec3 slopeNormal = normalize(direction);
     vec3 N = slopeNormal;
@@ -1517,6 +1575,10 @@ void main() {
             bankDeposits(p, fields, sandstone, earth, apron, slopeNormal, side, wx.xy, wy.xy, base, orm, N);
         }
     }
+    if (natural && !topOnly && hasDesert && desert > 0.0 && texCoord.x >= 0.0 && bankProfile.y <= 0.0
+          && texCoord.y >= 0.0 && !gravelOnly && slopeNormal.z < .98) {
+        cutBank(slopeNormal, face, wx, wy, side, desert, base, orm, N);
+    }
     float gravelCover = 0.0;
     // A washed bed follows the local water surface through a descent. Keep the material and its
     // normal fixed in world space as the current refracts them. Dry terrain skips both texture reads.
@@ -1557,6 +1619,8 @@ void main() {
             sediment = mix(sediment, shallow, clamp(2.0 * (bankProfile.y + 1.0), 0.0, 1.0));
         }
         float wash = sediment * smoothstep(.32, GRAVEL_UP, bedUp) * (1.0 - basalt);
+        // Rapids scour the face clean. Loose stones gather on the flatter shelves.
+        if (!gravelOnly && !snowyBank) { wash *= 1.0 - .82 * rush; }
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
         if (snowyBank) { weight = mix(wash, weight, .22); }
         base = mix(base, stones, weight);
@@ -1583,7 +1647,7 @@ void main() {
     }
 #endif
 #if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
-    if (!projected && surface.y >= 16777216.0) { emission = fungalLight(uv.xy, lod); }
+    if (!projected && surface.y >= 16777216.0) { emission = fungalLight(uv.xy, lod, base.rgb, N, V); }
 #endif
 #ifdef CRUST_PASS
     volcanic = min(volcanic, 1.0);
@@ -1686,7 +1750,8 @@ void main() {
     if (hasShore && !topOnly && projected && texCoord.y < 0.0 && bankProfile.y > -1.5) {
         // Both sides of the clipped waterline store the height above the same local surface.
         // Water clings higher in recesses, with a narrow glossy film inside the damp fringe.
-        float height = bankProfile.x + .29 * (base.a - .5);
+        float spray = bankProfile.y < 0.0 ? .68 + .16 * rush : 0.0;
+        float height = bankProfile.x + .29 * (base.a - .5) - spray * (1.0 + .76 * (base.a - .5));
         absorption = max(absorption, .84 * (1.0 - smoothstep(.11, .51, height)));
         film = max(film, .69 * (1.0 - smoothstep(.04, .27, height)));
     }
@@ -1782,7 +1847,7 @@ void main() {
         if (hasShore && bankProfile.y < 0.0 && bankProfile.x < 0.0) {
             bedDepth = -bankProfile.x * u_metre / u_levelHeight;
             float grains = bankProfile.y < -1.75 ? 1.0 : gravelCover;
-            base.rgb *= washedGravel(bedDepth, 1.0 - grains);
+            base.rgb *= washedGravel(bedDepth, 1.0 - grains * (1.0 - .86 * rush));
         }
         if (hasShore && !topOnly && u_wavePixels > 0.0 && abs(bankProfile.y + 1.5) > .25) {
             waterLight(u_detail, face, wx, wy, bankProfile.xy);
@@ -1864,7 +1929,7 @@ void main() {
     float skyAccess = 1.0 - leaves * .15 * (1.0 - N.z);
     vec3 ambient = (sky * diffuse + ground * through) * (1.0 - f0);
     vec3 linear = sun + (skyAccess * ambient + f0 * sky) * (orm.r * localLight.x);
-    if (surface.y >= 16777216.0 && address >= 0) { linear += fungalLight(leafUV, lod); }
+    if (surface.y >= 16777216.0 && address >= 0) { linear += fungalLight(leafUV, lod, base.rgb, N, V); }
 #else
     // Fetch only for surviving fragments, after cutouts and LOD dithering. No implicit derivatives here.
     vec2 localLight = screenVisibility(gl_FragCoord.z);

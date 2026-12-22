@@ -26,9 +26,12 @@ final class VulkanLocalLights {
     private final ByteArray colours = new ByteArray();
     private final IntArray owners = new IntArray();
 
-    void add(GpuLavaLighting.Source source, boolean night) {
+    enum Kind { DISK, VOLUME, NIGHT_LAMP }
+
+    void add(GpuLavaLighting.Source source, Kind kind) {
         var p = source.position();
         float size = Math.max(.001f, source.size());
+        boolean night = kind == Kind.NIGHT_LAMP;
         // Negative size marks a night lamp. Its second vector stores the endpoint and normalized tube
         // radius used by lava-lighting.glsl. A negative radius distinguishes a point from a segment.
         points.add(p.x, p.y, p.z, night ? -size : size);
@@ -39,7 +42,8 @@ final class VulkanLocalLights {
             owners.add(-1); // The shader addresses lights by vector. A lamp's second vector is never a source.
         }
         var c = source.color();
-        colours.add(swatch(c.x, c.y, c.z, source.power()));
+        // The sign of the installed swatch distinguishes luminous volumes from flat emitting disks.
+        colours.add(swatch(c.x, c.y, c.z, kind == Kind.VOLUME ? -source.power() : source.power()));
     }
 
     // The molten points are a single contiguous range at the end of the board light list.
@@ -51,7 +55,7 @@ final class VulkanLocalLights {
             melt = motion;
             firstMolten = points.size;
         }
-        add(source, false);
+        add(source, Kind.DISK);
         motion.light(tile.coords(), source.position(), points.peek(), current);
     }
 

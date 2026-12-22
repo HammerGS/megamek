@@ -12,11 +12,11 @@ vec3 incident(vec2 pixel) {
     return incidentRadiance(textureLod(u_scene, pixel / vec2(textureSize(u_scene, 0)), 0.0).rgb);
 }
 
-// Vertical depth from a surface at depth plane to the opaque surface at depth z behind it, along the eye ray.
-float submergedDepth(vec3 V, float plane, float z) {
+// Project travel along the eye ray onto the undisturbed surface normal, in levels.
+float submergedDepth(vec3 V, float plane, float z, float incidence) {
     float travel = (plane - z) / dot(V, waterDepthGradient(z));
-    return V.z * travel / u_boardScale.y;
+    return incidence * travel / u_boardScale.y;
 }
 
 // Vertical depth to the opaque surface behind this pixel along the eye ray.
-float submergedDepth(vec3 V, float z) { return submergedDepth(V, gl_FragCoord.z, z); }
+float submergedDepth(vec3 V, float z) { return submergedDepth(V, gl_FragCoord.z, z, V.z); }

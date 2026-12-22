@@ -576,6 +576,8 @@ public final class ConcreteFit {
         /** A run of separated sides meets others here: it is a branch, the straight line from here to its far end. */
         boolean meets;
         boolean pinned, dock, border;
+        /** A fitted terrace side already meets its step. Keep its straight runs through the smoothing pass. */
+        boolean terrace;
 
         Corner(Point point) {
             original = point;
@@ -603,7 +605,7 @@ public final class ConcreteFit {
                 Corner b = coastCorner(corners, land.coords(), (e + 1) % 6);
                 a.next = b;
                 b.previous = a;
-                a.rail = dockRail(land, a.point, b.point);
+                a.rail = dockRail(land, dockLinks(land, water), a.point, b.point);
                 a.tiles.add(land);
                 a.tiles.add(water);
                 b.tiles.add(land);
@@ -611,7 +613,8 @@ public final class ConcreteFit {
             }
         }
         for (Corner corner : corners.values()) {
-            Integer dryLevel = null, outsideLevel = null;
+            Integer outsideLevel = null;
+            Cell lower = null, upper = null, ground = null;
             corner.border &= corner.tiles.size() == 2 && (corner.previous == null) != (corner.next == null);
             corner.pinned = !corner.border && (corner.tiles.size() != 3 || corner.previous == null || corner.next == null);
             for (Cell tile : corner.tiles) {
@@ -620,11 +623,15 @@ public final class ConcreteFit {
                     if (tile.liquid() || plateau != null) {
                         corner.pinned |= tile.frozen() || outsideLevel != null && outsideLevel != tile.level();
                         outsideLevel = tile.level();
-                    }
+                    } else { ground = tile; }
                 } else {
-                    corner.pinned |= dryLevel != null && dryLevel != tile.level();
-                    corner.pinned |= dockLinks(tile) == 0;
-                    dryLevel = tile.level();
+                    if (lower == null) { lower = tile; }
+                    else if (tile.level() > lower.level()) { upper = tile; }
+                    else if (tile.level() < lower.level()) {
+                        upper = lower;
+                        lower = tile;
+                    }
+                    corner.pinned |= dockLinks(tile, null) == 0;
                 }
             }
             if (previous != null) {
@@ -650,6 +657,15 @@ public final class ConcreteFit {
                     }
                 }
             }
+            if (upper != null) {
+                if (ground != null && upper.level() == lower.level() + 1 && lower.level() == ground.level()) {
+                    fitTerraceEnd(corners, corner, upper, lower, ground);
+                }
+                corner.pinned = true;
+            }
+        }
+        // A step can also determine the sides of its neighbours. Intersect the rails once all steps are fitted.
+        for (Corner corner : corners.values()) {
             if (!corner.pinned) {
                 Line before = corner.previous == null ? null : corner.previous.rail, after = corner.rail;
                 corner.dock = before != null || after != null;
@@ -666,6 +682,7 @@ public final class ConcreteFit {
         if (!continued.isEmpty()) { simplify(corners, continued); }
         if (plateau == null && hands == null) {
             straighten(corners);
+            fitRoadsides(corners.values());
             clearWays(corners);
         }
         Set<Coords> fitted = new HashSet<>();
@@ -958,8 +975,138 @@ public final class ConcreteFit {
         return changed;
     }
 
-    private Line dockRail(Cell land, Point a, Point b) {
-        int links = dockLinks(land);
+    private boolean terraceCell(Cell tile) {
+        return tile != null && !tile.liquid() && !tile.molten() && !protectedLand(tile)
+              && tile.wayExits() == 0 && tile.separated() == 0;
+    }
+
+    /** A one-hex bend with a step on the outside of the bend, between its two arms. */
+    private boolean terraceFork(Cell land, int step, int groundLevel) {
+        if (!terraceCell(land)) { return false; }
+        for (int i = 1; i < 6; i++) {
+            Cell tile = cell(land.coords().translated((step + i) % 6));
+            if (!terraceCell(tile) || tile.concrete() != (i == 2 || i == 4)
+                  || tile.concrete() && tile.level() != land.level()
+                  || (i == 1 || i == 5) && tile.level() != groundLevel) { return false; }
+        }
+        return true;
+    }
+
+    /** Two mirrored bends connected by a one-level step. Meet each arm at the near side of the step. */
+    private void terraceJoin(Map<Long, Corner> corners, Corner corner, Cell high, Cell low, int up) {
+        boolean descending = corner.previous.tiles.contains(high);
+        Cell before = descending ? high : low, after = descending ? low : high;
+        int d = descending ? (up + 3) % 6 : up;
+        Corner a = corner.previous, b = corner.next;
+        Line side = dockRail(before, 1 << d, a.original, corner.original);
+        // Split the space between the normal side and the hex tip, leaving half for the slope.
+        Line rim = new Line(side.nx, side.ny, side.offset - hexWidth / 16);
+        Line base = new Line(side.nx, side.ny, side.offset - 3 * hexWidth / 16);
+        a.rail = descending ? rim : base;
+        corner.rail = descending ? base : rim;
+        corner.point = rim.project(corner.original);
+        corner.terrace = true;
+        // A one-hex return can face either arm equally. Follow the one reaching this step.
+        a.previous.rail = dockRail(before, 1 << (d + 2) % 6, a.previous.original, a.original);
+        b.rail = dockRail(after, 1 << (d + 1) % 6, b.original, b.next.original);
+        terraceRow(corners, low, up, descending ? -1 : 1);
+    }
+
+    /** A one-hex-wide strip that alternates turns between a step and a square return has two parallel sides. */
+    private void terraceRow(Map<Long, Corner> corners, Cell foot, int up, int sign) {
+        int down = (up + 3) % 6, first = (up + sign * 2 + 6) % 6, second = (up + sign + 6) % 6;
+        List<Cell> row = new ArrayList<>();
+        row.add(foot);
+        int d = first;
+        Cell end = cell(foot.coords().translated(d));
+        while (end != null) {
+            int next = d == first ? second : first;
+            if (dockLinks(end, null) != (1 << next | 1 << (d + 3) % 6)) { break; }
+            row.add(end);
+            d = next;
+            end = cell(end.coords().translated(d));
+        }
+        if (row.size() < 4 || d != second || end == null) { return; }
+        Cell cap = cell(end.coords().translated(first)), across = cell(end.coords().translated(second));
+        Cell turn = cell(foot.coords().translated((up - sign * 2 + 6) % 6));
+        if (!concrete(cap) || !concrete(across) || cap.level() != foot.level() || across.level() != foot.level()
+              || dockLinks(cap, null) != (1 << up | 1 << (first + 3) % 6)
+              || dockLinks(turn, null) != (1 << (second + 3) % 6 | 1 << second)) { return; }
+        row.add(end);
+        row.add(cap);
+        row.add(turn);
+        // Fit the whole run or leave it alone if a road, shore or fixed footprint interrupts it.
+        for (Cell tile : row) {
+            for (int side = 0; side < 6; side++) {
+                if (!terraceCell(cell(tile.coords().translated(side)))) { return; }
+            }
+        }
+        // Centres alternate by half a hex. Give each row a quarter hex of clearance on its exposed side.
+        float[] axis = axis(foot.coords(), up);
+        Point c = center(foot.coords());
+        float mid = c.x * axis[0] + c.y * axis[1];
+        Line inner = new Line(-axis[0], -axis[1], -mid - hexHeight / 4);
+        Line outer = new Line(axis[0], axis[1], mid - 3 * hexHeight / 4);
+        for (Cell tile : row) {
+            for (int e = 0; e < 6; e++) {
+                int side = HexTile.edgeDirection(e);
+                if (tile == foot && side != down || tile == turn && side != first
+                      || tile == cap && side != down && side != (down + sign + 6) % 6) { continue; }
+                if (cell(tile.coords().translated(side)).concrete()) { continue; }
+                Corner corner = corners.get(cornerKey(tile.coords(), e));
+                corner.rail = switch (Math.floorMod(side - up, 6)) {
+                    case 5, 0, 1 -> inner;
+                    default -> outer;
+                };
+                corner.terrace = corner.next.terrace = true;
+            }
+        }
+    }
+
+    /** Continue a raised bend to the foot of the step without pulling the lower strip out of line. */
+    private void fitTerraceEnd(Map<Long, Corner> corners, Corner corner, Cell upper, Cell lower, Cell ground) {
+        int up = lower.coords().direction(upper.coords()), down = (up + 3) % 6;
+        if (!corner.pinned && terraceFork(upper, down, ground.level()) && terraceFork(lower, up, ground.level())) {
+            terraceJoin(corners, corner, upper, lower, up);
+            return;
+        }
+        boolean descending = corner.previous.tiles.contains(upper);
+        Corner foot = descending ? corner.next : corner.previous;
+        Point end;
+        if (corner.pinned) {
+            // Only the back of a single ramp may move. Keep its mouth fixed and extend the side to
+            // meet the adjoining arm, allowing half of the extension for the taper of the slope.
+            if (lower.ramps() != 1 << down || fixedFootprint(lower) || lower.wayExits() != 0 || lower.separated() != 0
+                  || !terraceCell(upper) || !terraceCell(ground)) { return; }
+            Corner arm = descending ? corner.previous.previous : corner.next;
+            if (arm == null || arm.rail == null
+                  || Math.abs(arm.rail.side(corner.original.lerp(foot.original, -.5f))) > .001f * scale) { return; }
+            end = corner.original.lerp(foot.original, -.25f);
+        } else {
+            if (!terraceGap(ground)) { return; }
+            Line rim = descending ? corner.previous.rail : corner.rail;
+            Line side = descending ? foot.rail : foot.previous == null ? null : foot.previous.rail;
+            end = rim == null ? null : rim.project(corner.original);
+            if (side != null && Math.abs(side.side(foot.original)) < .001f * scale
+                  && Math.abs(side.side(corner.original)) <= hexWidth / 4 + .001f * scale) {
+                // At a mitre the step runs midway between the tips of the two rows. With only the lower
+                // side to follow, average its two aligned corners and the projecting tip of the last hex.
+                if (rim == null) {
+                    end = corner.original.lerp(side.project(corner.original), 2f / 3);
+                } else {
+                    Line wall = new Line(side.nx, side.ny, side.offset + side.side(corner.original) / 2);
+                    end = wall.intersection(rim);
+                }
+            }
+        }
+        if (end != null && end.dst(corner.original) <= maxMove
+              && clearEdge(corner.previous, corner.previous.original, end) && clearEdge(corner, end, corner.next.original)) {
+            corner.point = end;
+            corner.terrace = true;
+        }
+    }
+
+    private Line dockRail(Cell land, int links, Point a, Point b) {
         if (links <= 0) { return null; } // An isolated concrete tile always keeps its hex footprint.
         Point c = center(land.coords());
         float mx = (a.x + b.x) / 2 - c.x, my = (a.y + b.y) / 2 - c.y;
@@ -1043,7 +1190,11 @@ public final class ConcreteFit {
         }
         Point[] points = landingPoints(chain, first, last, runs, corners);
         if (points == null) { return; }
-        for (int i = first; i <= last; i++) { chain.get(i).point = points[i - first]; }
+        boolean terrace = chain.get(first).terrace || chain.get(last).terrace;
+        for (int i = first; i <= last; i++) {
+            chain.get(i).point = points[i - first];
+            if (i > first && i < last) { chain.get(i).terrace |= terrace; }
+        }
     }
 
     private Point[] landingPoints(List<Corner> chain, int first, int last, List<Run> runs,
@@ -1083,6 +1234,17 @@ public final class ConcreteFit {
             Run run = runs.get(i);
             for (int j = run.first + 1; j < run.last; j++) {
                 points[j - first] = run.line.project(chain.get(j).point);
+            }
+            // A fitted terrace can leave the first wall segment shorter than the slope's inset.
+            // Space the adjacent vertex along the wall before checking the edges and both footprints.
+            if (plateau != null && hands == null && run.last - run.first >= 3) {
+                int end = points.length - 1;
+                if (run.first == first && chain.get(first).pinned && points[0].dst(points[1]) < hexWidth / 8) {
+                    points[1] = run.line.project(points[0].lerp(points[2], .5f));
+                }
+                if (run.last == last && chain.get(last).pinned && points[end].dst(points[end - 1]) < hexWidth / 8) {
+                    points[end - 1] = run.line.project(points[end].lerp(points[end - 2], .5f));
+                }
             }
             if (i + 1 < runs.size()) {
                 Line next = runs.get(i + 1).line;
@@ -1263,6 +1425,7 @@ public final class ConcreteFit {
                     moved = true;
                     continue;
                 }
+                if (corner.terrace) { continue; }
                 float dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
                 if (length2 < 1e-6f * scale * scale) { continue; }
                 float t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2;
@@ -1279,6 +1442,44 @@ public final class ConcreteFit {
             }
             if (!moved) { return; }
         }
+    }
+
+    /**
+     * A long outline can fail to fit elsewhere, leaving the original hex steps beside a road. Even a
+     * successful fit can pinch a bend during straightening. In either case fit the continuous roadside
+     * locally, keeping its joins with the rest of the outline clear.
+     */
+    private void fitRoadsides(Collection<Corner> corners) {
+        for (Corner first : corners) {
+            if (!roadVerge(first) || roadVerge(first.previous)) { continue; }
+            Corner end = first;
+            boolean refit = false;
+            while (roadVerge(end)) {
+                refit = refit || (end.previous.point.equals(end.previous.original) && end.point.equals(end.original)
+                      && end.next.point.equals(end.next.original)) || !clearEdge(end, end.point, end.next.point);
+                end = end.next;
+            }
+            if (!refit || first.next == end || !clearEdge(first.previous, first.previous.point, bevel(first))
+                  || !clearEdge(end.previous, bevel(end.previous), end.point)) { continue; }
+            for (Corner at = first; at != end; at = at.next) { at.point = bevel(at); }
+        }
+    }
+
+    // Halfway to the chord, alternate tips line up exactly and bends get a short bevel beside the road.
+    private static Point bevel(Corner corner) {
+        return corner.original.lerp(corner.previous.original.lerp(corner.next.original, .5f), .5f);
+    }
+
+    /** Exposed pavement carrying a through road. Keep crossings, ramps and fixed footprints in place. */
+    private boolean roadVerge(Corner corner) {
+        if (corner.border || corner.pinned || corner.dock || corner.terrace || held.contains(key(corner.original))) {
+            return false;
+        }
+        for (Cell tile : corner.tiles) {
+            if (tile.liquid() || tile.molten() || protectedLand(tile) || tile.separated() != 0
+                  || (tile.concrete() ? Integer.bitCount(tile.wayExits()) < 2 : tile.wayExits() != 0)) { return false; }
+        }
+        return true;
     }
 
     /**
@@ -1597,11 +1798,35 @@ public final class ConcreteFit {
         return half;
     }
 
+    /** A strip of level ground between two one-hex-wide paved terraces a level apart. */
+    private boolean terraceGap(Cell gap) {
+        if (!terraceCell(gap)) { return false; }
+        int low = 0, high = 0;
+        for (int d = 0; d < 6; d++) {
+            Cell tile = cell(gap.coords().translated(d));
+            if (!terraceCell(tile)) { return false; }
+            if (!tile.concrete()) {
+                if (tile.level() != gap.level()) { return false; }
+                continue;
+            }
+            if (tile.level() == gap.level()) { low++; }
+            else if (tile.level() == gap.level() + 1) { high++; }
+            else { return false; }
+            int links = 0;
+            for (int side = 0; side < 6; side++) {
+                Cell other = cell(tile.coords().translated(side));
+                if (concrete(other) && other.level() == tile.level()) { links++; }
+            }
+            if (links != 2) { return false; }
+        }
+        return low >= 2 && high >= 2 && low + high < 6;
+    }
+
     /** Zero links: platform; one: end; two opposite: span; two others: angle. Other patterns are quay landings. */
-    private int dockLinks(Cell land) {
+    private int dockLinks(Cell land, Cell gap) {
         if (plateau != null) { return -1; }
         if (land.liquid() || !land.concrete() || protectedLand(land)) { return -1; }
-        int links = 0;
+        int links = 0, lower = 0;
         Integer waterLevel = null;
         for (int d = 0; d < 6; d++) {
             Cell other = cell(land.coords().translated(d));
@@ -1613,10 +1838,19 @@ public final class ConcreteFit {
                     waterLevel = other.level();
                 }
             } else {
-                if (!other.concrete() || other.level() != land.level()) { return -1; }
+                if (!other.concrete() || other.level() > land.level()) { return -1; }
+                if (other.level() < land.level()) {
+                    if (gap == null || land.level() - other.level() != 1) { return -1; }
+                    lower++;
+                    continue;
+                }
                 links |= 1 << d;
             }
         }
+        // At a terrace bend, only the two arms at this elevation set its width. The lower pavement
+        // behind them belongs to the step. Straight spans and broad landings keep the usual quay fit.
+        if (lower > 0 && (lower < 2 || waterLevel != null || Integer.bitCount(links) != 2
+              || (links & (links >> 3)) != 0 || !terraceGap(gap))) { return -1; }
         return Integer.bitCount(links) <= 2 ? links : -1;
     }
 

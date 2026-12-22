@@ -41,12 +41,16 @@ void waterSpray(inout vec4 pos) {
     float t = fract(cycle) * period;
     float launch = floor(cycle);
     float birth = (launch - a_color.r) * period;
-    float volume = waterDischarge(landing.x, landing.y - birth, a_color.g);
+    float volume = waterDischarge(landing.x, max(0.0, landing.y) - birth, a_color.g);
     vec2 jitter = fract(sin(vec2(launch * 12.9898 + a_color.r * 78.233,
           launch * 39.346 + a_color.g * 11.135)) * 43758.5453) - 0.5;
     vec3 flight = normalize(aim + vec3(jitter * 0.4, 0.0));
     speed *= .38 + .62 * volume;
     float life = mix(2.0 * speed * flight.z / gravity, period, mist);
+    // A grade replaces the (non-negative) free-fall delay for spray from the slope.
+    // Compute airtime relative to the water, then add its downhill velocity to the arc.
+    float grade = max(0.0, -landing.y);
+    flight.z -= grade * length(flight.xy);
     vec3 p = pos.xyz + vec3(jitter * .46 * u_metre, 0.0);
     p += units * flight * (speed * t) * (1.0 - mist);
     p.z -= 0.5 * units.z * gravity * t * t * (1.0 - mist);
@@ -62,6 +66,7 @@ void waterSpray(inout vec4 pos) {
     float puff = mix(.72, 1.52, seed) * (.68 + 1.15 * age);
     float size = mix(mix(puff, mix(.036, .087, seed), droplet),
           mix(2.4, 4.5, seed) * (.6 + 1.1 * age), mist) * u_metre * alive * (.52 + .48 * volume);
+    if (grade > 0.0) size *= mix(.32, .68, droplet);
     vec3 velocity = units * (flight * speed - vec3(0.0, 0.0, gravity * t));
     pos.xyz = sprayQuad(p, velocity * (.022 * droplet * alive), size);
     v_color = vec4(age, seed, alive * (.48 + .52 * volume), a_color.a);

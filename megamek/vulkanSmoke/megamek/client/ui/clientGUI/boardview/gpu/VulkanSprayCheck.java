@@ -30,18 +30,22 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
 
     private static final int CHANNEL_METRES = 50;
 
-    private enum Site { STREAM, LAKE, CHANNEL, LAVA }
+    private enum Site { STREAM, RAPIDS, LAKE, CHANNEL, LAVA }
 
     static void verify(String device) throws IOException {
         for (var site : Site.values()) { verify(device, site); }
     }
 
-    private static BoardScene waterfall(boolean lake) {
+    private static BoardScene waterfall(Site site) {
+        boolean lake = site == Site.LAKE;
+        int drop = site == Site.RAPIDS ? 2 : 3;
+        int upstreamDepth = site == Site.RAPIDS ? 1 : 0;
         int width = lake ? 11 : 5, height = lake ? 9 : 6;
         var tiles = new ArrayList<BoardScene.Tile>();
         for (int x = 0; x < width; x++) {
             for (int y = 0; y < height; y++) {
-                int level = y < 3 ? 3 : 0, depth = x != 2 ? -1 : y < 3 ? 0 : 1;
+                int level = y < 3 ? drop : 0;
+                int depth = x != 2 ? -1 : upstreamDepth + (y < 3 ? 0 : 1);
                 if (lake) {
                     // Lagomortis 4336 in miniature. Five falls and one sloping outlet.
                     // A green source above a clear lake distinguishes the falling water from its receiver.
@@ -119,7 +123,7 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
         var scene = switch (site) {
             case CHANNEL -> channel();
             case LAVA -> lava();
-            default -> waterfall(site == Site.LAKE);
+            default -> waterfall(site);
         };
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
@@ -143,6 +147,7 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
                       var check = new VulkanSprayCheck(view, readback);
                       switch (site) {
                           case STREAM -> check.verify(camera, path.resolve("waterfall-spray.png"));
+                          case RAPIDS -> check.rapids(camera, path.resolve("river-rapids.png"));
                           case LAKE -> check.layers(camera, path.resolve("waterfall-layers.png"));
                           case CHANNEL -> check.current(camera, path.resolve("river-channel.png"));
                           case LAVA -> check.heat(camera, path.resolve("lava-heat.png"));
@@ -281,6 +286,49 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
         int row = HEIGHT / 2 - y * WIDTH / CHANNEL_METRES;
         float depth = readback.mapped().getFloat(2 * BYTES + (row * WIDTH + column) * Float.BYTES);
         return new Vector3(column + .5f, row + .5f, depth).prj(inverse).z / BoardRelief.metres(1);
+    }
+
+    /** Look uphill from the pool. The sand behind this patch sits above the eye but below the current. */
+    private void rapids(BoardCamera camera, Path capture) throws IOException {
+        var board = view.board();
+        camera.setFirstPerson(true);
+        camera.setFieldOfView(41);
+        camera.camera.position.set(BoardGeometry.center(new Coords(2, 4), 0)).add(0, 0, BoardRelief.metres(1.4f));
+        camera.look(camera.azimuth(), 97 - camera.tilt());
+        board.atmosphere(wind(0, 0));
+        VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+        var base = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 4);
+        VulkanBoardPreview.save(base, capture, WIDTH, HEIGHT);
+        int water = 0, sand = 0, foam = 0;
+        // Sample the middle drop between the two exposed shelves. The cut banks flank
+        // this patch and the lower boulder rises into view just below it.
+        for (int y = 308; y < 378; y++) {
+            for (int x = 370; x < 590; x++) {
+                int i = (y * WIDTH + x) * Integer.BYTES;
+                int r = base.get(i) & 255, g = base.get(i + 1) & 255, b = base.get(i + 2) & 255;
+                if (g > r + 6) { water++; }
+                if (r > g + 15 && g > b + 8) { sand++; }
+                if (Math.min(r, Math.min(g, b)) > 150) { foam++; }
+            }
+        }
+        if (water < 7500 || sand > 500 || foam < 700) {
+            throw new AssertionError("Looking uphill, water/sand/foam " + water + "/" + sand + "/" + foam);
+        }
+        var reference = ByteBuffer.allocate(3 * BYTES).order(base.order()).put(0, frame(1, 1), 0, 3 * BYTES);
+        var next = frame(2, 1);
+        int moving = compare(reference, next);
+        // The jump at the toe cannot reach the upstream shelf. Advance spray alone to distinguish
+        // droplets thrown up there from the travelling foam on the water below them.
+        int shelf = 0;
+        for (int y = 200; y < 280; y++) {
+            for (int x = 360; x < 600; x++) {
+                int i = (y * WIDTH + x) * Integer.BYTES;
+                if (reference.getInt(i) != next.getInt(i)) { shelf++; }
+            }
+        }
+        if (shelf < 40) { throw new AssertionError("No spray over the upstream rocks: " + shelf); }
+        System.out.printf("Verified uphill rapids, %d water, %d sand, %d foam, %d moving spray pixels, %d over rocks%n",
+              water, sand, foam, moving, shelf);
     }
 
     /** The outermost streams on the right have deep water, not the cliff, behind them. */
