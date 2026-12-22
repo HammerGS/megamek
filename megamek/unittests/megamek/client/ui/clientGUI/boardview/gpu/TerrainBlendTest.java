@@ -93,6 +93,41 @@ class TerrainBlendTest {
     }
 
     @ParameterizedTest
+    @EnumSource(TerrainLod.class)
+    void frozenBankBlendsSnowAndDirtWithoutRepaintingTheBed(TerrainLod lod) {
+        // Calibration J3. The snow and dirt meet at a corner of a frozen pool next to open water.
+        var center = BoardScenes.CENTER;
+        var snow = center.translated(5);
+        var scene = BoardScenes.scene(c -> c.equals(center)
+              ? BoardScenes.newTile(c, 0, 1, true, 0, BoardScene.Surface.SNOW, List.of(), List.of())
+              : BoardScenes.tile(c, c.equals(snow) ? BoardScene.Surface.SNOW : BoardScene.Surface.DIRT,
+                    0, c.equals(center.translated(4)) ? 1 : -1, 0));
+        var ice = scene.tile(center);
+        var surface = new BoardSurface(scene, ice, lod);
+        var plan = TerrainSculpt.prepare(scene, ice, surface, BoardGeometry.floor(scene), lod, new HashMap<>());
+        if (lod == TerrainLod.FAR) {
+            // The whole-board mesh is a single ice fan with no exposed bank.
+            assertEquals(6, surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.ICE).count());
+            assertTrue(plan.blended().isEmpty());
+            return;
+        }
+        assertEquals(surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList(), plan.bed(),
+              "The water visible through broken ice needs the original bed");
+        var shore = new BoardSurfaceBlend.Sampler(scene, scene.tile(snow));
+        int mixed = 0;
+        for (var triangle : BoardScenes.blendedTriangles(plan)) {
+            for (var point : List.of(triangle.a(), triangle.b(), triangle.c())) {
+                var p = point.vertex().position;
+                if (p.z <= BoardGeometry.waterZ(ice)) { continue; }
+                assertEquals(shore.sample(p.x, p.y, p.z).snow(), point.cover().snow(), .00001f,
+                      "The bank and the land must agree at " + p);
+                if (point.cover().snow() > .01f && point.cover().dirt() > .01f) { mixed++; }
+            }
+        }
+        assertTrue(mixed > 0, "Snow and dirt must meet gradually on the exposed frozen bank");
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = { 2, 3 })
     void steppedRimsPreserveLocalMixturesWithoutLiftingValleyCover(int oppositeLevel) {
         var center = BoardScenes.CENTER;

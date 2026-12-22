@@ -234,7 +234,7 @@ public final class BoardSurfaceBlend {
 
     private static boolean contact(BoardScene.Tile a, BoardScene.Tile b) {
         if (!blendable(b)) { return false; }
-        if (a.liquid().present() && !a.liquid().volcanic()) {
+        if (aqueous(a)) {
             // The bank includes the submerged continuation of higher land, including tall cliffs.
             return natural(b) && (b.elevation() >= a.elevation()
                   || BoardGeometry.tuning().stepsBetweenTops() && a.elevation() - b.elevation() == 1);
@@ -259,12 +259,9 @@ public final class BoardSurfaceBlend {
         return new Sampler(scene, owner).sample(x, y, z);
     }
 
-    private static boolean aqueous(BoardScene.Tile tile) {
+    /** Both open and frozen pools have exposed banks and a bed beneath their surface. */
+    static boolean aqueous(BoardScene.Tile tile) {
         return tile != null && tile.liquid().present() && !tile.liquid().volcanic();
-    }
-
-    private static boolean water(BoardScene.Tile tile) {
-        return aqueous(tile) && !tile.frozen();
     }
 
     /**
@@ -293,7 +290,7 @@ public final class BoardSurfaceBlend {
             this.owner = owner;
             coast = BoardConcrete.of(scene);
             blendableOwner = blendable(owner);
-            waterOwner = water(owner);
+            waterOwner = aqueous(owner);
             spans = spans(scene, owner);
         }
 
@@ -335,7 +332,7 @@ public final class BoardSurfaceBlend {
             var at = BoardGeometry.tile(scene, x, y);
             if (at == null) { return Sampled.of(cover(owner, z)); }
             Contacts around = contacts(at);
-            if (!around.blendable() && (!at.liquid().present() || at.frozen())) { return Sampled.of(cover(owner, z)); }
+            if (!around.blendable() && !around.water()) { return Sampled.of(cover(owner, z)); }
             // A raised bank can project just outside the pool's hex. Continue its surface to the
             // displaced rim instead of exposing the water tile's nominal cover over the valley.
             if (waterOwner && natural(at) && at.elevation() < owner.elevation() && z > BoardGeometry.groundZ(at)) {
@@ -484,7 +481,7 @@ public final class BoardSurfaceBlend {
         }
 
         private Contacts derive(BoardScene.Tile at) {
-            boolean water = water(at);
+            boolean water = aqueous(at);
             List<BoardScene.Tile> touching = new ArrayList<>(7), pools = new ArrayList<>(7), lava = new ArrayList<>(0);
             boolean highBank = false;
             for (int direction = -1; direction < 6; direction++) {
@@ -494,7 +491,7 @@ public final class BoardSurfaceBlend {
                     if (water && tile.elevation() >= at.elevation()) { highBank = true; }
                 }
                 // A graded stream shares a continuous bed just as level pools do. Keep cliffs and falls separate.
-                if (water && water(tile) && (tile.elevation() == at.elevation() || BoardSurface.waterSlope(at, tile))) {
+                if (water && aqueous(tile) && (tile.elevation() == at.elevation() || BoardSurface.waterSlope(at, tile))) {
                     pools.add(tile);
                 }
                 if (tile != null && tile.liquid().volcanic()) { lava.add(tile); }
@@ -548,7 +545,7 @@ public final class BoardSurfaceBlend {
             float offset = 0;
             float bed = 0;
             int bedFamily = 0;
-            boolean water = at.liquid().present() && !at.liquid().volcanic();
+            boolean water = around.water();
             if (water) {
                 // Extend the neighbouring cover fields to the curved bank. Absolute hex distance would end the blend
                 // before the waterline at a recessed corner, leaving the two banks with a hard radial seam.

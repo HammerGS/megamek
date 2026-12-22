@@ -46,9 +46,9 @@ final class TerrainSculpt {
         bed = surface.renderBed(bed);
         var materials = new TerrainBlend();
         float spacing = TerrainBlend.spacing(lod);
-        // Open-water banks belong to their adjacent land. Process them with the shared water field below,
-        // before a water hex's authored mixture can consume these faces and repaint the shore with its nominal theme.
-        boolean water = TerrainShore.openWater(tile) != null;
+        // Ice covers the pool but leaves its bank exposed. Continue the adjacent land blend all the way to
+        // the waterline before the water hex's own theme can paint individual sectors of the shore.
+        boolean water = BoardSurfaceBlend.aqueous(tile);
         if (!water && BoardSurfaceBlend.cliffBoundary(scene, tile)) {
             if (tile.liquid().volcanic()) {
                 formed.addAll(ground);
@@ -98,6 +98,8 @@ final class TerrainSculpt {
                       waters, polygon -> materials.appendPolygon(surface.family(face), polygon,
                             p -> sampler.sample(p.x, p.y, p.z), spacing));
             }
+            // The ice pass needs the original bed beneath its broken edges. Only the exposed bank blends.
+            if (tile.frozen()) { return new Plan(walls, ground, formed, bed, bedNormals, materials.finish()); }
             float shore = surface.bedUnderLevelWater() ? WaterField.palette(tile.liquid()) : Float.NaN;
             boolean fringe = tile.waterDepth() == 0 || surface.steppedWater();
             Function<Vector3, TerrainVertex> vertices = p -> bedVertex(p, surface, bedNormals, shore);
