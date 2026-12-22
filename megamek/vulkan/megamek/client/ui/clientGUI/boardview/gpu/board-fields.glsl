@@ -300,7 +300,7 @@ float meadowThatch(vec2 point, float pixel) {
     float arch = 4.0 * t * (1.0 - t);
     vec3 line = (n - .5) * arch * .35 + vec3(-.16, .0, .13) * t;
     vec3 d = abs(p.y - line);
-    float width = .019 * arch;
+    float width = .033 * arch;
     vec3 coverage = clamp((width - d) / pixel + .5, .0, min(1.0, 2.0 * width / pixel));
     float brightness = dot(coverage, n * 1.72 - .58 + .53 * (t - .5));
     return clamp(brightness, -.54, 1.1);
@@ -308,14 +308,18 @@ float meadowThatch(vec2 point, float pixel) {
 
 void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields, float foot,
       inout vec4 base, inout vec3 orm, inout vec3 N) {
-    vec3 color = turf.rgb;
+    // Light catches the raised tips above overlapping leaves. Shade only the turf
+    // contribution, then lay the individual bent blades over it at close range.
+    float lit = smoothstep(.845, .988, orm.r) - .523;
+    float layer = (1.0 - smoothstep(.045, .18, pixelMetres)) * smoothstep(.54, .96, face.z);
+    vec3 color = turf.rgb * (1.0 + layer * 1.61 * lit);
     if (pixelMetres < .13 && face.z > .54) {
         float detail = (1.0 - smoothstep(.032, .13, pixelMetres)) * smoothstep(.54, .96, face.z);
         vec2 p = worldMetres.xy;
         float px = max(pixelMetres, .003);
-        float straw = meadowThatch(p * 1.7, px * 1.7) + meadowThatch(TURN * p * 2.19, px * 2.19)
-              + meadowThatch((p * TURN) * 1.27, px * 1.27);
-        color *= 1.0 + detail * (clamp(straw, -.62, 1.5) * vec3(1.08, .93, .78) - .051);
+        float straw = meadowThatch(p * 1.46, px * 1.46) + meadowThatch(TURN * p * 1.95, px * 1.95)
+              + meadowThatch((p * TURN) * 1.12, px * 1.12);
+        color *= 1.0 + detail * clamp(straw * vec3(1.56, 1.42, 1.22) - .12, -.84, 2.75);
     }
     float share = 0.0;
     if (texCoord.x >= 0.0 && u_mantleSlot >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > 0.0)) {

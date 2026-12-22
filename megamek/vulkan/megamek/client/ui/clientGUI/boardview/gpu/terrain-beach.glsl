@@ -90,7 +90,7 @@ float beachWeight(float share, float grain, float bed) {
 vec2 sandRidge(vec2 direction, float phase, float strength, float grain, inout vec3 tone) {
     float crest = sin(phase);
     float trough = smoothstep(.22, 1.0, -crest + (.5 - grain) * 1.5);
-    tone *= 1.0 + strength * (.065 - .24 * trough);
+    tone *= 1.0 + strength * (.081 - .29 * trough);
     return -.26 * direction * (strength * cos(phase) * (.9 + crest * .62));
 }
 
@@ -100,9 +100,9 @@ vec2 sandDrifts(vec2 p, vec3 fields, float dry, float footprint, float grain, in
     float strength = dry * (1.0 - smoothstep(.28, .82, footprint));
     if (strength <= 0.0) { return vec2(0.0); }
     const vec2 wind = vec2(.2249, .9744);
-    float phase = 2.44 * dot(wind, p) + dot(fields, vec3(6.8, 1.5, 4.7))
-          + 4.37 * biomeNoise(p * .094) + .61 * biomeNoise(p * .42);
-    return sandRidge(wind, phase, strength * (1.03 + .71 * fields.x), grain, tone);
+    float phase = 2.22 * dot(wind, p) + dot(fields, vec3(6.8, 1.5, 4.7))
+          + 4.87 * biomeNoise(p * .094) + .63 * biomeNoise(p * .42);
+    return sandRidge(wind, phase, strength * (1.37 + .77 * fields.x), grain, tone);
 }
 
 // The cross-shore coordinate turns the crests along a bend. Grain stays fixed in world space.

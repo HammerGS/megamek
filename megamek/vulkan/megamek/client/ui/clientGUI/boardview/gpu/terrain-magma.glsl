@@ -16,6 +16,7 @@ struct Volcanic {
 vec2 magmaRelief(vec2 uv, vec2 dx, vec2 dy, vec4 surface, vec2 parallax);
 #ifndef magmaEmissionMapFlag
 vec3 magmaEmission(vec2 heat, float strength);
+void plateGrain(inout Volcanic crust, vec2 uv, vec2 dx, vec2 dy);
 #endif
 float magmaRepeatMetres();
 // The metres one repeat of the actual texture covers.
@@ -62,7 +63,12 @@ Volcanic magmaSample(vec2 uv, vec2 dx, vec2 dy, vec3 eye, bool relief) {
     vec2 coverage = heat.ra;
     vec3 emission = vec3(0.0);
 #endif
-    return Volcanic(textureGrad(u_fullSizeColor, vec3(uv, u_magmaLayers.x), dx, dy).rgb, normal, surface, coverage, emission);
+    vec3 albedo = textureGrad(u_fullSizeColor, vec3(uv, u_magmaLayers.x), dx, dy).rgb;
+    Volcanic material = Volcanic(albedo, normal, surface, coverage, emission);
+#ifndef magmaEmissionMapFlag
+    plateGrain(material, uv, dx, dy);
+#endif
+    return material;
 }
 
 Volcanic magmaMix(Volcanic a, Volcanic b, float weight) {

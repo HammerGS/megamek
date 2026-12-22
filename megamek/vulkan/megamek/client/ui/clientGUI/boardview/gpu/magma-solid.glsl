@@ -35,6 +35,26 @@ vec2 magmaRelief(vec2 uv, vec2 dx, vec2 dy, vec4 surface, vec2 parallax) {
     return uv;
 }
 
+void plateGrain(inout Volcanic crust, vec2 uv, vec2 dx, vec2 dy) {
+    // Finer weathering on the cooled surface follows each plate's projection.
+    // Fade as the pores become too small to resolve and leave the hot cracks open.
+    float footprint = max(length(dx), length(dy));
+    float detail = 1.56 * smoothstep(.25, .48, crust.surface.r) * (1.0 - smoothstep(.0012, .009, footprint));
+    if (detail > 0.0) {
+        const mat2 crossed = mat2(.8, .6, -.6, .8);
+        mat2 jacobian = crossed * 10.14;
+        vec2 point = jacobian * uv + .16;
+        vec2 du = jacobian * dx, dv = jacobian * dy;
+        vec4 grit = magmaTexel(MAGMA_SURFACE, point, du, dv);
+        float scatter = .96 * (grit.b - .745) + 2.9 * (grit.r - .533);
+        crust.albedo *= 1.0 + detail * clamp(scatter + .15, -.56, .87);
+        if (u_normalMaps > .5) {
+            vec2 rough = (magmaTexel(MAGMA_NORMAL, point, du, dv).xy - .5) * crossed;
+            crust.normal.xy += detail * rough;
+        }
+    }
+}
+
 Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin) {
     return magmaSample(uv, dx, dy, eye, true);
 }

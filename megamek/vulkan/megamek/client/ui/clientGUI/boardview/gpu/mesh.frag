@@ -226,6 +226,30 @@ int landFlags(int layer) {
     return layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
 }
 
+// A recessed joint in one material must not shade its neighbour. Apply the
+// response to exposed grains in each layer before mixing the surviving colours.
+float mineralLight(int family, vec3 uv, mat2 grad, float cavity, inout vec2 normal) {
+    float light;
+    if (family == 3) { // Rock
+        light = smoothstep(.93, .997, cavity) - .806;
+        // Weathered chips break up a broad slab at ground level. Follow their own
+        // rotated surface gradients and filter them out before they become subpixel.
+        float close = 1.0 - smoothstep(.016, .075, pixelMetres);
+        if (close > 0.0) {
+            const mat2 crossed = mat2(.8, .6, -.6, .8);
+            mat2 fine = crossed * 4.72;
+            GroundPatch chips = groundPatch(vec3(fine * uv.xy, uv.z));
+            vec4 flecks = patchBlend(finishMap, chips, fine * grad, true);
+            light += 1.19 * close * (smoothstep(.89, 1.0, flecks.r) - .65);
+            normal += .51 * close * ((flecks.ba - .5) * crossed);
+        }
+    } else if (family == 2) { // Sand
+        light = .51 * (smoothstep(.898, .99, cavity) - .53);
+    } else if (family == int(LUNAR_FAMILY)) { light = .68 * (smoothstep(.91, .997, cavity) - .54); }
+    else { return 1.0; }
+    return 1.0 + max(light, -.72) * (1.0 - smoothstep(.055, .20, pixelMetres));
+}
+
 GroundPatch coverPatch(vec3 uv) {
     return groundPatch(uv, (landFlags(int(uv.z)) & 8) != 0);
 }
@@ -506,8 +530,14 @@ vec4 mixedGround(vec2 projected, int axis, mat2 grad, out vec4 color, out vec3 o
         if (wall && cliff.rock[i] > 0.0) {
             finish = cliffFinish(uv, grad * entry.y, joints[i], normal);
         } else if (hasDesert && slots[i] == desertSlot) { finish = desertFinish(normal); }
-        else if (axis == 2) { finish = patchFinish(coverPatch(uv), grad * entry.y, normal); }
-        else
+        else if (axis == 2) {
+            finish = patchFinish(coverPatch(uv), grad * entry.y, normal);
+            if (!wall) {
+                int id = (palette >> (6 + i * 4)) & 15;
+                float response = mineralLight(id, uv, grad * entry.y, finish.r, normal);
+                color.rgb += weights[i] * vec3(red[i], green[i], blue[i]) * (response - 1.0);
+            }
+        } else
 #endif
         { finish = groundFinish(uv, grad * entry.y, normal); }
         orm += weights[i] * finish * vec3(1.0, entry.zw);
@@ -544,7 +574,9 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
     if (topProjection && texCoord.y >= 0.0) {
         GroundPatch patchUVs = coverPatch(uv);
         pigment = patchRead(albedoMap, patchUVs, grad);
-        return patchFinish(patchUVs, grad, xy) * vec3(1.0, -1.0 - surface.x, surface.y);
+        vec3 finish = patchFinish(patchUVs, grad, xy);
+        pigment.rgb *= mineralLight(int(round(tint.a)), uv, grad, finish.r, xy);
+        return finish * vec3(1.0, -1.0 - surface.x, surface.y);
     }
 #endif
     pigment = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
