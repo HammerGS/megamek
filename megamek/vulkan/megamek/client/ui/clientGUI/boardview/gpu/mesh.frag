@@ -1701,6 +1701,7 @@ void main() {
             float height = .5, referenceRoughness = .28, ao = 1.0;
             vec3 sites = SCORCH_SITES;
             vec2 detail = vec2(.5);
+            float charLight = 1.0;
             if (top > 0.0 && u_boardScale.w >= 0.0) {
                 vec4 entry = u_terrain[int(u_boardScale.w)];
                 vec2 scale = vec2(entry.y, -entry.y) / u_boardScale.z;
@@ -1708,6 +1709,22 @@ void main() {
                 mat2 grad = mat2(wx.xy * scale, wy.xy * scale);
                 vec4 reference = patchRead(albedoMap, burn, grad);
                 vec4 referenceFinish = patchBlend(finishMap, burn, grad, true);
+                // The large procedural pattern locates heat and fused ground. Follow its slopes with
+                // the original one-metre scan at close range. Fade it out before the grain aliases.
+                float pixel = max(length(wx.xy), length(wy.xy)) / u_boardScale.z;
+                float close = 1.0 - smoothstep(.055, .20, pixel);
+                if (close > 0.0) {
+                    vec2 fine = vec2(entry.w, -entry.w) / u_boardScale.z;
+                    GroundPatch soil = groundPatch(vec3(world.xy * fine, entry.z));
+                    mat2 stepUV = mat2(wx.xy * fine, wy.xy * fine);
+                    vec3 earth = patchRead(albedoMap, soil, stepUV).rgb;
+                    vec4 grain = patchBlend(finishMap, soil, stepUV, true);
+                    float light = dot(earth, vec3(.2126, .7152, .0722));
+                    charLight = mix(1.0, clamp(3.1 * sqrt(light), .35, 1.85), close * top);
+                    reference.rgb *= mix(1.0, charLight, .55);
+                    referenceFinish.r *= mix(1.0, grain.r, .65 * close);
+                    referenceFinish.ba += (grain.ba - .5) * close;
+                }
                 sites = mix(sites, scorchSites(reference.rgb, referenceFinish.g), top);
                 height = mix(height, reference.a, top);
                 referenceRoughness = sqrt(mix(.28 * .28, referenceFinish.g * referenceFinish.g, top));
@@ -1716,7 +1733,7 @@ void main() {
             }
             Scorched deposit = scorched(severity, sites, referenceRoughness, height);
             float amount = deposit.coverage;
-            base.rgb = mix(base.rgb, deposit.albedo, amount);
+            base.rgb = mix(base.rgb, charLight * deposit.albedo, amount);
             orm.r = mix(orm.r, ao, amount);
             orm.g = sqrt(mix(orm.g * orm.g, deposit.roughness * deposit.roughness, amount));
             orm.b *= 1.0 - amount;

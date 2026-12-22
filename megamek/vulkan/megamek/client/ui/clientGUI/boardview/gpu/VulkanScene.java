@@ -2163,9 +2163,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         // A match can receive an area strike without another terrain installation.
         int scorch = -1;
+        Surface burnPattern = null;
         if (!backdropOnly && (load.playing
               || scene.tiles().stream().anyMatch(t -> t.roadCuts() != 0 || HexAppearance.scorch(t.appearance()) > 0))) {
-            scorch = terrainSlot("ground-scorch");
+            scorch = terrainSlot("scorch-detail");
+            burnPattern = terrainSurface("ground-scorch");
         }
         if (terrainSlots > 64) { throw new IllegalArgumentException("Too many terrain palette slots"); }
         // Keep the 6-bit cliff palette free for mixed ground. Direct layers in board-parameters.glsl
@@ -2254,7 +2256,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (surface.index() < terrainSlots) {
                 float repeats = surface.scale() * metres;
                 if (surface == soil) { repeats /= .45f; }
-                terrain.add(layer, repeats, surface.material().roughness(), surface.material().metallic());
+                if (surface.index() == scorch) {
+                    // Scorched finishes come from severity. The two spare fields carry the detail layer and scale.
+                    terrain.add(textures.coordinate(burnPattern.material()), burnPattern.scale() * metres, layer, repeats);
+                } else {
+                    terrain.add(layer, repeats, surface.material().roughness(), surface.material().metallic());
+                }
             }
         }
         // Check the panel tag (negative red) before skipping profiles. terrainMaterial decodes a
