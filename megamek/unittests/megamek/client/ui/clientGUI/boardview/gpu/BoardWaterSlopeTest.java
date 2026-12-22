@@ -529,6 +529,39 @@ class BoardWaterSlopeTest {
     }
 
     @Test
+    void koziceFeederNarrowsBetweenDryShouldersBeforeTheFirstDrop() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var upper = new Coords(8, 12);
+        var lower = new Coords(7, 11);
+        var middle = BoardGeometry.center(upper, 0).lerp(BoardGeometry.center(lower, 0), .5f);
+        var flow = BoardFlow.direction(upper, lower);
+        float m = BoardRelief.metres(1);
+        // Just below the first lip. A level feeder used to extend a thin film of
+        // water far across the left shoulder, with the gravel poking through it.
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
+            var pool = new BoardSurface(scene, scene.tile(upper), lod);
+            var bed = pool.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
+            boolean breaker = false;
+            for (int i = -36; i <= 36; i++) {
+                float across = i * .25f;
+                float x = middle.x - m * (6 * flow.x + across * flow.y);
+                float y = middle.y - m * (6 * flow.y - across * flow.x);
+                float water = BoardSurface.sampleHeight(pool.waterFaces, x, y, Float.NaN);
+                if (Math.abs(across) >= 8) {
+                    assertTrue(Float.isNaN(water), "Flooded shoulder at " + across + " m / " + lod);
+                } else if (Math.abs(across) <= 5) {
+                    float floor = BoardSurface.sampleHeight(bed, x, y, Float.NaN);
+                    assertTrue(water > floor + .3f * m, "Exposed riverbed at " + across + " m / " + lod);
+                    breaker |= pool.height(x, y) > water + .08f * m;
+                }
+            }
+            if (lod == TerrainLod.FULL || lod == TerrainLod.MEDIUM) {
+                assertTrue(breaker, "A rock must split the current at the lip / " + lod);
+            }
+        }
+    }
+
+    @Test
     void koziceCutBanksJoinTheBedAndDryCliffsAcrossDetailChanges() throws Exception {
         var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
         var upper = new Coords(8, 12);

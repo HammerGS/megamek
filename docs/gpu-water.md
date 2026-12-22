@@ -282,6 +282,11 @@ the current. Its position is constant along a given line of flow so the
 profile stays downhill. The bed, water, rocks, standing foam and spray use
 the same profile. Both halves still meet at the shared mouth.
 
+On the high side, a wide feeder narrows between the resistant shoulders
+before the first drop. The inset fades at the opposite end of the bank.
+Two chutes sharing a bank each shape their own half. The river scours
+the bed just inside the waterline, leaving the shared outline fixed.
+
 In jointed rock the channel cuts into the dry plateau. `BoardRelief` leaves
 uneven shoulders and continues the local bedding through the sides of the
 cut. Near the water the crest and foot of each cliff column line up across
@@ -292,6 +297,11 @@ the shore and the mouth keep their shared samples when adjacent chunks draw
 at different detail levels. Fallen blocks sit on the lower shelves of the
 cliff and along the pool. The central two fifths of the hex width remain
 available for the stream.
+
+The cut uses the neighbouring cliff's projected bedding. The area of each
+triangle on the three projection planes limits their weights, so a rounded
+normal at the rim cannot stretch the cap across an upright wall. The
+colour and normal maps resolve the same fine chips at close range.
 
 The terrain shader needs a local water height even at dry vertices outside
 the channel. On a descent the nearest segment of the waterline supplies that
@@ -320,8 +330,13 @@ that trail through constrictions. Each phase forms its own foam before the
 phases crossfade. Two finer samples from the same mipmapped texture, one per
 phase on flowing or agitated pixels, break up the foam and scatter the highlights.
 The moving phases pick up fresh texture at zero weight as the cycle repeats.
-On a descent the current stretches that foam into strands. Raised crests
-break into whitecaps and the suspended air softens the light from the bed.
+On a descent the foam travels across the shelf and down the face. Both
+phases use the undisturbed elevation as well as horizontal travel, including
+when filtering their texture footprints. The flow blends fixed channel
+bearings where it bends. In steep gaps narrower than a current sample,
+the downhill slope restores surface motion lost to the neighbouring rock.
+Raised crests break into whitecaps and the suspended air softens the light
+from the bed.
 A level reach marked as rapids can still churn without a net downstream
 direction when there is no inferred outlet.
 

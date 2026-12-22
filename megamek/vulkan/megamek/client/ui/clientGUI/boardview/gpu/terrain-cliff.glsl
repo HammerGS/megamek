@@ -154,8 +154,11 @@ const vec2 CLIFF_Y_OFFSET = vec2(.37, 0.0);
 
 // The geometric normal keeps the grain from stretching over tight folds and overhangs.
 vec3 cliffPlanes(vec3 n, vec3 geometric) {
-    vec3 axis = abs(n) * (.44 + .56 * abs(geometric));
-    axis = max(axis - .12, 0.0);
+    // The area retained by each projection is the matching component of the
+    // facet normal. Drop grazing projections even where vertex normals turn
+    // around a corner and would pull a horizontal layer down a vertical face.
+    vec3 support = smoothstep(vec3(.20), vec3(.53), abs(geometric));
+    vec3 axis = support * max(abs(n) - .04, .06);
     axis *= axis;
     return axis / dot(axis, vec3(1.0));
 }

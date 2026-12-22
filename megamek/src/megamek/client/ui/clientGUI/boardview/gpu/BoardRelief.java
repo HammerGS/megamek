@@ -3689,11 +3689,11 @@ final class BoardRelief {
         float blend = lerp(smooth(distance / Math.min(reach, run)),
               smooth((distance - 1.3f * m) / (Math.min(reach, run) - 1.3f * m)), .65f);
         float rise = Math.abs(corner.stream.change());
-        float crest = corner.stream.rim() + rise * Math.clamp(.038f + .36f * strength + .07f * spur + .019f * tooth,
-              .04f, .46f);
+        float crest = corner.stream.rim() + rise * Math.clamp(.16f + .23f * strength + .078f * spur + .022f * tooth,
+              .19f, .44f);
         float grade = lerp(crest, z, blend);
-        float relief = .79f - .54f * smooth((grade - corner.stream.rim()) / (.5f * rise));
-        return grade + m * (relief * terrace(corner, mx, my, grade / m) + .18f * tooth) * (1 - blend);
+        float relief = .76f - .38f * smooth((grade - corner.stream.rim()) / (.5f * rise));
+        return grade + m * (relief * terrace(corner, mx, my, grade / m) + .14f * tooth) * (1 - blend);
     }
 
     /** Bias the bank toward the same bedding planes on both sides of the cliff foot. All distances in metres. */
@@ -4436,12 +4436,13 @@ final class BoardRelief {
     private void carveBank(List<BoardSurface.Face> destination, List<BoardSurface.Face> bank,
           List<Vector3> outer, List<Vector3> lip, List<Vector3> inner, Corner a, Corner b) {
         float m = metres(1);
-        float spacing = m * (detail == TerrainLod.FULL ? .43f : .86f);
+        float spacing = m * (detail == TerrainLod.FULL ? .39f : .86f);
         for (var p : outer) {
             if (bankCorner(a, b, p) != null) { shades.remove(p); }
         }
         List<Vector3> samples = new ArrayList<>(lip);
         for (int pass = 0; pass < (detail == TerrainLod.FULL ? 4 : 3); pass++) {
+            alignBank(bank, a, b);
             var plan = TopEdges.acquire();
             for (var face : bank) {
                 var p = face.c();
@@ -4498,15 +4499,58 @@ final class BoardRelief {
             float ledge = depth + .65f * joint + .52f * field[0] - .17f * gap;
             float cut = (.41f * smooth(ledge / .82f) + .59f * smooth((ledge - 1.15f) / 1.13f))
                   * smooth(depth / .65f);
-            float top = streamGrade(corner, p.x, p.y, self.level() * BoardGeometry.level());
+            float level = self.level() * BoardGeometry.level();
+            float top = streamGrade(corner, p.x, p.y, level);
+            // Hold up the exposed bank where a low saddle would otherwise follow the
+            // water all the way back to the rim. Let the harder beds keep their ledge.
+            float spine = Math.min(level, water + m * (1.35f + 1.24f * joint + .65f * field[0] - .48f * gap));
+            top = Math.max(top, spine);
             float rock = lerp(water, Math.max(water, top), cut);
-            // The cliff already follows the bedding. Cut fresh faces only below that cap.
             float exposed = smooth(depth) * smooth((top - water) / (1.5f * m));
-            rock += m * (.82f * (1 - cut) * terrace(corner, x, y, rock / m) + .68f * joint
-                  + .17f * gradient(x, y) + .48f * field[0] - .42f * gap) * exposed;
+            rock += m * (.61f * joint + .16f * gradient(x, y) + .30f * field[0] - .38f * gap) * exposed;
+            rock += m * (.86f - .29f * cut) * terrace(corner, x, y, rock / m) * exposed;
             p.z = lerp(p.z, rock, weight);
         }
+        alignBank(bank, a, b);
         destination.addAll(bank);
+    }
+
+    /** A long fan can fold into thin alternating faces when it crosses a bed. Turn only
+     * interior diagonals that improve both sides, leaving the shoreline and land ownership intact. */
+    private static void alignBank(List<BoardSurface.Face> bank, Corner start, Corner end) {
+        record Side(Vector3 from, Vector3 to) { }
+        record Opposite(int index, BoardSurface.Face face, Vector3 point) { }
+        Map<Side, Opposite> sides = new HashMap<>();
+        for (int i = 0; i < bank.size(); i++) {
+            var face = bank.get(i);
+            Vector3 a = face.a(), b = face.b(), c = face.c();
+            if (bankCorner(start, end, a) == null && bankCorner(start, end, b) == null
+                  && bankCorner(start, end, c) == null) { continue; }
+            for (int j = 0; j < 3; j++) {
+                var other = sides.remove(new Side(b, a));
+                if (other == null) {
+                    sides.put(new Side(a, b), new Opposite(i, face, c));
+                } else if (other.face == bank.get(other.index) && face.landEdge() == other.face.landEdge()) {
+                    var d = other.point;
+                    float old = Math.min(bankQuality(a, b, c), bankQuality(b, a, d));
+                    float turned = Math.min(bankQuality(a, d, c), bankQuality(b, c, d));
+                    if (old > 0 && turned > 1.08f * old) {
+                        bank.set(i, new BoardSurface.Face(a, d, c, face.finish(), face.landEdge()));
+                        bank.set(other.index, new BoardSurface.Face(b, c, d, face.finish(), face.landEdge()));
+                        break;
+                    }
+                }
+                var p = a;
+                a = b;
+                b = c;
+                c = p;
+            }
+        }
+    }
+
+    private static float bankQuality(Vector3 a, Vector3 b, Vector3 c) {
+        float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        return area / (a.dst2(b) + b.dst2(c) + c.dst2(a));
     }
 
     private static Corner bankCorner(Corner a, Corner b, Vector3 point) {
@@ -4979,30 +5023,42 @@ final class BoardRelief {
         }
     }
 
-    /** Debris from the dry wall lodges on the lower shelves above the river. Anchor each
-     * group on the drawn cliff itself, which can project several metres past its foot. */
+    /** Debris lodges on the shelves above the river and gathers at the foot of the wall.
+     * Anchor each group on the drawn cliff, which can project several metres past its foot. */
     private void rockfall(List<BoardSurface.Face> destination, Vector3 anchor, int e, Edge edge, Random random, float yaw) {
         var grid = wallGrid(e, edge);
         int columns = grid[0].length - 1, rows = grid.length - 1;
         float m = metres(1);
         boolean start = corner(self, e).layered();
-        for (int i = 0; i < 22; i++) {
+        for (int i = 0; i < (self.liquid() ? 22 : 33); i++) {
+            boolean shelf = i >= 22;
             boolean slab = i % 11 == 0;
-            float centre = i < 11 ? .53f : .76f;
+            float centre = shelf ? .125f : i < 11 ? .53f : .76f;
             float station = centre + (slab ? .09f : .24f) * (random.nextFloat() - .5f);
             int j = Math.round((start ? station : 1 - station) * columns);
             // Small fragments settle together at the toe, below the larger projecting blocks.
             int r = Math.round(rows * (.008f + (slab ? .075f : .024f) * random.nextFloat()));
-            var base = grid[r][j].cpy();
-            float span = m * (slab ? 2.75f + 1.42f * random.nextFloat() : .31f + 1.68f * square(random.nextFloat()));
+            float span = (shelf ? .73f : 1) * m
+                  * (slab ? 2.75f + 1.42f * random.nextFloat() : .31f + 1.68f * square(random.nextFloat()));
             float depth = span * (.59f + .36f * random.nextFloat());
             float height = span * (.41f + .23f * random.nextFloat());
-            var rock = BoardRocks.rock(!slab, random.nextInt(64), detail);
+            float back = shelf ? (.6f + 1.7f * random.nextFloat()) * m : 0;
+            var rock = BoardRocks.rock(shelf || !slab, random.nextInt(64), detail);
             float turn = yaw + (random.nextFloat() - .5f) * (slab ? .8f : 2.4f);
             float radius = rock.solid().radius(span, depth);
+            var base = grid[shelf ? rows : r][j].cpy().add(-edge.nx * back, -edge.ny * back, 0);
             if (Math.hypot(base.x - anchor.x, base.y - anchor.y) - radius < BoardGeometry.width() * .2f
-                  || margin(base.x, base.y, e) < .6f * radius || base.z > edge.bottom() + 1.85f * m) { continue; }
-            base.z -= (slab ? .46f : .59f) * height;
+                  || margin(base.x, base.y, e) < .6f * radius) { continue; }
+            if (shelf) {
+                // Follow the actual terrace below the cap. Bury more of the block on a slope.
+                base.z = BoardSurface.topHeight(destination, base.x, base.y, Float.NaN, false);
+                float up = groundNormal(base).z;
+                if (!Float.isFinite(base.z) || up < .80f || base.z > edge.top() - height * .5f) { continue; }
+                base.z -= (.61f + .92f * (1 - up)) * height;
+            } else {
+                if (base.z > edge.bottom() + 1.85f * m) { continue; }
+                base.z -= (slab ? .46f : .59f) * height;
+            }
             place(destination, rock, base, turn, span, depth, height / rock.height(), Kind.ROCK, e);
         }
     }
@@ -5140,8 +5196,8 @@ final class BoardRelief {
             if (i > 0 && !shelf) { span *= .43f + random.nextFloat() * .3f; }
             if (shelf) {
                 // Low broken slabs straddle the outer lip, drowned on their high side.
-                cross = i == blocks ? .49f : i == blocks + 1 ? -.51f : .26f;
-                span = metres(i == blocks + 2 ? 1.68f : 2.65f) * (.88f + .24f * random.nextFloat());
+                cross = i == blocks ? .60f : i == blocks + 1 ? -.64f : .44f;
+                span = metres(i == blocks + 2 ? 1.68f : 2.48f) * (.88f + .24f * random.nextFloat());
             } else if (i == 1) {
                 station += metres(.42f + random.nextFloat() * .88f);
                 cross += .32f;
@@ -5155,11 +5211,11 @@ final class BoardRelief {
             }
             cross *= width * (upstream ? -side : side);
             var base = centre.cpy().add(-flow.y * cross, flow.x * cross, 0);
-            station = shelf ? grade.ledgeDistance(base, true, false) : upstream ? -station : station;
+            station = shelf ? grade.ledgeDistance(base, true, upstream) : upstream ? -station : station;
             base.add(flow.x * station, flow.y * station, 0);
             var rock = BoardRocks.rock(shelf || upstream && i < 2, random.nextInt(64), detail);
             float breadth = span * ((shelf ? .57f : .82f) + random.nextFloat() * .4f);
-            float height = span * ((shelf ? .24f : .44f) + .18f * random.nextFloat());
+            float height = span * ((shelf ? .37f : .44f) + .18f * random.nextFloat());
             float yaw = turn + random.nextFloat() - .5f;
             if (i == 3 && !shelf) { yaw += (float) Math.PI * .5f; }
             // Finish the random draws before checking this LOD's footprint.
@@ -5168,9 +5224,9 @@ final class BoardRelief {
                   || Math.hypot(base.x - anchor.x, base.y - anchor.y) - radius < BoardGeometry.width() * .2f) { continue; }
             // Seat the crown toward the downhill face. On a sharp ledge the centre waterline
             // alone would expose a tall, straight section of the buried skirt.
-            float toe = .14f * Math.min(span, breadth);
+            float toe = (shelf ? .04f : .14f) * Math.min(span, breadth);
             float level = surface.waterHeight(base.x + toe * flow.x, base.y + toe * flow.y);
-            float exposed = i == 0 ? .53f : i == 4 && !shelf ? .48f : .39f;
+            float exposed = i == 0 ? .53f : shelf ? .60f : i == 4 ? .48f : .39f;
             float top = Math.min(level, surface.waterHeight(base.x, base.y)) + height * exposed;
             base.z = Math.min(top, self.level() * BoardGeometry.level() + headroom(tile)) - height;
             place(surface.faces, rock, base, yaw, span, breadth, height / rock.height(), Kind.ROCK, edge);
@@ -5189,15 +5245,21 @@ final class BoardRelief {
         float yaw = (float) Math.atan2(flow.x, -flow.y) + random.nextFloat() - .5f;
         boolean pool = grade.change() > 0;
         float centre = (pool ? .62f : .36f) + .13f * random.nextFloat();
-        for (int i = 0; i < (pool ? 15 : 10); i++) {
-            boolean slab = i == 0 || pool && i == 7;
+        for (int i = 0; i < 15; i++) {
+            boolean slab = i == 0 || i == 7;
             float s = centre + .42f * (random.nextFloat() - .5f);
+            float offset = slab ? .63f : .16f + .75f * random.nextFloat();
+            if (slab && !pool) {
+                // Step the outcrops across the high waterline, leaving the core of the inlet open.
+                s = centre + (i == 7 ? .135f : 0);
+                offset = i == 0 ? -.06f : .08f;
+            }
             float t = start ? s : 1 - s;
             float w = t * count, r = t * (rim.length - 1);
             int j = edge * count + (int) w;
             var base = waterline[j].cpy().lerp(waterline[(j + 1) % waterline.length], w - (int) w);
             var high = rim[(int) r].cpy().lerp(rim[(int) r + 1], r - (int) r);
-            base.lerp(high, slab ? .63f : .16f + .75f * random.nextFloat());
+            base.lerp(high, offset);
             float size = metres(slab ? 3.16f + 1.44f * random.nextFloat() : .34f + 1.68f * square(random.nextFloat()));
             float breadth = size * (.64f + .32f * random.nextFloat());
             float height = size * (.41f + .23f * random.nextFloat());
@@ -5208,6 +5270,7 @@ final class BoardRelief {
                   || Math.hypot(base.x - anchor.x, base.y - anchor.y) - radius < BoardGeometry.width() * .2f) { continue; }
             float ground = BoardSurface.topHeight(destination, base.x, base.y, Float.NaN, true);
             if (!Float.isFinite(ground)) { continue; }
+            if (!pool && !slab && high.z < base.z + .1f * height) { continue; }
             float exposed = slab ? .47f : .54f;
             float top = Math.min(ground + exposed * height, self.level() * BoardGeometry.level() + headroom(tile));
             if (top <= ground) { continue; }
@@ -6145,6 +6208,21 @@ final class BoardRelief {
                 if (!cut) { grid[r][i].z = rows[r]; }
             }
         }
+        if (contour.isEmpty() && edge.streamSide() && (edge.a.layered() || edge.b.layered())) {
+            // The same bed can cross several rows between columns on the steep shoulder.
+            // Filter only its outward relief, keeping the exact foot, rim and corner rows.
+            for (int r = 1; r < last; r++) {
+                var row = grid[r];
+                float previous = 0;
+                for (int i = 1; i + 1 < row.length; i++) {
+                    float dx = row[i - 1].x + row[i + 1].x - 2 * row[i].x;
+                    float dy = row[i - 1].y + row[i + 1].y - 2 * row[i].y;
+                    float shift = .15f * (dx * edge.nx + dy * edge.ny - previous);
+                    row[i].add(shift * edge.nx, shift * edge.ny, 0);
+                    previous = shift;
+                }
+            }
+        }
         return grid;
     }
 
@@ -6501,11 +6579,18 @@ final class BoardRelief {
             normal = tangent.crs(vertical).nor();
             if (normal.x * direction[0] + normal.y * direction[1] < 0) { normal.scl(-1); }
         } else {
-            Vector3 along = new Vector3(row[Math.min(columns, i + 1)]).sub(row[Math.max(0, i - 1)]);
+            Vector3 left = row[Math.max(0, i - 1)], right = row[Math.min(columns, i + 1)];
+            Vector3 along = new Vector3(right).sub(left);
+            boolean cut = edge.streamSide() && (edge.a.layered() || edge.b.layered());
+            // A long steep face can meet a very short shelf. Bisect the angle at
+            // the joint so the longer span cannot turn the shelf's normal under.
+            if (cut) {
+                along.set(right).sub(row[i]).nor().add(new Vector3(row[i]).sub(left).nor());
+                vertical.set(up).sub(row[i]).nor().add(new Vector3(row[i]).sub(down).nor());
+            }
             normal = along.crs(vertical).nor();
             // A bank carved across the slope can face upstream. Its winding still points out.
-            if (!(edge.streamSide() && (edge.a.layered() || edge.b.layered()))
-                  && normal.x * edge.nx + normal.y * edge.ny < 0) { normal.scl(-1); }
+            if (!cut && normal.x * edge.nx + normal.y * edge.ny < 0) { normal.scl(-1); }
         }
         if (Float.isNaN(normal.x) || normal.len2() < .5f) { normal.set(edge.nx, edge.ny, 0); }
         return normal;

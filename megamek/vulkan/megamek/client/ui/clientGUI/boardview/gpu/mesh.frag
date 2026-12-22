@@ -896,6 +896,8 @@ vec2 groundPlane(vec3 p, vec3 n, int axis) {
 }
 
 #ifdef SOIL_PASS
+const vec3 SANDSTONE_WALL = vec3(.98, .91, .85);
+
 // A stream cuts through the cap and into the wall. Continue the surrounding cliff's bedding,
 // joint offsets and normal maps across the steep parts of the dry banks.
 void cutBank(vec3 n, vec3 face, vec3 wx, vec3 wy, float side, float share,
@@ -903,8 +905,8 @@ void cutBank(vec3 n, vec3 face, vec3 wx, vec3 wy, float side, float share,
     float slot = u_cliffLayers[int(DESERT_FAMILY)].w;
     if (slot < 0.0) return;
     vec3 p = world / u_metre;
-    vec3 plane = normalize(mix(n, face * side, .28));
-    float bare = 1.0 - smoothstep(.62, .935, plane.z + .26 * (groundFields.y - .5));
+    vec3 plane = normalize(mix(n, face * side, .18));
+    float bare = 1.0 - smoothstep(.68, .965, min(plane.z, abs(face.z) + .10) + .17 * (groundFields.y - .5));
     if (bare <= .001) return;
     cliffStone(p);
     vec4 entry = u_terrain[int(slot)];
@@ -925,10 +927,15 @@ void cutBank(vec3 n, vec3 face, vec3 wx, vec3 wy, float side, float share,
     }
     float foot = bankProfile.y < 0.0 ? max(bankProfile.x, 0.0) : bankProfile.z;
     float rim = bankProfile.y < 0.0 ? 4.0 : bankProfile.x;
+    // On a sloping river the extended water plane can run through a dry
+    // buttress. Carry the wall's colour across the joint above the splash zone.
+    float wall = bankProfile.y < 0.0 ? (1.0 - smoothstep(.24, 1.15, bankProfile.z)) * smoothstep(.03, .48, foot) : 0.0;
+    foot = max(foot, 2.35 * wall);
     weatherCliff(p, plane.z, foot, rim, .5, 1.0, cliffDeposits(DESERT_FAMILY), cliff.faults,
           stone.a, orm.r, stone.rgb, orm.g);
     if (bankProfile.y < 0.0) {
-        stone.rgb *= mix(.48, .86, smoothstep(.05, 2.3, foot + .8 * (stone.a - .5)));
+        stone.rgb *= mix(vec3(1.0), authoredPigmentGain(SANDSTONE_WALL), wall);
+        stone.rgb *= mix(.43, 1.0, smoothstep(.04, 1.65, foot + .61 * (stone.a - .5)));
     }
     float exposure = share * beachWeight(bare, stone.a, color.a);
     color = mix(color, stone, exposure);
@@ -1526,7 +1533,7 @@ void main() {
     }
     if (natural && desert > 0.0 && bankProfile.y > 0.0) {
         float abrasion = (1.0 - smoothstep(.15, 2.2, bankProfile.x)) * smoothstep(.45, .95, slopeNormal.z);
-        vec3 rock = mix(vec3(.98, .91, .85), vec3(1.14, 1.15, 1.13), abrasion);
+        vec3 rock = mix(SANDSTONE_WALL, vec3(1.14, 1.15, 1.13), abrasion);
         base.rgb *= mix(vec3(1.0), authoredPigmentGain(rock), desert * (1.0 - smoothstep(.76, .98, slopeNormal.z)));
     }
     // Extend the local cliff-foot and cap material onto the shelf. Only loose soil feeds gravel.
