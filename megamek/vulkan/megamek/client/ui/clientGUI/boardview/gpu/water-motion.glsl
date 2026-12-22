@@ -78,6 +78,7 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing, vec3 normal) 
     float bank = (field.r * 2.0 - 1.0) * SHORE_RANGE;
     float reach = smoothstep(1.0, 12.0, dot(fetch, vec4(1.0)));
     float height = 0.0;
+    float displacement = 1.0;
     // Flow lifts the surface even in still air. Keep it out of falls, slopes and dry cuts.
     vec2 velocity = waterSurfaceCurrent(field);
     if (u_transportMix >= 0.0 && reach > 0.0 && field.r >= .5 && dot(velocity, velocity) > .002 * .002) {
@@ -91,7 +92,12 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing, vec3 normal) 
         float head = p.z / u_metre * vertical;
         float tilt = length(normal.xy);
         float speed = length(velocity);
-        float strength = smoothstep(.008, .08, tilt) * smoothstep(.0, .05, bank)
+        // A subpixel ripple at a steep lip can uncover the pool several metres below for one frame.
+        // Keep the moving normals and foam, lifting the mesh only as the ripple becomes resolvable.
+        const float riffleHeight = .22;
+        float slope = smoothstep(.008, .08, tilt);
+        displacement = mix(1.0, smoothstep(.5, 1.0, riffleHeight * pixels / HEX_METRES), slope);
+        float strength = slope * smoothstep(.0, .05, bank)
               * smoothstep(.009, .074, speed) * (.58 + .76 * contact.z);
         vec2 k = vec2(.82, .47), h = vec2(-.61, .94);
         float bend = dot(metres, k) + 1.3 * u_fallTime;
@@ -109,9 +115,9 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing, vec3 normal) 
         pressure.z += roll * .27 * (1.0 + sin(boil));
         // Preserve the fine chop in the normals. A full height wave on a short
         // landing would fold the sheet over the jet behind it.
-        height += strength * (1.0 - .78 * jet) * (.33 * sin(crest) + .22 * sin(riffle));
+        height += strength * (1.0 - .78 * jet) * (.33 * sin(crest) + riffleHeight * sin(riffle));
         currentShape.xy += strength * (.33 * cos(crest) * (1.12 * grade + 1.26 * cos(bend) * k)
-              + .22 * cos(riffle) * (h + 1.45 * grade));
+              + riffleHeight * cos(riffle) * (h + 1.45 * grade));
         // A standing crest piles up against the upstream face of a rock. The local current
         // has already turned, so use the bed's fall line for the direction of incidence.
         float gap = bank * HEX_METRES;
@@ -183,5 +189,5 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing, vec3 normal) 
     float attenuation = visible * inversesqrt(1.0 + ratio * ratio);
     currentShape *= attenuation;
     pressure *= attenuation;
-    return height * attenuation * u_metre;
+    return height * attenuation * u_metre * displacement;
 }
