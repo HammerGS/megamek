@@ -442,9 +442,11 @@ final class GpuMapSource implements BoardSource {
         Font font = new Font(MMConstants.FONT_SANS_SERIF, Font.PLAIN, 10);
         return mapScene(BoardTactical.EMPTY).withTiles(tiles.stream().map(tile -> {
             Hex hex = BoardSceneryLayouts.withoutTakenTokens(board.getHex(tile.coords()));
+            // The orthographic sheet needs each line in its own hex. A model's roof can span
+            // several hexes and put the same deck label on top of a neighbour's level or depth.
             var labels = BoardHexText.capture(tile.coords(), hex, board, 1, font, font, true, true, true).stream()
                   .map(label -> new BoardHexText(label.text(), label.baseline(), label.font(), 0xFF000000,
-                        label.fromTop(), label.elevation())).toList();
+                        label.fromTop(), 0)).toList();
             return tile.withText(labels);
         }).toList());
     }
