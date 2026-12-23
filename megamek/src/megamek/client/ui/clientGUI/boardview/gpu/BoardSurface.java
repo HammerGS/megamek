@@ -3100,10 +3100,12 @@ final class BoardSurface {
             anchors[k].z = z;
         }
         Vector3[] result = new Vector3[6 * SHORE_SEGMENTS];
+        // Bridge footings are fitted to the original shoreline on both sides of their crossing.
+        boolean erodible = !canal && form.water() && WaterField.palette(form.liquid()) == WaterField.CLEAR
+              && !keepsDistant(scene, tile);
         for (int edge = 0; edge < 6; edge++) {
             int next = (edge + 1) % 6;
-            boolean earthen = !canal && inset[edge] > 0 && rise[edge] == 0 && !relief.slope(edge)
-                  && form.water() && WaterField.palette(form.liquid()) == WaterField.CLEAR
+            boolean earthen = erodible && inset[edge] > 0 && rise[edge] == 0 && !relief.slope(edge)
                   && BoardSurfaceBlend.natural(neighbor(scene, edge));
             Vector3[] bank = inset[edge] == 0 || !canal && (relief.wetCliff(edge) || BoardConcrete.concreteBank(scene, form, edge))
                   ? null : bank(anchors[edge], anchors[next], plunge, edge, earthen);
