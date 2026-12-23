@@ -186,7 +186,7 @@ final class GroundCoverPlan {
 
     boolean has(Kind kind) { return grown[kind.ordinal()]; }
 
-    private boolean wetland, mud, riverbed, natural;
+    private boolean wetland, mud, riverbed, profiled;
     private int lowerFamilies;
 
     int lowerFamilies() { return lowerFamilies; }
@@ -199,7 +199,7 @@ final class GroundCoverPlan {
 
     boolean riverbed() { return riverbed; }
 
-    boolean needsProfile() { return needsSoil() || riverbed || natural; }
+    boolean needsProfile() { return needsSoil() || riverbed || profiled; }
 
     boolean fields() { return has(Kind.WHEAT) || has(Kind.MAIZE); }
 
@@ -370,7 +370,7 @@ final class GroundCoverPlan {
         tilesAcross = (int) Math.floor((last.x + edge) / tile) - tilesLeft + 1;
         tilesUp = (int) Math.floor((Math.max(0, last.y) + edge) / tile) - tilesBottom + 1;
         growing.clear();
-        wetland = mud = riverbed = natural = false;
+        wetland = mud = riverbed = profiled = false;
         lowerFamilies = 0;
         java.util.Arrays.fill(grown, false);
         lowest = Float.POSITIVE_INFINITY;
@@ -385,8 +385,8 @@ final class GroundCoverPlan {
             riverbed |= TerrainShore.clearWater(hex) || hex.frozen() && hex.water();
             // Tinted lakes still need the bed profile and sublevel floor, even without a clear river.
             boolean water = TerrainShore.openWater(hex) != null;
-            if (water || BoardSurfaceBlend.natural(hex)) {
-                natural = true;
+            if (water || BoardSurfaceBlend.natural(hex) || hex.surface() == BoardScene.Surface.CONCRETE) {
+                profiled = true;
                 if (hex.floor() < 0) { lowerFamilies |= hex.groundCover().mask(); }
             }
             int grows = 0;

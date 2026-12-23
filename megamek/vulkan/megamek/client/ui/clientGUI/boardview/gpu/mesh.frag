@@ -1688,10 +1688,13 @@ void main() {
         vec3 p = world / u_metre;
         vec3 fields = groundFields;
         bankFields = fields.xy;
+        bool paving = (flags & 16) != 0 && !mixed && texCoord.y >= 0.0 && up > .96 && bankProfile.y == 0.0;
+        float setback = (paving || turf.a > 0.0) && bankProfile.y == 0.0 ? foundationDistance(objectID, p.xy) : 2.0;
+        float trampled = foundationWear(setback, p.xy);
         if (turf.a > 0.0) {
             mat2 grad = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1)) / u_metre;
             float foot = exp(-bankProfile.z / (1.5 + 6.0 * fields.x));
-            grassSurface(p, grad, turf, slopeNormal, fields, foot, base, orm, N);
+            grassSurface(p, grad, turf, slopeNormal, fields, foot, trampled, base, orm, N);
             vec2 canopy = woodlandCover(objectID, p, slopeNormal.z) * turf.a;
             if (canopy.x > 0.0) {
                 // In the hollows this same forest floor already replaces the meadow at basin scale.
@@ -1709,6 +1712,13 @@ void main() {
             }
         }
         naturalGround(p, fields, slopeNormal, N, families, mixed ? 4 : 1, fungus, base, orm);
+        if (paving) { concreteYard(p.xy, setback, base.rgb, orm, N); }
+        if (setback < 1.65) {
+            float contact = 1.0 - smoothstep(.015, .27, setback);
+            float dirt = trampled * (.17 + .33 * fields.y);
+            base.rgb *= (1.0 - .28 * contact) * (1.0 - dirt * vec3(.82, .93, 1.0));
+            orm.r *= 1.0 - .38 * contact;
+        }
         if (earth > 0.0 || sandstone > 0.0 || apron >= 0) {
             sandstone *= smoothstep(.25, .68, abs(face.z));
             bankDeposits(p, fields, sandstone, earth, apron, slopeNormal, side, wx.xy, wy.xy, base, orm, N);

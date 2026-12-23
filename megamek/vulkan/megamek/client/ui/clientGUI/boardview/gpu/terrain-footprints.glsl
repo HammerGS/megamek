@@ -11,6 +11,26 @@ vec4 groundRecord(int at) {
     return intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1], u_surfaceData[at + 2], u_surfaceData[at + 3]));
 }
 
+// Distance in metres to a real building wall or court kerb in this ground cell.
+float foundationDistance(uint owner, vec2 p) {
+    if (u_wallDirectory < 0.0 || owner == 0u) { return 2.0; }
+    ivec2 range = groundRange(u_wallDirectory, owner);
+    float nearest = 4.0;
+    for (int i = range.x; i < range.y; i += 4) {
+        vec4 edge = groundRecord(i);
+        vec2 q = p - edge.xy, span = edge.zw - edge.xy;
+        q -= span * clamp(dot(q, span) / dot(span, span), 0.0, 1.0);
+        nearest = min(nearest, dot(q, q));
+    }
+    return sqrt(nearest);
+}
+
+float foundationWear(float distanceToWall, vec2 p) {
+    if (distanceToWall >= 1.65) { return 0.0; }
+    float wear = .58 * biomeNoise(p / 2.4) + .42 * biomeNoise(p / .45);
+    return 1.0 - smoothstep(.08, .30 + 1.35 * smoothstep(.18, .82, wear), distanceToWall);
+}
+
 // Share of woodland floor, then the contact shade directly around the trunks.
 // Height keeps a tree above the lip from painting the ground at the foot of a cliff.
 vec2 woodlandCover(uint owner, vec3 point, float up) {

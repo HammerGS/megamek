@@ -80,6 +80,7 @@ layout(std140, binding=5) uniform Board {
     vec4 u_beachMaterial;
     float u_beachDirectory; // Vector offset to the per-hex shore ranges in u_surfaceData.
     float u_rootDirectory;  // Matching ranges for trees in meadows, negative when absent.
+    float u_wallDirectory;  // Base segments of structures and courts, negative when absent.
 #endif
 };
 #ifdef SOIL_PASS

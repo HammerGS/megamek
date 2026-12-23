@@ -11,7 +11,7 @@ float cutBank(float up) {
 
 // Read the second layer only where its tallest grains can reach the surface. At lower quality the board
 // has no mantle slot and the entire draw skips this work. Both layers use the same world-space projection.
-float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face, inout vec4 base,
+float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face, float wear, inout vec4 base,
       inout vec3 orm, inout vec3 N, inout vec3 color) {
     float soil = wornTurf(fields.x, fields.y, fields.z, face.z);
     // Expose earth where the lower floor rolls into a bank. Fade into the same soil on a wet slope.
@@ -23,6 +23,8 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
         float cut = cutBank(face.z) * (1.0 - smoothstep(.025, height, bankProfile.x));
         soil = max(soil, cut * (.70 + .30 * fields.y));
     }
+    float exposed = soil;
+    soil = max(soil, wear);
     float best = 2.0 * soil - 1.0 + 1.52 * soil * (1.0 - soil) * (1.0 - base.a);
     if (soil <= .02 || best <= -materialBlendWidth() - 1e-4) { return 0.0; }
     vec4 entry = u_terrain[int(u_mantleSlot)];
@@ -31,6 +33,8 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
     GroundPatch soilUVs = groundPatch(uv);
     vec4 ground = patchRead(albedoMap, soilUVs, soilGrad);
     float share = materialWeights(vec4(1.0 - soil, soil, 0.0, 0.0), vec4(base.a, ground.a, 0.0, 0.0)).y;
+    // Fade back into trampled grass between exposed stones along walls and kerbs.
+    share *= 1.0 - 1.7 * (soil - exposed) * (1.0 - soil);
     if (share > 0.0) {
         color = mix(color, ground.rgb * weight, share);
         float amount = share * weight;
@@ -391,7 +395,7 @@ float meadowThatch(vec2 point, float pixel) {
     return clamp(brightness, -.54, 1.1);
 }
 
-void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields, float foot,
+void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields, float foot, float wear,
       inout vec4 base, inout vec3 orm, inout vec3 N) {
     // Light catches the raised tips above overlapping leaves. Shade only the turf
     // contribution, then lay the individual bent blades over it at close range.
@@ -419,7 +423,7 @@ void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields
     }
     float share = 0.0;
     if (texCoord.x >= 0.0 && u_mantleSlot >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > 0.0)) {
-        share = wornSoil(worldMetres, grad, fields, turf.a, face, base, orm, N, color);
+        share = wornSoil(worldMetres, grad, fields, turf.a, face, wear, base, orm, N, color);
     }
     float rim = bankProfile.y < 0.0 ? 0.0 : 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, bankProfile.x);
     vec3 tone = groundToneOf(bvec4(false, false, false, true), color, worldMetres,
