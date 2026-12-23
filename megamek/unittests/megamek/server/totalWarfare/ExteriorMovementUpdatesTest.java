@@ -41,6 +41,7 @@ import megamek.common.battleArmor.BattleArmor;
 import megamek.common.battleArmor.BattleArmorHandles;
 import megamek.common.bays.ASFBay;
 import megamek.common.board.Board;
+import megamek.common.board.BoardType;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
 import megamek.common.enums.GamePhase;
@@ -650,6 +651,58 @@ class ExteriorMovementUpdatesTest {
                 assertFalse(board.getHex(to).containsTerrain(Terrains.ICE));
                 assertTrue(game.getBoard().getHex(to).containsTerrain(Terrains.ICE));
             }
+        } finally {
+            Game.rulesManager = previousRules;
+        }
+    }
+
+    @Test
+    void highGChecksUseTheMovementRollsAndLeaveLossOfControlForTheEndPhase() throws Exception {
+        var previousRules = Game.rulesManager;
+        try {
+            var manager = spy(new TWGameManager());
+            var game = manager.getGame();
+            game.initializeRulesManager(OptionsConstants.RULES_TW);
+            game.addPlayer(0, new Player(0, "Blue"));
+            game.setBoard(new Board(16, 16, Stream.generate(Hex::new).limit(256).toArray(Hex[]::new)));
+            game.getBoard().setBoardType(BoardType.FAR_SPACE);
+            game.setPhase(GamePhase.MOVEMENT);
+            var unit = new MekFileParser(new File("testresources/data/mekfiles/Shilone SL-17.blk")).getEntity();
+            unit.setId(1);
+            unit.setOwner(game.getPlayer(0));
+            unit.setPosition(new Coords(4, 14));
+            unit.setFacing(0);
+            unit.setDeployed(true);
+            unit.getCrew().setPiloting(6, 0);
+            unit.getCrew().setHits(4, 0);
+            var aero = (IAero) unit;
+            aero.setSI(2);
+            aero.setCurrentVelocity(5);
+            aero.setNextVelocity(5);
+            game.addEntity(unit);
+            List<Packet> packets = new ArrayList<>();
+            doAnswer(call -> packets.add(call.getArgument(0, Packet.class))).when(manager).send(any(Packet.class));
+            var path = new MovePath(game, unit);
+            for (int i = 0; i < 9; i++) {
+                path.addStep(MoveStepType.ACC);
+            }
+            for (int i = 0; i < 14; i++) {
+                path.addStep(MoveStepType.FORWARDS);
+            }
+            new MovePathHandler(manager, unit, path, null).processMovement();
+            assertEquals(1, aero.getSI());
+            assertEquals(5, unit.getCrew().getHits());
+            var lines = packets.stream().filter(p -> p.command() == PacketCommand.SENDING_REPORTS_SPECIAL)
+                  .findFirst().orElseThrow().getReportList(0);
+            assertEquals(List.of(9320, 9325, 9330, 9335), lines.stream().map(r -> r.messageId).toList());
+            assertEquals(2, lines.stream().map(r -> r.checkId).distinct().count());
+            assertTrue(lines.get(1).checkResult && lines.get(3).checkResult);
+            assertTrue(lines.get(3).isValueObscured(0));
+            assertTrue(lines.get(3).data(0).contains(">15<"));
+            assertEquals(lines, manager.getMainPhaseReport().stream().filter(r -> r.checkId != 0).toList());
+            assertTrue(game.getControlRolls().hasMoreElements());
+            game.setPhase(GamePhase.END);
+            assertTrue(manager.resolveControlRolls().stream().anyMatch(r -> r.messageId == 9315));
         } finally {
             Game.rulesManager = previousRules;
         }

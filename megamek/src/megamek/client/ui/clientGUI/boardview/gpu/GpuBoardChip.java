@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.List;
 import java.util.function.IntConsumer;
 
 import megamek.client.ui.toolkit.UiButton;
@@ -16,6 +17,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
 import org.megamek.render.math.Vector2;
 
 /**
@@ -234,6 +236,14 @@ final class GpuBoardChip {
             button.setVisible(false);
             parent.addActor(button);
             return button;
+        }
+
+        void addBounds(List<Rectangle> occupied) {
+            for (Actor arrow : List.of(left, right)) {
+                if (arrow.isVisible()) {
+                    occupied.add(new Rectangle(arrow.getX(), arrow.getY(), arrow.getWidth(), arrow.getHeight()));
+                }
+            }
         }
 
         void hide() {

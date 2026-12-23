@@ -412,7 +412,8 @@ class GpuBoardLabelsTest {
                   UiTestStage.texts(craft));
             assertEquals(List.of("BAY DOOR DESTROYED", "bay 3, door 2 \u00b7 Needed 3+ \u00b7 rolled 2"),
                   UiTestStage.texts(door));
-            assertTrue(craft.getY() >= door.getY() + door.getHeight());
+            assertTrue(door.getY() > labels.plates.top(KING_CRAB, 400));
+            assertTrue(craft.getY() > top(door));
             labels.hud.stage.act(6.5f);
             assertEquals(List.of(craft, door), labels.pops());
             assertEquals(1f, craft.getColor().a);
@@ -426,6 +427,49 @@ class GpuBoardLabelsTest {
     }
 
     @Test
+    void resolvedRollsAndDamageRiseAboveThePlateAndClearOtherLabelsInBothViews() {
+        withLabels(labels -> {
+            labels.state.allNameplates = true;
+            for (boolean tactical : List.of(false, true)) {
+                labels.hud.size(tactical ? 900 : 1280, tactical ? 600 : 900);
+                var body = new Rectangle(400, 350, 40, tactical ? 40 : 100);
+                var neighbour = new Rectangle(400, 545, 40, 60);
+                var units = Map.of(KING_CRAB, body, TIMBER_WOLF, neighbour);
+                labels.show(null, Map.of(), view(tactical, Entity.NONE, units));
+                labels.boardLabels.show(new GpuReportLog.PsrItem(1, 3, GamePhase.MOVEMENT, KING_CRAB, 7, 5, false,
+                      "", GpuReportLog.CheckKind.STRUCTURE, 0));
+                labels.boardLabels.show(new GpuReportLog.PsrItem(2, 3, GamePhase.MOVEMENT, KING_CRAB, 6, 4, false,
+                      "", GpuReportLog.CheckKind.PILOT_INJURY, 0));
+                labels.boardLabels.show(hit(KING_CRAB));
+                labels.boardLabels.show(shot(UUID.randomUUID(), KING_CRAB, "AC/20", false, 0));
+                float edge = labels.hud.height() - body.height - 32;
+                for (float y : List.of(100f, 350f, edge)) {
+                    body.y = y;
+                    labels.show(null, Map.of(), view(tactical, Entity.NONE, units));
+                    float plate = labels.plates.top(KING_CRAB, body.y + body.height);
+                    var occupied = new ArrayList<Rectangle>();
+                    labels.plates.addBounds(occupied, 1);
+                    assertEquals(2, occupied.size());
+                    occupied.addAll(units.values());
+                    for (Actor pop : labels.pops()) {
+                        Rectangle box = GpuHudTestStage.bounds(pop);
+                        if (y != edge) {
+                            assertTrue(box.y > plate, box::toString);
+                        } else {
+                            assertTrue(top(pop) >= plate, "At the top edge results slide beside the plate");
+                        }
+                        assertTrue(box.y >= 0 && top(pop) <= labels.hud.height()
+                              && box.x >= 0 && box.x + box.width <= labels.hud.width());
+                        assertTrue(occupied.stream().noneMatch(box::overlaps));
+                        occupied.add(box);
+                    }
+                }
+                labels.pops().forEach(Actor::remove);
+            }
+        });
+    }
+
+    @Test
     void aSingleCheckStaysStillAndReadableEvenAtFastPlaybackThenLiftsAsItFades() {
         withLabels(labels -> {
             labels.state.history.speed(UnitMotion.Speed.QUADRUPLE);
@@ -434,6 +478,7 @@ class GpuBoardLabelsTest {
                   "standing up"));
             Actor check = labels.pops().getFirst();
             float start = check.getY();
+            assertTrue(start > labels.plates.top(KING_CRAB, 400));
             labels.hud.stage.act(3);
             assertEquals(List.of(check), labels.pops());
             assertEquals(1f, check.getColor().a);
@@ -476,7 +521,7 @@ class GpuBoardLabelsTest {
                   GpuReportLog.CheckKind.LANDING, 0));
             Actor failed = labels.pops().get(9);
             assertTrue(failed.getY() > labels.plates.top(KING_CRAB, 400));
-            assertTrue(labels.pops().get(8).getY() >= failed.getY() + failed.getHeight());
+            assertTrue(labels.pops().get(8).getY() > top(failed));
             board.show(entry(null, null, null, "Target not in arc.", false));
             // An attack that was made, or one at a hex or a building (no unit to show it at), pops nothing up.
             board.show(entry(null, 8, 4, null, false));

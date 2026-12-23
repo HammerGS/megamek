@@ -219,10 +219,11 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
                 collars.add(new Bay(index, docking.get(index).getCollarNumber(), false, 1, 1, craft));
             }
         }
-        int velocity = path.getFinalVelocity();
+        int velocity = GpuFlight.velocity(path);
         boolean damages = aero.isOutControlTotal()
               || ((aero.getCurrentVelocity() > 2) && !game.getBoard(entity).isSpace());
-        String why = path.getFinalVelocityLeft() > 0 ? Messages.getString("GpuBoard.hud.flight.launch.flyFirst") : null;
+        String why = !game.useVectorMove() && path.getFinalVelocityLeft() > 0
+              ? Messages.getString("GpuBoard.hud.flight.launch.flyFirst") : null;
         MoveStep last = path.getLastStep();
         int altitude = last == null ? entity.getAltitude() : last.getAltitude();
         return new Launching(bays, collars, velocity, altitude, damages, why);
@@ -319,7 +320,7 @@ record GpuFlightActions(List<Maneuver> maneuvers, int planned, Evade evade, Land
         boolean fails = roll.cannotSucceed();
         IAero aero = (IAero) attacker;
         Coords from = path.getSecondFinalPosition(attacker.getPosition());
-        int velocity = path.getFinalVelocity();
+        int velocity = GpuFlight.velocity(path);
         int theirs = (target instanceof IAero other) ? other.getCurrentVelocity() : 0;
         String name = target.isEnemyOf(attacker) ? target.getChassis()
               : Messages.getString("GpuBoard.hud.flight.ramFriendly", target.getChassis());

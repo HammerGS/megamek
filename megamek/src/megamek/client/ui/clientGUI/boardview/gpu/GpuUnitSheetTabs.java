@@ -469,7 +469,7 @@ final class GpuUnitSheetTabs {
         }
         for (GpuReportLog.PsrItem psr : reports.psr()) {
             if (psr.entityId() == unitId) {
-                if (psr.kind().launch()) {
+                if (psr.kind().group() != GpuReportLog.Kind.PSR) {
                     rounds.add(new Round(GpuEventLine.outcome(psr, false).text(), GpuEventLine.dice(psr)));
                     continue;
                 }

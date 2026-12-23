@@ -156,7 +156,28 @@ actor, calls MegaMek's own code and republishes the frame.
   when the corresponding action plays, not when the next update arrives. Draft orders, planned paths, selection
   highlights and range guides hide while units move. Measurements and player notes stay live. Completed ground
   moves leave no trail.
-- A flight's **Accel** and **Decel** change its current velocity. **More** offers the separate next-turn changes.
+- Pending checks sit below the projected hex of the unit or movement ghost at the current zoom. Intermediate
+  checks sit beside the movement line. End Phase control rolls are labelled separately from immediate checks,
+  even when both share a hex. Hover a check for its modifiers.
+- In standard space flight, each velocity point moves the craft one hex. **Move 1 hex** advances without spending
+  thrust. After the first hex, **Turn** shows its thrust cost. The numbered amber hexes show where continuing
+  straight would take you. **Move N** advances that stretch as one undoable action. Confirm when no hexes remain.
+  **Decel** and **Accel** change velocity before moving. Each change costs one thrust, up to the craft's maximum.
+  Hover either button to preview the new velocity, remaining thrust and cost to turn. **Velocity** shows the
+  starting and planned values with required movement below, then counts down the remaining hexes. Beside it,
+  **Thrust** shows spent versus maximum with safe thrust alongside. The current turn cost stays visible below it,
+  even before the first hex and during a velocity preview. Different left and right costs appear separately.
+  Amber marks a cost you cannot afford. The End Phase control roll preview includes the overthrust modifier;
+  the immediate single-hex structural damage check uses the thrust spent in that hex instead.
+  **More** offers next-turn velocity changes and **Ram** when a target is in reach.
+- With advanced vector movement, **Facing** tells you where the nose points and **Drift** shows the motion
+  you already have. **Rotate** changes facing without changing the end hex. **Thrust** previews the end hex
+  after applying one point of thrust in that facing. Confirm without making any edits to coast.
+  On first walk-on entry, the initial velocity is already set. Choose a facing for free and check the
+  projected end hex before **Enter**. Setup choices such as heat sinks remain in **More**. After entry,
+  compare the mint movement with the amber **Without thrust** endpoint. If opposing thrust cancels the drift,
+  **Stay in hex** commits the planned rotation and thrust without moving to another hex.
+- In atmosphere, **Accel** and **Decel** change current velocity. **More** offers the separate next-turn changes.
   On a ground map a flight's **Ground attack** opens a picker over the plotted move. Hover a flown hex to preview a
   run, click to pin it, and click another to move it. Strafe follows up to five hexes in a straight line; Strike
   selects one target. Altitude bombing assigns one or two bombs per consecutive hex; Dive bomb uses one hex.
@@ -339,6 +360,11 @@ whether the nameplate key shows every nameplate, the log's open state and the pl
   and ammunition stay as the client reports them. Live events that arrive during a review play after it, in order.
   A step pops up as the playback shows it: an attack as its shot lands, a piloting roll once its unit's move, a fall
   included, has played (`UnitPlayback.moving`), whenever its report arrived.
+  Resolved checks, hits, damage and misses stack above the unit's nameplate. The entire rise stays clear of
+  neighbouring labels and HUD panels; at the top edge results can slide beside the plate. High-G structural damage
+  and pilot injury use the server's Movement rolls, shared by the pop-ups and turn log without replaying them on
+  receipt of the phase report. Total thrust exceeding SI is a separate control roll: the plan warns about it,
+  but only the End Phase report supplies its result. Each control roll has its own card, including recovery.
   A report card's Replay plays only that event and keeps its actor inspected and its camera framing afterwards.
   The dock's Replay and explicit Play transport still traverse the sequence. Historical review never sends a live
   movement-completed notification to the client. While a firing, physical or end report still plays, the dock shows its

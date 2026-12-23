@@ -38,6 +38,7 @@ import megamek.common.Report;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.rolls.PilotingRollData;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -153,6 +154,57 @@ class GpuLogPanelTest {
             Label who = (Label) ((Table) cards().get(index).getChildren().get(1)).getChildren().getFirst();
             return who.getStyle().fontColor.equals(UiTheme.AMBER);
         }
+    }
+
+    @Test
+    void highGChecksPlayOnceDuringMovementAndEachEndPhaseControlRollGetsItsOwnCard() {
+        GpuHudTestStage.run(hud -> {
+            Panel panel = new Panel(hud, false);
+            var log = new GpuReportLog();
+            var fighter = GpuReportLogTest.unit(ATLAS, "Shilone SL-17");
+            var pilot = new PilotingRollData(ATLAS, 2, "High-G maneuver");
+            pilot.addModifier(4, "Pilot hits");
+            pilot.addModifier(1, "Excess thrust");
+            var lines = new ArrayList<>(GpuReportLogTest.check(-1, new Report(9320).with(fighter)
+                  .add("Thrust exceeds current SI in a single hex"), new Report(9325).add(7).add("4 + 3").add(5)
+                  .choose(false)));
+            lines.addAll(GpuReportLogTest.check(-2, new Report(9330).with(fighter),
+                  new Report(9335).add(pilot, true).add(6).choose(false)));
+            log.movementChecks(lines, 1);
+            var live = log.capture(List.of(), 1, GamePhase.MOVEMENT);
+            var history = panel.state.history;
+            play(history, List.of(), live);
+            hud.size(900, 600);
+            panel.show(hud, live);
+            assertEquals(2, history.takeShown().size());
+            assertEquals(List.of("Shilone SL-17", "Shilone SL-17"), panel.whos());
+            assertTrue(panel.list().containsAll(List.of("HIGH-G MANEUVERS", "STRUCTURAL DAMAGE · −1 SI",
+                  "Needed 7+ · rolled 5", "PILOT INJURY · 1 HIT", "Needed 7+ · rolled 6")), panel.list()::toString);
+            assertTrue(panel.list().stream().anyMatch(line -> line.contains("Pilot hits")), panel.list()::toString);
+            hud.click(panel.find("log-locate"));
+            verify(panel.source).locateUnit(ATLAS);
+            var phase = new ArrayList<>(List.of(new Report(2000)));
+            lines.stream().map(Report::new).forEach(phase::add);
+            var movement = log.capture(List.of(phase), 1, GamePhase.MOVEMENT_REPORT);
+            history.accept(List.of(), scene(), movement, unit -> false);
+            history.advance(0, ignored -> true);
+            assertEquals(live.psr(), movement.psr());
+            assertTrue(history.takeShown().isEmpty());
+            var target = new PilotingRollData(ATLAS, 4, "Base piloting skill");
+            phase.addAll(List.of(new Report(5001), new Report(9310).with(fighter).add(2).add("Thrust; damage"),
+                  new Report(2285).add(target.getDesc()), new Report(2290).noNL().add(1).add("Thrust"),
+                  new Report(9315).add(target).add(8).choose(true), new Report(2290).noNL().add(2).add("damage"),
+                  new Report(9315).add(target).add(3).choose(false)));
+            var end = log.capture(List.of(phase), 1, GamePhase.END_REPORT);
+            history.accept(List.of(), scene(), end, unit -> false);
+            history.advance(0, ignored -> true);
+            panel.show(hud, end);
+            assertEquals(List.of(GamePhase.END, GamePhase.END),
+                  history.takeShown().stream().map(GpuPlaybackHistory.Step::phase).toList());
+            assertEquals(4, panel.cards().size());
+            assertTrue(panel.list().containsAll(List.of("CONTROL ROLLS", "CONTROL ROLL PASSED", "OUT OF CONTROL",
+                  "Needed 4+ · rolled 8", "Needed 4+ · rolled 3")), panel.list()::toString);
+        });
     }
 
     @Test

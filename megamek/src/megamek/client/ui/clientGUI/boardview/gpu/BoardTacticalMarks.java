@@ -52,7 +52,6 @@ final class BoardTacticalMarks {
     private static final float HEAT_LABEL_BASELINE = 9;
     /** A movement vector starts and ends this far from the hex centres, clear of the unit standing there. */
     private static final float VECTOR_CLEARANCE = 18;
-    private static final float VECTOR_WIDTH = 4, VECTOR_HEAD_WIDTH = 8, VECTOR_HEAD_LENGTH = 30;
     /**
      * The visual range's band, as opaque as the sensor range's. It lies on the ground: an upright curtain rose and
      * fell with every hex's elevation along its run (the user's report of 2026-12-15).
@@ -76,14 +75,14 @@ final class BoardTacticalMarks {
      * after each velocity change only add stray borders.
      */
     BoardTactical capture(BoardClientState view, boolean planner) {
-        return capture(view, planner, false, List.of());
+        return capture(view, planner, Entity.NONE, List.of());
     }
 
     /**
      * As {@link #capture(BoardClientState, boolean)}, leaving out the movement envelope for a {@code flight}; a
      * spheroid's {@code reach} (its own envelope marks, else empty) takes its place.
      */
-    BoardTactical capture(BoardClientState view, boolean planner, boolean flight, List<TacticalMark> reach) {
+    BoardTactical capture(BoardClientState view, boolean planner, int flight, List<TacticalMark> reach) {
         Board board = view.getBoard();
         Game game = view.getGame();
         List<TacticalMark> marks = view.getMarks();
@@ -96,7 +95,7 @@ final class BoardTacticalMarks {
             heatMap(graphics, view);
             // Areas lie under the other markings, as on the 2D board.
             marks(graphics, view, marks.stream().filter(BoardTacticalMarks::isArea)
-                  .filter(mark -> !flight || !(mark instanceof TacticalMark.Envelope)).toList());
+                  .filter(mark -> flight == Entity.NONE || !(mark instanceof TacticalMark.Envelope)).toList());
             marks(graphics, view, reach);
             BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HOLD_DURING_PLAYBACK,
                   local -> orbitalBombardment(local, view));
@@ -121,7 +120,10 @@ final class BoardTacticalMarks {
             }
             BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HOLD_DURING_PLAYBACK,
                   local -> driftLines(local, view));
-            if (view.showsMovementVectors()) { marks(graphics, view, view.getMovementVectors()); }
+            // Only the active movement plan replaces a craft's confirmed drift.
+            var vectors = view.getMovementVectors();
+            marks(graphics, view, game.getPhase().isMovement() && flight != Entity.NONE
+                  ? vectors.stream().filter(v -> v.unitId() != flight).toList() : vectors);
             if (game.getPhase().isFiring()) {
                 BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HIDE_DURING_MOVEMENT,
                       local -> hexes(local, view.getStrafingCoords(), hex -> ring(hex, Color.YELLOW, 3)));
@@ -492,28 +494,30 @@ final class BoardTacticalMarks {
 
     /** An arrow from the unit's hex towards the hex its vectors carry it to, clear of both centres. */
     private static void movementVector(BoardTacticalGraphics graphics, TacticalMark.MovementVector vector) {
-        if (vector.velocity() == 0) { return; }
         Point2D start = point(vector.start()), end = point(vector.end());
         double length = start.distance(end);
         if (length == 0) { return; }
         double cos = (end.getX() - start.getX()) / length, sin = (end.getY() - start.getY()) / length;
         double ax = start.getX() + VECTOR_CLEARANCE * cos, ay = start.getY() + VECTOR_CLEARANCE * sin;
         double tx = end.getX() - VECTOR_CLEARANCE * cos, ty = end.getY() - VECTOR_CLEARANCE * sin;
-        double neckX = tx - VECTOR_HEAD_LENGTH * cos, neckY = ty - VECTOR_HEAD_LENGTH * sin;
-        Path2D arrow = new Path2D.Double();
-        arrow.moveTo(ax + VECTOR_WIDTH * sin, ay - VECTOR_WIDTH * cos);
-        arrow.lineTo(neckX + VECTOR_WIDTH * sin, neckY - VECTOR_WIDTH * cos);
-        arrow.lineTo(neckX + VECTOR_HEAD_WIDTH * sin, neckY - VECTOR_HEAD_WIDTH * cos);
-        arrow.lineTo(tx, ty);
-        arrow.lineTo(neckX - VECTOR_HEAD_WIDTH * sin, neckY + VECTOR_HEAD_WIDTH * cos);
-        arrow.lineTo(neckX - VECTOR_WIDTH * sin, neckY + VECTOR_WIDTH * cos);
-        arrow.lineTo(ax - VECTOR_WIDTH * sin, ay + VECTOR_WIDTH * cos);
-        arrow.closePath();
-        graphics.setColor(vector.color());
-        graphics.fill(arrow);
-        graphics.setColor(Color.GRAY.darker());
-        graphics.setStroke(new BasicStroke(1));
-        graphics.draw(arrow);
+        // Unlike the broad attack arrows, thin dashes need contrast even for navy against black space.
+        Color ink = vector.color();
+        int lift = Math.max(0, 140 - (3 * ink.getRed() + 6 * ink.getGreen() + ink.getBlue()) / 10);
+        if (lift > 0) {
+            ink = new Color(Math.min(255, ink.getRed() + lift), Math.min(255, ink.getGreen() + lift),
+                  Math.min(255, ink.getBlue() + lift));
+        }
+        graphics.setColor(withAlpha(ink, 205));
+        graphics.setStroke(new BasicStroke(2, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1,
+              new float[] { 7, 6 }, 0));
+        graphics.draw(new Line2D.Double(ax, ay, tx, ty));
+        Path2D head = new Path2D.Double();
+        head.moveTo(tx - 9 * cos + 5 * sin, ty - 9 * sin - 5 * cos);
+        head.lineTo(tx, ty);
+        head.lineTo(tx - 9 * cos - 5 * sin, ty - 9 * sin + 5 * cos);
+        graphics.setColor(ink.brighter());
+        graphics.setStroke(new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.draw(head);
     }
 
     /**
@@ -530,6 +534,7 @@ final class BoardTacticalMarks {
                 case TacticalMark.BridgeBuild bridge -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
                 case TacticalMark.CraneOperation crane -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
                 case TacticalMark.FlyOver flight -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
+                case TacticalMark.MovementVector vector -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
                 case TacticalMark.VtolAttack attack -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
                 default -> BoardTactical.Playback.HIDE_DURING_MOVEMENT;
             };

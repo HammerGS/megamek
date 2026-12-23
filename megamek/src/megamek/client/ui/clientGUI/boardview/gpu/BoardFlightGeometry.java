@@ -51,10 +51,71 @@ final class BoardFlightGeometry {
                     outline(scene, surfaces, markers, Set.of(cell), tactical ? .06f : .09f, false, GpuBoardMarks.CORAL);
                 }
             }
+        } else if (flight.vector()) {
+            GpuFlight.Space space = flight.space();
+            float level = moving.location().elevation();
+            if (space.changed()) {
+                comparison(scene, surfaces, space, level, sink, markers);
+            }
+            if (space.offBoard()) {
+                Vector3 from = vectorPoint(moving.location().coords(), level);
+                Vector3 end = vectorPoint(space.end(), level);
+                dashed(sink, from, end, GpuBoardMarks.CORAL);
+            }
         } else if (shown != null) {
             strip(scene, surfaces, markers, landing.approach(shown == MoveStepType.VERTICAL_LAND), tactical);
         } else {
             owed(scene, surfaces, sink, markers, moving, move.route(), flight, tactical);
+        }
+    }
+
+    private static Vector3 vectorPoint(Coords hex, float level) {
+        return BoardGeometry.center(hex, level).add(0, 0, BoardTacticalGeometry.HEX_PLANE_CLEARANCE);
+    }
+
+    /** Keep the net change parallel to its actual direction but outside both endpoint hexes. */
+    record ThrustArrow(Vector3 from, Vector3 to, Vector3 offset) { }
+
+    static ThrustArrow thrustArrow(GpuFlight.Space space, float level) {
+        var plan = space.plan();
+        Vector3 start = vectorPoint(plan.origin(), level);
+        Vector3 from = vectorPoint(plan.unpowered(), level);
+        Vector3 to = vectorPoint(space.end(), level);
+        Vector3 offset = new Vector3(to.y - from.y, from.x - to.x, 0).nor().scl(BoardGeometry.width() * .61f);
+        if (offset.dot(start.sub(from)) > 0) {
+            offset.scl(-1);
+        }
+        return new ThrustArrow(from.add(offset), to.add(offset), offset);
+    }
+
+    private static void comparison(BoardScene scene, BoardSurface.Cache surfaces, GpuFlight.Space space, float level,
+          Triangle sink, Triangle markers) {
+        var plan = space.plan();
+        var arrow = thrustArrow(space, level);
+        if (!plan.origin().equals(plan.unpowered())) {
+            Vector3 start = vectorPoint(plan.origin(), level);
+            Vector3 coast = vectorPoint(plan.unpowered(), level);
+            // Separate coincident tracks when accelerating or braking along the existing drift.
+            if (Math.abs(arrow.offset().dot(coast.cpy().sub(start).nor())) < .001f) {
+                start.mulAdd(arrow.offset(), -.12f);
+                coast.mulAdd(arrow.offset(), -.12f);
+            }
+            dashed(sink, start, coast, AMBER);
+            outline(scene, surfaces, markers, Set.of(plan.unpowered()), .027f, true, AMBER);
+        }
+        float radius = BoardGeometry.width() / 2;
+        Vector3 direction = arrow.to().cpy().sub(arrow.from()).nor();
+        Vector3 base = arrow.to().cpy().mulAdd(direction, -.24f * radius);
+        segment(markers, arrow.from(), base, .023f, Color.WHITE);
+        markers.triangle(arrow.to(), base.cpy().mulAdd(arrow.offset(), .095f),
+              base.cpy().mulAdd(arrow.offset(), -.095f), Color.WHITE, 1);
+    }
+
+    private static void dashed(Triangle sink, Vector3 from, Vector3 end, Color color) {
+        float length = from.dst(end) / (BoardGeometry.width() / 2);
+        for (float d = 0; d < length; d += .44f) {
+            segment(sink, from.cpy().lerp(end, d / length), from.cpy().lerp(end, Math.min(1, (d + .27f) / length)),
+                  .029f, color);
         }
     }
 
@@ -121,6 +182,11 @@ final class BoardFlightGeometry {
         for (int i = 1; i < at.size(); i++) {
             Vector3 a = at.get(i - 1);
             Vector3 b = at.get(i);
+            if (flight.space() != null) {
+                dashed(sink, a, b, AMBER);
+                outline(scene, surfaces, markers, Set.of(points.get(i).coords()), .02f, true, alpha(AMBER, .8f));
+                continue;
+            }
             float length = a.dst(b) / radius;
             boolean draped = tactical || onGround(scene, points.get(i - 1)) && onGround(scene, points.get(i));
             GpuFlight.Mark mark = marks.get(i);

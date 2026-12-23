@@ -78,6 +78,8 @@ final class GpuReportLog {
           0);
     /** PSR lines that fail without a roll. */
     private static final Set<Integer> PSR_AUTOMATIC_FAILURES = Set.of(2275, 2296);
+    /** End Phase control rolls, automatic failure to regain control, and recovery. */
+    private static final Set<Integer> CONTROL_HEADERS = Set.of(9310, 9340, 9345);
     /**
      * Inferno explosion, start-up and shutdown checks, and the ammunition explosion check at heat 19 and more (5065,
      * a heat check by lead decision); the result is the last data.
@@ -139,7 +141,7 @@ final class GpuReportLog {
     record Text(String text, List<Link> links) { }
 
     /** What an entry reports, from its report ids (K2, K6). */
-    enum Kind { WEAPON, PHYSICAL, PSR, LAUNCH, HEAT, MOVE, INITIATIVE, OTHER }
+    enum Kind { WEAPON, PHYSICAL, PSR, LAUNCH, HIGH_G, CONTROL, HEAT, MOVE, INITIATIVE, OTHER }
 
     /**
      * One log entry. {@code phase} names its report section (a phase, or the heat or control-roll section of the end
@@ -197,15 +199,21 @@ final class GpuReportLog {
     }
 
     enum CheckKind {
-        PILOTING, NON_FALL, MANEUVER, LANDING, LAUNCH, BAY_DOOR;
+        PILOTING, NON_FALL, MANEUVER, LANDING, LAUNCH, BAY_DOOR,
+        STRUCTURE, PILOT_INJURY, CONTROL, RANDOM_MOVEMENT, ALREADY_OUT_OF_CONTROL, RECOVERY;
 
-        boolean launch() {
-            return this == LAUNCH || this == BAY_DOOR;
+        Kind group() {
+            return switch (this) {
+                case STRUCTURE, PILOT_INJURY -> Kind.HIGH_G;
+                case CONTROL, RANDOM_MOVEMENT, ALREADY_OUT_OF_CONTROL, RECOVERY -> Kind.CONTROL;
+                case LAUNCH, BAY_DOOR -> Kind.LAUNCH;
+                default -> Kind.PSR;
+            };
         }
     }
 
     /**
-     * One piloting skill roll of a disclosed unit. Live checks keep their server identity in the phase history;
+     * One resolved check of a disclosed unit. Live checks keep their server identity in the phase history;
      * other rolls use the round and report index.
      * A fall without a roll has {@link TargetRoll#AUTOMATIC_FAIL} and roll 0.
      */
@@ -573,8 +581,9 @@ final class GpuReportLog {
                   && (!involved.isEmpty() || id == HEAT_REPORT || PSR_SUBJECTS.contains(id));
             boolean startsCheck = report.checkId != 0
                   && (index == 0 || reports.get(index - 1).checkId != report.checkId);
+            boolean structural = id == 9320 && index + 1 < reports.size() && reports.get(index + 1).messageId == 9325;
             if (nextPhase != null || header || ATTACK_STARTS.contains(id) || newSubject || hiddenSubject
-                  || startsCheck || id == 9605) {
+                  || startsCheck || id == 9605 || CONTROL_HEADERS.contains(id) || id == 9330 || structural) {
                 flush();
             }
             if (COMBAT_INITIATIVES.contains(id) && ++combatInitiatives > 1) {
@@ -666,6 +675,9 @@ final class GpuReportLog {
             Integer heatGained = null;
             Integer heatSunk = null;
             int subject = Entity.NONE;
+            int first = parts.getFirst();
+            boolean controlBlock = gamePhase == GamePhase.END && CONTROL_HEADERS.contains(reports.get(first).messageId)
+                  && !units(rendered.get(first)).isEmpty();
             String reasons = "";
             String critLocation = "";
             for (int index : parts) {
@@ -690,14 +702,21 @@ final class GpuReportLog {
                               hit));
                     }
                 }
-                if (PSR_REASONS.contains(id)) {
+                if (PSR_REASONS.contains(id) || id == 9320 || id == 2290 && controlBlock) {
                     reasons = compact(Objects.toString(result, ""));
                 }
-                boolean automatic = PSR_AUTOMATIC_FAILURES.contains(id);
+                boolean automatic = PSR_AUTOMATIC_FAILURES.contains(id) || id == 9340 && controlBlock;
                 // Legacy aerospace rolls need their matching subject: an AirMek ram also uses 9606.
                 int preceding = index == 0 ? -1 : reports.get(index - 1).messageId;
-                boolean checkResult = report.checkResult || id == 9606 && preceding == 9605
-                      || id == 9601 && preceding == 9600;
+                boolean checkResult = report.checkResult || switch (id) {
+                    case 9606 -> preceding == 9605;
+                    case 9601 -> preceding == 9600;
+                    case 9325 -> preceding == 9320;
+                    case 9335 -> preceding == 9330;
+                    case 9315, 9360 -> controlBlock && preceding == 2290;
+                    case 9350 -> controlBlock && preceding == 9345;
+                    default -> false;
+                };
                 if (automatic || checkResult || PSR_ROLLS.containsKey(id)) {
                     boolean passed = !automatic && "true".equals(result);
                     Integer psrTarget = automatic ? Integer.valueOf(TargetRoll.AUTOMATIC_FAIL)
@@ -707,6 +726,13 @@ final class GpuReportLog {
                     if (subject != Entity.NONE && psrTarget != null && psrRoll != null) {
                         long key = report.checkId != 0 ? report.checkId : ((long) round << 32) | index;
                         CheckKind type = switch (id) {
+                            case 9325 -> CheckKind.STRUCTURE;
+                            case 9335 -> CheckKind.PILOT_INJURY;
+                            case 9315 -> !passed && index + 1 < reports.size()
+                                  && reports.get(index + 1).messageId == 9365
+                                  ? CheckKind.RANDOM_MOVEMENT : CheckKind.CONTROL;
+                            case 9360 -> CheckKind.ALREADY_OUT_OF_CONTROL;
+                            case 9340, 9350 -> CheckKind.RECOVERY;
                             case 9606 -> CheckKind.LANDING;
                             case 9601 -> CheckKind.MANEUVER;
                             case 9611 -> CheckKind.LAUNCH;
@@ -714,8 +740,8 @@ final class GpuReportLog {
                             case 2185 -> CheckKind.PILOTING;
                             default -> report.checkResult || id == 2190 ? CheckKind.NON_FALL : CheckKind.PILOTING;
                         };
-                        if (type.launch()) {
-                            kind = Kind.LAUNCH;
+                        if (type.group() != Kind.PSR) {
+                            kind = type.group();
                         }
                         int damage = 0;
                         if (!passed && index + 1 < reports.size()) {

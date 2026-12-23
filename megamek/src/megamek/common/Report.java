@@ -490,6 +490,13 @@ public class Report implements ReportEntry {
      * @return This Report to allow chaining
      */
     public Report add(TargetRoll targetRoll) {
+        return add(targetRoll, false);
+    }
+
+    public Report add(TargetRoll targetRoll, boolean obscure) {
+        if (obscure) {
+            obscuredIndexes.put(tagData.size(), Boolean.TRUE);
+        }
         addDataWithTooltip(targetRoll.getValueAsString(), targetRoll.getDesc());
         return this;
     }
