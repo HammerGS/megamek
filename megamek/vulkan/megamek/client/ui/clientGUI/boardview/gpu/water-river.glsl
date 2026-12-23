@@ -67,8 +67,12 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
         vec4 fineA = riverSample(rapidA * 11.3 + first.bg * .48, rapidDxA * 11.3, rapidDyA * 11.3);
         vec4 fineB = riverSample(crossing * (rapidB * 14.7 + second.bg * .48),
               crossing * rapidDxB * 14.7, crossing * rapidDyB * 14.7);
-        first.rg = first.rg * crossing;
-        second.rg = second.rg * crossing;
+        // Short crests cross the flow behind obstructions. Give both advected
+        // phases the same pair of bearings so a phase reset cannot swing the highlights.
+        vec2 crossA = riverSample(stirA * 2.93 + first.bg * .16, dxA * 2.93, dyA * 2.93).rg;
+        vec2 crossB = riverSample(stirB * 2.93 + second.bg * .16, dxB * 2.93, dyB * 2.93).rg;
+        first.rg = .48 * (first.rg * crossing) + .64 * crossA;
+        second.rg = .48 * (second.rg * crossing) + .64 * crossB;
         // Isotropic turbulence scatters the long, wind-aligned highlights on the ripple map.
         vec2 slopeA = mix(fineA.gb, fineA.rg, .22);
         vec2 slopeB = mix(fineB.bg, fineB.rg, .22) * crossing;

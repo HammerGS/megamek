@@ -1758,14 +1758,20 @@ void main() {
         float sediment = snowyBank
               ? 1.0 - smoothstep(-.16, waterLine, bankProfile.x + .12 * (base.a - stones.a))
               : 1.0 - smoothstep(-.08, .34, bankProfile.x);
-        if (bankProfile.y > -1.0) {
-            vec2 bank = bankSediment(bankProfile.x, .995 * waterLine, bankFields);
+        if (bankProfile.y >= -1.0 && !snowyBank && bankProfile.x > -.28) {
+            // Coarse bars reach up flatter banks. Fine turf survives in the intervening pockets.
+            float drift = biomeNoise(world.xy / (u_metre * 1.65)) * .69 + .31 * stones.a;
+            vec2 bank = bankSediment(bankProfile.x, .995 * waterLine, bankFields, drift);
             // Depth-zero bars keep turf further down the bank. Dry basins retain a softer strip of fines.
             float dry = desert + dot(coverShares, vec4(equal(families, ivec4(int(MARS_FAMILY)))));
             float grass = dot(coverShares, vec4(equal(families, ivec4(0))) +
                   vec4(equal(families, ivec4(int(TROPICAL_FAMILY)))));
             float shallow = bank.x + .5 * dry * (bank.y - bank.x) + grass * (bank.x * bank.x * bank.x - bank.x);
-            sediment = mix(sediment, shallow, clamp(2.0 * (bankProfile.y + 1.0), 0.0, 1.0));
+            float turfEdge = grass * smoothstep(.27, .67, .58 * drift + .42 * bankFields.x);
+            float cut = grass * cutBank(slopeNormal.z);
+            float bar = mix(bank.x, bank.x * bank.x * bank.x, turfEdge * cut) * (1.0 - .88 * cut);
+            float channel = mix(sediment, bar, smoothstep(-.21, .03, bankProfile.x));
+            sediment = mix(channel, shallow, clamp(2.0 * (bankProfile.y + 1.0), 0.0, 1.0));
         }
         float wash = sediment * smoothstep(.32, GRAVEL_UP, bedUp) * (1.0 - basalt);
         // Rapids scour the face clean. Loose stones gather on the flatter shelves.

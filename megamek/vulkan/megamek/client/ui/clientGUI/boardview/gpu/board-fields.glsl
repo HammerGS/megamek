@@ -4,6 +4,11 @@ vec4 bankProfile;
 layout(location=10) in vec4 lowerCover;
 layout(binding=7) uniform sampler2DArray u_detail;
 
+// Current scours the steep bank and leaves a gravel bar on the gentler side of a bend.
+float cutBank(float up) {
+    return 1.0 - smoothstep(.925, .996, up);
+}
+
 // Read the second layer only where its tallest grains can reach the surface. At lower quality the board
 // has no mantle slot and the entire draw skips this work. Both layers use the same world-space projection.
 float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face, inout vec4 base,
@@ -13,6 +18,11 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
     float slope = 1.0 - smoothstep(.68, .96, face.z + .18 * (fields.y - .5));
     float reach = 1.0 - smoothstep(.2, 3.0 + 4.0 * fields.x, bankProfile.z);
     soil = max(soil, slope * (.64 + .36 * reach));
+    if (bankProfile.y >= -1.0 && bankProfile.y < 0.0 && bankProfile.x > 0.0) {
+        float height = u_boardScale.x / (BOARD_HEX.x * u_metre);
+        float cut = cutBank(face.z) * (1.0 - smoothstep(.025, height, bankProfile.x));
+        soil = max(soil, cut * (.70 + .30 * fields.y));
+    }
     float best = 2.0 * soil - 1.0 + 1.52 * soil * (1.0 - soil) * (1.0 - base.a);
     if (soil <= .02 || best <= -materialBlendWidth() - 1e-4) { return 0.0; }
     vec4 entry = u_terrain[int(u_mantleSlot)];

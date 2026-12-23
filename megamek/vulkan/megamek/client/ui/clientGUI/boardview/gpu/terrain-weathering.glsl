@@ -59,9 +59,11 @@ vec3 groundPatches(vec3 world) {
 
 // Exposed riverbank and near-water sediment, measured in metres above the local waterline.
 // Break up the edge using the existing world fields while keeping both ends of the bank fixed.
-vec2 bankSediment(float above, float margin, vec2 fields) {
+vec2 bankSediment(float above, float margin, vec2 fields, float scatter) {
     float progress = clamp((margin - above) / max(margin - .01, .001), 0.0, 1.0);
-    progress += (fields.x * .35 + fields.y * .65 - .5) * .3 * progress * (1.0 - progress);
+    float sorting = .33 * fields.x + .26 * fields.y + .41 * scatter;
+    float bar = smoothstep(.30, .71, sorting);
+    progress += 1.94 * (bar - .5) * progress * (1.0 - progress);
     return vec2(progress, 1.0 - smoothstep(-.25, .05, above));
 }
 
