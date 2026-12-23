@@ -40,11 +40,14 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.GameTurn;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 import org.mockito.MockedStatic;
 
 /**
@@ -68,7 +71,7 @@ class GpuMenuCoverageTest {
     void everyMenuBarItemIsInTheMenuOrStandsForWhatTheHudDoes() throws Exception {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
             List<String> ran = new CopyOnWriteArrayList<>();
-            List<BoardScene.Command> menuBar = GpuBoardFixture.menuBar(fixture, ran);
+            List<BoardScene.Command> menuBar = GpuBoardFixture.menuBar(fixture, ran, true);
             GpuHudTestStage.run(harness -> {
                 GpuHudState state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
                 GpuMenuPanel menu = new GpuMenuPanel(harness.kit, mock(GpuBoardSource.class), state);
@@ -85,6 +88,20 @@ class GpuMenuCoverageTest {
                 };
                 show.run();
                 Set<String> shown = reachable(root, menu, show);
+                Actor game = root.findActor("GpuBoard.hud.menu.game");
+                Vector2 position = game.localToStageCoordinates(new Vector2());
+                harness.click(game);
+                show.run();
+                assertEquals(position, game.localToStageCoordinates(new Vector2()));
+                assertTrue(game.ascendantsVisible());
+                harness.click(root.findActor("GpuBoard.hud.menu.display"));
+                show.run();
+                assertEquals(position, game.localToStageCoordinates(new Vector2()));
+                assertTrue(root.findActor(ClientGUI.VIEW_TURN_DETAILS_OVERLAY).ascendantsVisible());
+                harness.stage.keyDown(Keys.LEFT);
+                show.run();
+                assertEquals("GpuBoard.hud.menu.display", harness.stage.getKeyboardFocus().getName());
+                assertFalse(menu.back(), "switching categories does not stack them");
 
                 List<String> missing = new ArrayList<>();
                 List<String> nested = new ArrayList<>();
@@ -123,6 +140,24 @@ class GpuMenuCoverageTest {
                 assertEquals(List.of(Messages.getString("CommonMenuBar.viewRenderer")), nested,
                       "the View menu's renderer choice, of a Swing board, is left out");
                 assertEquals(List.of(), ran, "opening pages runs no command");
+                harness.click(game);
+                show.run();
+                harness.click(root.findActor("GpuBoard.hud.menu.reinforce"));
+                show.run();
+                harness.click(root.findActor(ClientGUI.FILE_UNITS_REINFORCE_RAT));
+                onSwing(() -> null);
+                assertEquals(List.of(ClientGUI.FILE_UNITS_REINFORCE_RAT), ran);
+                menu.update(inputs);
+                state.dialog = GpuHudState.Dialog.MENU;
+                menu.update(inputs);
+                root.setSize(480, 320);
+                root.validate();
+                harness.stage.keyDown(Keys.UP);
+                ScrollPane list = root.findActor("menu-list");
+                assertEquals("quit", harness.stage.getKeyboardFocus().getName());
+                assertTrue(list.getScrollY() > 0, "the keyboard scrolls to the last action");
+                harness.stage.keyDown(Keys.DOWN);
+                assertEquals(0, list.getScrollY(), "wrapping to Resume returns to the top");
             });
         }
     }
@@ -295,7 +330,7 @@ class GpuMenuCoverageTest {
      */
     private static final Set<String> LEFT_OUT = Set.of(ClientGUI.FILE_GAME_LOAD, ClientGUI.FILE_GAME_QUICK_LOAD,
           ClientGUI.GAME_REQUEST_GAME_MASTER, ClientGUI.GAME_GIVE_UP_GAME_MASTER, ClientGUI.FILE_REFRESH_CACHE,
-          ClientGUI.FILE_REBUILD_CACHE,
+          ClientGUI.FILE_REBUILD_CACHE, ClientGUI.VIEW_NOVA_NETWORKS, ClientGUI.FIRE_SAVE_WEAPON_ORDER,
           ClientGUI.VIEW_MINI_MAP,
           ClientGUI.VIEW_PLANETARY_CONDITIONS_OVERLAY,
           ClientGUI.VIEW_RESET_WINDOW_POSITIONS, ClientGUI.VIEW_ZOOM_IN,
@@ -330,7 +365,7 @@ class GpuMenuCoverageTest {
     /** The menu's buttons and switches that show, top to bottom, without the Back button. */
     private static List<Actor> controls(Table root) {
         List<Actor> controls = new ArrayList<>();
-        collect(root.findActor("game-menu"), controls);
+        collect(root.findActor(root.findActor(GpuGameMenu.BACK) == null ? "game-menu" : "menu-detail"), controls);
         return controls;
     }
 

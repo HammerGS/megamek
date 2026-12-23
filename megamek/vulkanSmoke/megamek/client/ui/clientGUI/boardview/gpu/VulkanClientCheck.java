@@ -6,6 +6,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_E;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_F;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_F10;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_T;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_W;
@@ -47,6 +48,7 @@ import javax.swing.SwingUtilities;
 
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.MegaMekGUI;
+import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.VulkanTestClientGUI;
 import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
 import megamek.client.ui.util.MegaMekController;
@@ -358,6 +360,38 @@ final class VulkanClientCheck {
                 return;
             }
             int actor = frame.status().actorId();
+            if (frames == 4) {
+                key(session, GLFW_KEY_F10);
+                return;
+            } else if (frames == 5) {
+                capture(session, "battle-menu");
+                next = buttonPoint(session, "resume");
+                button(session, "GpuBoard.hud.menu.game");
+                return;
+            } else if (frames == 6) {
+                buttonPoint(session, ClientGUI.VIEW_GAME_OPTIONS);
+                if (!ClientGUI.VIEW_GAME_OPTIONS.equals(battle.stage().getKeyboardFocus().getName())) {
+                    throw new AssertionError("Game Options did not receive keyboard focus");
+                }
+                capture(session, "battle-game");
+                button(session, "GpuBoard.hud.menu.display");
+                return;
+            } else if (frames == 7) {
+                buttonPoint(session, ClientGUI.VIEW_TURN_DETAILS_OVERLAY);
+                if (!next.equals(buttonPoint(session, "resume"))) {
+                    throw new AssertionError("Changing the menu page moved Resume");
+                }
+                capture(session, "battle-display");
+                key(session, GLFW_KEY_ESCAPE);
+                return;
+            } else if (frames == 8) {
+                if (visibleButton(session, GpuGameMenu.BACK) != null
+                      || !"GpuBoard.hud.menu.display".equals(battle.stage().getKeyboardFocus().getName())) {
+                    throw new AssertionError("Escape did not return to Display in the main menu");
+                }
+                key(session, GLFW_KEY_ESCAPE);
+                return;
+            }
             if (step == 0 && actor == first) {
                 verifyActor(first);
                 next = nextButton(session);

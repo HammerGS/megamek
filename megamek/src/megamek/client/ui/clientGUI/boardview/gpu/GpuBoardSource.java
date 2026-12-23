@@ -2109,8 +2109,17 @@ final class GpuBoardSource implements BoardSource {
                   : new MapMenu.ContextTools(status.myTurn() && status.phase().isMovement() && move.planner(),
                   move.mode() != GpuMovePlan.Mode.JUMP, status.myTurn() && actorId != Entity.NONE ? actorId : focus,
                   target != null && !target.primary(), target != null, false, true);
-            nextContext = new BoardScene.Context(contextCoords, contextUnitId,
-                  actions.contextCommands(contextCoords, contextUnitId, tools), contextSelectionCleared);
+            var context = actions.contextCommands(contextCoords, contextUnitId, tools);
+            Entity unit = view.game.getEntity(contextUnitId);
+            // The read-only network view lists allies too, but only an operational Nova of our own grants access.
+            if (unit != null && owned(unit) && unit.hasNovaCEWS()) {
+                BoardScene.Command nova = GpuBoardActions.menuItem(nextGlobal, ClientGUI.VIEW_NOVA_NETWORKS);
+                if (nova != null) {
+                    context = new ArrayList<>(context);
+                    context.add(nova);
+                }
+            }
+            nextContext = new BoardScene.Context(contextCoords, contextUnitId, context, contextSelectionCleared);
         }
         if (sbf == null) {
             // The enemy's arcs are the TW status's own (an SBF formation has no facing)

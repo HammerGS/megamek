@@ -25,6 +25,7 @@ import static org.mockito.Mockito.when;
 import java.awt.Component;
 import java.io.File;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -71,6 +72,7 @@ import megamek.common.units.Entity;
 import megamek.common.units.LandAirMek;
 import megamek.common.units.Mek;
 import megamek.common.units.Tank;
+import megamek.common.weapons.handlers.WeaponOrderHandler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -253,6 +255,72 @@ class GpuUnitRecordTest {
             assertFalse(oneShot.isPendingDump());
         } finally {
             Game.rulesManager = rules;
+        }
+    }
+
+    @Test
+    void defaultsSnapshotOnlyTheExplicitlySavedOwnedUnit() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create(); Session session = new Session(fixture)) {
+            Entity own = fixture.entity;
+            Entity other = session.addEnemy(fixture);
+            UnitDisplayState display = mock(UnitDisplayState.class);
+            when(display.getCurrentEntity()).thenReturn(other);
+            when(session.gui.getUnitDisplayState()).thenReturn(display);
+            CommonMenuBar menu = GpuTestSupport.onSwing(() -> {
+                CommonMenuBar bar = CommonMenuBar.getMenuBarForGame();
+                bar.setPhase(GamePhase.FIRING);
+                return bar;
+            });
+            when(session.gui.getMenuBar()).thenReturn(menu);
+            var handler = GpuTestSupport.onSwing(() -> mockStatic(WeaponOrderHandler.class));
+            try {
+                int first = own.getEquipmentNum(WeaponDisplayData.listedWeapons(own).getFirst());
+                session.source.record().moveWeapon(own.getId(), first, 1);
+                session.source.record().saveWeaponOrder(other.getId());
+                session.flush();
+                Map<Integer, Integer> saved = Map.copyOf(own.getCustomWeaponOrder());
+                SwingUtilities.invokeAndWait(handler::verifyNoInteractions);
+                session.source.record().saveWeaponOrder(own.getId());
+                session.source.record().moveWeapon(own.getId(), first, -1);
+                session.flush();
+                assertNotEquals(saved, own.getCustomWeaponOrder());
+                SwingUtilities.invokeAndWait(() -> {
+                    handler.verify(() -> WeaponOrderHandler.setWeaponOrder(own.getChassis(), own.getModel(),
+                          WeaponSortOrder.CUSTOM, saved));
+                    menu.setEnabled(ClientGUI.FIRE_SAVE_WEAPON_ORDER, false);
+                });
+                session.source.record().saveWeaponOrder(own.getId());
+                session.flush();
+                SwingUtilities.invokeAndWait(handler::verifyNoMoreInteractions);
+                verify(session.client).sendEntityWeaponOrderUpdate(own);
+                verify(session.client, never()).sendEntityWeaponOrderUpdate(other);
+            } finally {
+                SwingUtilities.invokeAndWait(handler::close);
+            }
+        }
+    }
+
+    @Test
+    void novaNetworksBelongsOnlyToAnOwnedOperationalNova() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create(); Session session = new Session(fixture)) {
+            Entity own = fixture.entity;
+            Entity enemy = session.addEnemy(fixture);
+            CommonMenuBar menu = GpuTestSupport.onSwing(() -> {
+                CommonMenuBar bar = CommonMenuBar.getMenuBarForGame();
+                bar.setPhase(GamePhase.FIRING);
+                bar.setEnabled(ClientGUI.VIEW_NOVA_NETWORKS, true);
+                enemy.addEquipment(EquipmentType.get("NovaCEWS"), Mek.LOC_LEFT_ARM);
+                return bar;
+            });
+            when(session.gui.getMenuBar()).thenReturn(menu);
+            assertNull(session.nova(own));
+            assertNull(session.nova(enemy));
+            GpuTestSupport.onSwing(() -> own.addEquipment(EquipmentType.get("NovaCEWS"), Mek.LOC_LEFT_ARM));
+            assertTrue(session.nova(own).enabled());
+            SwingUtilities.invokeAndWait(() -> menu.setEnabled(ClientGUI.VIEW_NOVA_NETWORKS, false));
+            assertFalse(session.nova(own).enabled());
+            SwingUtilities.invokeAndWait(() -> own.setShutDown(true));
+            assertNull(session.nova(own));
         }
     }
 
@@ -915,6 +983,14 @@ class GpuUnitRecordTest {
         /** Lets every command posted so far run on the EDT. */
         void flush() throws Exception {
             SwingUtilities.invokeAndWait(() -> { });
+        }
+
+        BoardScene.Command nova(Entity entity) throws Exception {
+            source.inspect(entity.getPosition(), entity.getId());
+            flush();
+            return source.takeFrame().context().commands().stream()
+                  .filter(command -> command.label().equals(Messages.getString("CommonMenuBar.viewNovaNetworks")))
+                  .findFirst().orElse(null);
         }
 
         @Override

@@ -128,9 +128,15 @@ final class GpuBoardFixture implements AutoCloseable {
      * capture adds as "Maps"; {@code ran} takes the action command of every item run.
      */
     static List<BoardScene.Command> menuBar(GpuBoardFixture fixture, List<String> ran) throws Exception {
+        return menuBar(fixture, ran, false);
+    }
+
+    static List<BoardScene.Command> menuBar(GpuBoardFixture fixture, List<String> ran, boolean gameMaster)
+          throws Exception {
         return GpuTestSupport.onSwing(() -> {
             CommonMenuBar menus = CommonMenuBar.getMenuBarForGame();
             menus.setPhase(GamePhase.MOVEMENT);
+            menus.setGameMasterState(gameMaster, !gameMaster);
             menus.addActionListener(event -> ran.add(event.getActionCommand()));
             Client client = mock(Client.class);
             when(client.getGame()).thenReturn(fixture.game);

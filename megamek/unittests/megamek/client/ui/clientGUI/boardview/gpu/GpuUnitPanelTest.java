@@ -422,6 +422,18 @@ class GpuUnitPanelTest {
     }
 
     @Test
+    void saveDefaultUsesTheInspectedWeaponsSheet() throws Exception {
+        hud.state.inspected = ATLAS;
+        hud.state.recordOpen = true;
+        hud.state.sheetTab = SheetTab.WEAPONS;
+        var save = new BoardScene.Command(ClientGUI.FIRE_SAVE_WEAPON_ORDER + ":Save", true,
+              () -> { throw new AssertionError("Do not save the hidden display's entity"); });
+        update(GpuHudFixtures.with(fixture.frame(ATLAS), Map.of("globalCommands", List.of(save))), GamePhase.FIRING);
+        click(find(ClientGUI.FIRE_SAVE_WEAPON_ORDER));
+        verify(records).saveWeaponOrder(ATLAS);
+    }
+
+    @Test
     void theSheetsControlsPostTheRecordsCommandsForTheShownUnit() throws Exception {
         // The heat sink stepper: one sink fewer from the next round.
         show(ATLAS, SheetTab.STATUS, true, GamePhase.FIRING);
