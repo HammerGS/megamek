@@ -40,12 +40,13 @@ void plateGrain(inout Volcanic crust, vec2 uv, vec2 dx, vec2 dy) {
     float detail = 1.56 * smoothstep(.25, .48, crust.surface.r) * (1.0 - smoothstep(.0012, .009, footprint));
     if (detail > 0.0) {
         const mat2 crossed = mat2(.8, .6, -.6, .8);
-        mat2 jacobian = crossed * 10.14;
+        mat2 jacobian = crossed * 15.8;
         vec2 point = jacobian * uv + .16;
         vec2 du = jacobian * dx, dv = jacobian * dy;
         vec4 grit = magmaTexel(MAGMA_SURFACE, point, du, dv);
-        float scatter = .96 * (grit.b - .745) + 2.9 * (grit.r - .533);
-        crust.albedo *= 1.0 + detail * clamp(scatter + .15, -.56, .87);
+        // Fine vesicles catch light but do not cut a second network of dark joints.
+        float scatter = .46 * (grit.b - .745) + 1.63 * (grit.r - .533);
+        crust.albedo *= 1.0 + detail * clamp(scatter + .05, -.24, .48);
         if (u_normalMaps > .5) {
             vec2 rough = (magmaTexel(MAGMA_NORMAL, point, du, dv).xy - .5) * crossed;
             crust.normal.xy += detail * rough;
@@ -83,6 +84,28 @@ Volcanic magmaView(PatchView p, vec2 dx, vec2 dy, vec3 eye, vec3 skin) {
     return material;
 }
 
+// Broken plates weld into rafts as they cool. The same relief at a longer wavelength
+// connects their shoulders and leaves channels for the smaller clinker between rafts.
+Volcanic cooledRafts(Volcanic chips, vec2 uv, vec2 dx, vec2 dy, vec3 eye) {
+    const mat2 span = mat2(.298, .219, -.219, .298);
+    PatchView plate = PatchView(vec3(span * uv + .13, 0.0), span);
+    Volcanic raft = magmaView(plate, dx, dy, eye, vec3(0.0));
+    float clump = .67 * biomeNoise(1.34 * uv + 14.8) + .33 * biomeNoise(3.43 * uv);
+    float ridge = raft.surface.r - chips.surface.r;
+    float cluster = smoothstep(.19, .73, clump);
+    float weld = smoothstep(.29, .71, cluster + 2.2 * cluster * (1.0 - cluster) * ridge);
+    // Retain small fractures and grit on top. Deep cracks around an intact raft
+    // release more light than the shallow fissures in its cooler centre.
+    raft.normal.xy *= 1.52;
+    raft.albedo *= .49 + .50 * (chips.surface.r - .40);
+    raft.heat *= vec2(1.36, .76);
+    chips.heat *= mix(vec2(1.04, .81), vec2(.52, .23), weld);
+    Volcanic rock = magmaMix(chips, raft, weld);
+    // Do not shine through the taller overlapping stone at a scale transition.
+    rock.heat = min(rock.heat, vec2(1.0)) * (1.0 - 4.0 * weld * (1.0 - weld) * smoothstep(.32, .53, rock.surface.r));
+    return rock;
+}
+
 Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin) {
     // Vary the cooled plates without moving the projected fissures between frames.
     GroundPatch cells = groundPatch(vec3(uv, 0.0));
@@ -92,5 +115,6 @@ Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin) {
     // At a patch boundary, the highest rock occludes a fissure underneath it.
     vec3 w = cells.weight * exp2(8.0 * (vec3(a.surface.r, b.surface.r, c.surface.r) - .5));
     w /= dot(w, vec3(1.0));
-    return magmaMix(magmaMix(a, b, w.y / max(w.x + w.y, 1e-8)), c, w.z);
+    Volcanic rock = magmaMix(magmaMix(a, b, w.y / max(w.x + w.y, 1e-8)), c, w.z);
+    return cooledRafts(rock, uv, dx, dy, eye);
 }

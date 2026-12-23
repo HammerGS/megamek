@@ -118,19 +118,24 @@ Volcanic magmaRind(Volcanic material, MagmaProjection p, vec3 face, float shore)
     const mat2 rubble = .31 * mat2(.8, .6, -.6, .8);
     float chip = magmaTexel(u_magmaCrustLayers.z, rubble * uv + .28, rubble * dx, rubble * dy).r;
     float ridges = smoothstep(.44, .68, .68 * chip + .32 * rock.r);
-    float reach = mix(.017, .062, ridges);
-    float weight = smoothstep(-MAGMA_MARGIN, -.038, shore)
-          * (1.0 - smoothstep(reach - .016, reach + .016, shore));
+    // Broken tongues of rock extend into the current. Recede on the cooler side of
+    // the same outcrop without opening a seam at the boundary between the draws.
+    float fold = magmaTexel(u_magmaCrustLayers.z, uv * .112, dx * .112, dy * .112).r;
+    float shelf = smoothstep(.40, .607, .70 * fold + .30 * chip);
+    float reach = mix(.010, .069, .20 * ridges + .80 * shelf);
+    float weight = smoothstep(mix(-.025, -MAGMA_MARGIN, shelf), -.004, shore)
+          * (1.0 - smoothstep(reach - .009, reach + .009, shore));
     weight *= smoothstep(.25, .75, face.z);
     vec3 albedo = textureGrad(u_fullSizeColor, vec3(uv, u_magmaCrustLayers.x), dx, dy).rgb;
-    albedo *= max(.23, .62 + 2.2 * (chip - .51)) * mix(1.03, .55, smoothstep(-.046, .044, shore));
+    albedo *= max(.25, .66 + 2.0 * (chip - .51)) * mix(1.13, .52, smoothstep(-.046, .044, shore));
     vec3 normal = face;
     if (u_normalMaps > .5) {
         vec3 n = (magmaTexel(u_magmaCrustLayers.y, uv, dx, dy).rgb * 255.0 - 128.0) / 127.0;
         vec3 gradient = vec3(transpose(warp) * vec2(n.x, -n.y), 0.0);
         normal = normalize(face + 1.36 * (gradient - dot(gradient, face) * face));
     }
-    vec2 heat = cracks * mix(.12, 1.91, smoothstep(-.042, .042, shore)) * mix(1.12, .29, ridges);
+    vec2 heat = cracks * mix(.09, 2.26, smoothstep(-.028, .038, shore)) * mix(1.08, .27, ridges);
+    heat *= mix(1.38, .46, shelf);
     heat = min(heat, vec2(1.0));
     Volcanic rind = Volcanic(albedo, normal, rock, heat, magmaEmission(heat, 1.0));
     return magmaMix(material, rind, weight);

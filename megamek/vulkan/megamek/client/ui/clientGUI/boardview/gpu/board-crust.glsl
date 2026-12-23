@@ -34,7 +34,14 @@ void prepareCrust(vec3 n, vec3 V) {
     float shore = -.4;
     if (u_magmaFieldMap.x > 0.0 && any(greaterThan(bankSlots, vec4(0.0)))) {
         shore = magmaShore(magmaField(world.xy));
-        crustCoverage = mix(crustCoverage, bankSlots, 1.0 - smoothstep(0.0, MAGMA_MARGIN, -shore));
+        // Cold rock runs farther across some patches of ground. Break up both
+        // the vertex-painted band and the inner rim, preserving all other ratios.
+        float apron = .47 * biomeNoise(p.xy / 7.4) + .32 * biomeNoise(p.xy / 2.7)
+              + .21 * biomeNoise(p.xy / .52);
+        float shelf = smoothstep(.29, .70, apron);
+        float extent = MAGMA_MARGIN * mix(.16, 1.47, shelf);
+        crustCoverage *= 1.0 + bankSlots * mix(-.89, .78, shelf);
+        crustCoverage = mix(crustCoverage, bankSlots, 1.0 - smoothstep(0.0, extent, -shore));
     }
     bankHeat = magmaBankHeat(shore);
     crustCoverage /= max(dot(crustCoverage, vec4(1.0)), .00001);
