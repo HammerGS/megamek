@@ -30,6 +30,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.clientGUI.boardview.BoardHexText;
 import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
@@ -236,6 +237,8 @@ class GpuMapSourceTest {
                 Board board = Board.createEmptyBoard(3, 2);
                 Coords woods = new Coords(1, 1);
                 board.setHex(woods, new Hex(2, "woods:1;foliage_elev:2;rough:1", "", woods));
+                Coords bridge = new Coords(0, 0);
+                board.setHex(bridge, new Hex(2, "water:1;bridge:1:8;bridge_cf:160;bridge_elev:2", "", bridge));
                 game.setBoard(board);
                 AtomicInteger completions = new AtomicInteger();
                 try (var source = new GpuMapSource(game, null, editor)) {
@@ -261,6 +264,12 @@ class GpuMapSourceTest {
                     var labels = request.scene().tile(woods).text().stream().map(label -> label.text()).toList();
                     assertTrue(labels.contains("LIGHT"));
                     assertTrue(labels.contains("ROUGH"));
+                    var crossing = BoardHexLabels.labels(request.scene().tile(bridge), false, true, false);
+                    assertEquals(List.of("0101", BoardHexText.level(2), "DEPTH 1", BoardHexText.bridge(2)),
+                          crossing.stream().map(BoardHexText::text).toList());
+                    assertTrue(crossing.stream().allMatch(line -> line.elevation() == 0),
+                          "Printed lines must not move to a shared roof position");
+                    assertEquals(4, crossing.stream().map(BoardHexText::baseline).distinct().count());
                     assertSame(displayed.tiles(), source.takeFrame().scene().tiles(), "Print labels do not replace view labels");
                     assertFalse(preferences.getCoordsEnabled());
                     assertFalse(preferences.getHexTypesEnabled());
