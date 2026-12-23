@@ -155,13 +155,15 @@ several ways. The image content stays in the provider's format.
 
 | Material | Extra binding | Interpretation |
 | --- | --- | --- |
-| `terrain/lava/lava-flow` | `texture_coverage` uses Lava005 emission | Exposed melt. Linear radiance uses `emission_power` and `emission_energy`. |
-| `terrain/lava/lava-crust` | `texture_glow` uses Lava002 emission | Fissure glow follows `mask_power` independently of crust heat. |
+| `terrain/lava/lava-flow` | Original UI `texture_coverage` and `texture_emission` | Independent melt mask and radiance follow the flowing coordinates. |
+| `terrain/lava/lava-crust` | `texture_emission` and `texture_glow` both read the original height map | Heat comes from deep cracks. A wider glow mask softens the transition onto each plate. |
 | `terrain/ice/ice-sheet` | `texture_cracks` uses Ice002 displacement | `crack_depth` selects shallow cracks. The ice pigment supplies the scattering variation. |
 
 Normal strength, height scale, colour, individual roughness and metallic factors are set in the graph.
-The existing procedural ice floe data still controls joints, snow and shards. The two lava materials
-use separate exponents for emission and mask coverage. Both reference the original emission image.
+The existing procedural ice floe data still controls joints, snow and shards. For the crust,
+`GpuMaterialMaps` reads linear height and applies `max(0, 1 - height / limit) ^ power`. The two
+parameter pairs are `heat_height` with `emission_power` and `glow_height` with `mask_power`.
+A missing height limit leaves the corresponding input on the direct map path used by flowing lava.
 
 The `.gdshader`s are previews for Godot only: each declares the parameters, with hints that
 give each map's colour space, and draws a static surface close to the game's look. The game

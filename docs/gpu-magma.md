@@ -262,23 +262,28 @@ volcanic hexes are molten.
 emitted radiance of the authored melt. The bounded light approximation does
 not integrate the changing area of exposed melt on each frame.
 
-The materials use ambientCG Lava002 and Lava005 at 1024 pixels. Their original maps live under
-`mm-data/data/models/board/textures/terrain/lava/`. Solid crust uses a 12 m repeat and flow uses
-24 m for larger rafts. Both sets keep the same physical relief and motion. Material Maker writes
-only the descriptor. The [material guide](gpu-board-materials.md#shadermaterials) describes the controls.
+The [flow project](../../mm-data/tools/materials/terrain/lava/lava-flow/) keeps the original
+UI artwork and motion across its 24 m span. The [crust project](../../mm-data/tools/materials/terrain/lava/lava-crust/)
+samples [Cracked dry mud 03](https://polyhaven.com/a/mud_cracked_dry_03) across 12 m.
+The plates use its relief to expose incandescent material in the deepest fissures.
+The installed [maps and descriptors](../../mm-data/data/models/board/textures/terrain/lava/)
+sit together. For the crust, the Material Maker Original Maps target writes only the descriptor.
 
 | File | Use |
 | --- | --- |
-| `NAME_albedo.png` | Basalt colour under the material tint |
+| `NAME_albedo.png` | Surface colour under the material tint |
 | `NAME_normal.png` | OpenGL tangent normal |
-| `NAME_heightmap.png`, `NAME_roughness.png` | Separate height and roughness inputs |
-| `lava-flow_emission.png` | Both `texture_emission` and `texture_coverage` |
-| `lava-crust_emission.png` | Both `texture_emission` and `texture_glow` |
+| `NAME_orm.png` | Occlusion, roughness and metallic channels |
+| `NAME_heightmap.png` | Relief for both materials. On solid crust it also locates the heat and glow. |
+| `lava-flow_emission.png` | Linear radiance from the exposed melt |
+| `lava-flow_coverage.png` | Fraction of the surface occupied by melt |
 
-The game applies `emission_power` to radiance and `mask_power` to exposed melt or fissure
-glow. The GPU has four layers for each set. The surface layer carries height, roughness,
-occlusion and relief scale. The heat layer carries molten RGB or crust intensity plus the
-corresponding mask in alpha. Colour and normals occupy the other two layers.
+For the crust, `GpuMaterialMaps` evaluates `max(0, 1 - height / limit) ^ power` on linear height.
+`heat_height` and `emission_power` set the bright core. `glow_height` and `mask_power` place
+a softer fringe along each fissure. The two flow images supply their values directly.
+The GPU has four layers for each set. The surface layer carries height, roughness, occlusion
+and relief scale. The heat layer carries molten RGB or crust intensity plus the corresponding
+mask in alpha. Colour and normals occupy the other two layers.
 
 Metalness is zero and opacity is one. Height, normals and the shader's relief range
 use the same quantized field. Each layer samples its aligned maps at the same

@@ -386,31 +386,20 @@ All decals use native `BoardDecoration` objects, including those converted from 
 decal overlay, its scene fields, atlas entries and opacity fallback have been removed. Classic terrain sprites
 such as rubble and geysers remain terrain artwork; they are separate from placed decals.
 
-The editable source is `mm-data/tools/materials/terrain/surfaces/ground-scorch/ground-scorch.ptex`.
-Its procedural deposits, cinders, ash and fused fissures export as a Godot 4 Standard
-material ([board materials](gpu-board-materials.md)) with stock Material Maker, or through
-`tools/materials/export.py terrain/surfaces/ground-scorch/ground-scorch.ptex`.
-The authoring-only `preview_s` control previews severity; exports always contain
-the fixed material basis. Its 512-square maps cover a 64-metre square, wider
-than a hex. Deposits span metres while the re-authored grain remains sub-metre.
-The GPU receives them as two maps:
+The [ground-scorch project](../../mm-data/tools/materials/terrain/surfaces/ground-scorch/ground-scorch.ptex)
+defines where soil, cinders, ash and fused material lie within a 64 m span.
+Its `preview_s` control changes only the preview. The severity at draw time comes from the
+board. [Scorch detail](../../mm-data/tools/materials/terrain/surfaces/scorch-detail/scorch-detail.ptex)
+adds the one-metre surface of [Burned Ground 01](https://polyhaven.com/a/burned_ground_01).
+Its original colour, occlusion and normal detail fade between 5.5 and 20 cm per pixel.
 
-- Colour/height: sRGB albedo in RGB, linear height in A.
-- Normal: linear normal XY in RG, **roughness in B**, AO in A (`GpuMaterialMaps.NORMAL_ROUGHNESS`).
-  Authored scorch and mud store roughness instead of normal Z; their shaders reconstruct Z.
-
-`scorched()` in `terrain-damage-mask.glsl` evaluates one shared linear palette and
-partition of soil, cinder, ash and glass. Sculpted tops sample the two existing
-material arrays only where severity is positive. Mud and scorch share translated
-top coordinates selected by the existing slow world-region field, preserving
-feature size across hexes. Colour/height and packed surface data use identical
-offsets and weights; normals are reconstructed before blending and roughness
-blends as squared roughness. Steep faces use the same averaged
-response without projecting a stretched texture. Coverage blends material before
-rain, grid lines and elevation grading; roughness blends as squared roughness.
-The ordinary ground, road and plant paths use the shared response without those
-material samples. Imported models retain their existing materials. Enhanced shows
-scorch; Classic does not borrow this material.
+`VulkanScene` supplies both layers when the board needs them. In `mesh.frag`, colour/height
+and the matching finish sample the same world-space projections. The finish provides
+occlusion, roughness and normal XY. The shader rotates the normal gradients with each
+projection, weights roughness in squared space and reconstructs the normal. On steep faces
+the shader fades to the average burn response to avoid stretching horizontal deposits.
+`scorched()` in `terrain-damage-mask.glsl` determines the coverage and pigment at a given
+severity. The result is applied before rain, grid lines and elevation grading.
 
 Painted glass is always cold. Only nuclear severity heats the low-height fissures,
 using the existing cooling clock; distant mip levels suppress these small details.
@@ -468,107 +457,52 @@ the board's explicit Rough terrain remains separate from this cosmetic rule.
 
 ## Material roles and textures
 
-Each natural family combines ground cover, soil/mantle, exposed rock and deposits.
-`GpuTerrain.SCULPT_MATERIALS` selects each family's maps; `GpuAssets` loads and
-owns the shared textures. Sculpt maps are under
-`mm-data/data/models/board/textures/terrain/surfaces`. `GpuAssets.MaterialArrays` owns
-two compact texture arrays: sRGB colour/height (`u_terrainLayers`) and raw normal/AO
-(`u_terrainData`). Sampling helpers map the stable even-colour/odd-normal semantic
-IDs into those arrays. A sculpt material's `SculptLayers` gives its family's ground,
-debris, wall and mantle IDs (`u_sculptLayers`), and boundary palettes give theirs per
-family. With `GpuTerrain.SUBLEVEL_FLOORS`, sunken ground takes its family's floor from
-`GpuTerrain.FLOORS` (every natural family but sand and snow, which stay rippled sand and snow; concrete keeps its
-pavement) in place of its ground cover:
-`cliffMaterial` and `naturalMaterialFor` read `u_floorMaterials` and evaluate the material with the floor
-from level -1 down, both ground and floor between -.3 and -.72 on level ground and gentle slopes (a
-contour broken by 6 m and 2 m patches), where the two meet by height; banks and walls keep their own roles. The shared pair takes two texture units (see
-[shaders](gpu-shaders.md#boundaries-to-preserve) for the 16-unit budget). The arrays set
-their own anisotropic filtering, because libGDX's `setAnisotropicFilter` only addresses
-`GL_TEXTURE_2D`.
+`BoardScene.Surface` lists the material names for each family. `VulkanScene` binds the
+surfaces in the board's palette. The projects live in `mm-data/tools/materials`, and the game
+loads the descriptors and PNGs from `mm-data/data/models/board/textures`. Use the
+[shared](../../mm-data/tools/materials/COMMON.md), [Enhanced](../../mm-data/tools/materials/ENHANCED.md)
+and [Classic](../../mm-data/tools/materials/CLASSIC.md) lists to find each resource.
 
-Each material is a Godot 4 Standard material ([board materials](gpu-board-materials.md));
-on the GPU its colour carries height in alpha and its tangent normal carries ambient
-occlusion in alpha. `textures/materials.json` gives each material's repeat in metres at
-its catalogued width; exported wider, it repeats over proportionally more ground.
-The Material Maker project `mm-data/tools/materials/terrain/surfaces/<name>/<name>.ptex`
-generates a material's maps from editable primitives and any required `sources/` images.
-`python tools/materials/export.py`, run from the mm-data root, exports every project
-with Material Maker's stock Godot 4 Standard target; an optional path relative to
-`tools/materials` exports one project. Gradle `stageData` mirrors the maps
-into `megamek/data`. Their height, normal and AO are artistic estimates, not measured
-scans.
+The nine natural families with a basin floor change cover below level zero.
+`sunkenShare` in `terrain-weathering.glsl` varies the contour in world space, fully
+covering flat ground by level −1. Steep banks and walls keep their own surfaces.
+Sand, snow and concrete retain their top layer. The change to a floor does not
+move the supporting mesh or the hex outline.
 
-Concrete planting pits use `concrete-mulch` for their interiors and the existing
-authored concrete for their kerbs. The mulch project exposes bark-chip placement,
-palette and relief controls, takes its dark soil substrate from its own photographic source,
-and exports registered colour/height and normal/AO maps. The catalogue gives its 1 m
-repeat, its 1.5 cm relief shapes its normal, and its material's `roughness` of 0.92
-is its scalar roughness. The shader applies no
-separate brown palette or fixed kerb brightness boost. Bare stone beneath snow caps
-likewise keeps its authored granite pigment; snow coverage and per-rock population
-variation remain separate material effects.
-LUNAR has its own `lunar-ground`, `lunar-debris` and `lunar-cliff` map pairs (neutral
-regolith, angular scree and fractured bedrock) and its own geology profile,
-independent of terrestrial rock. Editing either family must leave the other alone.
-The lunar pairs are 512 pixels square, span 12 metres each, and carry 3.75, 24 and
-12 centimetres of estimated shading relief.
-Lunar ground also carries impact craters placed in world cells, never on the maps' 12 m repeat
-(`lunarCraters` in terrain-sculpt.frag): three scales, from about half a metre to eight metres across, each a bowl
-whose raised rim rounds over at its crest. No crater is a circle: its outline has broad lumps, a faint polygonal lean
-and a ragged edge, and its rim stands higher along some arcs than others. Most are old and shallow; the younger ones
-throw a bright ejecta apron, streaked radially out to about two and a half radii (streaks narrower than two pixels
-average to a faint apron), and a few fresh ones are deep with a bright halo. A high sun barely shades them, so a pale
-rim and a duller bowl carry them too. They are shading only (normal, cavity, albedo) on
-level ground: support, movement and line of sight keep the actual surface. A crater smaller than a few pixels fades
-out, so none turns into grain. A crater forms only where its bowl and apron clear the nearest drop or rise (each
-estimates the ground's rim and foot distance at its own centre), so a step or its talus never cuts one. Every lunar surface is lit as moon dust (`Surface.regolith`, `regolithResponse` in
-surface-shading.glsl): the sun's diffuse light follows Lommel-Seeliger, cos i / (cos i + cos e), instead of cos i, so
-faces turned from the sun darken far less, with a mild brightening toward the opposition point; normalized on level
-ground, so the board keeps its exposure.
-World-space projections keep coordinates continuous across hexes. Two differently
-oriented ground samples reduce repetition; walls use compatible vertical projections.
-Bare dirt, the soil mantle beneath grass/dirt and natural stone share one
-vertical sampler. They blend translated source windows selected by a continuous world field,
-preserving wind/bedding direction and feature size without a regular per-hex motif.
-The fungal materials use four overlapping translated windows, varying in both
-horizontal and vertical directions. Enlarging a ground sample by 2.37 also divides
-its normal gradient by 2.37, rather than exaggerating the same relief over a longer
-distance.
-Slope and height-aware blending determine how cover gives way to mantle, rock and scree.
+Each migrated graph references its installed supplier images. Use the MegaMek Material
+Maker native MCP to save and export the descriptor only. The [source register](../../mm-data/tools/materials/originals.json)
+records the files and supplier dimensions. The game reads the board span from
+`materials.json` independently of the source image resolution. Gradle stages those same
+bytes into `megamek/data`. `GpuMaterialMaps` builds the GPU colour, height, normal and
+finish layers in memory. See [board materials](gpu-board-materials.md) for channel layout.
 
-Terrain surface materials are named `<surface>-<role>`: the ground type, then what it does there
-(`ground`, `debris` at cliff feet, rims and slopes, `cliff` walls and bedrock, a soil `bank`, or mesa
-`cap` plates). `temperate-*` is shared by grassland, dirt, rock, concrete, snow and tropical ground, and
-`arid-*` by sand and desert. Every one but `concrete-mulch` repeats every 12 m or more, so a 30 m hex
-shows few repeats; their features are enlarged to that scale, as on a diorama.
+Concrete planting pits have their own one-metre wood-chip surface within a concrete kerb.
+On the Moon, `lunar-ground` supplies fine dust, `lunar-debris` adds broken stone and
+`lunar-cliff` wraps the fractured walls. `BoardLunar` builds impact bowls with concentric
+rings whose detail depends on the mesh level. The ring vertices carry the original plateau
+height. Only those vertices drive the ejecta tint in `board-fields.glsl`. Ordinary slopes
+and scree keep their base response. The hex perimeter, board level and unit anchor stay fixed.
 
-`dirt-ground` repeats at 12 m with 14 cm of estimated relief: dry compact soil with embedded and loose
-stones of about 2 to 25 cm. Exposed grass banks use `temperate-bank` rather than dirt: dry crumbly loam
-with small clods and stones and no direction (parallel rills combed every bank), 12 m with 12 cm.
-`arid-cliff` (sandstone) repeats at 12 m with 16 cm, in broad rock planes and discontinuous fractures.
-`temperate-cliff` repeats at 12 m with 24 cm: pale karst limestone in jointed blocks with water streaks
-and lichen; `rock-ground` (12 m, 63 cm) is the same limestone as a weathered plateau of slabs with grass
-and soil in its fissures, and `temperate-debris` is its talus of angular blocks. Level bedrock of the
-families whose wall is `temperate-cliff` reads the `rock-ground` map instead (`u_flatRock`), as the
-cliff's joints stand upright. `arid-debris` is varnished pebbles and red sandstone chips of about 25 to
-55 cm on a warm sandy crust, its hue shifted to the desert ground's in its project, 12 m with 15 cm:
-debris must read as big, distinct stones at board zoom. These, `grassland-ground`, the mulch's soil and the
-arid cliff, Mars, sand, tundra ground, crust and mat, field soil and boulder
-(`scatter-stone`) surfaces come from photographic studies, each study's seamless tile one whole repeat so its
-plates, joints and stones keep their size at board zoom.
-`desert-ground` (pale veins between pebbles), `desert-cap` (the hardpan's cracked pale patches), the volcanic
-ground (its pale dusty patches kept at 55 % of their contrast, so the top view is less mottled, with the
-photographic study's cinder stones of 12 cm and more laid on it, in HEAD's tint) and cap, and the
-concrete pavement and walls, the lunar ground, debris and cliff, the snow and the tropical ground keep their own sources; `volcano-cliff` keeps its basalt,
-slightly sharpened (unsharp mask 0.4) with 17 cm of relief (1.4 % of its 12 m) instead of 14 cm.
-`sand-verge`, `grassland-ground` and `temperate-debris` have 5, 7.5 and
-30 cm of relief; lunar has its own `lunar-debris`. See [terrain realism](gpu-terrain-realism.md) for the visual
-references and acceptance rules.
+`terrain-patches.glsl` overlaps three projections on a triangular grid in world space.
+At an edge the two surviving projections agree on both sides. A noise field varies the
+boundaries while leaving stones and stems in each image at their original proportions.
+Each projection uses the same translation and rotation for colour, height and finish.
+Its UV derivatives follow the rotation, and its normal gradient turns back into the
+common tangent frame. The sand projections share a prevailing wind direction.
+The pattern crosses hex boundaries and remains fixed as the camera moves.
 
-`terrain-materials.glsl` owns that common evaluation.
-`terrain-projection.glsl` owns projection helpers, and `terrain-concrete.glsl` handles
-constructed slab appearance. The same role weights must affect color, normal, cavity
-and roughness together. Cross-family contacts are described in
+Terrain surface names combine the family with the role. The top uses `ground`, the basin uses
+`floor`, loose deposits use `debris`, and steeper features use `bank`, `cap` or `cliff`.
+
+`temperate-cliff` is shared by grassland, dirt, rock, concrete, snow and tropical terrain.
+Sand and desert use `arid-cliff`. The latter keeps its layered sandstone and the desert
+rim keeps its pale cracked hardpan. The face material, cap and loose boulder can have
+different sources. The arid boulder uses `arid-stone` at 2.6 m. The volcanic wall uses
+the original basalt and the rim uses pitted stone. Lunar dust, sand and rock each have
+separate ground maps. See [terrain realism](gpu-terrain-realism.md) for the visual checks.
+
+`mesh.frag`, `board-fields.glsl` and the terrain helpers share projections and material
+weights for colour, normal, occlusion and roughness. Cross-family contacts are described in
 [terrain contacts](gpu-terrain-contacts.md).
 
 For a change in silhouette or support, edit CPU geometry. For grain, wet response,
@@ -583,37 +517,20 @@ projections at the same physical scale. No UV origin or fixed repetition count i
 assigned per hex. A material can span several source windows within a hex without
 restarting at its edges. Window blending breaks up recognisable repetitions.
 
-Outside volcanic programs every natural surface takes `cliffMaterial`
-(`terrain-materials.glsl`): tops, walls, banks (drowned walls too) and zero-gravity
-bedrock. `cliffFamily` holds each family's role rules as data: cover, mantle or arid
-cap plates, foot deposit and wall rock. On level ground worn turf opens onto soil,
-fungal crust forms colonies above level zero and along raised rims, and exposed stone
-keeps a dust film of its cover (arid .24, dirt .18, rock and lunar .12). Only the two
-strongest roles are sampled. Walls read once per side projection, plus the top
-projection where the face lies back; the bed hardness `BoardRelief` stores per cliff
-vertex tints their strata by about 4 %. Tops read the top projection twice: two
-repeats (the second 2.37 times larger and turned) mixed by a world field, settling to
-the map's average far away, or two offsets of one repeat for sand, desert and volcano
-cap plates and fungus. Up close the enlarged repeat only magnified its texels: its share fades out
-as the first repeat's texels pass one screen pixel, from 2.37 a pixel to one (`enlargedShare`), so a
-full zoom reads the first repeat alone, as Medium does everywhere but desert. A blended cliff takes its two strongest palette slots
-(`blendCliff`). A blended top (`blendCovers`) leaves out slots under 2 % coverage, its
-neighbour slots take only their strongest role, and one noise read per family breaks
-the contacts.
-
-Volcanic programs keep `naturalMaterialFor` on every face. Their side projections
-advance the translated source selection with projected height, so tall walls do not
-repeat identical patches at the map period. `cliffMaterial` reads each wall map once,
-so tall walls such as Thunder Rift's basalt repeat at the map period, broken only by
-the strata tint.
+The sculpted soil pass blends cover, mantle, exposed bedrock and debris according to
+slope, altitude and distance to the rim and foot. The same choice drives the finish
+and lighting. Cliff side projections preserve the height of the bedding around a corner.
+The ground beneath worn turf opens onto soil. The fungal tint and emission depend
+on the surviving colony share. Refer to the manifest for the complete list of spans.
 
 | Material | Base source span in metres |
 | --- | --- |
 | Every ground, debris, bank, cliff and cap map not listed below | 12 |
 | Cast concrete wall map | 12; panel joints have their own constructed dimensions |
-| Fungal ground | 22 |
+| Fungal ground / fungal floor / rock floor | 22 / 24 / 24 |
 | Tundra ground dry / wet / mat / crust | 48 / 48 / 24 / 28 |
-| Tree-pit mulch / mud / ground scorch | 1 / 64 / 64 |
+| Tree-pit mulch / mud / ground scorch / scorch detail | 1 / 64 / 64 / 1 |
+| Loose arid stone / colony road slabs | 2.6 / 10.8 |
 | Wetland earth | 9; the shared earth map sampled at 45% of its 20 m source span |
 | Road and bridge deck maps | 6 for the ordinary repeat of one legacy detail unit |
 | Ice / solid volcanic crust / flowing lava | 24 / 12 / 24 |
@@ -622,14 +539,11 @@ Fungal material roles and their mushroom effects are described in [fungal terrai
 
 The legacy `detailMetres` helper uses a different unit: one is six physical metres.
 Road and bridge deck projections agree in that convention; new geological materials
-use physical metres. The ground sampler's second source window spans 2.37 times its
-base repeat. Ice blends complete samples at its original and turned coordinates for
-colour, surface properties and normals; its normal gradients follow the rotation,
-scale and wind stretch. Solid crust bends its domain within a few repeats to reduce
-the visible plate grid while retaining one material sample and its matching Jacobian.
-The solid magma source uses varied broken crust, quiet cold faces and sparse narrow
-fissures instead of a few repeated large slabs. Its aligned maps are exported by
-the Material Maker project `mm-data/tools/materials/terrain/lava/lava-crust`.
+use physical metres. Ice uses its own moving projections and crack mask.
+The crust shader samples cooled plates with a continuous domain bend. The highest
+surviving plate hides fissures below it at a projection boundary. Heat and glow read
+different height ranges from the original displacement map. The original UI melt has
+its own moving coordinates, emission and coverage maps. See the [lava inputs](gpu-board-materials.md#shadermaterials).
 
 ## Lighting, grading and inspection
 
@@ -703,14 +617,11 @@ and magma retain their established material precedence. Buildings block neighbou
 cover without discarding their own authored SAND; water keeps its bed treatment.
 Authored `ground_fluff` gradients mix themes (including Desert and Mars), not SAND.
 
-The shared sand-ground source is a photograph of wind-rippled sand: sinuous crests about 2 m apart, capped
-with coarser grains, over fine sand in the troughs. Its tile is sheared by the crests' drift so they continue
-across both edges. Its 512-square color/height and normal/AO pair repeats over 12 metres. Its
-22-centimetre relief is an artistic estimate for normals, not mesh displacement.
-The shader translates source windows instead of rotating or resizing them, retaining
-the dominant wind direction and wave size. Existing material LOD filters detail at
-distance. Uniform flat SAND tops still use six triangles; no extra sampler or
-draw pass is introduced. Only existing mixed-material boundaries need refinement.
+[Ground 079 L](https://ambientcg.com/view?id=Ground079L) supplies the sand grain.
+The source spans 12 m. `sandDrifts` in `terrain-beach.glsl` adds broad asymmetric ridges
+in world metres. Local variations bend the windward slope and lee. At the water's edge
+`beachRidges` follows the bank. These affect pigment and surface normal, leaving the flat
+mesh at six triangles where no mixed-material boundary requires refinement.
 
 `BoardAridSurfaceTest` covers actual artwork capture of SAND with desert, Mars,
 grass/marsh, rough and buildings, the shared grass-root field, plus the flat mesh
@@ -743,21 +654,13 @@ suppress it; fields, marsh, quicksand and mud keep their biome precedence. Expli
 SAND or SNOW also covers it. A Snow *theme* can show exposed tundra between snow
 remnants. None of these appearance choices changes the board's terrain or rules.
 
-Earth tundra's dry carpet, `tundra-ground`, is a fell-field from a photographic study: gravelly soil with pebbles,
-pale reindeer-lichen cushions, olive moss and red bearberry, graded warmer and more saturated toward the user's
-reference and lightly sharpened. It is 1024 pixels square over 48 metres (21 texels per metre), with 10 cm of relief:
-its lichen, moss and gravel stretches are tens of metres across, as in the reference, so no repeat shows at play
-distance. `tundra-ground-variant` is the same place's wet hollow, from a study made with the fell-field as its
-reference: sedge, rust-red sphagnum, bearberry and small dark pools, also 1024 pixels over 48 metres, with 7 cm.
-The two carpets keep their full size in the full-size arrays (`GpuAssets.fullSizeMaps`); the shared
-sculpt arrays keep a copy at their 512 grid for the carpets' finish and means, which never widens that grid. Like
-ordinary ground, each carpet is also read 2.37 times larger and turned, blended by a world field at half the weight
-ordinary ground gives it, so the carpets keep their own detail foremost. The fungal mat and mineral crust stay in the shared arrays, 512 pixels over 24 and 28 metres.
-Sedge fills the hollows at the foot of rises, unless a drop is near (`tundraWetness` in terrain-tundra.glsl, from the
-ground's rim and foot distances); the fell-field carries its own lichen, moss and gravel everywhere else. The
-transition is metres wide, so the carpets meet as tones, never as patches.
+The dry carpet uses `tundra-ground` from [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock).
+The wetter hollows use `tundra-ground-variant` from [Forest Leaves 02](https://polyhaven.com/a/forest_leaves_02).
+Both span 48 m. Their tint, moisture and spread are evaluated in the renderer.
+Fungal mats and mineral crusts have their own 24 m and 28 m spans.
+`tundraWetness` uses distances to the rim and foot to locate the transition.
 
-Earth tundra's straw grass tussocks are not in the carpet (they were painted out of its source): they grow as tufts
+Earth tundra's straw grass tussocks grow separately as tufts
 of blades with its sward ([grass](gpu-grass-rendering.md#tundra-sward)), as tall as the meadow's tallest blades or a
 half more, far below the low woods, so they never read as cover; the Tactical View omits them like the grass. Fungal
 mats, mineral crust and pavement lichen grow none. Material Maker projects and
@@ -774,16 +677,10 @@ flowing lava; ordinary volcanic rock does not become emissive. Shared SAND keeps
 its terrain identity and wave detail, with a grey mineral tint over lunar or
 volcanic substrates. The tint follows the existing cover weights at contacts.
 
-`volcano-ground` and `volcano-cliff` use the existing sculpt array, world-space
-projection, material LOD and native slope/cliff builders. Their aligned 512-square
-color/height and normal/AO maps repeat over 12 metres. Estimated relief is
-9 and 14 cm respectively; this is shading relief, not extra mesh subdivision.
-Scatter reuses the basalt map in its shared atlas. No per-hex texture or draw pass
-is added.
-
-Height and normal maps are artistic estimates, not measured photogrammetry. Basalt
-uses a separately authored, registered height source; the ash ground's height is
-estimated from luminance.
+`volcano-ground` uses [Rock Ground](https://polyhaven.com/a/rock_ground) for the ash and grit.
+`volcano-cap` uses [Pitted mossy rock](https://polyhaven.com/a/rock_pitted_mossy) on the rim.
+`volcano-cliff` retains the UI basalt projects and also supplies the loose boulders.
+These three surfaces use the existing world projection, mesh and material detail levels.
 
 Theme variations belong in the shared material/cover system, while SAND, ICE,
 pavement and magma keep their gameplay precedence.
@@ -873,21 +770,14 @@ banks. SAND remains a separate gameplay cover.
 
 ## Authoring and related features
 
-Sandstone and basalt caps and cliff faces use a registered height source,
-`sources/authored-structure.png` in their Material Maker projects. Its linear
-grayscale describes shallow plate faces, chipped rims and recesses independently of
-pigment; the project derives normals and cavity from that field. These are
-generated artistic height studies, not measured geometry.
+Use the [Material Maker guide](../../mm-data/tools/materials/README.md) to inspect sources,
+change factors or export a descriptor. The original UI sandstone and basalt walls retain
+their authored height studies. The desert cap also keeps its original artwork. The volcanic
+cap reads the supplier's height, colour, normal and packed finish without editing the files.
 
-The two caps use translated sampling at their 8-metre scale, for both color
-and normal/cavity. This avoids overlaying an enlarged second set of fractures.
-Single-scale sand and cap colour/height samples use their explicit texture
-gradients and mipmaps without the extra fade toward the texture's overall mean.
-Resolved ripples and fractures therefore survive normal gameplay zoom.
+The [board asset format](../../mm-data/data/models/board/README.md) describes dimensions,
+mesh roles and editable sources.
 
-The [board asset format](../../mm-data/data/models/board/README.md) owns dimensions,
-mesh roles and editable source locations. Runtime loads the generated models/maps;
-offline tools in mm-data author them.
 
 Use the dedicated guides for [rough](gpu-rough.md), [fields/marsh](gpu-fields-marsh.md),
 [grass](gpu-grass-rendering.md), [buildings](gpu-modular-buildings.md) and
