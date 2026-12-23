@@ -502,7 +502,7 @@ class BoardFileTest {
         // A truss stores its colours like a placed object, in .board2 and on the clipboard; only a truss stores them.
         Board truss = Board.createEmptyBoard(1, 1);
         Hex steel = new Hex(0, "bridge:1:9;bridge_cf:40;bridge_elev:1", "");
-        var green = HexAppearance.built(true, true, BoardDecoration.Colours.of("#2E5233"));
+        var green = HexAppearance.withColours(HexAppearance.TRUSS_PILLARS, BoardDecoration.Colours.of("#2E5233"));
         steel.setAppearance(Map.of("bridge", green));
         truss.setHex(0, 0, steel);
         String text = encode(truss);

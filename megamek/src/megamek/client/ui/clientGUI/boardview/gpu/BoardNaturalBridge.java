@@ -436,7 +436,7 @@ final class BoardNaturalBridge {
             for (var polygon : List.of(inside, outside)) {
                 for (int i = 1; i + 1 < polygon.size(); i++) {
                     split.add(new Facet(polygon.get(0), polygon.get(i), polygon.get(i + 1), face.normal(), face.part(),
-                          face.colour()));
+                          face.finish()));
                 }
             }
         }
@@ -494,7 +494,7 @@ final class BoardNaturalBridge {
             if (normal.len2() < 1e-12f) { continue; }
             normal.nor();
             if (normal.dot(face.normal()) < 0) { normal.scl(-1); }
-            raised.add(new Facet(q[0], q[1], q[2], normal, face.part(), face.colour()));
+            raised.add(new Facet(q[0], q[1], q[2], normal, face.part(), face.finish()));
         }
         return raised;
     }

@@ -218,7 +218,7 @@ class BoardRoadGradeFixtureTest {
             var tile = scene.tile(member);
             if (BoardBridge.feature(tile) != null) {
                 var footing = BoardBridgeFooting.build(scene, tile, TerrainLod.FULL, sources);
-                bridges.put(member, BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing));
+                bridges.put(member, BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing, TerrainLod.FULL));
             }
         }
         int samples = 0;

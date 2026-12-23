@@ -85,6 +85,12 @@ public record HexAppearance(String variant, String asset, String material, Doubl
     public static final HexAppearance TRUSS = new HexAppearance("bridge/truss", null, null, null);
     public static final HexAppearance TRUSS_PILLARS = new HexAppearance("bridge/truss-pillars", null, null, null);
     /**
+     * A temporary military bridge: steel panels under a timber deck, on pontoons over water. Every bridge built during a
+     * game is one ({@link BridgeConstruction}). {@link #MILITARY_PILLARS}: rebuilt between a permanent bridge's piers.
+     */
+    public static final HexAppearance MILITARY = new HexAppearance("bridge/military", null, null, null);
+    public static final HexAppearance MILITARY_PILLARS = new HexAppearance("bridge/military-pillars", null, null, null);
+    /**
      * An implicit bridge: the deck a road or rail makes for itself where nothing else carries it, over water or in the
      * air, shaped exactly like its ways and gone with its last way ({@link BridgeSpan#carry}). It counts as built;
      * {@link #IMPLICIT_PILLARS} has piers. A stored choice, never inferred.
@@ -532,10 +538,11 @@ public record HexAppearance(String variant, String asset, String material, Doubl
 
     /**
      * Whether a hex's appearance turns its bridge's piers ({@link #PILLARS}, {@link #TRUSS_PILLARS},
-     * {@link #IMPLICIT_PILLARS}) on.
+     * {@link #MILITARY_PILLARS}, {@link #IMPLICIT_PILLARS}) on.
      */
     public static boolean pillars(Map<String, HexAppearance> appearance) {
-        return is(appearance, PILLARS) || is(appearance, TRUSS_PILLARS) || is(appearance, IMPLICIT_PILLARS);
+        return is(appearance, PILLARS) || is(appearance, TRUSS_PILLARS) || is(appearance, MILITARY_PILLARS)
+              || is(appearance, IMPLICIT_PILLARS);
     }
 
     /** Whether a hex's appearance stores an implicit bridge ({@link #IMPLICIT_BRIDGE}, {@link #IMPLICIT_PILLARS}). */
@@ -548,10 +555,20 @@ public record HexAppearance(String variant, String asset, String material, Doubl
         return is(appearance, TRUSS) || is(appearance, TRUSS_PILLARS);
     }
 
-    /** A built bridge hex's appearance: its design, its piers, and a truss's colours (ignored for the standard design). */
-    public static HexAppearance built(boolean truss, boolean pillars, BoardDecoration.Colours colours) {
-        if (!truss) { return pillars ? PILLARS : BUILT_BRIDGE; }
-        return new HexAppearance((pillars ? TRUSS_PILLARS : TRUSS).variant(), null, null, null, colours);
+    /** Whether a hex's appearance draws its bridge as a military one ({@link #MILITARY}, {@link #MILITARY_PILLARS}). */
+    public static boolean military(Map<String, HexAppearance> appearance) {
+        return is(appearance, MILITARY) || is(appearance, MILITARY_PILLARS);
+    }
+
+    /**
+     * A built bridge hex's appearance: the design of any stored bridge type, a truss's colours with it, with or without
+     * piers. A natural or an implicit bridge, or none (null), has the standard design.
+     */
+    public static HexAppearance built(HexAppearance design, boolean pillars) {
+        Map<String, HexAppearance> type = design == null ? Map.of() : Map.of("bridge", design);
+        if (truss(type)) { return withColours(pillars ? TRUSS_PILLARS : TRUSS, design.colours()); }
+        if (military(type)) { return pillars ? MILITARY_PILLARS : MILITARY; }
+        return pillars ? PILLARS : BUILT_BRIDGE;
     }
 
     /** Variants compare by id: a truss's colours do not change its type. */
@@ -562,11 +579,12 @@ public record HexAppearance(String variant, String asset, String material, Doubl
 
     /**
      * The hex's stored bridge type: TRUE for built ({@link #BUILT_BRIDGE}, {@link #PILLARS}, {@link #TRUSS},
-     * {@link #TRUSS_PILLARS} or an implicit bridge), FALSE for {@link #NATURAL_BRIDGE}, null when none is stored (the 3D
-     * board's legacy decode decides).
+     * {@link #TRUSS_PILLARS}, a {@link #military} or an implicit bridge), FALSE for {@link #NATURAL_BRIDGE}, null when none
+     * is stored (the 3D board's legacy decode decides).
      */
     public static Boolean bridgeBuilt(Map<String, HexAppearance> appearance) {
-        return pillars(appearance) || truss(appearance) || implicit(appearance) || is(appearance, BUILT_BRIDGE) ? Boolean.TRUE
+        return pillars(appearance) || truss(appearance) || military(appearance) || implicit(appearance)
+              || is(appearance, BUILT_BRIDGE) ? Boolean.TRUE
               : is(appearance, NATURAL_BRIDGE) ? Boolean.FALSE : null;
     }
 

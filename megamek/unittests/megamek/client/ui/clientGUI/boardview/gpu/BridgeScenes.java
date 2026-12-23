@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -21,6 +23,8 @@ import org.megamek.render.math.Vector3;
 final class BridgeScenes {
     /** How far the mesh may stray from the ease it follows in rows. */
     static final float EASED = .06f;
+    /** How far a rail or post may stand off the grade that the deck and its kerbs follow exactly. */
+    static final float MEMBER = .15f;
     static final Coords START = new Coords(4, 2);
     /** Lava Tubes 1's spans 1010 and 1011, the 2D editor's way to stand them on its banks: heights 4 and 4 or 3. */
     static final List<Coords> RAISED = List.of(new Coords(9, 9), new Coords(9, 10));
@@ -60,6 +64,16 @@ final class BridgeScenes {
               new Vector3(0, 0, underside ? 1 : -1));
         float distance = (float) Math.sqrt(shape.hit(ray));
         return ray.origin.z + ray.direction.z * distance;
+    }
+
+    /**
+     * Asserts that a concrete deck's parapet at {@code height}, over a deck at {@code grade}, is its rail or one of the
+     * posts on it. Such small members run straight over a crease of the grade, within {@link #MEMBER} of it.
+     */
+    static void assertParapet(float grade, float height, float tolerance, String message) {
+        float scale = BoardGeometry.hexScale(), above = (height - grade) / scale - BoardBridgeMesh.PARAPET;
+        float post = above > .525f ? .7f : above > .175f ? .35f : 0;
+        assertEquals(grade + (BoardBridgeMesh.PARAPET + post) * scale, height, tolerance + MEMBER * scale, message);
     }
 
     static BoardScene lowerBank(Coords at, int direction, boolean paved) {
@@ -183,7 +197,7 @@ final class BridgeScenes {
             shape = BoardNaturalBridge.build(scene, tile, deck, TerrainLod.FULL, surfaces);
         } else {
             var footing = BoardBridgeFooting.build(scene, tile, TerrainLod.FULL, surfaces);
-            shape = deck.sloped() ? BoardBridgeSlope.build(tile, deck, footing) : footing.shape();
+            shape = deck.sloped() ? BoardBridgeSlope.build(tile, deck, footing, TerrainLod.FULL) : footing.shape();
         }
         return BoardBridgeFooting.withPiers(scene, tile, deck, shape, TerrainLod.FULL, surfaces).facets().stream()
               .filter(facet -> facet.part() == BoardBridge.Part.PIER).toList();

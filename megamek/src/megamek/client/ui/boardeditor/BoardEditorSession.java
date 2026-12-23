@@ -98,8 +98,8 @@ public final class BoardEditorSession {
          */
         BRIDGE_TYPE,
         /**
-         * Gives the selected built bridge's whole span one design (value "standard" or "truss", {@link HexAppearance#TRUSS})
-         * in one undo step; each hex keeps its piers, a truss keeps the span's colours.
+         * Gives the selected built bridge's whole span one design (value "standard", "truss" or "military",
+         * {@link HexAppearance#built}) in one undo step; each hex keeps its piers, a truss keeps the span's colours.
          */
         BRIDGE_DESIGN,
         /**
@@ -1010,12 +1010,11 @@ public final class BoardEditorSession {
                     boolean on = Boolean.parseBoolean(command.value());
                     requireBridge();
                     var truss = spanTruss(selected);
-                    var type = HexAppearance.built(truss != null, on, truss);
                     bridgeSpan(selected, current -> {
                         if (current != null && HexAppearance.implicit(Map.of("bridge", current))) {
                             return on ? HexAppearance.IMPLICIT_PILLARS : HexAppearance.IMPLICIT_BRIDGE;
                         }
-                        return type;
+                        return HexAppearance.built(truss != null ? truss : current, on);
                     });
                     if (!continuousEdit) { finishStroke(); }
                 }
@@ -1146,24 +1145,29 @@ public final class BoardEditorSession {
                 case BRIDGE_TYPE -> {
                     requireBridge();
                     require(command.value().equals("built") || command.value().equals("natural"), "Choose built or natural.");
-                    typeSpan(selected, command.value().equals("built"), null);
+                    typeSpan(selected, command.value().equals("built"));
                     if (!continuousEdit) { finishStroke(); }
                 }
                 case BRIDGE_DESIGN -> {
                     requireBridge();
-                    require(command.value().equals("standard") || command.value().equals("truss"), "Choose standard or truss.");
+                    var design = switch (command.value()) {
+                        case "standard" -> HexAppearance.BUILT_BRIDGE;
+                        case "truss" -> Objects.requireNonNullElse(spanTruss(selected), HexAppearance.TRUSS);
+                        case "military" -> HexAppearance.MILITARY;
+                        default -> null;
+                    };
+                    require(design != null, "Choose standard, truss or military.");
                     require(Boolean.TRUE.equals(HexAppearance.bridgeBuilt(board().getHex(selected).getAppearance())),
                           Messages.getString("BoardEditor.builtFirst"));
-                    var truss = command.value().equals("truss") ? Objects.requireNonNullElse(spanTruss(selected),
-                          BoardDecoration.Colours.NONE) : null;
-                    bridgeSpan(selected, current -> HexAppearance.built(truss != null, piers(current), truss));
+                    bridgeSpan(selected, current -> HexAppearance.built(design, piers(current)));
                     if (!continuousEdit) { finishStroke(); }
                 }
                 case BRIDGE_COLOUR -> {
                     requireBridge();
                     require(spanTruss(selected) != null, Messages.getString("BoardEditor.trussFirst"));
-                    var truss = BoardDecoration.Colours.NONE.with(0, command.value().isEmpty() ? null : command.value());
-                    bridgeSpan(selected, current -> HexAppearance.built(true, piers(current), truss));
+                    var truss = HexAppearance.withColours(HexAppearance.TRUSS,
+                          BoardDecoration.Colours.NONE.with(0, command.value().isEmpty() ? null : command.value()));
+                    bridgeSpan(selected, current -> HexAppearance.built(truss, piers(current)));
                     if (!continuousEdit) { finishStroke(); }
                 }
                 case GROUP -> group();
@@ -1794,8 +1798,8 @@ public final class BoardEditorSession {
         hex.addTerrain(new Terrain(Terrains.BRIDGE_ELEV, level - hex.getLevel()));
         HexAppearance type = paintTemplate.getAppearance().getOrDefault("bridge", HexAppearance.BUILT_BRIDGE);
         boolean built = !Boolean.FALSE.equals(HexAppearance.bridgeBuilt(Map.of("bridge", type)));
-        appearance(hex, "bridge", built ? HexAppearance.built(HexAppearance.truss(Map.of("bridge", type)),
-              pillars || HexAppearance.pillars(hex.getAppearance()), type.colours()) : HexAppearance.NATURAL_BRIDGE);
+        appearance(hex, "bridge", built ? HexAppearance.built(type, pillars || HexAppearance.pillars(hex.getAppearance()))
+              : HexAppearance.NATURAL_BRIDGE);
     }
 
     /** The drawn path supplies explicit connections, retaining branches already drawn, as {@link #paintBuildings} does. */
@@ -2177,7 +2181,7 @@ public final class BoardEditorSession {
                         if (!theme) { paintFields(hex, paintTemplate, definition); }
                         var styles = new LinkedHashMap<>(hex.getAppearance());
                         if (tool != Tool.ERASE && paintTemplate.getAppearance().containsKey(brushComponent)) {
-                            // A Built or Truss bridge card keeps the hex's piers.
+                            // A built bridge's card, of any design, keeps the hex's piers.
                             var style = paintTemplate.getAppearance().get(brushComponent);
                             if (brushComponent.equals("road")) { style = colonyFinish(hex, style); }
                             styles.put(brushComponent, brushComponent.equals("bridge") ? retype(style).apply(styles.get("bridge")) : style);
@@ -2670,38 +2674,34 @@ public final class BoardEditorSession {
     }
 
     /**
-     * Makes the bridge span at {@code start} built or natural, as the Edit panel's type and a bridge card's stroke do: a
-     * built span gets piers ({@link HexAppearance#PILLARS}) on every hex when any of its hexes has them, so its Pillars
-     * toggle stays uniform, and one design: a truss ({@code truss} TRUE, a Truss card) or the standard deck (FALSE, the
-     * Built card), or the span's own ({@code null}, {@link #spanTruss}); a truss keeps the span's colours. A natural
-     * span has neither.
+     * Makes the bridge span at {@code start} built or natural, as the Edit panel's type does: a built span gets piers
+     * ({@link HexAppearance#PILLARS}) on every hex when any of its hexes has them, so its Pillars toggle stays uniform, and
+     * keeps its design: a truss throughout ({@link #spanTruss}), or else each hex's own. A natural span has neither.
      */
-    private void typeSpan(Coords start, boolean built, Boolean truss) {
+    private void typeSpan(Coords start, boolean built) {
         boolean piers = built && structure(start, Terrains.BRIDGE).stream()
               .anyMatch(at -> HexAppearance.pillars(board().getHex(at).getAppearance()));
-        var colours = spanTruss(start);
-        if (truss != null) { colours = truss ? Objects.requireNonNullElse(colours, BoardDecoration.Colours.NONE) : null; }
-        var type = built ? HexAppearance.built(colours != null, piers, colours) : HexAppearance.NATURAL_BRIDGE;
-        bridgeSpan(start, current -> type);
+        var truss = spanTruss(start);
+        bridgeSpan(start, current -> built ? HexAppearance.built(truss != null ? truss : current, piers) : HexAppearance.NATURAL_BRIDGE);
     }
 
-    /** The bridge span's truss colours ({@link megamek.common.board.BridgeSpan#truss}), null for the standard design. */
-    private BoardDecoration.Colours spanTruss(Coords start) {
-        return megamek.common.board.BridgeSpan.truss(at -> board().getHex(at).getAppearance(), structure(start, Terrains.BRIDGE));
+    /** The bridge span's truss design in its one colour ({@link megamek.common.board.BridgeSpan#truss}), null for another. */
+    private HexAppearance spanTruss(Coords start) {
+        var colours = megamek.common.board.BridgeSpan.truss(at -> board().getHex(at).getAppearance(), structure(start, Terrains.BRIDGE));
+        return colours == null ? null : HexAppearance.withColours(HexAppearance.TRUSS, colours);
     }
 
     /** Whether a hex's stored bridge type has piers. */
     private static boolean piers(HexAppearance type) { return type != null && HexAppearance.pillars(Map.of("bridge", type)); }
 
     /**
-     * A bridge type as a choice for a hex: a built card keeps the hex's piers ({@link HexAppearance#PILLARS}); its own
-     * design and colours stay the card's, which {@link #typeSpan} then gives the whole span.
+     * A bridge type as a choice for a hex: a built card keeps the hex's piers ({@link HexAppearance#PILLARS}); the design
+     * and colours are the card's.
      */
     private static java.util.function.UnaryOperator<HexAppearance> retype(HexAppearance type) {
         Map<String, HexAppearance> card = Map.of("bridge", type);
         if (!Boolean.TRUE.equals(HexAppearance.bridgeBuilt(card))) { return current -> type; }
-        return current -> HexAppearance.built(HexAppearance.truss(card), HexAppearance.pillars(card) || piers(current),
-              type.colours());
+        return current -> HexAppearance.built(type, HexAppearance.pillars(card) || piers(current));
     }
 
     /**

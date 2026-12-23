@@ -286,10 +286,10 @@ class BoardBridgeFootingTest {
         var source = originalData.toPath().resolve("models/board");
         var target = Files.createDirectories(directory.resolve("models/board"));
         // The concrete material (its Godot 4 Standard resource and maps) with the catalogue of loose materials.
-        var concrete = Files.createDirectories(target.resolve("textures/terrain/surfaces"));
+        var concrete = Files.createDirectories(target.resolve("textures/structures/common"));
         Files.copy(source.resolve("textures/materials.json"), target.resolve("textures/materials.json"));
-        try (var files = Files.list(source.resolve("textures/terrain/surfaces"))) {
-            for (Path file : files.filter(path -> path.getFileName().toString().matches("concrete-bank(\\.tres|_.*\\.png)")).toList()) {
+        try (var files = Files.list(source.resolve("textures/structures/common"))) {
+            for (Path file : files.filter(path -> path.getFileName().toString().matches("bridge-concrete(\\.tres|_.*\\.png)")).toList()) {
                 Files.copy(file, concrete.resolve(file.getFileName()));
             }
         }
@@ -389,9 +389,11 @@ class BoardBridgeFootingTest {
                             }
                         }
                     }
-                    // Both banks fall away below their landings: each abutment adds four sides, eight facets.
-                    int budget = (lod == TerrainLod.FULL || lod == TerrainLod.MEDIUM ? 440 : 248) + 2 * 8;
-                    assertTrue(footing.shape().facets().size() <= budget, "Close LODs bevel the caps; distant LODs keep the silhouette");
+                    // Both banks fall away below their landings: each abutment adds four sides, eight facets, and the
+                    // breast wall under the deck's end another four and a block beside either kerb.
+                    int budget = (lod == TerrainLod.FULL || lod == TerrainLod.MEDIUM ? 440 : 248) + 2 * (8 + 8 + 2 * 12);
+                    assertTrue(footing.shape().facets().size() <= budget, "Close LODs bevel the caps; distant LODs keep the silhouette: "
+                          + lod + " " + footing.shape().facets().size());
                 }
             }
         }

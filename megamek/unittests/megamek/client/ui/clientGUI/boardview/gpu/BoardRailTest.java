@@ -408,7 +408,7 @@ class BoardRailTest {
                 for (var lod : List.of(TerrainLod.FULL, TerrainLod.DISTANT)) {
                     var surfaces = new HashMap<Coords, BoardSurface>();
                     var footing = BoardBridgeFooting.build(scene, span, lod, surfaces);
-                    var shape = BoardBridgeSlope.build(span, BoardBridge.deck(scene, span), footing);
+                    var shape = BoardBridgeSlope.build(span, BoardBridge.deck(scene, span), footing, lod);
                     var shapes = Map.of(bridgeAt, shape);
                     var ground = surfaces.computeIfAbsent(bankAt, at -> new BoardSurface(scene, bank, lod));
                     var approach = BoardRail.layout(scene, bank, marker, ground, shapes::get);

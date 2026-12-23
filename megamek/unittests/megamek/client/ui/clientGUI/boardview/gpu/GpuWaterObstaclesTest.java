@@ -136,19 +136,23 @@ class GpuWaterObstaclesTest {
     void aShaftSplitsTheStreamAndShedsOpposingEddiesWhicheverWayItRuns() {
         var scene = bridge(true);
         var center = BoardGeometry.center(AT, 0).lerp(BoardGeometry.center(NEXT, 0), .5f);
+        // The shaft is a wall along the stream, its noses four texels up and down from the joint.
+        int nose = 4;
         for (int sign : new int[] { -1, 1 }) {
             var water = field(scene, AT, sign * .11f);
-            float free = sign * at(water, center, -10 * sign, 0).x;
+            float free = sign * at(water, center, -(nose + 9) * sign, 0).x;
             assertEquals(14, free, 1);
-            assertEquals(0, at(water, center, 0, 0).len(), .01, "No current through the shaft");
-            for (int side : new int[] { -1, 1 }) {
-                assertTrue(at(water, center, -3 * sign, side).y * side > 1, "Split on approach");
-                assertTrue(at(water, center, 0, 2 * side).x * sign > free * 1.1f, "Speed up on both flanks");
-                assertTrue(at(water, center, 3 * sign, .65f * side).y * side > 1, "Roll back out");
-                assertTrue(at(water, center, 6 * sign, 1.5f * side).y * side < 0, "Turn in downstream");
+            for (int along = 1 - nose; along < nose; along++) {
+                assertEquals(0, at(water, center, along, 0).len(), .01, "No current through the shaft");
             }
-            assertTrue(at(water, center, 3 * sign, 0).x * sign < -1, "Return flow in the lee");
-            assertEquals(free, at(water, center, 10 * sign, 0).x * sign, 1, "Rejoin the river");
+            for (int side : new int[] { -1, 1 }) {
+                assertTrue(at(water, center, -(nose + 2) * sign, side).y * side > 1, "Split on approach");
+                assertTrue(at(water, center, 0, 2 * side).x * sign > free * 1.1f, "Speed up on both flanks");
+                assertTrue(at(water, center, (nose + 2) * sign, .65f * side).y * side > 1, "Roll back out");
+                assertTrue(at(water, center, (nose + 5) * sign, 1.5f * side).y * side < 0, "Turn in downstream");
+            }
+            assertTrue(at(water, center, (nose + 2) * sign, 0).x * sign < -1, "Return flow in the lee");
+            assertEquals(free, at(water, center, (nose + 9) * sign, 0).x * sign, 1, "Rejoin the river");
         }
     }
 

@@ -23,8 +23,8 @@ import org.megamek.render.math.Ray;
 import org.megamek.render.math.Vector3;
 
 /**
- * The shared deck shape and its presentation: its family (natural, truss or standard, {@link #family}) and the road it
- * carries, the stored {@code bridge_road} ({@link BoardScene.Tile#deckRoad}).
+ * The shared deck shape and its presentation: its family (natural, truss, military or standard, {@link #family}) and the
+ * road it carries, the stored {@code bridge_road} ({@link BoardScene.Tile#deckRoad}).
  */
 final class BoardBridge {
     static final float NATURAL_HALF_WIDTH = 8;
@@ -115,18 +115,28 @@ final class BoardBridge {
 
     /**
      * {@code kind} and {@code roadExits}: the road the deck carries on its own sides, NONE and 0 on a clean deck;
-     * {@code exits}: the bridge's. {@code natural}: a rock arch ({@link Family#NATURAL}). {@code neighbors}: per side, the
+     * {@code exits}: the bridge's. {@code family}: what it is built of ({@link #family}). {@code neighbors}: per side, the
      * road kind to blend at that hex edge, else NONE. Asphalt on a bank can end at the physical landing instead.
      * {@code piers}: the hex's Pillars toggle ({@link HexAppearance#PILLARS}), see {@link BoardBridgeFooting#pier}.
      * {@code colours}: the look span's truss colours ({@link BridgeSpan#truss}), null for the standard design or a natural
-     * span. {@code joints}: the exits whose neighbour is a joined deck of its family ({@link #connected}); a truss
-     * continues there and ends with an end post at every other exit. {@code rail} retains independently routed deck
+     * span. {@code joints}: the exits whose neighbour is a joined deck of its family ({@link #connected}) or a bank its
+     * span runs on to ({@link #overhangs}); a truss continues there and ends with an end post at every other exit.
+     * {@code rail} retains independently routed deck
      * tracks too, so a shared corridor is not required to keep a road junction clear of a roundabout island.
+     * {@code soffit}: its underside, arched for the standard design and of one thickness for the others. {@code water}: how
+     * far below its top the water lies that its pontoons ride on, in model px, or 0 for a deck without any; {@code banks}:
+     * the exits onto a bank, whose slope leaves the nearest pontoon no water.
      * Any change rebuilds the hex.
      */
-    record Deck(BoardRoad.Kind kind, int roadExits, int exits, boolean natural, List<BoardRoad.Kind> neighbors,
+    record Deck(BoardRoad.Kind kind, int roadExits, int exits, Family family, List<BoardRoad.Kind> neighbors,
           BoardScene.Surface surface, List<Float> rises, boolean piers, BoardDecoration.Colours colours, int joints,
-          RailRoute.Corridor corridor, List<Float> cornerRises, boolean rail) {
+          RailRoute.Corridor corridor, List<Float> cornerRises, boolean rail, BoardBridgeSoffit soffit, float water, int banks) {
+        Deck(BoardRoad.Kind kind, int roadExits, int exits, boolean natural, List<BoardRoad.Kind> neighbors,
+              BoardScene.Surface surface, List<Float> rises, boolean piers, BoardDecoration.Colours colours, int joints,
+              RailRoute.Corridor corridor, List<Float> cornerRises, boolean rail) {
+            this(kind, roadExits, exits, natural ? Family.NATURAL : colours != null ? Family.TRUSS : Family.STANDARD,
+                  neighbors, surface, rises, piers, colours, joints, corridor, cornerRises, rail, BoardBridgeSoffit.FLAT, 0, 0);
+        }
         Deck(BoardRoad.Kind kind, int roadExits, int exits, boolean natural, List<BoardRoad.Kind> neighbors,
               BoardScene.Surface surface, List<Float> rises, boolean piers, BoardDecoration.Colours colours, int joints,
               RailRoute.Corridor corridor, List<Float> cornerRises) {
@@ -158,19 +168,22 @@ final class BoardBridge {
         /** Only a road covering the entire top can supply the slab's own material. */
         boolean paved() { return BoardRoad.paved(kind) && (roadExits & exits) == exits && corridor.beside() == 0; }
         boolean sloped() { return rises.stream().anyMatch(rise -> rise != 0) || cornerRises.stream().anyMatch(rise -> rise != 0); }
-        boolean truss() { return colours != null; }
+        boolean natural() { return family == Family.NATURAL; }
+        boolean truss() { return family == Family.TRUSS; }
+        boolean military() { return family == Family.MILITARY; }
     }
 
     /**
-     * The look families of decks ({@link HexAppearance#bridgeBuilt}, {@link HexAppearance#truss}): a look span (its
-     * material, its truss colours) joins only decks of one family, and the 3D draws a seam where families meet. Untyped
-     * and implicit decks are standard.
+     * The look families of decks ({@link HexAppearance#bridgeBuilt}, {@link HexAppearance#truss},
+     * {@link HexAppearance#military}): a look span (its material, its truss colours) joins only decks of one family, and
+     * the 3D draws a seam where families meet. Untyped and implicit decks are standard.
      */
-    enum Family { NATURAL, TRUSS, STANDARD }
+    enum Family { NATURAL, TRUSS, MILITARY, STANDARD }
 
     static Family family(BoardScene.Tile tile) {
         return Boolean.FALSE.equals(HexAppearance.bridgeBuilt(tile.appearance())) ? Family.NATURAL
-              : HexAppearance.truss(tile.appearance()) ? Family.TRUSS : Family.STANDARD;
+              : HexAppearance.truss(tile.appearance()) ? Family.TRUSS
+              : HexAppearance.military(tile.appearance()) ? Family.MILITARY : Family.STANDARD;
     }
 
     /** The road of {@code tile}'s deck where it has side {@code side}, else NONE. */
@@ -188,13 +201,28 @@ final class BoardBridge {
     private record Material(BoardScene.Surface surface, BoardDecoration.Colours truss) { }
 
     /**
-     * PIER: the concrete piers under the deck's joints ({@link BoardBridgeFooting#pier}), never a walkable level. STEEL:
-     * a truss's steel members, drawn in their facets' {@code colour} (the span's recoloured Body).
+     * STRUCTURE: a built deck's concrete, or whatever its finish names. PIER: the concrete piers under the deck's joints
+     * ({@link BoardBridgeFooting#pier}), never a walkable level. STEEL: a truss's or a military bridge's steelwork.
      */
     enum Part { TOP, RIM, SIDE, SOFFIT, STRUCTURE, PIER, STEEL }
 
-    /** {@code colour}: a STEEL facet's own colour; null for every other part, which its material colours. */
-    record Facet(Vector3 a, Vector3 b, Vector3 c, Vector3 normal, Part part, Color colour) {
+    /**
+     * What a facet is drawn with where the ground's rock or concrete does not draw it: the board texture
+     * {@code material}, repeating every {@code metres} and tinted by {@code colour}. {@code grain}: the texture's height
+     * runs along it on a lying facet, as planks across a deck, and level on an upright one; null leaves both on the
+     * world's axes.
+     */
+    record Finish(String material, float metres, Color colour, Vector3 grain) {
+        static final Finish CONCRETE = new Finish("structures/common/bridge-concrete", 8, Color.WHITE, null);
+
+        static Finish steel(Color colour) { return new Finish(TerrainPanels.BRIDGE_STEEL, 3, colour, null); }
+    }
+
+    /** {@code finish}: null for the ground's own rock or concrete, as a rock arch and a built deck's top have. */
+    record Facet(Vector3 a, Vector3 b, Vector3 c, Vector3 normal, Part part, Finish finish) {
+        Facet {
+            if (finish == null && (part == Part.STRUCTURE || part == Part.PIER)) { finish = Finish.CONCRETE; }
+        }
         Facet(Vector3 a, Vector3 b, Vector3 c, Vector3 normal, Part part) { this(a, b, c, normal, part, null); }
     }
 
@@ -255,9 +283,9 @@ final class BoardBridge {
         triangle(faces, a, b, c, part, null);
     }
 
-    static void triangle(List<Facet> faces, Vector3 a, Vector3 b, Vector3 c, Part part, Color colour) {
+    static void triangle(List<Facet> faces, Vector3 a, Vector3 b, Vector3 c, Part part, Finish finish) {
         if (stable(a, b, c)) {
-            faces.add(new Facet(a, b, c, new Vector3(b).sub(a).crs(new Vector3(c).sub(a)).nor(), part, colour));
+            faces.add(new Facet(a, b, c, new Vector3(b).sub(a).crs(new Vector3(c).sub(a)).nor(), part, finish));
         }
     }
 
@@ -357,20 +385,37 @@ final class BoardBridge {
         var neighbors = new ArrayList<BoardRoad.Kind>();
         var rises = new ArrayList<Float>();
         float level = deckLevel(tile, bridge);
-        int joints = 0;
+        int joints = 0, banks = 0;
         for (int d = 0; d < 6; d++) {
             var next = scene.tile(tile.coords().translated(d));
             boolean joined = connected(tile, next, d);
-            if (joined && family(next) == family) { joints |= 1 << d; }
+            if (joined && family(next) == family || overhangs(tile, next, d)) { joints |= 1 << d; }
+            if (abutment(tile, next, d)) { banks |= 1 << d; }
             neighbors.add(joined ? deckRoad(next, (d + 3) % 6)
                   : road(tile, next, d) && !asphaltEndsAtBank(tile, d, next.road()) ? next.road() : BoardRoad.Kind.NONE);
             rises.add(edgeElevation(tile, next, d) - level);
         }
-        return new Deck(tile.deckRoad(), tile.deckRoadExits(), bridge.connections(), family == Family.NATURAL,
+        return new Deck(tile.deckRoad(), tile.deckRoadExits(), bridge.connections(), family,
               List.copyOf(neighbors), material.surface(), List.copyOf(rises), HexAppearance.pillars(tile.appearance()),
               material.truss(), joints, tile.deckCorridor(), cornerRises(scene, tile),
               tile.features().stream().anyMatch(feature -> RailRoute.isRoute(feature.decoration())
-                    && RailRoute.onDeck(feature.decoration())));
+                    && RailRoute.onDeck(feature.decoration())),
+              soffit(scene, tile), family == Family.MILITARY ? afloat(tile) : 0, banks);
+    }
+
+    /** The underside of the tile's deck, by its design. */
+    static BoardBridgeSoffit soffit(BoardScene scene, BoardScene.Tile tile) {
+        return switch (family(tile)) {
+            case STANDARD -> guideway(tile) ? BoardBridgeSoffit.FLAT : BoardBridgeSoffit.of(scene, tile);
+            case MILITARY -> BoardBridgeSoffit.flat(BoardBridgeMilitary.DEPTH);
+            default -> BoardBridgeSoffit.FLAT;
+        };
+    }
+
+    /** What a military deck over open water rides on ({@link Deck#water}); one higher above it spans the gap unsupported. */
+    private static float afloat(BoardScene.Tile tile) {
+        float above = (deckZ(tile) - BoardGeometry.surfaceZ(tile)) / BoardGeometry.hexScale();
+        return tile.water() && !tile.frozen() && above <= BoardBridgeMilitary.AFLOAT ? above : 0;
     }
 
     /** Every deck sharing a corner derives its height from the same connected decks there, never from its own mean. */
@@ -481,6 +526,15 @@ final class BoardBridge {
     static boolean bank(BoardScene.Tile tile, BoardScene.Tile next, int direction) {
         return abutment(tile, next, direction)
               && next.floor() <= tile.elevation() + feature(tile).elevation() + 1;
+    }
+
+    /**
+     * Whether the tile's deck is a military span that runs on past the hex edge toward {@code direction}, over the bank's
+     * own slope to firm ground ({@link BoardBridgeMilitary#landing}): on any bank but a bare one standing above it.
+     */
+    static boolean overhangs(BoardScene.Tile tile, BoardScene.Tile next, int direction) {
+        return feature(tile) != null && family(tile) == Family.MILITARY && bank(tile, next, direction)
+              && (road(tile, next, direction) || BoardRoadGrade.ground(next) <= deckLevel(tile));
     }
 
     /** Solid ground that can anchor a span, including a cliff rising above its deck; under water, its bed. */

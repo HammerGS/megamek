@@ -179,9 +179,10 @@ class BoardBridgeTypeTest {
     }
 
     @Test
-    void engineersBuildABuiltBridge() {
-        // A fresh section is built; one rebuilt where a built section with piers stood (its look kept) keeps them.
-        for (var before : java.util.Arrays.asList(null, HexAppearance.NATURAL_BRIDGE, HexAppearance.PILLARS)) {
+    void whatUnitsBuildIsAMilitaryBridge() {
+        // A section rebuilt where a permanent one with piers stood is as temporary, on those piers.
+        for (var before : java.util.Arrays.asList(null, HexAppearance.NATURAL_BRIDGE, HexAppearance.BUILT_BRIDGE,
+              HexAppearance.PILLARS, HexAppearance.TRUSS_PILLARS, HexAppearance.MILITARY_PILLARS)) {
             Board board = Board.createEmptyBoard(3, 3);
             board.setHex(1, 0, new Hex(1));
             Hex water = new Hex(0, "water:1", "");
@@ -189,8 +190,10 @@ class BoardBridgeTypeTest {
             board.setHex(1, 1, water);
             board.setHex(1, 2, new Hex(1));
             BridgeConstruction.placeBridge(board, new Coords(1, 1), 9, 1, 15);
-            assertEquals(before == HexAppearance.PILLARS ? HexAppearance.PILLARS : HexAppearance.BUILT_BRIDGE,
-                  board.getHex(1, 1).getAppearance().get("bridge"), "Before: " + before);
+            var appearance = board.getHex(1, 1).getAppearance();
+            assertEquals(before != null && HexAppearance.pillars(Map.of("bridge", before)) ? HexAppearance.MILITARY_PILLARS
+                  : HexAppearance.MILITARY, appearance.get("bridge"), "Before: " + before);
+            assertTrue(HexAppearance.bridgeBuilt(appearance));
         }
     }
 

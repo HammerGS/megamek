@@ -108,8 +108,9 @@ class BoardBridgeSlopeTest {
                     float top = joint + (rail ? 2.5f * BoardGeometry.hexScale() : 0);
                     assertEquals(top, BridgeScenes.height(shape, inside, false), .005f, "First mouth, exit " + d);
                     assertEquals(top, BridgeScenes.height(other, outside, false), .005f, "Opposite mouth, exit " + d);
-                    assertEquals(joint - 1.5f * BoardGeometry.hexScale(), BridgeScenes.height(shape, inside, true), .005f);
-                    assertEquals(BridgeScenes.height(shape, inside, true), BridgeScenes.height(other, outside, true), .01f);
+                    float under = BridgeScenes.height(shape, new Vector3(p).mulAdd(gate, -.0005f), true);
+                    assertTrue(under <= joint - BoardBridge.SLAB * BoardGeometry.hexScale() + .01f, "The deck keeps its depth to the joint");
+                    assertEquals(under, BridgeScenes.height(other, new Vector3(p).mulAdd(gate, .0005f), true), .02f);
                 }
                 // Check the incline wherever the curved slab crosses these stations, including its rails.
                 // The broad bend needs a small sampling inset from the kerb's 0.1-unit authoring approximation.
@@ -130,9 +131,13 @@ class BoardBridgeSlopeTest {
                         float rise = offset == 0 ? BridgeScenes.step(d) * BoardGeometry.level() * (t - .5f)
                               : BoardSurface.sampleHeight(grade, p.x, p.y, Float.NaN);
                         assertTrue(Float.isFinite(rise), "The entire widened crossing has a grade");
-                        float expected = center.z + lift + rise
-                              + (lane ? 0 : 2.5f * BoardGeometry.hexScale());
-                        assertEquals(expected, actual, .01f, "Continuous grade at exit " + d);
+                        float expected = center.z + lift + rise;
+                        if (lane) { assertEquals(expected, actual, .01f, "Continuous grade at exit " + d); }
+                        else if (actual > expected + 2 * BoardGeometry.hexScale()) {
+                            BridgeScenes.assertParapet(expected, actual, .01f, "Continuous rail at exit " + d);
+                        } else { // Beside a bend's rail.
+                            assertEquals(expected + BoardBridgeMesh.KERB * BoardGeometry.hexScale(), actual, .01f, "Continuous kerb at exit " + d);
+                        }
                     }
                 }
             }
@@ -205,7 +210,7 @@ class BoardBridgeSlopeTest {
                 for (var lod : TerrainLod.values()) {
                     var surfaces = new HashMap<Coords, BoardSurface>();
                     var footing = BoardBridgeFooting.build(scene, tile, lod, surfaces);
-                    var shape = BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing);
+                    var shape = BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing, lod);
                     assertEquals(roadLevel == 0, (footing.solidExits() & (1 << direction)) != 0,
                           "A raised bridge owns a solid approach over the unchanged bank");
                     var road = surfaces.get(roadAt);
@@ -244,7 +249,7 @@ class BoardBridgeSlopeTest {
                             float grade = center.z + (roadCenter.z - center.z) * BridgeScenes.eased(t) + lift;
                             for (int side : new int[] { -1, 1 }) {
                                 var rail = new Vector3(p).mulAdd(across, side * 16.5f * BoardGeometry.hexScale());
-                                assertEquals(grade + 2.5f * BoardGeometry.hexScale(), BridgeScenes.height(shape, rail, false), BridgeScenes.EASED,
+                                BridgeScenes.assertParapet(grade, BridgeScenes.height(shape, rail, false), BridgeScenes.EASED,
                                       "Both rails continue along the ramp without a terminal interrupting the grade");
                                 var origin = new Vector3(p).mulAdd(outward, side * 30 * BoardGeometry.hexScale());
                                 origin.z = (grade - BoardGeometry.level()) / 2;
@@ -301,7 +306,7 @@ class BoardBridgeSlopeTest {
                     var tile = scene.tile(at);
                     var surfaces = new HashMap<Coords, BoardSurface>();
                     var footing = BoardBridgeFooting.build(scene, tile, lod, surfaces);
-                    var shape = BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing);
+                    var shape = BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing, lod);
                     assertEquals(.5f, BoardBridge.edgeElevation(tile, scene.tile(bankAt), direction));
                     assertTrue((footing.solidExits() & 1 << direction) != 0,
                           "A real lower bank supports the ramp whether or not it has road paint");
@@ -379,7 +384,7 @@ class BoardBridgeSlopeTest {
                 var across = new Vector3(-along.y, along.x, 0);
                 for (var lod : TerrainLod.values()) {
                     var footing = BoardBridgeFooting.build(scene, tile, lod, new HashMap<>());
-                    var shape = BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing);
+                    var shape = BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing, lod);
                     var steel = BoardBridge.shape(shape.surface(), shape.level(), shape.facets().stream()
                           .filter(f -> f.part() == BoardBridge.Part.STEEL).toList());
                     var concrete = BoardBridge.shape(shape.surface(), shape.level(), shape.facets().stream()
@@ -413,6 +418,6 @@ class BoardBridgeSlopeTest {
 
     static BoardBridge.Shape manufactured(BoardScene scene, BoardScene.Tile tile) {
         var footing = BoardBridgeFooting.build(scene, tile, TerrainLod.FULL, new HashMap<>());
-        return BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing);
+        return BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing, TerrainLod.FULL);
     }
 }

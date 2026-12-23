@@ -6,10 +6,12 @@
 
 | Owner | Responsibility |
 | --- | --- |
-| `BoardBridge` | Traverse connected spans; draw each span's stored type (built or natural; an untyped span draws built) and a built deck's road material. |
+| `BoardBridge` | Traverse connected spans; draw each span's stored type (natural, or built as a standard, truss or military bridge; an untyped span draws standard), a built deck's road material and each facet's finish. |
 | `BoardNaturalBridge` | Construct the natural arch, top, underside and bank contact facets. |
-| `BoardBridgeFooting` | Extend manufactured slab/rails onto actual supporting banks; build the piers under deck joints. |
-| `BoardBridgeMesh`, `BoardBridgeTruss` | Generate the built slab, kerbs and steel from the live road and on-deck rail footprint. |
+| `BoardBridgeFooting` | Extend manufactured decks onto actual supporting banks, with abutments and parapets; build the piers under deck joints. |
+| `BoardBridgeMesh`, `BoardBridgeSoffit` | Generate the standard concrete deck, its parapets and its arches, and a truss's slab, from the live road and on-deck rail footprint. |
+| `BoardBridgeTruss`, `BoardBridgeMilitary` | Add a truss's steel; build a military bridge's panels, timber deck, pontoons and ends. |
+| `BoardBridgeMembers` | Lay straight members along a deck's kerbs and close them at joined hex edges: truss steel, parapet rails and posts, military panels. |
 | `BoardBridgeSlope` | Grade generated manufactured facets between connected deck elevations. |
 | `BoardRelief` | Reserve entrances and move obstructing decorative rocks onto supported bank positions. |
 | `GpuRoads / GpuTerrain` | Apply deck/apron materials and own the installed bridge geometry used for drawing and picking. |
@@ -157,8 +159,8 @@ retain their original position in the hex plane, with stepped decks sharing the 
 No foundation is grown down through a lower crossing.
 
 **Manufactured spans.** `BoardBridgeMesh` derives the slab and kerbs from the current road footprint and
-the actual on-deck `RailRoute` courses, including explicit junctions and unfinished stubs. Standard and truss
-designs share that supporting footprint. Road-only five/six-way spans retain a raised roundabout island;
+the actual on-deck `RailRoute` courses, including explicit junctions and unfinished stubs. The standard, truss and
+military designs share that supporting footprint. Road-only five/six-way spans retain a raised roundabout island;
 an on-deck rail opens its centre. Rail geometry still follows the common route model.
 The local intersection of deck road and traditional rail exits forms a road/rail corridor,
 independently of bridge type or distant banks. Its Middle or Beside footprint widens the
@@ -173,6 +175,35 @@ therefore pick and support the same beam; its top is four model pixels above its
 authoritative deck plane. It remains a real bridge with the normal CF, height, collapse
 and one-deck-per-hex rules. An explicit deck or a deck also carrying a road keeps its
 ordinary bridge geometry beneath the maglev.
+
+**Finishes.** A facet names what draws it (`BoardBridge.Finish`: material, repeat, tint and grain), and
+`TerrainPanels.bridgePanel` turns that into vertices for the board and for a falling span alike. Concrete parts take
+`structures/common/bridge-concrete`. Facets without a finish, a concrete deck's top and a rock arch, keep the ground's
+own materials.
+
+**Standard.** A built span with no other design is a concrete arch bridge. Square posts and two rails stand on each
+kerb, with a heavier post wherever the deck does not join another of its design. Below, a spandrel set back in the
+shadow of the deck's edge stands on an arch ring. `BoardBridgeSoffit` shapes the underside: an arch springs from the
+face of each pier or abutment, 11 model px below the deck or 60% of the clearance there, whichever is less, and rises to
+a 3.2 px crown at the hex centre. A side with neither pier nor bank keeps the crown's depth, so a span without Pillars
+is a single arch from bank to bank. The depth at a joint comes from scene data alone, the same from both hexes. The
+abutment's breast wall (`BoardBridgeFooting.breast`) closes a level end down into the ground; a bank one level lower
+gets the solid ramp instead. COARSE detail and beyond draw plain solid parapets and spandrels on the same outline.
+
+**Military.** Every bridge that units build or repair during a game is stored as military (`BridgeConstruction`,
+`HexAppearance.MILITARY`), so it never looks like one the map came with. `BoardBridgeMilitary` lays a timber deck with
+two steel treadways between braced panels; transoms under it stand out past the panels, a raker at each end. Over open
+water the span rides on pontoons, as the rules have a bridge laid on water rest on flotation devices (Total Warfare,
+Bridge-Layer, pp. 130-131): two under each half of a hex's deck at the waterline, or a braced tower on two of them at
+the middle of each hex under a deck a level above (`Deck.water`). They stay level on the water whatever the deck's
+grade. Over ice, dry ground or a deeper drop nothing carries the span. A section rebuilt in a bridge with Pillars keeps
+its piers (`MILITARY_PILLARS`).
+
+On its bank the span runs on past the hex edge, panels, kerbs and transoms with it, over the bank's own slope to the
+first firm ground (`BoardBridge.overhangs`), on timbers where that lies below it; a short ramp between striped ribands
+takes the deck on to the road or ground in the same plane. The bank under it stays natural: it gets no concrete, no step
+brought out to the deck (`BoardRelief.ends`) and no ground reserved for a road (`BoardRoadGrade`). Against a bare bank
+standing above the deck only the planks run on, into the slope.
 
 **Truss.** A built span whose design is the truss (`BoardBridge.Deck.truss`, from `BridgeSpan.truss`) adds
 `BoardBridgeTruss` steel along the exposed carriageway boundary. Continuous chords follow the curve; fitted
@@ -200,12 +231,12 @@ floors. So a bank, ramp or road landing, an off-board or open end, a one-hex bri
 V) get none. A rock arch gets none either: the toggle is a built type, so its span is drawn built, and switching a
 span to natural clears it. Each hex builds the half of each joint's pier on its own side of the edge (`BoardBridgeFooting.withPiers`,
 in the terrain's roads stage, appended to the hex's bridge shape as `Part.PIER` facets): the kit
-`bridges/bridge-pier.glb` (cap, shaft and footing, two LODs) is cut once at its mirror plane when it loads and each half
+`bridges/bridge-pier.glb` (a wall with rounded cutwater noses: cap, shaft and footing, two LODs) is cut once at its mirror plane when it loads and each half
 closed by its section there, facing the neighbour, so a half alone (the side view draws one hex) reads as solid from
 every side; in the whole pier the two sections lie back to back inside it. Both halves come from the same inputs, so on
 the deck they meet exactly with no owner hex. The cap follows the drawn deck underside
-above each of its points (`BoardBridge.deckZ` less the 1.5 px `SLAB`, on the slab's grade from
-`BoardBridgeSlope.profile` where decks one level apart meet), its top 0.75 px inside the slab;
+above each of its points (`BoardBridge.deckZ` less the deck's depth at that joint, `BoardBridgeSoffit.depth`, on the
+grade from `BoardBridgeSlope.profile` where decks one level apart meet), its top 0.75 px inside the deck;
 the shaft stretches in Z only and takes world-space UVs, so its texture never stretches; the footing stands on the
 lowest drawn floor under it in either hex (a 5 × 5 grid over it; no loose rock; under ice the bed), buried 6 px with
 a 1 px lip, lowered if needed to keep a 2 px shaft; where either hex holds a liquid it sinks out of sight, its top
@@ -225,7 +256,7 @@ industrial plant or fuel tank gets no pier. Piers belong to the bridge's terrain
 and select its hex, rather than a retired route object. Limits: chunks of different LOD can meet on one pier with slightly different
 halves; the Tactical View shows no piers (nor decks); the 2D views draw no pier art.
 
-A manufactured terminal without an attached road keeps full-height rails over the void, then slopes them
+A standard or truss terminal without an attached road keeps full-height rails over the void, then slopes them
 down over 1.5 metres of supported bank. Lane markings stop before that taper. Beyond the solid slab, a
 seven-metre material apron follows the existing bank triangles (not on a pavement bank, which is paved). Asphalt breaks into smaller fragments
 over a wider fan of gravel and compacted soil; gravel remains visible beyond the asphalt before thinning
@@ -270,6 +301,10 @@ The final bank join and downward mud fade are captured in
 `build/shader-audit/handoff-20261018/mud-slide-final/mud-join/editor-ways/`, including
 level and descending spans. The native check, all-LOD descending-edge depth regression,
 compilation and main Checkstyle passed on 2026-10-19; the angled captures were reviewed.
+
+The standard and military designs were reviewed on 2026-12-23 in Enhanced and Classic, near and far, on the
+`fixtures/Bridges.board2` and `examples/32x24 River Crossings.board2` maps and on Three Bridges, Grand Valley Bridge,
+Grassland 2 (Low Bridges) and BaelCity South. `BoardBridgeMilitaryTest` holds the military bridge's checks.
 
 ## Limits
 
