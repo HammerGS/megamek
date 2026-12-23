@@ -206,10 +206,10 @@ void prepareCliffPair(ivec4 ids, vec3 n, vec3 p, vec4 raw) {
             continue;
         }
 #endif
-        float variation, foot, rim, sod, plates;
+        float variation, foot, rim, plates;
         vec4 roles = cliffRoles(float(id), hasFungus && id == int(FUNGUS_FAMILY), p,
               clamp(n.z, 0.0, 1.0), bankProfile.z, bankProfile.x, rock,
-              groundFields, 0.0, 0.0, true, 0.0, world.z, variation, foot, rim, sod, plates);
+              groundFields, 0.0, 0.0, true, 0.0, world.z, variation, foot, rim, plates);
         // The lip and plateau share one fractured cap. Mars and volcano also use their
         // ground material for the debris. Resolve each role only once on the upper slope.
         if (id == int(DESERT_FAMILY) || id == int(MARS_FAMILY) || id == int(VOLCANO_FAMILY)) {
@@ -419,6 +419,30 @@ void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields
         N = meadowNormal(N, worldMetres.xy, pixelMetres, turf.a * (1.0 - share));
     }
     base.rgb += color - turf.rgb;
+}
+
+// The plateaux carry horizontal distances. On the bank itself they become the
+// drop from the crest and rise from the toe. Keep the end values continuous
+// across both joins, including when a hill changes direction under the sun.
+float stepRelief(float eyeZ, vec3 albedo) {
+    vec2 d = max(bankProfile.xz, vec2(0.0));
+    if (bankProfile.y < 0.0 || (bankProfile.y == 0.0 && min(d.x, d.y) > 4.5)) { return 1.0; }
+    float trace = smoothstep(.68, .99, eyeZ);
+    float crest, foot;
+    if (bankProfile.y > 0.0) {
+        // A vertical cliff retains its own lighting between the lip and the scree.
+        float span = clamp(d.x + d.y, .01, 2.0 * u_levelHeight / u_metre);
+        crest = 1.0 - smoothstep(.0, .41 * span, d.x);
+        foot = 1.0 - smoothstep(.04 * span, .93 * span, d.y);
+    } else {
+        float reach = 2.75 + 1.75 * groundFields.x;
+        crest = 1.0 - smoothstep(.0, reach, d.x);
+        foot = 1.0 - smoothstep(.0, reach, d.y);
+    }
+    // Preserve highlight detail on pale sandstone and snow.
+    float peak = max(albedo.r, max(albedo.g, albedo.b));
+    crest *= 1.0 - smoothstep(.16, .69, peak);
+    return 1.0 + mix(.13, .48, trace) * crest - mix(.12, .43, trace) * foot;
 }
 
 // Compute relief wear once. Mix the pigment response of the families that survived the height blend.

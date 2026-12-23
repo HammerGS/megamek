@@ -646,9 +646,9 @@ void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 w
     if (hasFungus && fungus > 0.0 && bankProfile.y == 0.0 && face.z > .48) {
         // A deep floor beyond both the 3 m lip and the toe cannot reach the .20 blend threshold.
         if (world.z <= -.85 * u_levelHeight && bankProfile.x >= 3.0 && bankProfile.z >= 3.1) { return; }
-        float variation, foot, rim, sod, plates;
+        float variation, foot, rim, plates;
         vec4 roles = cliffRoles(FUNGUS_FAMILY, true, world / u_metre, face.z, bankProfile.z, bankProfile.x, 1.0,
-              groundFields, 0.0, 0.0, false, 0.0, world.z, variation, foot, rim, sod, plates);
+              groundFields, 0.0, 0.0, false, 0.0, world.z, variation, foot, rim, plates);
         // The felt hides the exposed stone in hollows. A raised rim can still support spores.
         float abraded = roles.w * smoothstep(-.85, -.10, world.z / u_levelHeight);
         float amount = max(roles.z, abraded);
@@ -968,9 +968,9 @@ void cutBank(vec3 n, vec3 face, vec3 wx, vec3 wy, float side, int family,
     float foot = bankProfile.y < 0.0 ? max(bankProfile.x, 0.0) : bankProfile.z;
     float rim = bankProfile.y < 0.0 ? 4.0 : bankProfile.x;
     // Keep the same turf, snow or weathered cap on the shoulder as on this family's cliff.
-    float variation, toe, lip, sod, cap;
+    float variation, toe, lip, cap;
     float bare = cliffRoles(float(family), family == int(FUNGUS_FAMILY), p, up, foot, rim,
-          1.0, groundFields, 0.0, 0.0, true, 0.0, world.z, variation, toe, lip, sod, cap).w;
+          1.0, groundFields, 0.0, 0.0, true, 0.0, world.z, variation, toe, lip, cap).w;
     if (bare <= .001) return;
     cliffStone(p);
     vec4 entry = u_terrain[int(slot)];
@@ -1977,6 +1977,9 @@ void main() {
     film *= 1.0 - .72 * wash.y;
 #endif
     if (projected) {
+#ifdef SOIL_PASS
+        if (natural && texCoord.y >= 0.0 && tint.r >= 0.0) { base.rgb *= stepRelief(V.z, base.rgb); }
+#endif
         float gridWeight = smoothstep(.15, .35, face.z);
 #ifdef SOIL_PASS
         if (bankProfile.y < 0.0) {

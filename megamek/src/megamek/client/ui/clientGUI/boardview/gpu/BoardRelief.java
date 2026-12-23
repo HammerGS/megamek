@@ -227,7 +227,6 @@ final class BoardRelief {
         BoardGeometry.Tuning geometry = BoardGeometry.tuning();
         return geometry.padding() > 0 ? metres(geometry.padding() / 2) : geometry.transitions() ? metres(TRANSITION) : 0;
     }
-    private static final int GRASS = BoardScene.Surface.GRASS.ordinal();
     private static final int CONCRETE = BoardScene.Surface.CONCRETE.ordinal();
     private static final int SAND = BoardScene.Surface.SAND.ordinal();
 
@@ -3429,15 +3428,6 @@ final class BoardRelief {
             // A graded headland spreads the rock down the full height, with some scree left at the foot.
             t = lerp(t, 1 - 2 * height, .75f);
         }
-        if (!wall && !lower.liquid() && upper.family() == GRASS
-              && upper.level() - lower.level() == 2) {
-            // Two earth faces share a shallow grassy shoulder. Keep the canonical rim/foot and a monotone
-            // profile: corners, support, picking and grass roots all follow this same finished surface. The faces
-            // stay under about 75 degrees, nearer how soil stands: near-vertical ones cast the rim's shadow far down
-            // the bank. A weaker shoulder would let them lean back further but grows too little grass.
-            float bench = .2f + .35f * shoulder;
-            t = 1 - 2 * (height + bench * (float) Math.sin(4 * Math.PI * height) / (4 * (float) Math.PI));
-        }
         // Fit the whole slope between the building's rim and the available foot. Clamping just the top
         // of a symmetric slope against a wide foundation would leave a vertical strip below it.
         if (upper.pad() != null && !lower.liquid() && !lower.structure() && lower.ramps() == 0
@@ -3465,7 +3455,9 @@ final class BoardRelief {
     private static float transition(float z, float bottom, float top, float drop, float x, float y, float shoulder) {
         float span = top - bottom;
         float t = Math.clamp((z - bottom) / span, 0, 1);
-        float slope = 1 - 2 * (t + (.25f + .35f * shoulder) * (float) Math.sin(2 * Math.PI * t) / (2 * (float) Math.PI));
+        // Roll the whole bank from crest to toe. A taller bank needs a gentler turn to avoid a vertical middle.
+        float roll = (.25f + .35f * shoulder) * Math.min(1, BoardGeometry.level() / span);
+        float slope = 1 - 2 * (t + roll * (float) Math.sin(2 * Math.PI * t) / (2 * (float) Math.PI));
         float u = Math.clamp((z - bottom) / talusHeight(span, x, y), 0, 1);
         float cliff = 1 - 2 * (1 - (1 - u) * (1 - u));
         return lerp(slope, cliff, prominence(drop));
