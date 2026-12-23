@@ -178,7 +178,7 @@ vec4 contactPatches(vec4 shares, ivec4 ids, vec3 n) {
 // Resolve the palette once for all three projections. Only sampled height varies with the plane.
 void preparePalette(vec3 n) {
     int palette = int(-1.0 - surface.w);
-    ivec4 ids = (ivec4(palette) >> ivec4(6, 10, 14, 18)) & 15;
+    ivec4 ids = terrainFamilies(palette);
     vec4 raw = max(tint, vec4(0.0));
 #ifdef CRUST_PASS
     bool molten = any(greaterThan(solidSlots, vec4(0.0)));
@@ -194,16 +194,9 @@ void preparePalette(vec3 n) {
     }
     if (!topOnly && texCoord.x < 0.0) {
         prepareCliff(ids, n, raw);
-#ifdef CRUST_PASS
-        // Preserve the volcanic material and heat mask when families expand into layer pairs.
-        if (molten) {
-            ivec2 pair = cliff.indices;
-            solidSlots = vec4(vec2(solidSlots[pair.x]), vec2(solidSlots[pair.y]));
-            bankSlots = vec4(vec2(bankSlots[pair.x]), vec2(bankSlots[pair.y]));
-        }
-#endif
         return;
     }
+    raw = snowFringe(ids, raw);
 #endif
     paletteSlots = ivec4(palette & 63, surface.xyz);
     paletteCoverage = raw / max(dot(raw, vec4(1.0)), .00001);
@@ -408,9 +401,7 @@ vec4 mixedGround(vec2 projected, int axis, mat2 grad, out vec4 color, out vec3 o
         weights = mix(materialWeights(coverage, height * .45 + groundContact), coverage, groundGradient);
 #ifdef SOIL_PASS
         // Transfer the shaded material, including normal, finish, rain response and vegetation.
-        vec4 exposed = weights * scour;
-        weights -= exposed;
-        weights.x += dot(exposed, vec4(1.0));
+        weights = scouredGround(weights);
         coverShares += weights * axisWeight;
 #endif
     }
@@ -948,8 +939,9 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
 #ifdef SOIL_PASS
     // Mixed ground samples rock by layer. A helper invocation outside a thin triangle can
     // extrapolate the bank profile below zero and still supply a normal for specular filtering.
-    cliff.exposed = vec2(surface.w >= 0.0 ? 1.0 : 0.0, 0.0);
-    if (!topOnly && (surface.w < 0.0 ? texCoord.x < 0.0 && dot(cliff.rock, paletteCoverage) > 0.0
+    cliff.exposed = vec4(surface.w >= 0.0 ? 1.0 : 0.0, 0.0, 0.0, 0.0);
+    bool extra = !topOnly && surface.w < 0.0 && texCoord.x < 0.0 && cliff.extraWeight > 0.0;
+    if (!topOnly && (surface.w < 0.0 ? texCoord.x < 0.0 && (extra || dot(cliff.rock, paletteCoverage) > 0.0)
                                      : bankProfile.y > 0.0 && texCoord.y >= 0.0)) {
         cliffStone(world / u_metre);
     }
@@ -983,7 +975,8 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
         int slot = int(u_desertSlot);
         vec4 ground = u_terrain[slot];
         if (surface.w >= 0.0 ? surface.w == ground.x
-              : dot(paletteCoverage, vec4(equal(paletteSlots, ivec4(slot)))) > 0.0) {
+              : dot(paletteCoverage, vec4(equal(paletteSlots, ivec4(slot)))) > 0.0
+              || (extra && cliff.extraDesert)) {
             desertSlot = slot;
             vec2 basis = vec2(1, -1) / u_metre;
             sampleDesert(ground, groundFields, mat2(wx.xy * basis, wy.xy * basis));
@@ -1047,8 +1040,26 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
     color = vec4(0.0);
     orm = vec3(0.0);
     normal = vec3(0.0);
-    for (int axis = topOnly ? 2 : 0; axis < 3; axis++) {
+#ifdef SOIL_PASS
+    int projections = extra ? 6 : 3;
+#else
+    const int projections = 3;
+#endif
+    // Only three- and four-way contacts need the second trip through the projections.
+    // Reuse the same footprint and weight every channel, including rain, turf and emission.
+    for (int plane = topOnly ? 2 : 0; plane < projections; plane++) {
+        int axis = plane < 3 ? plane : plane - 3;
         float amount = weights[axis];
+#ifdef SOIL_PASS
+        if (extra) {
+            if (plane == 3) {
+                ivec4 ids = terrainFamilies(int(-1.0 - surface.w));
+                prepareCliffPair(ids, n, world / u_metre, cliff.extraShares);
+                cliff.gradient = 1.0;
+            }
+            amount *= plane < 3 ? 1.0 - cliff.extraWeight : cliff.extraWeight;
+        }
+#endif
         if (amount == 0.0) { continue; }
         vec2 p = groundPlane(point, planes, axis) * scale;
         mat2 grad = mat2(groundPlane(wx, planes, axis), groundPlane(wy, planes, axis)) * scale;
@@ -1439,8 +1450,7 @@ void main() {
     int flags = projected && layer >= 0 && layer < 64 ? int(u_land[layer / 4][layer % 4]) : 0;
     // Sample the tone fields once per pixel even where several families blend by height.
     if (!mixed && (flags & 1) != 0) { turf = vec4(base.rgb, 1.0); }
-    ivec4 families = mixed ? (ivec4(int(-1.0 - surface.w)) >> ivec4(6, 10, 14, 18)) & 15
-          : ivec4(int(round(tint.a)));
+    ivec4 families = mixed ? terrainFamilies(int(-1.0 - surface.w)) : ivec4(int(round(tint.a)));
     if (!mixed) { coverShares = vec4(1.0, 0.0, 0.0, 0.0); }
     float desert = dot(coverShares, vec4(equal(families, ivec4(int(DESERT_FAMILY)))));
     float fungus = hasFungus ? dot(coverShares, vec4(equal(families, ivec4(int(FUNGUS_FAMILY))))) : 0.0;
@@ -1455,12 +1465,13 @@ void main() {
         // Dense tropical cover reflects less light onto the shaded rock below it.
         float tropical = dot(coverShares, vec4(equal(families, ivec4(int(TROPICAL_FAMILY)))));
         groundReflectance = mix(GROUND_ALBEDO, TROPICAL_GROUND, tropical);
-        float exposed = cliff.exposed.x + cliff.exposed.y;
+        float exposed = dot(cliff.exposed, vec4(1.0));
         if (exposed > 0.0) {
-            vec2 deposits = cliffDeposits(float(mixed ? families[cliff.indices.x] : families.x));
-            if (cliff.exposed.y > 0.0) {
-                deposits = mix(deposits, cliffDeposits(float(families[cliff.indices.y])), cliff.exposed.y / exposed);
+            vec2 deposits = vec2(0.0);
+            for (int i = 0; i < 4; i++) {
+                if (cliff.exposed[i] > 0.0) { deposits += cliff.exposed[i] * cliffDeposits(float(families[i])); }
             }
+            deposits /= exposed;
             weatherCliff(world / u_metre, slopeNormal.z, bankProfile.z, bankProfile.x, bankProfile.y - 1.0,
                   exposed, deposits, cliff.faults, base.a, orm.r, base.rgb, orm.g);
         }

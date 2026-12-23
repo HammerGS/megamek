@@ -106,15 +106,18 @@ vec3 desertFinish(out vec2 xy) {
     return vec3(mix(.55, 1.0, desertSample.finish.r), desertSample.finish.g, 0.0);
 }
 
-// A bank can carry two adjacent ground families. Keep their two strongest layers each,
-// and track how much bare rock each contributes after competing with the cover.
+// Each bank family uses two roles. Project the strongest two families first and
+// reuse the same four layer slots for the rest at a three- or four-way contact.
 struct Cliff {
     ivec2 indices;
     float share;
     float gradient;
     float contactNoise;
     vec4 rock;
-    vec2 exposed;
+    vec4 exposed;
+    vec4 extraShares;
+    float extraWeight;
+    bool extraDesert;
     vec3 faults;
     vec2 first;
     vec2 second;
@@ -131,20 +134,46 @@ ivec2 dominantPair(vec4 shares) {
     return ivec2(cd, max(shares.x, shares.y) >= min(shares.z, shares.w) ? ab : 5 - cd);
 }
 
+// Authored substrate gradients can otherwise leave a broad grey wash at a snowline.
+// Displace the thaw front in metres. Only snow competes with the ground as a whole,
+// keeping the local ratio of grass to rock on both sides of the foot.
+vec4 snowFringe(ivec4 ids, vec4 raw) {
+    if (bankProfile.w <= 0.0 || bankProfile.y < 0.0 || !any(equal(ids, ivec4(5)))) { return raw; }
+    vec4 snow = vec4(equal(ids, ivec4(5)));
+    vec4 shares = raw / max(dot(raw, vec4(1.0)), .00001);
+    float cover = dot(shares, snow);
+    if (cover <= .0001 || cover >= .9999) { return raw; }
+    // A single painted substrate has its own fixed proportions. Only vary snow on a mixed bed.
+    vec4 ground = shares * (1.0 - snow);
+    float second = 1.0 - cover - max(max(ground.x, ground.y), max(ground.z, ground.w));
+    if (second < .0001) { return raw; }
+    vec2 p = (world.xy + world.z * vec2(.37, .23)) / u_metre;
+    float thaw = .53 * biomeNoise(p / 2.4) + .29 * biomeNoise(p / .79 + vec2(15, -7))
+          + .18 * biomeNoise(p / .26 + vec2(-19, 17));
+    float grains = (biomeNoise(p / .093) - .5) * (1.0 - smoothstep(.03, .12, pixelMetres));
+    float shift = (thaw - .5) * 1.05 + .14 * grains;
+    float edge = smoothstep(.33, .63, cover + 4.0 * cover * (1.0 - cover) * shift);
+    float kept = mix(cover, edge, .92 * smoothstep(0.0, .26, min(bankProfile.w, 2.0 * second)));
+    return raw * mix(vec4((1.0 - kept) / (1.0 - cover)), vec4(kept / cover), snow);
+}
+
 float coverGradient(vec4 shares, ivec4 ids) {
     float tropical = dot(shares, vec4(equal(ids, ivec4(int(TROPICAL_FAMILY)))));
     return mix(.55, 1.0, bankProfile.w) * (1.0 - bankProfile.w * smoothstep(0.0, .15, tropical));
 }
 
-void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
-    vec3 p = world / u_metre;
-    if (dot(lowerCover, vec4(1.0)) > 0.0) {
-        float tongue = .7 * biomeNoise(p.xy / 5.3 + vec2(37, -23)) + .3 * biomeNoise(p.xy / 1.7 + vec2(-11, 29));
-        raw -= min(raw, lowerCover) * smoothstep(0.0, FOOT_METRES * (.2 + .8 * tongue), bankProfile.z);
-    }
+#ifdef CRUST_PASS
+void crustFamilies(ivec4 family);
+#endif
+
+void prepareCliffPair(ivec4 ids, vec3 n, vec3 p, vec4 raw) {
     cliff.indices = dominantPair(raw);
     cliff.rock = vec4(0.0);
     int a = cliff.indices.x, b = cliff.indices.y;
+#ifdef CRUST_PASS
+    // A material becomes two role slots. Keep heat, crust and contact with the bank aligned.
+    crustFamilies(ivec2(ids[a], ids[b]).xxyy);
+#endif
     cliff.share = raw[b] / max(raw[a] + raw[b], .00001);
     paletteSlots = ivec4(0);
     paletteCoverage = vec4(0.0);
@@ -161,14 +190,11 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
             paletteSlots.x = int(u_cliffLayers[ids[a]].w);
             return;
         }
-    } else {
-        cliff.gradient = coverGradient(raw / max(dot(raw, vec4(1.0)), .00001), ids);
-        // Orient the contact by family so swapping the leading cover does not invert its noise.
-        float noise = GROUND_NOISE((p.xy + p.z * vec2(.47, .29)) / 9.5).b;
-        cliff.contactNoise = (noise - .5) * (ids[a] < ids[b] ? .3 : -.3);
     }
-    groundFields = groundPatches(p, phaseOffset);
     float rock = clamp(-1.0 - texCoord.x, 0.0, 1.0);
+    // An authored mix settles back into the same level ground at the rounded foot.
+    // Loose debris cannot end in a straight line along the last row of triangles.
+    float shelf = bankProfile.w * smoothstep(.85, .99, n.z) * (1.0 - smoothstep(0.0, .6, bankProfile.z));
     for (int i = 0; i < 2; i++) {
         if (i == 1 && cliff.share == 0.0) { break; }
         int id = ids[cliff.indices[i]];
@@ -192,6 +218,7 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
                 roles.z = 0.0;
             }
         }
+        if (id != 4) { roles = mix(roles, vec4(1, 0, 0, 0), shelf); }
         ivec2 pair = dominantPair(roles);
         vec4 layers = u_cliffLayers[id];
         int j = i * 2;
@@ -208,17 +235,64 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
     }
 }
 
+vec4 scouredGround(vec4 weights) {
+    vec4 exposed = weights * scour;
+    weights -= exposed;
+    weights.x += dot(exposed, vec4(1.0));
+    return weights;
+}
+
+void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
+    vec3 p = world / u_metre;
+    if (dot(lowerCover, vec4(1.0)) > 0.0) {
+        float tongue = .7 * biomeNoise(p.xy / 5.3 + vec2(37, -23)) + .3 * biomeNoise(p.xy / 1.7 + vec2(-11, 29));
+        raw -= min(raw, lowerCover) * smoothstep(0.0, FOOT_METRES * (.2 + .8 * tongue), bankProfile.z);
+    }
+    raw = snowFringe(ids, raw);
+    // Sand and its substrate can land in different pairs. Transfer scoured grains
+    // before grouping at multi-way contacts, just as on level ground.
+    bool crowded = dot(step(vec4(.0001), raw), vec4(1.0)) > 2.0;
+    if (crowded) {
+        raw = scouredGround(raw);
+        scour = vec4(0.0);
+    }
+    groundFields = groundPatches(p, phaseOffset);
+    prepareCliffPair(ids, n, p, raw);
+    vec4 shares = raw / max(dot(raw, vec4(1.0)), .00001);
+    cliff.gradient = coverGradient(shares, ids);
+    cliff.extraWeight = 0.0;
+    if (crowded) {
+        vec4 rest = shares;
+        rest[cliff.indices.x] = 0.0;
+        rest[cliff.indices.y] = 0.0;
+        cliff.extraShares = rest;
+        cliff.extraDesert = dot(rest, vec4(equal(ids, ivec4(int(DESERT_FAMILY))))) > 0.0;
+        cliff.extraWeight = dot(rest, vec4(1.0));
+        // At a tie either family can change pairs. Fade the two-way height contrast
+        // into the continuous authored shares before that exchange.
+        float third = max(max(rest.x, rest.y), max(rest.z, rest.w));
+        cliff.gradient = mix(cliff.gradient, 1.0, smoothstep(0.0, max(.0001, shares[cliff.indices.y]), third));
+    }
+    if (cliff.share > 0.0 && cliff.gradient < 1.0) {
+        // Orient the contact by family so swapping the leading cover does not invert its noise.
+        float noise = GROUND_NOISE((p.xy + p.z * vec2(.47, .29)) / 9.5).b;
+        cliff.contactNoise = (noise - .5) * (ids[cliff.indices.x] < ids[cliff.indices.y] ? .3 : -.3);
+    }
+}
+
 vec4 cliffWeights(vec4 height, float axisWeight) {
     vec4 raw = paletteCoverage;
     vec4 score = raw + height * 1.52 * raw * (1.0 - raw);
     vec4 weights = max(score - max(score.xxzz, score.yyww) + materialBlendWidth(), vec4(0.0))
           * step(vec4(.0001), raw);
     weights /= max(weights.xxzz + weights.yyww, vec4(.00001));
-    float t = 0.0;
-    if (cliff.share > 0.0) {
+    float t = cliff.share;
+    if (t > 0.0 && cliff.gradient < 1.0) {
         float relief = dot(weights.zw, height.zw) - dot(weights.xy, height.xy);
         float contact = smoothstep(.4, .6, cliff.share + relief * .45 + cliff.contactNoise);
         t = mix(contact, cliff.share, cliff.gradient);
+    }
+    if (cliff.share > 0.0) {
         // Continue the same openings across the rounded lip into the cut.
         if (cliff.indices.y == 0) { t += (1.0 - t) * scour[cliff.indices.x]; }
         if (cliff.indices.x == 0) { t *= 1.0 - scour[cliff.indices.y]; }
@@ -226,7 +300,8 @@ vec4 cliffWeights(vec4 height, float axisWeight) {
     coverShares[cliff.indices.x] += axisWeight * (1.0 - t);
     coverShares[cliff.indices.y] += axisWeight * t;
     weights *= vec4(1.0 - t, 1.0 - t, t, t);
-    cliff.exposed += axisWeight * vec2(dot(weights.xy, cliff.rock.xy), dot(weights.zw, cliff.rock.zw));
+    cliff.exposed[cliff.indices.x] += axisWeight * dot(weights.xy, cliff.rock.xy);
+    cliff.exposed[cliff.indices.y] += axisWeight * dot(weights.zw, cliff.rock.zw);
     return weights;
 }
 
