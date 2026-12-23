@@ -97,42 +97,45 @@ vec3 impeller(vec3 steel, vec2 p, vec3 shape, float aa) {
     return fan * (1.0 - .75 * panelBand(rivet, .035, .058, aa));
 }
 
-// Pipe cladding and service panels share their UV layout across the three plant kit meshes.
-vec3 plantPanels(int kind, vec2 p, vec3 spec, float aa, vec3 metal) {
-    vec2 bay = abs(fract(p * spec.x) - .5);
-    float joint = smoothstep(.469 - aa * spec.x, .469 + aa * spec.x, max(bay.x, bay.y));
-    vec3 oxide = vec3(.78, .102, .055);
-    vec3 ivory = vec3(1.0, .927, .799);
-    vec3 soot = vec3(.249, .242, .237);
-    vec3 coat;
-    if (kind == 12) {
-        coat = p.x < spec.y ? oxide : p.x < 2.0 * spec.y ? ivory : soot;
-    } else if (kind == 13) {
-        float bands = max(panelBox(p, vec4(.028, .073, .243, .073 + spec.y), aa),
-              panelBox(p, vec4(.632, .113, .886, .113 + spec.y), aa));
-        bands = max(bands, panelBox(p, vec4(.436, .33, .572, .547), aa));
-        coat = mix(vec3(.64, .62, .605), oxide, bands);
-    } else if (kind == 14) {
-        float ports = max(panelBox(p, vec4(.799, .455, .835, .455 + spec.y), aa),
-              panelBox(p, vec4(.934, 0.0, 1.0, .115), aa));
-        coat = mix(ivory, vec3(4.65, 1.54, .057), ports);
-    } else if (kind == 15) {
-        float hazard = panelBox(p, vec4(.542, .283, .542 + spec.y, .358), aa);
-        coat = mix(ivory, vec3(2.54, 1.23, .095), safetyBands((p.x + p.y) * 21.0, aa * 18.0) * hazard);
-    } else if (kind == 16) {
-        float stripe = panelBand(p.y, .42, .42 + spec.y, aa);
-        coat = p.x < .69 ? vec3(.42) : mix(ivory, oxide, stripe);
-    } else if (kind == 17) {
-        float flute = fract(p.x * spec.x);
-        coat = mix(ivory, soot, max(panelBox(p, vec4(.252, .468, .591, .605), aa),
-              panelBand(flute, .0, spec.y, aa * spec.x) * .54));
-    } else {
-        float stripe = panelBand(p.x, .447, .447 + spec.y, aa) * panelBand(p.y, .253, .558, aa);
-        stripe = max(stripe, panelBand(p.y, .742, .742 + .36 * spec.y, aa) * panelBand(p.x, .104, .493, aa));
-        float tank = max(panelBox(p, vec4(.113, .105, .512, .973), aa), panelBox(p, vec4(.55, .258, .861, .958), aa));
-        coat = mix(mix(soot, ivory, tank), oxide, stripe);
-    }
-    return metal * coat * (1.0 - joint * spec.z);
+// The stem mesh has four flutes per repeat with their crowns at (i + .5) / 4.
+// Resolve the ribs and the smaller spine clusters independently as the view pulls back.
+vec2 cactusSkin(vec3 spec, vec2 uv, vec2 du, vec2 dv, inout vec3 pigment) {
+    vec2 footprint = abs(du) + abs(dv);
+    float across = footprint.x * 4.0;
+    float ridges = 1.0 - smoothstep(.19, .71, across);
+    if (ridges <= 0.0) return vec2(0.0);
+    float rows = max(1.0, spec.y);
+    vec2 grid = uv * vec2(4.0, rows);
+    float grain = clamp((dot(pigment, vec3(.3, .61, .09)) - .255) * 1.28, -.18, .18);
+    float phase = grid.x + .017 * sin(grid.y * 1.38) + .11 * grain;
+    float x = fract(phase) - .5;
+    float angle = 6.2831853 * x;
+    float rib = .5 + .5 * cos(angle);
+    float valley = 1.0 - smoothstep(.0, .13, rib);
+    pigment *= 1.0 + ridges * (.41 * (rib - .36) - .29 * valley);
+    vec2 slope = vec2(spec.x * sin(angle) * (1.33 - rib), grain * .42) * ridges;
+    // The original stem UVs run 2.71 times farther along the stem per repeat.
+    const float aspect = 4.0 * 2.71;
+    float pitch = aspect / rows;
+    float aa = max(.001, max(across, footprint.y * aspect) * .53);
+    float detail = 1.0 - smoothstep(.125, .36, aa);
+    if (detail <= 0.0) return slope;
+    float column = mod(floor(phase), 4.0);
+    float v = grid.y + column * .364;
+    float seed = fract(52.982 * fract(floor(v) * .0797 + column * .533));
+    vec2 p = vec2(x, (fract(v) - .5) * pitch) + vec2(seed - .5, fract(seed * 7.31) - .5) * vec2(.059, .16);
+    float distance = length(p);
+    if (distance > .31 + aa) return slope;
+    float radius = spec.z * (.81 + .53 * seed);
+    float pad = 1.0 - smoothstep(radius - aa, radius + aa, distance);
+    float rim = 1.0 - smoothstep(radius * 1.55 - aa, radius * 1.55 + aa, distance);
+    float spokes = 4.0 * atan(p.y, p.x + 1e-6) + seed * 1.17;
+    float line = abs(sin(spokes)) * distance * .25;
+    float spines = (1.0 - smoothstep(.006, .015 + .72 * aa, line)) * (1.0 - smoothstep(.14, .26 + .033 * seed, distance));
+    float tuft = detail * max(pad, spines * .88 * (1.0 - smoothstep(.011, .113, aa)));
+    pigment *= 1.0 - .41 * detail * rim;
+    pigment = mix(pigment, vec3(1., .89, .65), tuft * (.82 + .18 * seed));
+    return slope + detail * rim * 2.85 * p;
 }
 
 // The crate's paint slot stores a ratio to the original olive. Door plates, hinges
@@ -168,7 +171,6 @@ float installation(vec4 spec, vec2 uv, float aa, inout vec4 base) {
     int kind = int(spec.x);
     if (kind == 11) { base.rgb = impeller(base.rgb, uv * 2.0 - 1.0, spec.yzw, aa); }
     if (kind == 25) { base = crateFinish(base.rgb, uv, spec.yzw, aa); }
-    if (kind >= 12 && kind <= 18) { base.rgb = plantPanels(kind, uv, spec.yzw, aa, base.rgb); }
     if (kind == 19) {
         float p = fract(uv.x * spec.y);
         float bed = panelBand(p, spec.w, 1.0 - spec.z, aa * spec.y);

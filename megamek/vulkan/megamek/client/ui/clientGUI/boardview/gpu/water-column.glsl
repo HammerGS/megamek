@@ -62,7 +62,7 @@ vec3 waterAbsorption(float palette) { return waterAbsorption(waterPalette(palett
 // Linear colour of light scattered back out of a deep column lit by white light. Decode the authored palette
 // before mixing its constituents; optical transmission and scattered light then share the scene's linear space.
 vec3 waterScatter(vec4 weights) {
-    vec3 clear = mix(mix(toLinear(vec3(.02, .16, .15)), toLinear(vec3(.12, .30, .25)), waterCoast),
+    vec3 clear = mix(mix(toLinear(vec3(.06, .181, .178)), toLinear(vec3(.115, .29, .263)), waterCoast),
           toLinear(vec3(.012, .13, .26)), waterOpen);
     return weights.x * clear + weights.y * toLinear(vec3(.46, .26, .10))
           + weights.z * toLinear(vec3(.40, .16, .065)) + weights.w * toLinear(vec3(.17, .30, .055));
@@ -72,7 +72,7 @@ vec3 waterScatter(float palette) { return waterScatter(waterPalette(palette)); }
 // Shallow water over a pale bed glows with the bed's light scattered back through it: inland water green-turquoise,
 // the open sea turquoise.
 vec3 waterShallows(vec4 weights) {
-    vec3 clear = mix(mix(toLinear(vec3(.10, .65, .55)), toLinear(vec3(.18, .58, .48)), waterCoast),
+    vec3 clear = mix(mix(toLinear(vec3(.18, .58, .54)), toLinear(vec3(.19, .56, .495)), waterCoast),
           toLinear(vec3(.08, .66, .62)), waterOpen);
     return weights.x * clear + weights.y * toLinear(vec3(.66, .44, .20))
           + weights.z * toLinear(vec3(.64, .30, .12)) + weights.w * toLinear(vec3(.32, .50, .12));
@@ -91,7 +91,12 @@ vec3 waterTransmission(vec4 palette, float levels) {
     // Clear water's stronger absorption needs less of this stand-in column for the same tint.
     float optical = max(levels, 0.0)
           + (0.16 - palette.x * (0.04 + 0.04 * waterCoast)) * smoothstep(0.0, 0.05, levels);
-    return exp(-waterAbsorption(palette) * (optical * WATER_PATH));
+    // A very short path still shows warm grains through the water. Restore full colour
+    // separation deeper down, leaving the strongest transmitted channel (opacity) unchanged.
+    vec3 absorption = waterAbsorption(palette);
+    float shallow = palette.x * (1.0 - smoothstep(.04, .45, levels));
+    absorption.r -= .65 * shallow;
+    return exp(-absorption * (optical * WATER_PATH));
 }
 vec3 waterTransmission(float palette, float levels) { return waterTransmission(waterPalette(palette), levels); }
 

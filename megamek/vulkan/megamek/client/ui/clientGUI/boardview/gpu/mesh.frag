@@ -693,12 +693,24 @@ void beachSurface(ivec4 families, float desert, float sediment, vec3 face, vec2 
     mat2 grad = mat2(dx * vec2(1, -1), dy * vec2(1, -1)) * (u_beachMaterial.y / u_metre);
     GroundPatch at = groundPatch(vec3(uv, u_beachMaterial.x));
     vec4 grain = patchRead(albedoMap, at, grad);
+    // Small bars of the underlying river gravel show through where the wash carries off fines.
+    if (shore && sediment > .0) {
+        float rise = bankProfile.x;
+        float scour = 1.0 - smoothstep(-1.42, .62, rise);
+        float bars = smoothstep(.38, .69, .52 * groundFields.y + .23 * groundFields.x + .25 * base.a);
+        amount *= 1.0 - sediment * scour * (.21 + .79 * bars);
+    }
     amount = beachWeight(amount, grain.a, base.a);
     vec3 tone = groundToneOf(bvec4(true, false, false, false), grain.rgb, p, groundFields.x,
           groundFields.y, groundFields.z, 0.0, 0.0) * mix(vec3(1.0), vec3(1.04, .88, .74), desert);
     vec2 xy;
     vec3 finish = patchFinish(at, grad, xy) * vec3(1.0, u_beachMaterial.zw);
     beachRidges(bank, groundFields, dry, pixelMetres, grain.a, xy, tone);
+    if (shore) {
+        // Capillary wetting darkens sand past the last wave even on a still day.
+        float line = bankProfile.x + .21 * (groundFields.y - .5) + .09 * (grain.a - .5);
+        tone *= mix(vec3(.74, .71, .66), vec3(1.0), smoothstep(.025, .46, line));
+    }
     base = mix(base, vec4(tone, grain.a), amount);
     orm = mix(orm, finish, amount);
     if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(face, xy, 2), amount)); }
@@ -1460,6 +1472,7 @@ void main() {
         vec2 xy;
         vec3 tangent, bitangent;
 #if defined(THIN_LIGHTING) || defined(ROAD_PASS)
+        vec2 stemSlope = vec2(0.0);
         vec4 fittings = vec4(0.0);
         float aperture = 1.0;
         if (!plainFoliage && surface.x >= 16777216.0) {
@@ -1498,7 +1511,8 @@ void main() {
 #ifdef ROAD_PASS
                 aperture = colonySlab(fittings.yzw, anchored.xy, aa, base.rgb);
 #else
-                if (fittings.x >= 11.0) { aperture = installation(fittings, fract(texCoord), aa, base); }
+                if (fittings.x == 27.0) { stemSlope = cactusSkin(fittings.yzw, texCoord, du, dv, base.rgb); }
+                else if (fittings.x >= 11.0) { aperture = installation(fittings, fract(texCoord), aa, base); }
                 else { base = fittedFinish(fittings, texCoord, aa, base); }
 #endif
             }
@@ -1568,6 +1582,8 @@ void main() {
             if (branch) {
                 // Match the signed 8-bit neutral (128) of the authored spray normals.
                 detail = branchRelief((xy * 255.0 - 1.0) / 254.0, uv.xy, du, dv);
+            } else if (fittings.x == 27.0) {
+                detail = normalize(detail + vec3(stemSlope, 0.0));
             }
 #endif
             N = normalize(mat3(tangent, bitangent, N) * detail);
