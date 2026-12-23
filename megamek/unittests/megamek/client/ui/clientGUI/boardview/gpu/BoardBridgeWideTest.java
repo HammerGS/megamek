@@ -138,7 +138,7 @@ class BoardBridgeWideTest {
                     // All four LODs are exercised on every axis without repeating the same grade at each LOD.
                     var lod = TerrainLod.values()[2 * parity + (beside ? 1 : 0)];
                     var footing = BoardBridgeFooting.build(scene, tile, lod, new HashMap<>());
-                    var shape = BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing);
+                    var shape = BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing, lod);
                     var center = BoardGeometry.center(at, 1);
                     var bank = BoardGeometry.center(at.translated(direction), 0);
                     var along = new Vector3(bank).sub(center);
@@ -155,7 +155,7 @@ class BoardBridgeWideTest {
                         for (int side : new int[] { -1, 1 }) {
                             var parapet = new Vector3(point).mulAdd(across,
                                   side * (BoardRoad.CORRIDOR_HALF + BoardBridge.SHOULDER / 2) * scale);
-                            assertEquals(grade(center, bank, parapet, normal) + 2.5f * scale,
+                            BridgeScenes.assertParapet(grade(center, bank, parapet, normal),
                                   BridgeScenes.height(shape, parapet, false), BridgeScenes.EASED,
                                   "The outer parapet follows the same grade as the center: " + context);
                             var lane = new Vector3(point).mulAdd(across, side * 19.5f * scale);
@@ -188,7 +188,7 @@ class BoardBridgeWideTest {
             var scene = wideBank(at, direction, true, true);
             var tile = scene.tile(at);
             var footing = BoardBridgeFooting.build(scene, tile, TerrainLod.FULL, new HashMap<>());
-            var shape = BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing);
+            var shape = BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing, TerrainLod.FULL);
             var steel = BoardBridge.shape(shape.surface(), shape.level(), shape.facets().stream()
                   .filter(face -> face.part() == BoardBridge.Part.STEEL).toList());
             var concrete = BoardBridge.shape(shape.surface(), shape.level(), shape.facets().stream()

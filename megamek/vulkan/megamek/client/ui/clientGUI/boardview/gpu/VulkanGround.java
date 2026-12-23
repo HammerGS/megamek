@@ -358,9 +358,9 @@ final class VulkanGround {
             if (tileCap && f.part() == BoardBridge.Part.TOP) { continue; }
             // The route mesh includes its own elevated guideway. Only the supports are concrete.
             if (guideway && f.part() != BoardBridge.Part.PIER) { continue; }
-            if (f.part() == BoardBridge.Part.STEEL) {
-                var corners = TerrainPanels.steelPanel(f);
-                sink.textured(owner, TerrainPanels.BRIDGE_STEEL, corners[0], corners[1], corners[2]);
+            if (f.finish() != null) {
+                var corners = TerrainPanels.bridgePanel(f);
+                sink.textured(owner, f.finish().material(), corners[0], corners[1], corners[2]);
                 continue;
             }
             // Use the cast finish on the whole parapet, including its cap. The deck's directional paving

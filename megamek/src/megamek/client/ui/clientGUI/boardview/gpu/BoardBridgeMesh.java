@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.BasicStroke;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
@@ -11,27 +12,44 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
+import megamek.client.ui.clientGUI.boardview.gpu.BoardBridgeMembers.Point;
+import megamek.client.ui.clientGUI.boardview.gpu.BoardBridgeMembers.Section;
 import megamek.common.board.RailRoute;
-import org.megamek.render.math.Color;
 import org.megamek.render.math.Vector3;
 
 /** Local bridge facets, derived at chunk preparation from the same carriageway that carries roads and rails. */
 final class BoardBridgeMesh {
-    private static final float PARAPET = 2.5f;
-    private static final double FLATNESS = .05;
+    /** The top of a concrete deck's rails, and of the kerb they stand on, in model px above the deck. */
+    static final float PARAPET = 2.5f;
+    static final float KERB = .8f;
+    /** How far the arch ring and the spandrel above it stand back from the deck's edge, and the ring's height. */
+    private static final float RING_INSET = .55f, WEB_INSET = 1.1f, RING = 1.3f;
+    private static final Section TOP_RAIL = new Section(.95f, .55f), RAIL = new Section(.5f, .4f),
+          POST = new Section(1.25f, 1.25f), END_POST = new Section(1.9f, 2);
+    private static final double POST_SPACING = 9;
+    /** How far a drawn outline may cut its curves: the deck's own, and the arches' behind and under its edge. */
+    private static final double FLATNESS = .05, UNDER = .15;
 
     private BoardBridgeMesh() { }
 
-    /** Model coordinates: deck top at zero, before the shared bridge grade and placement are applied. */
-    static List<BoardBridge.Facet> build(BoardScene.Tile tile, BoardBridge.Deck deck) {
+    /**
+     * Model coordinates: deck top at zero, before the shared bridge grade and placement are applied. From afar
+     * ({@code lod}) a concrete deck has plain solid parapets and spandrels.
+     */
+    static List<BoardBridge.Facet> build(BoardScene.Tile tile, BoardBridge.Deck deck, TerrainLod lod) {
+        if (deck.military()) {
+            var faces = new ArrayList<BoardBridge.Facet>();
+            BoardBridgeMilitary.append(faces, tile, deck);
+            return List.copyOf(faces);
+        }
         var outline = outline(tile, deck);
         Area carriageway = outline.carriageway(), slab = outline.slab();
         Area kerbs = new Area(slab);
         kerbs.subtract(carriageway);
         var faces = new ArrayList<BoardBridge.Facet>();
         cap(faces, carriageway, 0, true, BoardBridge.Part.TOP, null);
-        cap(faces, slab, -BoardBridge.SLAB, false, BoardBridge.Part.STRUCTURE, null);
         if (BoardRoad.roundabout(deck.exits()) && kerbs.contains(0, 0)) {
             Area island = hub();
             island.intersect(kerbs);
@@ -39,22 +57,119 @@ final class BoardBridgeMesh {
             dome(faces, contours(island).getFirst());
         }
         if (deck.truss()) {
+            cap(faces, slab, -BoardBridge.SLAB, false, BoardBridge.Part.STRUCTURE, null);
             Area steel = BoardBridgeTruss.append(faces, carriageway, kerbs, deck);
             slabWalls(faces, slab, steel);
         } else {
+            boolean detailed = lod == TerrainLod.FULL || lod == TerrainLod.MEDIUM;
+            float kerb = detailed ? KERB : PARAPET;
             walls(faces, slab, -BoardBridge.SLAB, 0, BoardBridge.Part.STRUCTURE, null);
-            cap(faces, kerbs, PARAPET, true, BoardBridge.Part.STRUCTURE, null);
-            walls(faces, kerbs, 0, PARAPET, BoardBridge.Part.STRUCTURE, null);
+            cap(faces, kerbs, kerb, true, BoardBridge.Part.STRUCTURE, null);
+            walls(faces, kerbs, 0, kerb, BoardBridge.Part.STRUCTURE, null);
+            arch(faces, tile, deck, slab, detailed);
+            if (detailed) { parapet(faces, carriageway, deck); }
         }
         return List.copyOf(faces);
+    }
+
+    /**
+     * What carries a concrete deck: a spandrel standing back in the shadow of the slab's edge, on an arch ring (where
+     * {@code detailed}) that follows the deck's underside ({@link BoardBridgeSoffit}) from its piers and banks up to its
+     * crown.
+     */
+    private static void arch(List<BoardBridge.Facet> faces, BoardScene.Tile tile, BoardBridge.Deck deck, Area slab, boolean detailed) {
+        var soffit = deck.soffit();
+        Area web = margin(tile, deck, BoardBridge.SHOULDER - WEB_INSET, UNDER);
+        Level under = p -> -soffit.depth(p), spring = p -> Math.min(-BoardBridge.SLAB, RING - soffit.depth(p));
+        Area ledge = new Area(slab);
+        ledge.subtract(web);
+        cap(faces, ledge, -BoardBridge.SLAB, false, BoardBridge.Part.STRUCTURE, null);
+        walls(faces, web, soffit, detailed ? spring : under, p -> -BoardBridge.SLAB);
+        if (!detailed) {
+            cap(faces, web, deck, under, false);
+            return;
+        }
+        Area ring = margin(tile, deck, BoardBridge.SHOULDER - RING_INSET, UNDER);
+        Area shelf = new Area(ring);
+        shelf.subtract(web);
+        cap(faces, shelf, deck, spring, true);
+        walls(faces, ring, soffit, under, spring);
+        cap(faces, ring, deck, under, false);
+    }
+
+    /** A height above the deck that varies over it. */
+    private interface Level { float at(Vector3 point); }
+
+    /** Each arm in rows along its own hex edge, as its arch's chords lie: other rows would only cut them to slivers. */
+    private static void cap(List<BoardBridge.Facet> faces, Area area, BoardBridge.Deck deck, Level z, boolean up) {
+        for (var arm : BoardBridgeMembers.arms(deck.exits()).entrySet()) {
+            var row = BoardBridgeMembers.edge(arm.getKey()).along();
+            Area part = arm.getValue();
+            part.intersect(area);
+            part.transform(new AffineTransform(row.x(), -row.y(), row.y(), row.x(), 0, 0));
+            for (var triangle : BoardTacticalGeometry.flat(part, -1)) {
+                var corners = Stream.of(triangle.a(), triangle.b(), triangle.c()).map(p ->
+                      new Vector3((float) (row.x() * p.x - row.y() * p.y), (float) (row.y() * p.x + row.x() * p.y), 0)).toList();
+                for (var piece : deck.soffit().pieces(corners)) {
+                    var points = piece.stream().map(p -> new Vector3(p.x, p.y, z.at(p))).toList();
+                    for (int i = 1; i + 1 < points.size(); i++) {
+                        BoardBridge.triangle(faces, points.getFirst(), points.get(up ? i : i + 1), points.get(up ? i + 1 : i),
+                              BoardBridge.Part.STRUCTURE);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void walls(List<BoardBridge.Facet> faces, Area area, BoardBridgeSoffit soffit, Level low, Level high) {
+        for (var loop : contours(area)) {
+            for (int i = 0; i < loop.size(); i++) {
+                var points = soffit.along(loop.get(i), loop.get((i + 1) % loop.size()));
+                for (int k = 0; k + 1 < points.size(); k++) {
+                    Vector3 a = points.get(k), b = points.get(k + 1);
+                    wall(faces, a, b, low.at(a), low.at(b), high.at(a), high.at(b), BoardBridge.Part.STRUCTURE, null);
+                }
+            }
+        }
+    }
+
+    /** Square posts and two rails along each kerb, with a heavier post where the deck ends. */
+    private static void parapet(List<BoardBridge.Facet> faces, Area carriageway, BoardBridge.Deck deck) {
+        var members = new BoardBridgeMembers(faces, BoardBridge.Part.STRUCTURE, null, deck.exits());
+        for (var kerb : BoardBridgeMembers.kerbs(carriageway, BoardBridge.SHOULDER / 2, deck.exits(), BoardBridgeMembers.BEND)) {
+            var line = kerb.points();
+            var first = BoardBridgeMembers.edge(kerb.first()).plane();
+            var last = BoardBridgeMembers.edge(kerb.last()).plane();
+            members.chord(line, PARAPET - TOP_RAIL.depth() / 2, TOP_RAIL, first, last);
+            members.chord(line, (KERB + PARAPET - TOP_RAIL.depth()) / 2, RAIL, first, last);
+            double[] along = BoardBridgeMembers.along(line);
+            double length = along[along.length - 1];
+            int posts = Math.max(1, (int) Math.rint(length / POST_SPACING));
+            for (int i = 0; i < posts; i++) {
+                post(members, line, along, (i + .5) * length / posts, POST, PARAPET + .35f);
+            }
+            if ((deck.joints() & 1 << kerb.first()) == 0) { post(members, line, along, END_POST.depth() / 2, END_POST, PARAPET + .7f); }
+            if ((deck.joints() & 1 << kerb.last()) == 0) { post(members, line, along, length - END_POST.depth() / 2, END_POST, PARAPET + .7f); }
+        }
+    }
+
+    private static void post(BoardBridgeMembers members, List<Point> line, double[] along, double at, Section section, float top) {
+        var tangent = BoardBridgeMembers.at(line, along, at + .1).sub(BoardBridgeMembers.at(line, along, at - .1)).unit();
+        members.vertical(BoardBridgeMembers.at(line, along, at), tangent, section, KERB, top, true);
     }
 
     /** The same clipped boundaries form the suspended deck and the solid support at a bank. */
     record Outline(Area carriageway, Area slab) { }
 
     static Outline outline(BoardScene.Tile tile, BoardBridge.Deck deck) {
-        BoardRoad road = deck.slab(tile.coords());
-        Area carriageway = road.footprint(0), slab = road.footprint(BoardBridge.SHOULDER);
+        return new Outline(margin(tile, deck, 0), margin(tile, deck, BoardBridge.SHOULDER));
+    }
+
+    static Area margin(BoardScene.Tile tile, BoardBridge.Deck deck, float margin) { return margin(tile, deck, margin, FLATNESS); }
+
+    /** The deck's lanes widened by {@code margin}, cut at its exits' hex edges, its curves drawn within {@code flatness}. */
+    private static Area margin(BoardScene.Tile tile, BoardBridge.Deck deck, float margin, double flatness) {
+        Area area = deck.slab(tile.coords()).footprint(margin);
         boolean rail = false;
         for (var feature : tile.features()) {
             var marker = feature.decoration();
@@ -73,21 +188,13 @@ final class BoardBridgeMesh {
                 }
                 float half = deck.corridor().sides() == 0 ? BoardRoad.Kind.PAVED.halfWidth
                       : BoardRoad.CORRIDOR_HALF - RailRoute.BESIDE_RAIL;
-                carriageway.add(band(path, half));
-                slab.add(band(path, half + BoardBridge.SHOULDER));
+                area.add(band(path, half + margin));
             }
         }
-        if (BoardRoad.roundabout(deck.exits())) {
-            Area island = hub();
-            slab.add(island);
-            if (rail) { carriageway.add(island); }
-        }
-        clipExits(carriageway, deck.exits());
-        clipExits(slab, deck.exits());
+        if (BoardRoad.roundabout(deck.exits()) && (rail || margin > 0)) { area.add(hub()); }
+        clipExits(area, deck.exits());
         // One polygon per boundary is shared by caps, walls and the kerb subtraction.
-        carriageway = polygon(carriageway);
-        slab = polygon(slab);
-        return new Outline(carriageway, slab);
+        return polygon(area, flatness);
     }
 
     private static Area hub() {
@@ -143,15 +250,15 @@ final class BoardBridgeMesh {
         area.intersect(new Area(path));
     }
 
-    private static Area polygon(Area area) {
+    private static Area polygon(Area area, double flatness) {
         Path2D.Float path = new Path2D.Float();
-        path.append(area.getPathIterator(null, FLATNESS), false);
+        path.append(area.getPathIterator(null, flatness), false);
         return new Area(path);
     }
 
     /** Closed exposed contours, with filled area on the right; internal Area seams never become kerbs. */
     static List<List<Vector3>> contours(Area area) {
-        Area shape = polygon(area);
+        Area shape = polygon(area, FLATNESS);
         Map<Long, Vector3> vertices = new LinkedHashMap<>();
         Map<Vector3, List<Vector3>> edges = new LinkedHashMap<>();
         List<Vector3[]> segments = new ArrayList<>();
@@ -244,19 +351,19 @@ final class BoardBridgeMesh {
         return point;
     }
 
-    static void cap(List<BoardBridge.Facet> faces, Area area, float z, boolean up, BoardBridge.Part part, Color colour) {
+    static void cap(List<BoardBridge.Facet> faces, Area area, float z, boolean up, BoardBridge.Part part, BoardBridge.Finish finish) {
         for (var triangle : BoardTacticalGeometry.flat(area, -1)) {
             Vector3 a = new Vector3(triangle.a()).add(0, 0, z);
             Vector3 b = new Vector3(triangle.b()).add(0, 0, z);
             Vector3 c = new Vector3(triangle.c()).add(0, 0, z);
-            BoardBridge.triangle(faces, a, up ? b : c, up ? c : b, part, colour);
+            BoardBridge.triangle(faces, a, up ? b : c, up ? c : b, part, finish);
         }
     }
 
-    static void walls(List<BoardBridge.Facet> faces, Area area, float low, float high, BoardBridge.Part part, Color colour) {
+    static void walls(List<BoardBridge.Facet> faces, Area area, float low, float high, BoardBridge.Part part, BoardBridge.Finish finish) {
         for (var loop : contours(area)) {
             for (int i = 0; i < loop.size(); i++) {
-                wall(faces, loop.get(i), loop.get((i + 1) % loop.size()), low, high, part, colour);
+                wall(faces, loop.get(i), loop.get((i + 1) % loop.size()), low, low, high, high, part, finish);
             }
         }
     }
@@ -291,7 +398,7 @@ final class BoardBridgeMesh {
                     double t = change.getKey();
                     if (coverage == 0 && t > previous) {
                         wall(faces, new Vector3(a).lerp(b, (float) previous), new Vector3(a).lerp(b, (float) t),
-                              -BoardBridge.SLAB, 0, BoardBridge.Part.STRUCTURE, null);
+                              -BoardBridge.SLAB, -BoardBridge.SLAB, 0, 0, BoardBridge.Part.STRUCTURE, null);
                     }
                     coverage += change.getValue();
                     previous = t;
@@ -300,11 +407,12 @@ final class BoardBridgeMesh {
         }
     }
 
-    private static void wall(List<BoardBridge.Facet> faces, Vector3 a, Vector3 b, float low, float high,
-          BoardBridge.Part part, Color colour) {
-        Vector3 bottomA = new Vector3(a).add(0, 0, low), topA = new Vector3(a).add(0, 0, high);
-        Vector3 bottomB = new Vector3(b).add(0, 0, low), topB = new Vector3(b).add(0, 0, high);
-        BoardBridge.triangle(faces, bottomA, topB, bottomB, part, colour);
-        BoardBridge.triangle(faces, bottomA, topA, topB, part, colour);
+    /** The upright face over ab, from {@code lowA} and {@code lowB} up to {@code highA} and {@code highB}. */
+    private static void wall(List<BoardBridge.Facet> faces, Vector3 a, Vector3 b, float lowA, float lowB, float highA, float highB,
+          BoardBridge.Part part, BoardBridge.Finish finish) {
+        Vector3 bottomA = new Vector3(a).add(0, 0, lowA), topA = new Vector3(a).add(0, 0, highA);
+        Vector3 bottomB = new Vector3(b).add(0, 0, lowB), topB = new Vector3(b).add(0, 0, highB);
+        BoardBridge.triangle(faces, bottomA, topB, bottomB, part, finish);
+        BoardBridge.triangle(faces, bottomA, topA, topB, part, finish);
     }
 }

@@ -532,7 +532,7 @@ Classic/Enhanced profiles. Tile centres keep their game elevation and grades sta
 hexes. A road exit onto dry ground within two levels ramps to it; greater differences need connected exits
 on both sides, and unconnected roads keep the cliff instead of inventing movement connections.
 
-Raised bridge approaches form a closed concrete support spanning both insets, built by
+Raised approaches to a standard or truss bridge form a closed concrete support spanning both insets, built by
 `BoardBridgeFooting`. The road keeps the deck's plane over its own inset half. In Enhanced a solid ramp (deck
 above its bank) eases off the deck and onto the bank, one smoothstep over both insets in eight rows per half
 (`BoardBridgeSlope.ease`); the concrete structure keeps its straight lines, and Classic keeps the straight ramp. The deck half uses
@@ -573,7 +573,7 @@ Legacy conversion writes the old connected-road material choice into deck terrai
 The stored type selects manufactured, natural or implicit geometry; natural spans use
 [natural bridge geometry](gpu-natural-bridges.md).
 
-`BoardBridgeMesh` generates the built slab and kerbs from the road footprint and the
+`BoardBridgeMesh` generates the built deck and kerbs from the road footprint and the
 actual on-deck rail courses, including explicit junction choices and unfinished tracks.
 `BoardBridgeTruss` follows that boundary with continuous chords and fitted support panels.
 Members meet at connected exit planes, with caps closing cuts; outside shoulders may
@@ -623,10 +623,11 @@ the terminal GLBs rotate as rigid blocks instead of bending with the slab. The
 level road beyond a curved ramp remains its sole asphalt carrier; adding another
 flat slab there would overlap its markings and tyre wear.
 
-A built bridge meeting a dry bank one level below its deck uses the same full solid
+A standard or truss bridge meeting a dry bank one level below its deck uses the same full solid
 ramp with or without a road or rail. The slope spans both hex insets; adding or
 removing road paint does not change its shape, picking or support. The bank terrain
-underneath stays intact. Natural spans and maglev guideways retain their own geometry.
+underneath stays intact. Natural spans, maglev guideways and military bridges, whose
+[own ends](gpu-natural-bridges.md) run on over the bank, retain their geometry.
 Ground-cover clearance includes the solid ramp from its inner inset through the bank
 landing, including the terminal model's actual outward width. It leaves the unsupported
 middle of a raised span available for vegetation underneath.

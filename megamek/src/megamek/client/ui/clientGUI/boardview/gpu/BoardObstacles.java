@@ -693,13 +693,15 @@ final class BoardObstacles {
 
     /**
      * The deck's passage from the hex centre to each of its exit edges ({@link BoardBridge#PASSAGE_HALF_WIDTH} each
-     * side), from the slab's underside to the deck: cover tall enough to reach it, under a deck at or near the ground,
+     * side), from its underside to the deck: cover tall enough to reach it, under a deck at or near the ground,
      * does not grow through it. A raised deck leaves the ground beneath it as it is. A fallen span
      * ({@link BoardScene.Feature#ruined}) keeps only its landings' solid ramps.
      */
     private void deck(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature bridge) {
         float s = BoardGeometry.hexScale(), centreZ = BoardBridge.deckZ(tile);
         var centre = BoardGeometry.center(tile.coords(), 0);
+        var family = BoardBridge.family(tile);
+        var soffit = BoardBridge.soffit(scene, tile);
         for (int d = 0; d < 6; d++) {
             if ((bridge.connections() & (1 << d)) == 0) { continue; }
             var next = scene.tile(tile.coords().translated(d));
@@ -709,9 +711,9 @@ final class BoardObstacles {
             across.set(-across.y, across.x, 0).scl(BoardBridge.passage(tile, d) * s);
             float edgeZ = BoardBridge.deckZ(BoardBridge.edgeElevation(tile, next, d));
             if (!bridge.ruined()) {
-                passage(centre, edge, across, Math.min(centreZ, edgeZ) - BoardBridge.SLAB * s, Math.max(centreZ, edgeZ));
+                passage(centre, edge, across, Math.min(centreZ, edgeZ) - soffit.depth(d) * s, Math.max(centreZ, edgeZ));
             }
-            if (BoardBridge.family(tile) != BoardBridge.Family.NATURAL && !BoardBridge.guideway(tile)
+            if ((family == BoardBridge.Family.STANDARD || family == BoardBridge.Family.TRUSS) && !BoardBridge.guideway(tile)
                   && BoardBridge.bank(tile, next, d) && BoardRoadGrade.ground(next) < BoardBridge.deckLevel(tile)) {
                 // The solid ramp begins at the bridge inset and ends with a wider authored landing block.
                 // Reserve that whole passage, leaving the level centre of the span height-aware above.

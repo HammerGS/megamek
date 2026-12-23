@@ -129,7 +129,7 @@ final class BoardSurface {
           BoardLiquid liquid, List<BoardScene.Feature> features, int ramps,
           List<ConcreteFit.Shift> coast, BoardRoad.Kind road, BoardScene.Biome biome, int cliffTopExits,
           BoardScene.Environment environment, boolean barren, BoardSurfaceBlend.Cover groundCover,
-          boolean ultraSublevel, boolean naturalBridge,
+          boolean ultraSublevel, BoardBridge.Family bridge,
           RailRoute.Corridor corridor, RailRoute.Corridor deckCorridor, BoardBackdrop backdrop, int pavementSides,
           boolean singleLane, int laneInbound, Long laneExitFrom, int roadCuts) { }
 
@@ -200,7 +200,7 @@ final class BoardSurface {
               tile.surface(), tile.liquid(), tile.features(), ramps(scene, tile),
               BoardConcrete.of(scene).corners(tile.coords()), tile.road(), tile.biome(), tile.cliffTopExits(), tile.environment(),
               tile.barren(), tile.groundCover(), tile.ultraSublevel(),
-              BoardBridge.feature(tile) != null && BoardBridge.family(tile) == BoardBridge.Family.NATURAL,
+              BoardBridge.feature(tile) == null ? null : BoardBridge.family(tile),
               tile.corridor(), tile.deckCorridor(), tile.backdrop(), tile.pavementSides(), BoardRoad.singleLane(tile),
               // A two-lane road reserves its turns into an exit by the exit's way, as derived from the roads beyond it, and by
               // the approaches it lets take it.

@@ -271,8 +271,9 @@ class BoardBridgeCurveTest {
                     var scene = scene(at, direction, turn);
                     var tile = scene.tile(at);
                     var deck = BoardBridge.deck(scene, tile);
-                    var footing = BoardBridgeFooting.build(scene, tile, TerrainLod.values()[direction % 4], new HashMap<>());
-                    var shape = BoardBridgeSlope.build(tile, deck, footing);
+                    var lod = TerrainLod.values()[direction % 4];
+                    var footing = BoardBridgeFooting.build(scene, tile, lod, new HashMap<>());
+                    var shape = BoardBridgeSlope.build(tile, deck, footing, lod);
                     var profile = BoardBridgeSlope.profile(tile, deck);
                     float drop = BoardBridgeSlope.easedRise(deck, footing.easedExits());
                     var center = BoardGeometry.center(at, 0);
@@ -350,24 +351,26 @@ class BoardBridgeCurveTest {
         float scale = BoardGeometry.hexScale();
         for (var lod : List.of(TerrainLod.FULL, TerrainLod.DISTANT)) {
             var footing = BoardBridgeFooting.build(scene, tile, lod, new HashMap<>());
-            var shape = BoardBridgeSlope.build(tile, deck, footing);
+            var shape = BoardBridgeSlope.build(tile, deck, footing, lod);
             int sampled = 0;
             // Sample the actual parapet caps, including their curved elbows, using the installed picking shape.
-            for (var face : BoardBridgeMesh.build(tile, deck)) {
+            for (var face : BoardBridgeMesh.build(tile, deck, lod)) {
                 if (face.part() != BoardBridge.Part.STRUCTURE || face.normal().z < .99f
                       || Math.abs(face.a().z - 2.5f) > .001f) { continue; }
-                var point = new Vector3(face.a()).add(face.b()).add(face.c()).scl(scale / 3).add(center);
-                if (!BoardGeometry.contains(at, point.x, point.y)) { continue; }
-                float projected = new Vector3(point).sub(center).dot(normal) / span;
-                float rise = Math.max(0, (bankCenter.z - center.z) * (2 * projected - .5f));
-                // The other two roads now descend from the deck to the water-level banks.
-                float towardBank = Math.max(BoardGeometry.share(at, 0, point.x, point.y),
-                      BoardGeometry.share(at, 1, point.x, point.y));
-                rise -= 4 * scale * BridgeScenes.eased(towardBank / 2);
-                assertEquals(BoardBridge.deckZ(tile) + rise + 2.5f * scale,
-                      BridgeScenes.height(shape, point, false), .02f,
-                      "A curved parapet must not acquire a diagonal ridge beside the level junction: " + lod + " " + point);
-                sampled++;
+                var middle = new Vector3(face.a()).add(face.b()).add(face.c()).scl(1 / 3f);
+                for (var corner : List.of(face.a(), face.b(), face.c())) {
+                    var point = new Vector3(middle).lerp(corner, .6f).scl(scale).add(center);
+                    if (!BoardGeometry.contains(at, point.x, point.y)) { continue; }
+                    float projected = new Vector3(point).sub(center).dot(normal) / span;
+                    float rise = Math.max(0, (bankCenter.z - center.z) * (2 * projected - .5f));
+                    // The other two roads now descend from the deck to the water-level banks.
+                    float towardBank = Math.max(BoardGeometry.share(at, 0, point.x, point.y),
+                          BoardGeometry.share(at, 1, point.x, point.y));
+                    rise -= 4 * scale * BridgeScenes.eased(towardBank / 2);
+                    BridgeScenes.assertParapet(BoardBridge.deckZ(tile) + rise, BridgeScenes.height(shape, point, false), .02f,
+                          "A curved parapet must not acquire a diagonal ridge beside the level junction: " + lod + " " + point);
+                    sampled++;
+                }
             }
             assertTrue(sampled > 20, "Sample the curved parapet as well as its straight mouths");
         }

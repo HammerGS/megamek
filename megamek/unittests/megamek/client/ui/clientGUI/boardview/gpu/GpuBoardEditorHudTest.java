@@ -39,10 +39,12 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.TextField;
+import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.Coords;
+import megamek.common.board.HexAppearance;
 import megamek.common.game.Game;
 import org.junit.jupiter.api.Test;
 import org.megamek.render.math.Rectangle;
@@ -364,6 +366,33 @@ class GpuBoardEditorHudTest {
             wheel.finishElevation(editor.source);
             editor.frame();
             assertEquals(3, editor.state().elevation(), "The typed level, then the wheel's notch");
+        });
+    }
+
+    /** A bridge's buttons set its stored type and design, and those it has are pressed. */
+    @Test
+    void theBridgeButtonsSetItsTypeAndDesign() throws Exception {
+        edit(1280, 800, () -> {
+            Board board = EMPTY.get();
+            Hex hex = new Hex(0, "bridge:1:9;bridge_cf:40;bridge_elev:2", "");
+            hex.setAppearance(Map.of("bridge", HexAppearance.BUILT_BRIDGE));
+            board.setHex(new Coords(4, 4), hex);
+            return board;
+        }, editor -> {
+            editor.send(Action.SELECT_AT, "4,4", "");
+            editor.send(Action.COMPONENT, "", "bridge");
+            assertTrue(editor.pressed("editor-bridge-built"));
+            var designs = Map.of("truss", HexAppearance.TRUSS, "military", HexAppearance.MILITARY,
+                  "standard", HexAppearance.BUILT_BRIDGE);
+            for (String design : List.of("truss", "military", "standard")) {
+                editor.click("editor-bridge-" + design);
+                assertEquals(designs.get(design), editor.state().appearance().get("bridge"));
+                assertEquals(List.of(design), designs.keySet().stream()
+                      .filter(name -> editor.pressed("editor-bridge-" + name)).toList());
+            }
+            editor.click("editor-bridge-natural");
+            assertEquals(HexAppearance.NATURAL_BRIDGE, editor.state().appearance().get("bridge"));
+            assertNull(editor.actor("editor-bridge-military"), "A rock arch has no design to choose");
         });
     }
 

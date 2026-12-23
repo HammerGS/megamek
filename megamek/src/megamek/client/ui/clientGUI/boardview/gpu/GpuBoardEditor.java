@@ -1906,27 +1906,17 @@ final class GpuBoardEditor {
             // This hex's state; a click sets the whole connected bridge.
             Boolean built = megamek.common.board.HexAppearance.bridgeBuilt(snapshot.appearance());
             Table type = new Table(); type.defaults().growX().uniformX().minWidth(0).pad(0, 2, 0, 2);
-            for (boolean choice : new boolean[] { true, false }) {
-                String typeKey = choice ? "BoardEditor.bridgeBuilt" : "BoardEditor.bridgeNatural";
-                UiButton button = button(UiKit.text(typeKey), () -> send(Action.BRIDGE_TYPE, choice ? "built" : "natural"));
-                button.setName(choice ? "editor-bridge-built" : "editor-bridge-natural");
-                button.pressed(Boolean.valueOf(choice).equals(built));
-                ui.tip(button).setText(UiKit.text(typeKey + ".tooltip"));
-                type.add(button);
-            }
+            bridgeChoice(type, Action.BRIDGE_TYPE, "built", "BoardEditor.bridgeBuilt", Boolean.TRUE.equals(built));
+            bridgeChoice(type, Action.BRIDGE_TYPE, "natural", "BoardEditor.bridgeNatural", Boolean.FALSE.equals(built));
             detail.add(type).growX().padTop(8).row();
             // Only a built bridge has piers and a design.
             if (Boolean.TRUE.equals(built)) {
                 boolean truss = megamek.common.board.HexAppearance.truss(snapshot.appearance());
+                boolean military = megamek.common.board.HexAppearance.military(snapshot.appearance());
                 Table design = new Table(); design.defaults().growX().uniformX().minWidth(0).pad(0, 2, 0, 2);
-                for (boolean choice : new boolean[] { false, true }) {
-                    String designKey = choice ? "BoardEditor.bridgeTruss" : "BoardEditor.bridgeStandard";
-                    UiButton button = button(UiKit.text(designKey), () -> send(Action.BRIDGE_DESIGN, choice ? "truss" : "standard"));
-                    button.setName(choice ? "editor-bridge-truss" : "editor-bridge-standard");
-                    button.pressed(choice == truss);
-                    ui.tip(button).setText(UiKit.text(designKey + ".tooltip"));
-                    design.add(button);
-                }
+                bridgeChoice(design, Action.BRIDGE_DESIGN, "standard", "BoardEditor.bridgeStandard", !truss && !military);
+                bridgeChoice(design, Action.BRIDGE_DESIGN, "truss", "BoardEditor.bridgeTruss", truss);
+                bridgeChoice(design, Action.BRIDGE_DESIGN, "military", "BoardEditor.bridgeMilitary", military);
                 detail.add(design).growX().padTop(8).row();
                 boolean on = megamek.common.board.HexAppearance.pillars(snapshot.appearance());
                 UiButton pillars = button(UiKit.text("BoardEditor.pillars"), () -> send(Action.PILLARS, Boolean.toString(!on)));
@@ -2451,6 +2441,15 @@ final class GpuBoardEditor {
         sides.setName("editor-sides-" + terrain);
         ui.tip(sides).setText(UiKit.text("BoardEditor.connectedSides.tooltip"));
         detail.add(sides).row();
+    }
+
+    /** A choice in {@code row} that sets the whole connected bridge to {@code value}; {@code key} names its text. */
+    private void bridgeChoice(Table row, Action action, String value, String key, boolean chosen) {
+        UiButton button = button(UiKit.text(key), () -> send(action, value));
+        button.setName("editor-bridge-" + value);
+        button.pressed(chosen);
+        ui.tip(button).setText(UiKit.text(key + ".tooltip"));
+        row.add(button);
     }
 
     /** The kit's north-up edge diagram shares the document's clockwise N..NW mask. */

@@ -13,6 +13,9 @@ final class TerrainPanels {
     static final String BRIDGE_STEEL = "structures/common/painted-steel";
     static final String RETAINING_CONCRETE = "scenery/tunnel-concrete";
 
+    /** A face lies rather than stands where its normal rises above this. */
+    private static final float LYING = .7f;
+
     /** The grime a Solaris lift's paint, steel and iron take where wear gathers (BoardElevator.Lift#wear). */
     private static final Color LIFT_GRIME = new Color(.5f, .41f, .32f, 1);
 
@@ -21,9 +24,16 @@ final class TerrainPanels {
         return panel(face, BoardRelief.metres(3), p -> Color.WHITE);
     }
 
-    static TerrainVertex[] steelPanel(BoardBridge.Facet face) {
-        var triangle = new BoardSurface.Face(face.a(), face.b(), face.c(), BoardSurface.Finish.WALL);
-        return panel(triangle, BoardRelief.metres(3), p -> face.colour());
+    /** A bridge facet drawn with its own finish ({@link BoardBridge.Finish}). */
+    static TerrainVertex[] bridgePanel(BoardBridge.Facet face) {
+        var finish = face.finish();
+        var grain = finish.grain();
+        var corners = panel(new BoardSurface.Face(face.a(), face.b(), face.c(), BoardSurface.Finish.WALL),
+              grain == null ? Vector3.X : new Vector3(grain.y, -grain.x, 0), BoardRelief.metres(finish.metres()), p -> finish.colour());
+        if (grain != null && Math.abs(face.normal().z) <= LYING) {
+            for (var corner : corners) { corner.uv.set(corner.uv.y, corner.uv.x); }
+        }
+        return corners;
     }
 
     static TerrainVertex[] liftPanel(BoardElevator.Lift lift, BoardElevator.Part part, BoardSurface.Face face) {
@@ -38,10 +48,15 @@ final class TerrainPanels {
      */
     private static TerrainVertex[] panel(BoardSurface.Face face, float repeat,
           java.util.function.Function<Vector3, Color> tint) {
+        return panel(face, face.landEdge() < 0 ? Vector3.X : BoardGeometry.corner(new Coords(0, 0), 0, face.landEdge() + 1)
+              .sub(BoardGeometry.corner(new Coords(0, 0), 0, face.landEdge())).nor(), repeat, tint);
+    }
+
+    /** As above, a lying face's material running {@code along}. */
+    private static TerrainVertex[] panel(BoardSurface.Face face, Vector3 along, float repeat,
+          java.util.function.Function<Vector3, Color> tint) {
         Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
-        boolean lying = Math.abs(normal.z) > .7f;
-        Vector3 along = lying && face.landEdge() >= 0 ? BoardGeometry.corner(new Coords(0, 0), 0, face.landEdge() + 1)
-              .sub(BoardGeometry.corner(new Coords(0, 0), 0, face.landEdge())).nor() : new Vector3(1, 0, 0);
+        boolean lying = Math.abs(normal.z) > LYING;
         TerrainVertex[] corners = new TerrainVertex[3];
         Vector3[] points = { face.a(), face.b(), face.c() };
         for (int i = 0; i < 3; i++) {

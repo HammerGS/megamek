@@ -166,17 +166,32 @@ class BoardObstaclesTest {
     }
 
     @Test
-    void lowerBankClearanceDoesNotInventARampForNaturalOrHighSpans() {
+    void lowerBankClearanceDoesNotInventARampForNaturalMilitaryOrHighSpans() {
         var at = new Coords(4, 4);
         var bankAt = at.translated(3);
         var base = BridgeScenes.lowerBank(at, 3, false);
         var natural = BridgeScenes.typed(base, HexAppearance.NATURAL_BRIDGE);
+        var military = BridgeScenes.typed(base, HexAppearance.MILITARY);
         var high = BoardScenes.replace(base, BridgeScenes.bridge(at, -1, 3, 9));
         var root = BoardGeometry.center(at, 0).lerp(BoardGeometry.center(bankAt, 0), .8f);
-        for (var scene : List.of(natural, high)) {
+        for (var scene : List.of(natural, military, high)) {
             assertFalse(new BoardObstacles(scene, scene.tile(bankAt)).obstructs(root, .1f, 1),
                   "Only a built span with a real lower-bank ramp reserves its landing");
         }
+    }
+
+    @Test
+    void coverStaysClearOfAnArchDownToItsSpringing() {
+        var scene = BridgeScenes.span(2, false, 2, java.util.Set.of(0, 1));
+        var at = BridgeScenes.START;
+        var tile = scene.tile(at);
+        float depth = BoardBridge.soffit(scene, tile).depth(3) * BoardGeometry.hexScale();
+        assertTrue(depth > 2 * BoardBridge.SLAB * BoardGeometry.hexScale());
+        var beside = BoardGeometry.center(at, 0).lerp(BoardGeometry.center(at.translated(3), 0), .3f);
+        beside.z = BoardBridge.deckZ(tile) - depth;
+        assertTrue(new BoardObstacles(scene, tile).obstructs(beside, .1f, .2f), "A crown reaching into the arch");
+        beside.z -= 1;
+        assertFalse(new BoardObstacles(scene, tile).obstructs(beside, .1f, .2f), "Cover under it");
     }
 
     private static final Coords CENTER = new Coords(2, 2);

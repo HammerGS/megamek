@@ -2857,11 +2857,14 @@ final class BoardRelief {
     /**
      * Whether a site's road, leaving it at d towards other, ends there on the step's top: a bridge's deck lands on it from
      * there, or the ground there lies further down than a road ramps (BoardRoadGrade#edgeLevel); either way only where
-     * no road of its own runs below, from which the step recedes as usual.
+     * no road of its own runs below, from which the step recedes as usual. A military span needs no step brought out to
+     * it: it runs on over the bank's own slope (BoardBridge#overhangs).
      */
     private boolean ends(Site site, Site other, int d) {
         BoardScene.Tile tile = scene.tile(site.coords()), next = scene.tile(other.coords());
-        return (!other.road() && BoardBridge.bank(next, tile, (d + 3) % 6)) || BoardRoadGrade.overDrop(tile, next, d);
+        int reverse = (d + 3) % 6;
+        return (!other.road() && BoardBridge.bank(next, tile, reverse) && !BoardBridge.overhangs(next, tile, reverse))
+              || BoardRoadGrade.overDrop(tile, next, d);
     }
 
     /**
