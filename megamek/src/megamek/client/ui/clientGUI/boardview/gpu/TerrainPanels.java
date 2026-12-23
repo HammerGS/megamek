@@ -9,7 +9,6 @@ import org.megamek.render.math.Vector3;
 final class TerrainPanels {
     private TerrainPanels() { }
 
-    static final String BRIDGE_CONCRETE = "terrain/surfaces/" + BoardScene.Surface.CONCRETE.wallMaterial();
     static final String BRIDGE_STEEL = "structures/common/painted-steel";
     static final String RETAINING_CONCRETE = "scenery/tunnel-concrete";
 
