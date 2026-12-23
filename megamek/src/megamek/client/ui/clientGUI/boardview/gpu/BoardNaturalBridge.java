@@ -24,6 +24,9 @@ import org.megamek.render.math.Vector3;
 final class BoardNaturalBridge {
     private BoardNaturalBridge() { }
 
+    // A ramp and any other span sharing its mouth must sit the same distance below the bank.
+    private static final float BANK_INSET = .004f;
+
     /** How far, in metres, a corner joint's edge runs on into the ground's corner, past its rounded-off cliff. */
     private static final float CORNER_DEPTH = 9;
     /** The rubble a collapsed span leaves, as its terrain layout draws it ({@link #broken}). */
@@ -34,7 +37,9 @@ final class BoardNaturalBridge {
      * Down an exposed face, each broken stratum's share of the depth and its outward relief in metres: a rounded lip
      * overhangs an undercut band, and a lower ledge stands above the soffit. A medium span keeps only the lip.
      */
-    private static final float[][] STRATA = { { .2f, .9f }, { .45f, -.6f }, { .72f, .35f } };
+    private static final float[][] STRATA = {
+          { .08f, .44f }, { .26f, .67f }, { .35f, -.32f }, { .55f, .72f }, { .78f, .51f }
+    };
 
     /**
      * An outline point. {@code exit}: the direction whose mouth it belongs to, else -1. {@code corner}: it seats a closed
@@ -118,7 +123,7 @@ final class BoardNaturalBridge {
                     // enters the bank's wall at the deck's height.
                     point.set(settled[0], settled[1], cliff(next, d) ? center.z
                           : BoardSurface.sampleHeight(contact, settled[0], settled[1], BoardGeometry.groundZ(next))
-                                - (levelBanks[d] ? 0 : BoardRelief.metres(.025f)));
+                                - (levelBanks[d] ? 0 : BoardRelief.metres(BANK_INSET)));
                 } else if (joined) {
                     point.z = BoardBridge.edgeElevation(tile, next, d) * BoardGeometry.level();
                 }
@@ -204,6 +209,11 @@ final class BoardNaturalBridge {
                 seam = spans(tile, next, a.exit()) && natural(next) && deck(next) == level ? Seam.JOINT : Seam.END;
             }
             int steps = seam == Seam.OPEN ? edgeSteps : 1;
+            // Sample long, exposed curves more closely without subdividing a shared mouth.
+            if (steps > 2 && !slab) {
+                float spacing = BoardRelief.metres(lod == TerrainLod.FULL ? 1.15f : 2);
+                steps = Math.clamp((int) Math.ceil(a.point().dst(b.point()) / spacing), steps, 2 * steps);
+            }
             rim.add(a);
             seams.add(seam);
             if (slab) {
@@ -216,7 +226,9 @@ final class BoardNaturalBridge {
                 var outward = new Vector3(point).sub(center); outward.z = 0; outward.nor();
                 // A fixed contact keeps its place; the irregular outline grows away from it.
                 float free = (a.contact() ? BoardRelief.smooth(2 * t) : 1) * (b.contact() ? BoardRelief.smooth(2 - 2 * t) : 1);
-                point.mulAdd(outward, BoardRelief.metres(2) * (noise(point.x * .6f, point.y * .6f) - .5f) * free);
+                point.mulAdd(outward, BoardRelief.metres(1.63f) * (noise(point.x * .52f, point.y * .52f) - .5f) * free);
+                if (a.shared() && !a.corner()) { tangent(point, center, a, tile, t); }
+                if (b.shared() && !b.corner()) { tangent(point, center, b, tile, 1 - t); }
                 rim.add(new Rim(point, -1, false, false));
                 seams.add(Seam.OPEN);
             }
@@ -240,7 +252,7 @@ final class BoardNaturalBridge {
                 }
             }
         }
-        float[] exposure = exposure(rim);
+        float[] exposure = exposure(rim, slab);
         // How much of each ramp's plane each spoke takes (its own mouth and the free rim, never another mouth), and how
         // far its inner rings draw in with the ramp's.
         float[][] lifts = new float[6][rim.size()];
@@ -291,11 +303,15 @@ final class BoardNaturalBridge {
                         point.z = Math.max(point.z, center.z + (ramp - center.z) * lifts[d][i]);
                     }
                 }
+                // Roll the outer lip down even where the ramp plane raised it. Contacts stay fixed.
+                if (r == rings && !slab && !fullHex) {
+                    point.z -= exposed * Math.min(BoardRelief.metres(.28f + .3f * noise(point.x, point.y)), space * .085f);
+                }
                 top[r][i] = point;
-                bottom[r][i] = new Vector3(point).add(0, 0, -thickness(scene, tile, space, point, slab));
+                bottom[r][i] = new Vector3(point).add(0, 0, -thickness(scene, tile, space, point, slab, fullHex));
                 if (exposed > 0 && !slab) {
                     var inward = new Vector3(center).sub(point); inward.z = 0; inward.nor();
-                    bottom[r][i].mulAdd(inward, BoardRelief.metres(.8f) * t * t * t * t * exposed);
+                    bottom[r][i].mulAdd(inward, BoardRelief.metres(1.88f) * t * t * t * t * exposed);
                 }
             }
         }
@@ -333,7 +349,10 @@ final class BoardNaturalBridge {
                         if (exposed == 0) { continue; }
                         var p = side == 0 ? c : e;
                         var outward = new Vector3(p).sub(center); outward.z = 0; outward.nor();
-                        p.mulAdd(outward, BoardRelief.metres(STRATA[bed][1]) * (.4f + .6f * noise(p.x + bed, p.y)) * exposed);
+                        float joint = noise(p.x * .75f, p.y * .75f);
+                        float cut = STRATA[bed][1] * (.6f + .6f * noise(p.x + bed, p.y));
+                        float flake = noise(p.x * 1.4f, p.y + bed * BoardRelief.metres(4));
+                        p.mulAdd(outward, BoardRelief.metres(cut + .56f * (joint - .5f) + 1.15f * (flake - .5f)) * exposed);
                     }
                 }
                 triangle(facets, a, c, e, Part.SIDE);
@@ -344,7 +363,7 @@ final class BoardNaturalBridge {
         for (var tongue : tongues) {
             int corner = rim.indexOf(tongue.vertex()), mouth = rim.indexOf(tongue.mouth());
             var deep = tongue.deep();
-            var under = new Vector3(deep).add(0, 0, -thickness(scene, tile, space, deep, slab));
+            var under = new Vector3(deep).add(0, 0, -thickness(scene, tile, space, deep, slab, fullHex));
             var outward = new Vector3(deep).add(tongue.mouth().point()).scl(.5f).sub(tongue.vertex().point());
             outward.z = 0;
             facing(facets, top[rings][corner], new Vector3(deep), top[rings][mouth], Part.TOP, Vector3.Z);
@@ -358,7 +377,7 @@ final class BoardNaturalBridge {
         for (int d = 0; d < 6 && !fullHex; d++) {
             if (rampLanding(scene, tile, d)) {
                 var next = scene.tile(tile.coords().translated(d));
-                facets = underAnchor(facets, tile.coords(), d, BoardGeometry.groundZ(next));
+                facets = underAnchor(facets, tile.coords(), d, center.z, BoardGeometry.groundZ(next));
             }
         }
         return BoardBridge.shape(fullHex ? deck.surface() : shell(deck.surface()), level,
@@ -376,18 +395,19 @@ final class BoardNaturalBridge {
     /**
      * {@code facets} with the span's top raised past the hex edge toward d, a ramp landing on an anchor whose level
      * is {@code top}: the facets that cross the edge are split along it, and inside the landing's mouth
-     * (between the edge's corners, up to 15 m past it) every point on or past the edge within 1.5 m under that level
-     * stands 8 cm under it. The top's fan otherwise runs from the deck to contact points inside the bank and passes
-     * under the anchor's rim, which then stands over it as a shadowed step. No TOP or RIM facet is left steeper than
+     * (the first 15 m of the receiving hex) raise the approach within 1.5 m of the landing to meet the bank.
+     * Without the lift the ramp can slip below the rim and leave a shadowed step. No TOP or RIM facet is steeper than
      * about 57 degrees: the lifts of such a facet's points halve, at most six times, then drop.
      */
-    private static ArrayList<Facet> underAnchor(List<Facet> facets, Coords coords, int d, float top) {
-        float m = BoardRelief.metres(1), under = top - .08f * m, low = top - 1.5f * m;
+    private static ArrayList<Facet> underAnchor(List<Facet> facets, Coords coords, int d,
+          float deck, float top) {
+        float m = BoardRelief.metres(1), under = top - BANK_INSET * m, low = top - 1.5f * m;
         Vector3 a = BoardGeometry.corner(coords, 0, Math.floorMod(2 - d, 6));
         Vector3 b = BoardGeometry.corner(coords, 0, Math.floorMod(1 - d, 6));
         var centre = BoardGeometry.center(coords, 0);
         float apothem = (float) Math.hypot((a.x + b.x) / 2 - centre.x, (a.y + b.y) / 2 - centre.y);
-        float length = a.dst(b), ex = (b.x - a.x) / length, ey = (b.y - a.y) / length;
+        var bank = coords.translated(d);
+        float grade = (under - deck) / apothem;
         var split = new ArrayList<Facet>(facets.size() + 64);
         for (var face : facets) {
             Vector3[] p = { face.a(), face.b(), face.c() };
@@ -425,10 +445,18 @@ final class BoardNaturalBridge {
         for (var face : split) {
             for (var v : new Vector3[] { face.a(), face.b(), face.c() }) {
                 float past = (BoardGeometry.share(coords, d, v.x, v.y) - 1) * apothem;
-                float along = (v.x - a.x) * ex + (v.y - a.y) * ey;
-                boolean mouth = past >= -.001f * m && past <= 15 * m && along >= 0 && along <= length;
-                if (mouth && v.z < under && v.z >= low) {
+                // The bank widens beyond the shared edge. A rectangular strip leaves a step on a flared ramp.
+                if (v.z < under && v.z >= low && past <= 15 * m && BoardGeometry.contains(bank, v.x, v.y)) {
                     lifts.put(v, under - v.z);
+                } else if (past < 0 && past > -3 * m && (face.part() == Part.TOP || face.part() == Part.RIM)
+                      && BoardGeometry.contains(coords, v.x, v.y)) {
+                    // Ease into the landing over the last three metres. An abrupt lift at the hex edge
+                    // folds thin triangles, forcing the slope limit below to lower the entire shoulder.
+                    float plane = under + past * grade;
+                    if (v.z < plane && v.z >= plane - 1.5f * m) {
+                        float blend = BoardRelief.smooth(1 + past / (3 * m));
+                        lifts.put(v, (plane - v.z) * blend);
+                    }
                 }
             }
         }
@@ -496,8 +524,10 @@ final class BoardNaturalBridge {
      * level below; joined spans weigh their own anchors and room across their shared edge, so both agree there. An
      * overhang's {@code slab} is thicker.
      */
-    private static float thickness(BoardScene scene, BoardScene.Tile tile, float space, Vector3 point, boolean slab) {
+    private static float thickness(BoardScene scene, BoardScene.Tile tile, float space, Vector3 point,
+          boolean slab, boolean fullHex) {
         float anchored = anchoring(scene, tile, point), room = space;
+        float rise = point.z - deck(tile) * BoardGeometry.level();
         for (int d = 0; d < 6; d++) {
             var next = scene.tile(tile.coords().translated(d));
             if (!spans(tile, next, d)) { continue; }
@@ -506,6 +536,16 @@ final class BoardNaturalBridge {
             anchored = Math.max(anchored, anchoring(scene, next, point) * join);
             float nextLevel = (next.elevation() + BoardBridge.feature(next).elevation()) * BoardGeometry.level();
             room = Math.min(room, space + (clearance(next, nextLevel) - space) * join);
+            rise *= 1 - BoardRelief.smooth(Math.clamp(6 * u - 5, 0, 1));
+        }
+        // A rising approach thickens the supporting rock instead of raising its underside with the
+        // path. Fade that correction at a shared mouth, where the neighbouring spans have different
+        // reference heights. Leave the last occupied level clear even at the spring of the arch.
+        if (!slab && !fullHex) {
+            float grain = noise(point.x * .35f, point.y * .35f);
+            float crown = Math.min(BoardRelief.metres(3.2f) * (.93f + .14f * grain), room * .49f);
+            float spring = Math.min(BoardRelief.metres(6.2f), room * .96f);
+            return Math.max(.24f * room, crown + (spring - crown) * anchored + rise);
         }
         // An overhang is a thick slab of beds, most of the room it may take above the level kept clear below.
         float crown = slab
@@ -567,7 +607,7 @@ final class BoardNaturalBridge {
     }
 
     /** How freely each rim point erodes: none at a contact, fading in over the first metres of exposed rim. */
-    private static float[] exposure(List<Rim> rim) {
+    private static float[] exposure(List<Rim> rim, boolean slab) {
         int count = rim.size();
         float[] distance = new float[count];
         Arrays.fill(distance, Float.POSITIVE_INFINITY);
@@ -582,7 +622,8 @@ final class BoardNaturalBridge {
             }
         }
         float[] result = new float[count];
-        for (int i = 0; i < count; i++) { result[i] = BoardRelief.smooth(distance[i] / BoardRelief.metres(2.5f)); }
+        float fade = BoardRelief.metres(slab ? 2.5f : 4.4f);
+        for (int i = 0; i < count; i++) { result[i] = BoardRelief.smooth(distance[i] / fade); }
         return result;
     }
 
@@ -908,17 +949,20 @@ final class BoardNaturalBridge {
             if (atFirst != atSecond) {
                 // Between grounds of different heights the slope joining them runs through the corner: the rock meets
                 // it there, rather than standing out of it at their mean height.
-                float slope = Float.NEGATIVE_INFINITY;
+                var banks = new ArrayList<BoardSurface.Face>();
                 for (var ground : List.of(first, second)) {
                     var surface = surfaces.computeIfAbsent(ground.coords(), c -> new BoardSurface(scene, ground, lod));
                     List<BoardSurface.Face> faces;
                     synchronized (surface) { faces = surface.walls(scene, BoardGeometry.floor(scene), surfaces); }
-                    slope = Math.max(slope, BoardSurface.sampleHeight(surface.foundation(), vertex.x, vertex.y,
-                          Float.NEGATIVE_INFINITY));
-                    slope = Math.max(slope, BoardSurface.sampleHeight(faces, vertex.x, vertex.y, Float.NEGATIVE_INFINITY));
+                    banks.addAll(surface.foundation());
+                    banks.addAll(faces);
                 }
-                if (Float.isFinite(slope)) {
-                    vertex.z = Math.clamp(slope, Math.min(atFirst, atSecond), Math.max(atFirst, atSecond));
+                float slope = BoardSurface.sampleHeight(banks, vertex.x, vertex.y, vertex.z);
+                vertex.z = Math.clamp(slope, Math.min(atFirst, atSecond), Math.max(atFirst, atSecond));
+                var mouth = atFirst < atSecond ? mouths.get(d) : mouths.get(e);
+                if (!mouth.isEmpty()) {
+                    var foot = atFirst < atSecond ? mouth.getLast() : mouth.getFirst();
+                    seat(points, foot, vertex, radius / seat, banks);
                 }
             }
             points.add(new Rim(vertex, -1, true, false, radius / seat));
@@ -937,7 +981,7 @@ final class BoardNaturalBridge {
               && !cliff(ground, towards) && !cliff(ground, across)) {
             float bed = BoardRoadGrade.ground(ground);
             boolean level = deck(tile) == bed && deck(span) == bed;
-            vertex.z = bed * BoardGeometry.level() - (level ? 0 : BoardRelief.metres(.025f));
+            vertex.z = bed * BoardGeometry.level() - (level ? 0 : BoardRelief.metres(BANK_INSET));
         } else {
             vertex.z = BoardBridge.edgeElevation(tile, span, joinsFirst ? d : e) * BoardGeometry.level();
         }
@@ -965,6 +1009,24 @@ final class BoardNaturalBridge {
         mouth.removeAll(new ArrayList<>(near.subList(0, beyond)));
         if (joinsFirst) { mouth.addFirst(cut); } else { mouth.addLast(cut); }
         return null;
+    }
+
+    // The corner sits on the slope, but a straight edge back to its lower mouth can cut across
+    // level ground a metre above it. Follow the actual bank below the chord. Set the intermediate
+    // contacts slightly inside the slope so straight segments between them stay buried.
+    private static void seat(List<Rim> points, Rim foot, Vector3 corner, float landing, List<BoardSurface.Face> banks) {
+        var start = foot.point();
+        if (corner.z <= start.z) { return; }
+        float length = Vector2.dst(start.x, start.y, corner.x, corner.y);
+        int pieces = (int) Math.ceil(length / BoardRelief.metres(1));
+        for (int i = 1; i < pieces; i++) {
+            float t = i / (float) pieces;
+            var p = new Vector3(start).lerp(corner, t);
+            float h = BoardSurface.sampleHeight(banks, p.x, p.y, start.z);
+            if (h >= p.z) { continue; }
+            p.z = Math.max(start.z, h - BoardRelief.metres(.25f));
+            points.add(new Rim(p, -1, true, false, foot.landing() + (landing - foot.landing()) * t));
+        }
     }
 
     /**
@@ -1035,7 +1097,7 @@ final class BoardNaturalBridge {
             return deck(tile) * BoardGeometry.level();
         }
         float bed = BoardRoadGrade.ground(next);
-        return bed * BoardGeometry.level() - (bed == deck(tile) ? 0 : BoardRelief.metres(.025f));
+        return bed * BoardGeometry.level() - (bed == deck(tile) ? 0 : BoardRelief.metres(BANK_INSET));
     }
 
     private static float mouthWidth(float x, float y, boolean bank) {
@@ -1094,6 +1156,19 @@ final class BoardNaturalBridge {
         double radius = Math.hypot(point.x - center.x, point.y - center.y);
         return point.set(center.x + (float) (radius * Math.cos(angle + sweep * t)),
               center.y + (float) (radius * Math.sin(angle + sweep * t)), point.z);
+    }
+
+    // A joined pair of arches passes through the mouth at right angles to its seam.
+    // Stay on the same ray from the centre so neighbouring spokes cannot cross.
+    private static void tangent(Vector3 p, Vector3 center, Rim mouth, BoardScene.Tile tile, float t) {
+        if (t >= .42f) { return; }
+        var across = BoardGeometry.center(tile.coords().translated(mouth.exit()), 0).sub(center);
+        float width = side(across, center, mouth.point());
+        float at = side(across, center, p);
+        if (at * width <= 0) { return; }
+        float blend = 1 - BoardRelief.smooth(t / .42f);
+        float ratio = 1 + blend * (Math.clamp(width / at, .76f, 1.24f) - 1);
+        p.set(center.x + ratio * (p.x - center.x), center.y + ratio * (p.y - center.y), p.z);
     }
 
     private static float anchoring(BoardScene scene, BoardScene.Tile tile, Vector3 point) {

@@ -13,6 +13,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
@@ -1117,6 +1118,43 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         vertices.add(1 - cover, cover, 0, 0);
         profile(v, -2 - top, main);
         weld(v.position);
+    }
+
+    @Override
+    public void arch(Coords owner, int family, BoardBridge.Facet face, Map<Vector3, Vector3> normals,
+          Set<Vector3> top) {
+        boolean rim = face.part() == BoardBridge.Part.RIM;
+        boolean profile = planting.needsProfile();
+        if (!rim && !profile) {
+            triangle(owner, VulkanGround.material(family, true), face.a(), face.b(), face.c(),
+                  normals.get(face.a()), normals.get(face.b()), normals.get(face.c()), null);
+            return;
+        }
+        beginHex(owner);
+        if (!prepareFace(face.a(), face.b(), face.c())) { return; }
+        if (!rim) {
+            // Continue the bank's exposed strata under the span. No soil cap or talus at the soffit.
+            int packed = cliffPalette(family, family, family, family);
+            for (var p : List.of(face.a(), face.b(), face.c())) {
+                var n = normals.get(p);
+                float light = 1 + .19f * Math.min(0, n.z);
+                cliffPoint(p, new BoardRelief.Shade(n, BoardRelief.Kind.CLIFF, light, 1, 99, 99, .5f), packed);
+            }
+            return;
+        }
+        // Fade from the walking surface to exposed rock across the rim. Use the same height-aware
+        // weights for colour, normals and finish, with each material at its own physical scale.
+        int main = terrainSlot(family, false) | families(family, family, family, family);
+        int wall = terrainSlot(family, true);
+        for (var p : List.of(face.a(), face.b(), face.c())) {
+            var n = normals.get(p);
+            float rock = top.contains(p) ? 0 : .48f + .52f * BoardRelief.smooth((1 - n.z) / .22f);
+            position(p, n, profile ? 1.72f : 1 / metres, 1);
+            vertices.add(1 - rock, rock, 0, 0);
+            if (profile) { vertices.add(-2 - wall, 99, groundTag(99, 0), -1 - main); }
+            else { vertices.add(wall, 0, 0, -1 - main); }
+            weld(p);
+        }
     }
 
     @Override

@@ -279,11 +279,18 @@ final class BoardBridge {
         return ground;
     }
 
-    /** Drop below the nearest walking-surface edge, shared by the rim and sides even on a descending span. */
-    static Map<Vector3, Float> naturalMudDepth(Shape shape) {
-        Set<Vector3> top = new HashSet<>(), shell = new HashSet<>();
+    /** The vertices shared with the walking surface mark the inner edge of the exposed rock. */
+    static Set<Vector3> deckVertices(Shape shape) {
+        var top = new HashSet<Vector3>();
         shape.facets().stream().filter(face -> face.part() == Part.TOP)
               .forEach(face -> { top.add(face.a()); top.add(face.b()); top.add(face.c()); });
+        return top;
+    }
+
+    /** Drop below the nearest walking-surface edge, shared by the rim and sides even on a descending span. */
+    static Map<Vector3, Float> naturalMudDepth(Shape shape) {
+        var top = deckVertices(shape);
+        var shell = new HashSet<Vector3>();
         var edges = new ArrayList<Vector3[]>();
         for (var face : shape.facets()) {
             if (face.part() != Part.RIM && face.part() != Part.SIDE) { continue; }

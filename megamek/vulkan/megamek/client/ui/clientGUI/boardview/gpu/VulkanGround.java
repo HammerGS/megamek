@@ -8,6 +8,7 @@ import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import megamek.common.board.Coords;
 import org.megamek.render.FloatArray;
@@ -118,6 +119,8 @@ final class VulkanGround {
 
         void ground(Coords owner, Layer material, TerrainVertex a, TerrainVertex b, TerrainVertex c,
               BoardSurface shore);
+
+        void arch(Coords owner, int family, BoardBridge.Facet face, Map<Vector3, Vector3> normals, Set<Vector3> top);
 
         void muddyDeck(Coords owner, Layer material, BoardBridge.Facet face, Map<Vector3, Vector3> normals,
               Map<Vector3, Float> drop);
@@ -350,6 +353,8 @@ final class VulkanGround {
         var owner = tile.coords();
         boolean guideway = BoardBridge.guideway(tile);
         boolean mud = deck.natural() && tile.deckMud();
+        var top = deck.natural() && !mud && !tileCap && shape.surface() != BoardScene.Surface.CONCRETE
+              ? BoardBridge.deckVertices(shape) : Set.<Vector3>of();
         var drop = mud ? BoardBridge.naturalMudDepth(shape) : Map.<Vector3, Float>of();
         int family = deck.natural() ? shape.surface().ordinal() : BoardScene.Surface.CONCRETE.ordinal();
         var normals = deck.natural() ? BoardSurface.vertexNormals(shape.facets().stream()
@@ -369,6 +374,10 @@ final class VulkanGround {
             if (mud && (f.part() == BoardBridge.Part.TOP || f.part() == BoardBridge.Part.RIM
                   || f.part() == BoardBridge.Part.SIDE)) {
                 sink.muddyDeck(owner, layer, f, normals, drop);
+                continue;
+            }
+            if (f.part() != BoardBridge.Part.TOP && !top.isEmpty()) {
+                sink.arch(owner, family, f, normals, top);
                 continue;
             }
             sink.triangle(owner, layer, f.a(), f.b(), f.c(),
