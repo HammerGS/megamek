@@ -444,7 +444,11 @@ class LobbyDialogsViewTest {
             ui.type("X");
             assertNull(ui.stage.getRoot().findActor("bot-flag-pirate"), "the expert settings start folded away");
             ui.click(((UiCollapsible) find(ui, "bot-advanced")).header());
+            Label retreatHint = find(ui, "bot-retreat-hint");
+            String withdrawal = retreatHint.getText().toString();
             press(ui, "bot-flag-pirate");
+            assertTrue(retreatHint.isVisible(), "Pirate must not hide the bot's withdrawal instructions");
+            assertEquals(withdrawal, retreatHint.getText().toString());
 
             press(ui, "bot-targets-open");
             assertNull(ui.stage.getRoot().findActor("bot-name"), "the targets page replaces the main page");
@@ -470,6 +474,7 @@ class LobbyDialogsViewTest {
             assertEquals(9, behavior.getBraveryIndex());
             assertEquals(5, behavior.getHyperAggressionIndex());
             assertTrue(behavior.iAmAPirate());
+            assertTrue(behavior.isForcedWithdrawal());
             assertEquals(Set.of(1, 2), behavior.getPriorityUnitTargets(), "the lance's tick chose its units");
             assertEquals(Set.of(new Coords(2, 3).toString()), behavior.getStrategicBuildingTargets());
 
