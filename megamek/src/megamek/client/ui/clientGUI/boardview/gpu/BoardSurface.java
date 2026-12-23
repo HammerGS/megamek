@@ -3102,8 +3102,11 @@ final class BoardSurface {
         Vector3[] result = new Vector3[6 * SHORE_SEGMENTS];
         for (int edge = 0; edge < 6; edge++) {
             int next = (edge + 1) % 6;
+            boolean earthen = !canal && inset[edge] > 0 && rise[edge] == 0 && !relief.slope(edge)
+                  && form.water() && WaterField.palette(form.liquid()) == WaterField.CLEAR
+                  && BoardSurfaceBlend.natural(neighbor(scene, edge));
             Vector3[] bank = inset[edge] == 0 || !canal && (relief.wetCliff(edge) || BoardConcrete.concreteBank(scene, form, edge))
-                  ? null : bank(anchors[edge], anchors[next], plunge, edge);
+                  ? null : bank(anchors[edge], anchors[next], plunge, edge, earthen);
             // Across a canal's mouth its floor runs out to the edge between its linings, which meet the next canal's.
             boolean lined = canal && bank == null && (anchors[edge].dst2(shoreCorners[edge]) > 1e-6f
                   || anchors[next].dst2(shoreCorners[next]) > 1e-6f);
@@ -3139,7 +3142,7 @@ final class BoardSurface {
      * centre, so it follows the shore however far past the corners its ends lie, then spaced by length, so it keeps its
      * points where the shore runs out nearly along those bearings, as beside a mouth that bends into the hex.
      */
-    private Vector3[] bank(Vector3 from, Vector3 to, boolean[] plunge, int edge) {
+    private Vector3[] bank(Vector3 from, Vector3 to, boolean[] plunge, int edge, boolean earthen) {
         int fine = SHORE_SEGMENTS;
         float start = bearing(from), turn = bearing(to) - start;
         if (turn <= 0) { turn += 2 * (float) Math.PI; }
@@ -3151,6 +3154,17 @@ final class BoardSurface {
         float fromOffset = radius(from) - radius(rawFrom), toOffset = radius(to) - radius(rawTo);
         Vector3 fromNormal = bankNormal(from, (edge + 5) % 6), toNormal = bankNormal(to, (edge + 1) % 6);
         boolean fromCliff = relief.wetCliff((edge + 5) % 6), toCliff = relief.wetCliff((edge + 1) % 6);
+        float scour = 0;
+        if (earthen && !fromCliff && !toCliff) {
+            // One shallow bow per reach. The chord bounds its curvature even on a short inside turn.
+            // Ice and water must follow the same contour when the river freezes.
+            float span = 2 * BoardRelief.metres(8);
+            float drift = BoardRelief.gradient((from.x + to.x) / span, (from.y + to.y) / span);
+            // The one bank between two mouths is the inside of a turn. Extend its bar into the slower water.
+            boolean inside = Integer.bitCount(openMouths) == 2 && mouth((edge + 5) % 6) && mouth((edge + 1) % 6);
+            float limit = Math.min(BoardRelief.metres(1.6f), .085f * from.dst(to));
+            scour = limit * (drift - (inside ? 1.1f : 0));
+        }
         for (int i = 1; i <= fine; i++) {
             if (i < fine) {
                 float t = BoardRelief.smooth(i / (float) fine);
@@ -3175,6 +3189,11 @@ final class BoardSurface {
                 float correction = fromCorrection * ease(2 * t) + toCorrection * ease(2 * (1 - t));
                 float core = Math.min(rawRadius, (form.waterDepth() > 0 ? 12 : 4) * BoardGeometry.hexScale());
                 float radius = Math.min(outerRadius, Math.max(core, rawRadius + correction));
+                if (scour != 0 && outerRadius > core) {
+                    // Keep the banks clear of both the core and the land. Preserve the shared mouth tangents.
+                    float taper = 4 * t * (1 - t);
+                    radius += Math.clamp(scour, .65f * (core - radius), .65f * (outerRadius - radius)) * taper * taper;
+                }
                 trace[i].sub(center).scl(radius / rawRadius).add(center);
             }
             length[i] = length[i - 1] + (float) Math.hypot(trace[i].x - trace[i - 1].x, trace[i].y - trace[i - 1].y);
