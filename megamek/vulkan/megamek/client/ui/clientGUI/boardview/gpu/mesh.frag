@@ -818,8 +818,9 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
         if (apron == 0 || apron == int(TROPICAL_FAMILY)) {
             rubble *= mix(.25, 1.0, rockiness(lowerCover.x));
         } else if (apron == 5) {
-            float scoured = (1.0 - smoothstep(.04, 1.1 + 2.1 * fields.x, below)) * rockiness(lowerCover.x);
-            rubble = max(.53 * rubble, scoured * smoothstep(.24, .72, fields.x * .42 + pockets * .58));
+            float scoured = snowScour(p, below, fields, pockets);
+            rubble = max(.53 * rubble, scoured);
+            bedrock = scoured > .53 * scatter && u_cliffLayers[apron].w >= 0.0;
         } else if (apron == 2) {
             rubble *= .55;
         } else {
@@ -873,7 +874,21 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
     vec2 xy;
     vec3 finish;
     float frequency = alluvium ? 1.68 : slot == u_aridGravel.x ? 3.2 : 1.0;
-    vec4 grain = groundDeposit(alluvium ? u_gravelSlot : slot, frequency, wx, wy, finish, xy);
+    vec4 grain;
+    if (apron == 5 && !alluvium && slot == u_cliffLayers[5].w) {
+        // The exposed ledge continues the cliff's bedding across the horizontal shoulder.
+        cliffStone(p);
+        vec4 stone = u_terrain[int(slot)];
+        vec2 scale = vec2(1.0, -1.0) * (stone.y / u_metre);
+        vec3 uv = vec3(world.xy * scale, stone.x);
+        mat2 grad = mat2(wx * scale, wy * scale);
+        float blend;
+        grain = cliffPigment(uv, grad, blend);
+        finish = cliffFinish(uv, grad, blend, xy) * vec3(1.0, stone.zw);
+        weatherCliff(p, up, above, below, .5, 1.0, vec2(0), cliff.faults, grain.a, finish.r, grain.rgb, finish.g);
+    } else {
+        grain = groundDeposit(alluvium ? u_gravelSlot : slot, frequency, wx, wy, finish, xy);
+    }
     float weight;
     if (alluvium) {
         weight = smoothstep(.12, .98, want + (grain.a - .5) * want * (1.0 - want));
@@ -887,6 +902,7 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
         grain.rgb *= authoredPigmentGain(tone) * (1.0 - (basalt ? .34 : .19) * fissure);
     } else {
         weight = materialWeights(vec4(1.0 - want, want, 0.0, 0.0), vec4(base.a, grain.a, 0.0, 0.0)).y;
+        if (apron == 5) { weight = mix(weight, smoothstep(.34, .82, want), .52); }
         if (apron == int(LUNAR_FAMILY)) {
             weight *= mix(smoothstep(.33, .77, grain.a), 1.0, smoothstep(.57, .93, want));
         }

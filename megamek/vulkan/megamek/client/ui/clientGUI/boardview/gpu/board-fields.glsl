@@ -451,12 +451,32 @@ float stepRelief(float eyeZ, vec3 albedo) {
     }
     // Preserve highlight detail on pale sandstone and snow.
     float peak = max(albedo.r, max(albedo.g, albedo.b));
-    crest *= 1.0 - smoothstep(.16, .69, peak);
+    float pale = smoothstep(.16, .69, peak);
+    crest *= 1.0 - pale;
+    foot *= 1.0 - .28 * pale;
     return 1.0 + mix(.13, .48, trace) * crest - mix(.12, .43, trace) * foot;
 }
 
+// Snow caught in low drifts is colder in the hollows. Use the same height fields for the
+// windrow's colour and lighting so the ridges respond to the sun at every board bearing.
+vec3 snowDrifts(vec2 p, vec3 fields, float weight, inout vec3 normal) {
+    vec2 q = TURN * p + .83 * fields.xy;
+    const vec2 span = vec2(6.7, 2.4);
+    const vec2 grain = vec2(2.7, .83);
+    vec3 drift = biomeNoiseGradient(q / span);
+    vec3 crust = biomeNoiseGradient(q / grain + vec2(3.2, 1.7));
+    float detail = 1.0 - smoothstep(.16, .50, pixelMetres);
+    vec2 tilt = .34 * drift.yz / span + detail * .066 * crust.yz / grain;
+    if (u_normalMaps > .5) {
+        float lay = weight * smoothstep(.65, .95, normal.z) * (1.0 - smoothstep(.52, 1.26, pixelMetres));
+        normal = normalize(normal - lay * vec3(tilt * TURN, 0.0));
+    }
+    float hollow = clamp(1.0 - drift.x + .26 * detail * (.5 - crust.x), 0.0, 1.0);
+    return -weight * (vec3(.015) + hollow * vec3(.134, .102, .065));
+}
+
 // Compute relief wear once. Mix the pigment response of the families that survived the height blend.
-void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, int count, float fungus,
+void naturalGround(vec3 p, vec3 fields, vec3 face, inout vec3 normal, ivec4 family, int count, float fungus,
       inout vec4 base, inout vec3 orm) {
     float amount = bankProfile.y > 0.0 ? smoothstep(.75, .97, face.z) : 1.0;
     if (bankProfile.y < 0.0) { amount *= 1.0 - smoothstep(0.0, 1.0, -bankProfile.x); }
@@ -464,7 +484,7 @@ void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, in
     vec4 wear = terrainWear(fields, base.a, orm.r, face, normal);
     // Group common families by their surviving shares, even when the first layer has no coverage.
     // Only the remaining covers need the loop. Turf already received its color patches in grassSurface.
-    vec3 snow = vec3(0.0), tone = vec3(0.0);
+    vec3 tone = vec3(0.0);
     vec4 grass = vec4(equal(family, ivec4(0))) * coverShares;
     vec4 other = coverShares - grass;
     vec3 pigment = dot(grass, vec4(1.0)) * grassWeathering(wear);
@@ -488,7 +508,11 @@ void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, in
             if (share <= 0.0) { continue; }
             int id = family[i];
             vec3 response = share * materialWeathering(float(id), wear, fields, orm.r);
-            if (id == 5) { snow += response; continue; }
+            if (id == 5) {
+                float powder = bankProfile.y > 0.0 ? max(share - cliff.exposed[i], 0.0) : share;
+                pigment += .75 * response + snowDrifts(p.xy, fields, powder, normal);
+                continue;
+            }
             // Only the actual crater mesh has ejecta. A slope or rock can cross many levels without a rim.
             if (id == int(LUNAR_FAMILY) && bankProfile.y == 0.0 && lowerCover.y != 0.0) {
                 float h = lowerCover.y;
@@ -502,7 +526,6 @@ void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, in
         }
     }
     base.rgb *= (1.0 + tone * amount) * authoredPigmentGain(vec3(1.0) + amount * pigment);
-    pigment += snow;
     vec3 strength = abs(pigment) * amount;
     orm.g = mix(orm.g, .98, max(max(strength.r, strength.g), strength.b));
 }

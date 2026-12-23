@@ -32,6 +32,18 @@ vec4 cliffCoating(float cover, float mantle, float deposit) {
     return roles;
 }
 
+// Wind strips the convex shoulder, leaving tongues of snow between exposed spurs.
+// Evaluate the same field on both sides of the rim, including shallow earthen steps.
+float snowScour(vec3 p, float below, vec3 fields, float pockets) {
+    if (below >= 6.0) { return 0.0; }
+    vec2 swept = TURN * (p.xy + p.z * vec2(.43, .27));
+    float wind = biomeNoise(swept / vec2(5.7, 2.8) + .57 * fields.xy);
+    float chips = GROUND_NOISE(swept / 19.0 + .317).r;
+    float rock = .45 * wind + .28 * pockets + .17 * fields.x + .10 * chips;
+    float reach = 1.4 + 4.6 * smoothstep(.34, .78, rock);
+    return smoothstep(.432, .747, rock) * (1.0 - smoothstep(.1, reach, below));
+}
+
 // World distances are metres. The four weights select ground, mantle, foot debris and exposed wall.
 // Resolve the landform independently of the renderer's texture packing and projection.
 vec4 cliffRoles(float familyId, bool fungus, vec3 world, float up, float aboveFoot, float belowRim, float rock, vec3 fields,
@@ -85,9 +97,10 @@ vec4 cliffRoles(float familyId, bool fungus, vec3 world, float up, float aboveFo
     float cover = smoothstep(ramp.x, ramp.y, coverUp + (variation - .5) * ramp.z + deposit * ramp.w);
     cover *= 1.0 - max(trim.x * scour, max(trim.y * thin * mix(1.0, rim * exposure, trim.z), trim.w * shoulder));
     if (isFamily(familyId, 5.0) && sides) {
-        // Snow caps a bank's crest as a ragged cornice; rock breaks out only below it. Rock cliffs keep their edge.
+        // Snow curls over the sheltered parts of a bank.
         float lip = mix(.5, 2.2, fine * .4 + pockets * .6);
         cover = max(cover, (1.0 - smoothstep(lip * .4, lip, belowRim)) * (1.0 - exposure));
+        cover *= 1.0 - snowScour(world, belowRim, fields, pockets);
     }
     if (kind.z > 0.0) {
         // Grasses can trail down a convex lip, with pockets of turf surviving on gentler banks.
