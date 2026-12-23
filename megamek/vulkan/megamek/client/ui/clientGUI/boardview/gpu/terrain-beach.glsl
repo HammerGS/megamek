@@ -6,16 +6,9 @@ float u_beachShoreCount;
 void loadBeach(uint owner) {
     u_beachShoreCount = 0.0;
     if (owner == 0u || u_beachMaterial.x < 0.0) { return; }
-    int base = int(u_beachDirectory) * 4;
-    int at = base + int(owner);
-    float start = intBitsToFloat(u_surfaceData[at - 1]);
-    u_beachShoreCount = intBitsToFloat(u_surfaceData[at]) - start;
-    beachFirst = base + int(start) * 4;
-}
-
-vec4 beachEdge(int i) {
-    int at = beachFirst + 4 * i;
-    return intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1], u_surfaceData[at + 2], u_surfaceData[at + 3]));
+    ivec2 range = groundRange(u_beachDirectory, owner);
+    beachFirst = range.x;
+    u_beachShoreCount = float((range.y - range.x) / 4);
 }
 
 // Offset from a shoreline segment in metres, including the rise away from its water level.
@@ -35,7 +28,7 @@ vec2 beachCover(vec2 point, float level) {
     const float limit = 12.0;
     float nearest = 1e6;
     for (int i = 0; i < int(u_beachShoreCount + .5); i++) {
-        vec4 edge = beachEdge(i);
+        vec4 edge = groundRecord(beachFirst + 4 * i);
         if (edge.w > 2.0) continue;
         vec3 offset = beachOffset(point, level, edge);
         nearest = min(nearest, dot(offset, offset));
@@ -56,7 +49,7 @@ vec3 sandBank(vec2 point, float level) {
     float closest = 625.0;
     vec4 samples = vec4(0.0);
     for (int i = 0; i < int(u_beachShoreCount + .5); i++) {
-        vec4 edge = beachEdge(i);
+        vec4 edge = groundRecord(beachFirst + 4 * i);
         if (edge.w > 2.0) edge.w -= 4.0;
         vec3 offset = beachOffset(point, level, edge);
         float d2 = dot(offset, offset);

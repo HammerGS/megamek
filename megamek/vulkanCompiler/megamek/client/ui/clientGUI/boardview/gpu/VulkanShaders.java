@@ -141,7 +141,7 @@ public final class VulkanShaders {
         if (soil) {
             prefix += "#define SOIL_PASS\n";
             source = source.replace("// SOIL_SURFACE", String.join("\n", biomes(), read("terrain-patterns.glsl"),
-                  read("terrain-patches.glsl"), read("terrain-beach.glsl"),
+                  read("terrain-patches.glsl"), read("terrain-footprints.glsl"), read("terrain-beach.glsl"),
                   "#define BOARD_HEX_ONLY", read("ground-layer.glsl"), read("coast-timing.glsl"),
                   read("shore-wave.glsl"), read("shore-wetting.glsl"),
                   "#define CROP_HEX_METRES (u_boardScale.x / u_metre)", "#define CROP_KEEP u_cropKeep",
@@ -166,8 +166,8 @@ public final class VulkanShaders {
                   read("terrain-tundra-sward.glsl"), read("terrain-tundra.glsl"), read("board-fields.glsl")));
         }
         if (file.equals("map.frag")) {
-            String growth = String.join("\n", biomes(), damage(), read("terrain-beach.glsl"),
-                  read("ground-map.frag").replace("#version 450", ""));
+            String growth = String.join("\n", biomes(), damage(), read("terrain-footprints.glsl"),
+                  read("terrain-beach.glsl"), read("ground-map.frag").replace("#version 450", ""));
             return prefix + source.replace("// MAP_GROWTH", String.join("\n", growth, read("road-mask.glsl"),
                   read("road-track.glsl")));
         }

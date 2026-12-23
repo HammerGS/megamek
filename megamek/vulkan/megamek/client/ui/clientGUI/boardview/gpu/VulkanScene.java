@@ -240,6 +240,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<Group> panes = new ArrayList<>();
     private final Map<String, VulkanModel[]> treeModels = new LinkedHashMap<>();
     private final VulkanTrees trees = new VulkanTrees();
+    private final Map<Coords, FloatArray> roots = new HashMap<>();
     private final VulkanLocalLights lights = new VulkanLocalLights();
     private VulkanFlags flags;
     private final Map<Coords, BoardBridge.Shape> bridges = new HashMap<>();
@@ -1821,8 +1822,31 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (dressing(species)) {
             chunk.shrubDiameter = Math.max(chunk.shrubDiameter, diameter);
             placement.items[15] = groups.size();
-        } else if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) { roof(at, placed); }
+        } else if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) {
+            roof(at, placed);
+        } else {
+            woodland(scene.tile(at), transform, diameter);
+        }
         trees.add(chunk, species, diameter, placement.items, levels, transform);
+    }
+
+    // Only trees planted in actual woods shed a litter layer. Share a root with any neighbouring
+    // ground its crown reaches, including the strip of land a sloping bank borrows from that hex.
+    private void woodland(BoardScene.Tile tile, Matrix4 pose, float diameter) {
+        int density = tile.cover().woods();
+        if (density <= 0 || (tile.groundCover().mask() & GpuGroundMap.GRASS) == 0) { return; }
+        float x = pose.val[Matrix4.M03], y = pose.val[Matrix4.M13], z = pose.val[Matrix4.M23];
+        float crown = .39f + .23f * BoardTreeCoverage.target(density);
+        float radius = Math.clamp(diameter * crown, 4 * metres, 11 * metres);
+        for (int d = -1; d < 6; d++) {
+            var receiver = d < 0 ? tile : scene.neighbor(tile, d);
+            if (receiver == null) { continue; }
+            var at = receiver.coords();
+            float dx = Math.abs(x - BoardGeometry.centerX(at)), dy = Math.abs(y - BoardGeometry.centerY(at));
+            if (BoardBiome.hexDistance(dx, dy) <= radius + BoardRelief.metres(BoardSurfaceBlend.WIDTH_METRES)) {
+                roots.computeIfAbsent(at, key -> new FloatArray()).add(x / metres, y / metres, z / metres, metres / radius);
+            }
+        }
     }
 
     // Shelf and scatter fungi retain their own meshes and pigment, but disappear with shrubs in Tactical View.
@@ -1871,8 +1895,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return usesTable;
     }
 
-    // The ground and planting passes use the same edge lists, keyed by the hex picking ID.
-    // Store vector offsets so the directory and the edges can share the existing material buffer.
     static FloatArray beachEdges(BoardScene scene, Map<Coords, BoardFlow.Current> currents) {
         var open = TerrainShore.openWaters(scene);
         int cells = scene.width() * scene.height();
@@ -1881,6 +1903,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               && scene.tiles().stream().noneMatch(tile -> tile != null && tile.groundCover().sand() > 0))) {
             return null;
         }
+        return groundRanges(scene, (tile, edges) -> {
+            if (TerrainShore.nearBeach(scene, tile, currents, open)) {
+                TerrainShore.appendBeach(scene, tile, currents, open, edges);
+            }
+        });
+    }
+
+    // Ground and planting share these lists, keyed by hex picking ID. Vector offsets keep the
+    // directory and the entries together in the existing material buffer.
+    private static FloatArray groundRanges(BoardScene scene, BiConsumer<BoardScene.Tile, FloatArray> append) {
+        int cells = scene.width() * scene.height();
         int words = (cells + 4) & ~3;
         var edges = new FloatArray(words);
         edges.setSize(words);
@@ -1888,12 +1921,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         for (int index = 0; index < cells; index++) {
             edges.items[index] = edges.size / 4;
             var tile = scene.tiles().get(index);
-            if (tile != null && TerrainShore.nearBeach(scene, tile, currents, open)) {
-                TerrainShore.appendBeach(scene, tile, currents, open, edges);
-            }
+            if (tile != null) { append.accept(tile, edges); }
         }
         edges.items[cells] = edges.size / 4;
         return edges.size == words ? null : edges;
+    }
+
+    private static int storeRanges(VulkanTextures textures, FloatArray ranges) {
+        if (ranges == null) { return -1; }
+        var data = textures.storage(ranges.size);
+        int start = data.size / 4;
+        data.addAll(ranges);
+        return start;
     }
 
     private Surface terrainSurface(String material) {
@@ -1935,11 +1974,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int variantStart = 100 + cliffs.length;
         int directory = variantStart + 4 * variants.length;
         float[] params = new float[directory + 4];
-        if (beaches != null) {
-            var data = textures.storage(beaches.size);
-            params[directory] = data.size / 4;
-            data.addAll(beaches);
-        }
+        params[directory] = storeRanges(textures, beaches);
+        params[directory + 1] = storeRanges(textures, roots.isEmpty() ? null : groundRanges(scene, (tile, records) -> {
+            var treesHere = roots.get(tile.coords());
+            if (treesHere != null) { records.addAll(treesHere); }
+        }));
         System.arraycopy(cliffs, 0, params, 100, cliffs.length);
         for (int i = 0; i < variants.length; i++) {
             int at = variantStart + 4 * i;
@@ -2224,6 +2263,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 variants[family.ordinal()] = terrainSurface(floor);
                 altitudeLayers |= 1;
             }
+        }
+        if (!grass || !switches.on(BoardSwitch.GROUND_SECOND_LAYER)) { roots.clear(); }
+        if (!roots.isEmpty()) {
+            var meadow = BoardScene.Surface.GRASS;
+            variants[meadow.ordinal()] = terrainSurface(meadow.floorMaterial);
         }
         if (surfaces.containsKey(VulkanGround.material(BoardScene.Surface.FUNGUS.ordinal(), false).name())) {
             variants[families.size()] = terrainSurface(BoardScene.Surface.FUNGUS.debrisMaterial());

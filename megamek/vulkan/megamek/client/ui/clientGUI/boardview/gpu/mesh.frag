@@ -1676,6 +1676,21 @@ void main() {
             mat2 grad = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1)) / u_metre;
             float foot = exp(-bankProfile.z / (1.5 + 6.0 * fields.x));
             grassSurface(p, grad, turf, slopeNormal, fields, foot, base, orm, N);
+            vec2 canopy = woodlandCover(objectID, p, slopeNormal.z) * turf.a;
+            if (canopy.x > 0.0) {
+                // In the hollows this same forest floor already replaces the meadow at basin scale.
+                // Under individual crowns bring its leaves and stems down to a four-metre patch.
+                vec4 litter = u_floorLayers[0];
+                litter.y *= 3.0;
+                vec2 xy;
+                vec3 finish;
+                vec4 leaves = levelLayer(litter, wx.xy, wy.xy, finish, xy);
+                float share = mix(canopy.x, floorRoleWeight(base.a, leaves.a, canopy.x), .48);
+                leaves.rgb *= 1.0 - .48 * canopy.y;
+                base = mix(base, leaves, share);
+                orm = mix(orm, finish, share);
+                if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(slopeNormal, xy, 2), share)); }
+            }
         }
         naturalGround(p, fields, slopeNormal, N, families, mixed ? 4 : 1, fungus, base, orm);
         if (earth > 0.0 || sandstone > 0.0 || apron >= 0) {
