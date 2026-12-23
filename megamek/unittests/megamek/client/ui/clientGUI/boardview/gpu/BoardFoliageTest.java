@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
