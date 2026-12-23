@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 const float FUNGAL_DEBRIS = .3;
+const float SNOW_DEBRIS = .35;
 
 // Each family's cliff roles as data, from the role formulas of naturalMaterialFor.
 // ramp: the ledge-cover smoothstep (low, high), its jitter, and how much a foot deposit raises it.
@@ -16,7 +17,7 @@ void cliffFamily(float familyId, out vec4 ramp, out vec4 trim, out vec3 kind) {
     } else if (isFamily(familyId, 2.0)) { // sand
         ramp = vec4(.38, .94, .45, .15); trim = vec4(.92, 0.0, 0.0, 0.0); kind = vec3(0.0, .55, 0.0);
     } else if (isFamily(familyId, 5.0)) { // snow
-        ramp = vec4(.36, .92, .5, .18); trim = vec4(.85, .88, 1.0, 0.0); kind = vec3(0.0, .35, 0.0);
+        ramp = vec4(.36, .92, .5, .18); trim = vec4(.85, .88, 1.0, 0.0); kind = vec3(0.0, SNOW_DEBRIS, 0.0);
     } else if (isFamily(familyId, DESERT_FAMILY) || isFamily(familyId, MARS_FAMILY)
           || isFamily(familyId, VOLCANO_FAMILY)) {
         ramp = vec4(.38, .96, .22, 0.0); trim = vec4(.9, .92, 0.0, .85); kind = vec3(3.0, .55, 0.0);

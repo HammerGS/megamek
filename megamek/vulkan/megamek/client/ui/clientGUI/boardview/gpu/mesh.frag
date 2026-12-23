@@ -819,8 +819,10 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
             rubble *= mix(.25, 1.0, rockiness(lowerCover.x));
         } else if (apron == 5) {
             float scoured = snowScour(p, below, fields, pockets);
-            rubble = max(.53 * rubble, scoured);
-            bedrock = scoured > .53 * scatter && u_cliffLayers[apron].w >= 0.0;
+            // Match the foot of the snowy face, including where the ground flattens out.
+            float debris = SNOW_DEBRIS * scatter;
+            rubble = max(debris, scoured);
+            bedrock = scoured > debris && u_cliffLayers[apron].w >= 0.0;
         } else if (apron == 2) {
             rubble *= .55;
         } else {
