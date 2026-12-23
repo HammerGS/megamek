@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import megamek.common.board.BoardDecoration;
+import megamek.common.board.BoardModelBounds;
 import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
@@ -60,6 +61,19 @@ class GpuAuthoredNightLightsTest {
         for (int angle : new int[] {0, 45, 90, 165}) {
             var frame = new Matrix4().rotate(Vector3.Z, angle).rotate(Vector3.X, 35).scale(-2, 1, .8f);
             assertEquals(2, GpuAuthoredBuilding.lightScale(frame), .0001);
+        }
+    }
+
+    @Test void aCourtsFloodlightsHangOverItsSlab() {
+        for (String court : List.of("scenery/sport/tennis-court", "scenery/sport/basketball-court")) {
+            var lamps = RigidGlb.nightLights(new java.io.File(megamek.common.Configuration.dataDir(), "models/board/" + court + ".glb"));
+            float[] box = BoardModelBounds.bounds(court);
+            assertEquals(4, lamps.size(), court);
+            for (var lamp : lamps) {
+                var at = lamp.position();
+                assertTrue(at.x > box[0] && at.x < box[3] && at.y > box[1] && at.y < box[4], court + " " + at);
+                assertTrue(at.z > .8f * box[5] && at.z < box[5], court + " " + at);
+            }
         }
     }
 

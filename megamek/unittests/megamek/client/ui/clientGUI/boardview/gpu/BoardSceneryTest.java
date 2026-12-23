@@ -80,8 +80,8 @@ class BoardSceneryTest {
             }
         }
         // Batch 10: heli pads, elevator plates, cleared-rubble gravel, legacy rails and crossings, train stamps. Batch 12:
-        // the ten container yard compositions replace the 76 legacy yard and crane keys.
-        assertEquals(315, catalog.size());
+        // the ten container yard compositions replace the 76 legacy yard and crane keys. The 12 sports courts are models.
+        assertEquals(327, catalog.size());
         assertEquals(422, trees);
         assertTrue(picnicTables > 10, "The same picnic-table mesh is reused by picnic and courtyard layouts");
     }
@@ -212,7 +212,7 @@ class BoardSceneryTest {
 
     @Test
     void surfaceSymbolsRemainDecalsWithoutSwitchingOffTheTerrainMaterial() {
-        for (String terrain : List.of("fluff:14:0", "fluff:50:1", "fluff:70:1", "fluff:91:1")) {
+        for (String terrain : List.of("fluff:14:0", "fluff:50:1", "fluff:70:1")) {
             var hex = new Hex(0, "pavement:1;" + terrain, "");
             var image = capture(hex);
             assertTrue(image.scenery().models().isEmpty(), terrain);

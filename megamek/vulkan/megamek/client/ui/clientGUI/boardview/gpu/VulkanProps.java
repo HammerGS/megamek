@@ -53,6 +53,7 @@ final class VulkanProps {
         void beginStructure(BoardScene.Feature feature);
         void endStructure(Coords owner);
         default void light(Coords at, String asset, BoundingBox placed) { }
+        default void nightLights(Coords at, Matrix4 transform, List<RigidGlb.NightLight> lamps) { }
         void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox bounds);
     }
 
@@ -264,6 +265,7 @@ final class VulkanProps {
           Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings) {
         if (deferred.isEmpty()) { return; }
         var supports = supports(buildings);
+        var lamps = new HashMap<String, List<RigidGlb.NightLight>>();
         for (var chunk : deferred) {
             sink.beginObjects();
             for (var item : chunk) {
@@ -325,6 +327,7 @@ final class VulkanProps {
                       && !near.meshes.isEmpty() && near.nodes.size() > 0 && !foliage(near);
                 int last = measured ? measure(object, near, pose) : 2;
                 emit(at, key.path(), levels, pose, false, last);
+                sink.nightLights(at, pose, lamps.computeIfAbsent(key.path(), this::nightLights));
             }
             sink.endObjects();
         }
@@ -419,6 +422,11 @@ final class VulkanProps {
         }
         if (marker == null) { marker = List.of(GeneratedMesh.missing()); }
         return marker;
+    }
+
+    /** The lamps a placed model's file lights after dusk; a model that is missing has none. */
+    private List<RigidGlb.NightLight> nightLights(String path) {
+        return missing.containsKey(path) ? List.of() : RigidGlb.nightLights(RigidGlb.source(root, path).file());
     }
 
     private List<ModelData> load(Asset asset, RigidGlb.Source source) {

@@ -359,8 +359,8 @@ class LegacySceneryCorpusTest {
         assertEquals(new TreeMap<>(Map.ofEntries(Map.entry("decal/landing-pads clipped", 549),
               Map.entry("decal/landing-pads spanning", 85), Map.entry("decal/landing-pads/heli-pad", 981),
               Map.entry("decal/lettering", 435), Map.entry("decal/lettering painted", 176),
-              Map.entry("decal/runway", 4_555), Map.entry("decal/sport", 146),
-              Map.entry("scenery/rail/crossing-signal", 40), Map.entry("scenery/roofs/landing-light", 4_451))), families);
+              Map.entry("decal/runway", 4_555), Map.entry("scenery/rail/crossing-signal", 40),
+              Map.entry("scenery/roofs/landing-light", 4_451), Map.entry("scenery/sport", 146))), families);
         System.out.printf("CORPUS rail markers=%d (on a bridge deck %d, storing tracks %d)%n", rails, deckRails, storedTracks);
         assertEquals(12_182, rails);
         assertEquals(199, deckRails);
@@ -431,6 +431,6 @@ class LegacySceneryCorpusTest {
               || asset.equals("decal/landing-pads/heli-pad")) { return asset; }
         if (asset.startsWith("decal/landing-pads/")) { return "decal/landing-pads " + (object.clipToHex() ? "clipped" : "spanning"); }
         if (asset.startsWith("decal/lettering/")) { return "decal/lettering" + (object.colours().slots().isEmpty() ? "" : " painted"); }
-        return asset.startsWith("decal/runway/") || asset.startsWith("decal/sport/") ? asset.substring(0, asset.lastIndexOf('/')) : null;
+        return asset.startsWith("decal/runway/") || asset.startsWith("scenery/sport/") ? asset.substring(0, asset.lastIndexOf('/')) : null;
     }
 }
