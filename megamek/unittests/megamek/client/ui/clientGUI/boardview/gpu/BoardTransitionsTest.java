@@ -142,6 +142,32 @@ class BoardTransitionsTest {
     }
 
     @Test
+    void theToeShadowFadesFromTheSculptedContactInsteadOfTheHexEdge() {
+        BoardScenes.withTransitions(true, () -> {
+            for (int step : new int[] { 1, 2 }) {
+                BoardScene scene = scene(step, BoardScene.Surface.SNOW);
+                var low = new BoardSurface(scene, scene.tile(LOW));
+                int contacts = 0;
+                for (var face : low.faces) {
+                    if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                    var points = List.of(face.a(), face.b(), face.c());
+                    for (Vector3 toe : points) {
+                        if (low.relief.shade(toe).foot() > .001f) { continue; }
+                        for (Vector3 p : points) {
+                            if (low.relief.shade(p).foot() <= .001f) { continue; }
+                            float metres = (float) Math.hypot(p.x - toe.x, p.y - toe.y) / BoardRelief.metres(1);
+                            assertTrue(low.relief.shade(p).foot() <= metres + .002f,
+                                  "Distance to the foot cannot exceed the distance to a point on it");
+                            contacts++;
+                        }
+                    }
+                }
+                assertTrue(contacts > 0);
+            }
+        });
+    }
+
+    @Test
     void featuresSettleOnTheirOwnTop() {
         BoardScenes.withTransitions(true, () -> {
             BoardScene scene = scene(2, BoardScene.Surface.GRASS);

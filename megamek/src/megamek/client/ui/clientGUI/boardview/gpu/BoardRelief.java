@@ -3827,7 +3827,9 @@ final class BoardRelief {
                 // The sculpted outline can sit metres from the nominal edge. Trace the actual crest
                 // and the foot of a curved bank, even on the part owned by the neighbouring pool.
                 Vector3[] bank = site == self ? rims[e] : null;
-                if (ca.stream == null && cb.stream == null && (down ? bank == null : !banked)) { continue; }
+                // The first row inside a broad slope's foot can already be several metres from the
+                // nominal hex edge. Fade from the sculpted foot, exactly as at its crest.
+                if (bank == null && ca.stream == null && cb.stream == null && (down || !banked)) { continue; }
                 Edge edge = edge(site, e);
                 if (!edge.profiled) { continue; }
                 int count = bank == null ? samples(edge) : bank.length - 1;
