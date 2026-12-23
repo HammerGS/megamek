@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Attack;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Target;
@@ -98,6 +99,8 @@ final class GpuWeaponsPanel implements GpuHud.Component {
     private final GpuContextMenu menu;
     private final Table root;
     private final Label count;
+    private final Table orderTools = new Table();
+    private UiButton saveDefault;
     private final HorizontalGroup pills = new HorizontalGroup();
     private final Container<HorizontalGroup> pillBox;
     private final Cell<Actor> pillCell;
@@ -163,7 +166,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         root.setName("weapons-panel");
         count = ui.label("", "hud-medium", 12, UiTheme.MUTED);
         count.setName("weapons-count");
-        Table header = ui.header(text("GpuBoard.hud.common.weapons"), null, count);
+        Table header = ui.header(text("GpuBoard.hud.common.weapons"), null, count, orderTools);
         header.setName("weapons-header");
         root.add(header).growX().row();
         // .pills: wrapping, 6 apart, padding 0 14 6
@@ -240,6 +243,8 @@ final class GpuWeaponsPanel implements GpuHud.Component {
             list.clearChildren();
             rows.clear();
             shown = null;
+            orderTools.clearChildren();
+            saveDefault = null;
         }
         if (next.actorId() != actorId || !next.editable() || row(next.weapons(), state.armedWeapon) == null) {
             // A weapon stays armed only within its own unit's declaration (H16).
@@ -249,6 +254,20 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         fire = next;
         if (!visible) {
             return;
+        }
+        UnitStatus actor = state.presented(actorId);
+        BoardScene.Command save = GpuBoardActions.menuItem(inputs.frame().globalCommands(),
+              ClientGUI.FIRE_SAVE_WEAPON_ORDER);
+        if (next.editable() && actor != null && actor.side() == GpuBattleStatus.Side.OWN && save != null
+              && !next.weapons().isEmpty()) {
+            if (saveDefault == null) {
+                saveDefault = orderButton(ui, source, actor);
+                orderTools.add(saveDefault);
+            }
+            saveDefault.setDisabled(!save.enabled() || list.busy() || actor.model().isBlank());
+        } else if (saveDefault != null) {
+            orderTools.clearChildren();
+            saveDefault = null;
         }
         if (!list.busy()) {
             View view = new View(next.editable(), next.actorId(), next.focus(), next.selectedWeapon(), next.weapons(),
@@ -269,6 +288,19 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         // Laid out at the column's width now, so its wrapped pills and lines give the HUD its height this frame.
         root.setWidth(inputs.metrics().right());
         root.validate();
+    }
+
+    /** Both reorderable lists save the shown unit's full order, never just the weapons in the current phase. */
+    static UiButton orderButton(UiKit ui, GpuBoardSource source, UnitStatus unit) {
+        UiButton button = ui.button("hud-mini", null, text("GpuBoard.hud.unit.orderDefault"), null);
+        button.setName(ClientGUI.FIRE_SAVE_WEAPON_ORDER);
+        ui.tip(button).setText(text("GpuBoard.hud.unit.orderDefaultTip", unit.chassis(), unit.model()));
+        onChange(button, () -> {
+            if (!button.isDisabled()) {
+                source.record().saveWeaponOrder(unit.id());
+            }
+        });
+        return button;
     }
 
     /** A dragged row goes home before Esc closes any of the HUD's panels. */

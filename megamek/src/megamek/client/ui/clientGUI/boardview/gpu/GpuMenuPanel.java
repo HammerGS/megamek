@@ -12,16 +12,17 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuGameMenu.Entry;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
+import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
-import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Touchable;
 
 /**
- * The battle's game menu, which Esc opens: the lobby's menu ({@link GpuGameMenu}) in its token dialog card. Its first
- * page holds what a player looks for in a pause menu (Resume, saving, the Players panel, Settings, Return to Lobby and
+ * The battle's game menu, which Esc opens. Its stationary first page holds what a player looks for in a pause
+ * menu (Resume, saving, the Players panel, Settings, Return to Lobby and
  * Quit) and opens the rest of the commands the removed menu bar held as pages: Game (the game's settings and its
  * file and unit commands), Display (the board overlays the HUD has no control of its own for), Commands (the game
  * commands), Maps (with more than one map) and Help. The menu bar's items that the HUD shows or does itself (the unit
@@ -37,15 +38,9 @@ final class GpuMenuPanel implements GpuHud.Component {
     private static final String COMMANDS = "GameCommands.title";
     private static final String MAPS = "GpuBoard.hud.menu.maps";
     private static final String HELP = "Lobby.menu.help";
-    /** The Game page's items by group, as the menu bar's action commands. */
-    private static final List<List<String>> GAME_ITEMS = List.of(
-          List.of(ClientGUI.VIEW_GAME_OPTIONS, ClientGUI.VIEW_PLAYER_SETTINGS, ClientGUI.FILE_GAME_EDIT_BOTS,
-                ClientGUI.VIEW_NETWORK_INFORMATION),
-          List.of(ClientGUI.FILE_UNITS_REINFORCE, ClientGUI.FILE_UNITS_REINFORCE_RAT, ClientGUI.FILE_UNITS_SAVE,
-                ClientGUI.FIRE_SAVE_WEAPON_ORDER),
-          List.of(ClientGUI.GAME_ALL_MG_BURST_ON, ClientGUI.GAME_ALL_MG_BURST_OFF, ClientGUI.GAME_ALL_HOT_LOAD_ON,
-                ClientGUI.GAME_ALL_HOT_LOAD_OFF),
-          List.of(ClientGUI.FILE_GAME_SAVE_SERVER, ClientGUI.BOARD_SAVE_AS, ClientGUI.VIEW_NOVA_NETWORKS));
+    private static final float MAIN_WIDTH = 280;
+    private static final float PAGE_WIDTH = 344;
+    private static final float GAP = DesignTokens.shipped().space().get("md");
     /** The Display page's items by group: the overlays and labels the HUD has no control of its own for. */
     private static final List<List<String>> DISPLAY_ITEMS = List.of(
           List.of(ClientGUI.VIEW_TURN_DETAILS_OVERLAY, ClientGUI.VIEW_TOGGLE_SHOW_OBJECTS,
@@ -63,21 +58,51 @@ final class GpuMenuPanel implements GpuHud.Component {
     GpuMenuPanel(GpuHudKit kit, GpuBoardSource source, GpuHudState state) {
         this.source = source;
         this.state = state;
-        Runnable close = () -> state.dialog = Dialog.NONE;
-        root = kit.ui.dialog(text("GpuBoard.hud.menu.title"), close, true);
-        root.setName("menu-panel");
-        menu = new GpuGameMenu(kit.ui, close);
-        menu.actor().top();
+        Table main = kit.ui.dialog(text("GpuBoard.hud.menu.title"), null, true);
+        Table detail = new Table().top();
+        detail.setName("menu-detail");
+        menu = new GpuGameMenu(kit.ui, () -> state.dialog = Dialog.NONE, detail);
         ScrollPane list = kit.ui.scrollList(menu.actor(), true, false);
         list.setName("menu-list");
-        list.setFadeScrollBars(false);
-        // The list keeps the height of the menu's tallest page, so the card stays put as the player changes pages
-        root.add(list).grow().minHeight(0).prefHeight(new Value() {
+        main.add(list).grow().minHeight(0).row();
+        Table page = kit.ui.panel(true);
+        page.pad(DesignTokens.shipped().space().get("xl"));
+        page.add(kit.ui.scrollList(detail, true, false)).grow().minHeight(0);
+        main.setTouchable(Touchable.enabled);
+        page.setTouchable(Touchable.enabled);
+        root = new Table() {
             @Override
-            public float get(Actor context) {
-                return Math.max(list.getPrefHeight(), menu.tallest());
+            public float getPrefHeight() {
+                return Math.max(main.getPrefHeight(), menu.inPage() ? page.getPrefHeight() : 0);
             }
-        }).row();
+
+            @Override
+            public void layout() {
+                // Keep the main menu centred unless that would push a page off screen. On narrow screens
+                // use the same Back path in a single column, without reducing type or hit target sizes.
+                boolean split = getWidth() >= MAIN_WIDTH + GAP + PAGE_WIDTH;
+                float width = Math.min(getWidth(), MAIN_WIDTH);
+                float left = (getWidth() - width) / 2;
+                if (split) {
+                    left = Math.min(left, getWidth() - width - GAP - PAGE_WIDTH);
+                }
+                main.setVisible(split || !menu.inPage());
+                page.setVisible(menu.inPage());
+                place(main, left, width);
+                float pageWidth = Math.min(getWidth(), PAGE_WIDTH);
+                place(page, split ? left + width + GAP : (getWidth() - pageWidth) / 2, pageWidth);
+            }
+
+            private void place(Table card, float x, float width) {
+                float height = Math.min(getHeight(), card.getPrefHeight());
+                card.setBounds(Math.round(x), Math.round((getHeight() - height) / 2), width, height);
+                card.validate();
+            }
+        };
+        root.setName("menu-panel");
+        root.setTouchable(Touchable.childrenOnly);
+        root.addActor(main);
+        root.addActor(page);
     }
 
     @Override
@@ -133,7 +158,7 @@ final class GpuMenuPanel implements GpuHud.Component {
         List<Entry> pages = new ArrayList<>();
         pages.add(Entry.button("players", text("GpuBoard.hud.players.title"), "", true,
               () -> state.dialog = Dialog.PLAYERS));
-        pages.add(page(GAME, page(items, GAME_ITEMS)));
+        pages.add(page(GAME, game(items)));
         pages.add(page(DISPLAY, page(items, DISPLAY_ITEMS)));
         BoardScene.Command reset = null;
         if (commands != null) {
@@ -174,12 +199,43 @@ final class GpuMenuPanel implements GpuHud.Component {
         // close button in fullscreen, always the main menu
         List<Entry> exits = new ArrayList<>();
         if (reset != null) {
-            exits.add(Entry.button("lobby", text("GpuBoard.hud.menu.lobby"), reset.detail(), reset.enabled(),
+            exits.add(Entry.button("lobby", text("GpuBoard.hud.menu.lobby"), tip(reset), reset.enabled(),
                   reset.action()));
         }
         exits.add(Entry.button("quit", text("GpuBoard.hud.menu.quit"), "", true, source::quitGame));
         groups.add(exits);
         return present(groups);
+    }
+
+    private static List<List<Entry>> game(Map<String, BoardScene.Command> items) {
+        List<Entry> sources = entries(item(items, ClientGUI.FILE_UNITS_REINFORCE, "GpuBoard.hud.menu.mul"),
+              item(items, ClientGUI.FILE_UNITS_REINFORCE_RAT, "GpuBoard.hud.menu.generator"));
+        Entry reinforce = null;
+        if (!sources.isEmpty()) {
+            String key = "GpuBoard.hud.menu.reinforce";
+            reinforce = sources.stream().anyMatch(Entry::enabled) ? Entry.page(key, text(key), "", List.of(sources))
+                  : Entry.button(key, text(key), text("GpuBoard.hud.menu.reinforceDisabled"), false, () -> { });
+        }
+        return present(List.of(
+              section("GpuBoard.hud.menu.match", item(items, ClientGUI.VIEW_GAME_OPTIONS, null),
+                    item(items, ClientGUI.VIEW_PLAYER_SETTINGS, null), item(items, ClientGUI.FILE_GAME_EDIT_BOTS, null),
+                    item(items, ClientGUI.VIEW_NETWORK_INFORMATION, null)),
+              section("GpuBoard.hud.menu.forces", reinforce,
+                    item(items, ClientGUI.FILE_UNITS_SAVE, "GpuBoard.hud.menu.saveUnits"),
+                    item(items, ClientGUI.GAME_ALL_MG_BURST_ON, null),
+                    item(items, ClientGUI.GAME_ALL_MG_BURST_OFF, null),
+                    item(items, ClientGUI.GAME_ALL_HOT_LOAD_ON, null),
+                    item(items, ClientGUI.GAME_ALL_HOT_LOAD_OFF, null)),
+              section("GpuBoard.hud.menu.export", item(items, ClientGUI.BOARD_SAVE_AS, "GpuBoard.hud.menu.saveBoard"),
+                    item(items, ClientGUI.FILE_GAME_SAVE_SERVER, "GpuBoard.hud.menu.saveServer"))));
+    }
+
+    private static List<Entry> section(String key, Entry... items) {
+        List<Entry> group = entries(items);
+        if (!group.isEmpty()) {
+            group.addFirst(Entry.heading(key));
+        }
+        return group;
     }
 
     /** Files each item of {@code commands} under its action command, the first of a name winning. */

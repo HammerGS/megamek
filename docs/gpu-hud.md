@@ -544,7 +544,7 @@ CANCEL (Esc by default) takes one step per press:
 2. a row dragged in a list (a target card's attack, a weapon of the sheet or declaration panel): it glides home and nothing moves;
 3. a keyboard focus outside the context menu, the sheet's popover and an open dialog: dropped;
 4. the context menu or a select list: closed;
-5. Help, Menu, Players or Tuning: closed, with the focus inside it;
+5. Help, Menu, Players or Tuning: closed, with the focus inside it. A Menu page first returns to its parent;
 6. the forces overview: closed;
 7. chat: closed;
 8. a bot order's hex pick: cancelled, no order sent;
@@ -604,7 +604,7 @@ view changes (open panels, the camera) stay on the GL thread. Names in quotes ar
 | `GpuToastStack` | centre, above the dock | MegaMek's toasts: at most 5, levels INFO, SUCCESS, WARNING, ERROR, GAMEMASTER | presses pass through |
 | `GpuForceOverview` | over the board; the panels it covers are hidden (the prototype blurs them) | a card for every presented unit, grouped, filtered and searchable | locate, selection rule, unit menu |
 | `GpuHelpDialog` | centred | Compact "Controls": category sidebar, action rows and current key badges; mouse gestures have their own category | none |
-| `GpuMenuPanel` | centred | the lobby's game menu (`GpuGameMenu`). Its first page: Resume, Save Game…, Quick Save, Players, the pages Game, Display, Commands, Maps (with more than one map), Settings and the Help page, then "Return to Lobby" (the Commands group's Reset Game, offered where the player may reset: its confirmation, then the game ends for everyone and the server returns to the lobby) and "Quit to Main Menu" (the client's exit: the save prompt, then the startup screen or MekHQ). A page opens in place with a Back button; Esc or Backspace goes back a page, and Esc on the first page closes the Menu | each item's own action, or a native surface (below) |
+| `GpuMenuPanel` | centred, with room on the right for a page | Resume, Save Game…, Quick Save, Players, Game, Display, Commands, Maps (with more than one map), Settings, Help, then "Return to Lobby" (Reset Game, where offered: confirm to end the game for everyone) and "Quit to Main Menu" (the client's save prompt, then the startup screen or MekHQ) | each item's own action, or a native surface (below) |
 | `GpuPlayersPanel` | centred | the players as the Swing player list shows them; each bot's commands under it | bot commands |
 | `GpuContextMenu` | popover | unit menus and the hex menu (its header: the hex, MegaMek's terrain line and level, then the hex tooltip's other lines of the hex: a building, bridge or fuel tank with its height and CF, minefields, objects on the ground, clearing and bridge-building work), each starting with a Select or Inspect item per unit of its hex and ending with MegaMek's map menu of its hex in sections (a group's commands between separators, no menu of menus), weapon-row and queued-attack menus, the dock's More, select lists; a group opens its submenu beside its item as a desktop menu does: the menus before it stay open, another group replaces the chain below its menu, Esc closes the deepest and a press outside closes all | existing commands only |
 | `GpuHexTip` | popover, beside the pointer | after the pointer rests on a hex of the board for `GpuHexTip.DELAY` (0.75 s), the hex and its menu header's lines in small text on a faint plate, the first line broken only between its terms into the fewest, most even lines; gone when the pointer leaves the hex or the board, at a press, and while a menu or dialog is open | none; it never takes input |
@@ -680,6 +680,19 @@ and a cleared selection have none.
   `RING_RADIUS`, `RING_SECONDS`. They are the defaults of the values in use (`enabled`, `speed`, `intensity`), which the
   Tuning utility's Board page edits under "Route pulse"; Defaults restores the constants.
 - **Limits.** The expanding ring stays on the destination floor's plane, including beyond that hex's boundary.
+
+In battle `GpuGameMenu` keeps the main column stationary. Game, Display, Commands, Maps and Help share one
+scrollable panel to its right; switching categories replaces that panel. Where both columns cannot fit, the page
+replaces the main column, as in the lobby. Up and Down move focus, Right opens a category, and Back, Left, Esc
+or Backspace return to the opening control. Esc at the root closes the Menu.
+
+Game groups Match, Forces and Save & Export. Reinforce… offers the existing MUL and Unit Generator actions to
+the Game Master. Save Board As… saves the board, not the game.
+
+Two commands belong to the unit rather than Game. An owned unit with operational Nova CEWS offers Nova Networks
+in its context menu. In the firing panel and the record sheet's Weapons tab, reordering changes that unit alone.
+Only **Save as default** records the displayed unit's order for future units of its chassis and model. Later drags
+do not change that snapshot.
 
 The Menu's items that open a native surface instead of Swing (`GpuMenuPanel`):
 

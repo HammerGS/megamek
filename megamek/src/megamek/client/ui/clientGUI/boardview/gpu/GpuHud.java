@@ -405,7 +405,7 @@ final class GpuHud implements GpuBoardHud {
         drawerSlot = panel(chatLayer, dock.drawer().actor()).fill();
         overviewSlot = panel(overviewLayer, overview.actor()).fill();
         helpSlot = panel(centeredDialogs, help.actor()).fillX();
-        menuSlot = panel(centeredDialogs, menu.actor()).fillX();
+        menuSlot = slot(centeredDialogs, menu.actor()).fillX();
         playersSlot = panel(centeredDialogs, players.actor()).fillX();
         toastSlot = slot(toastLayer, toasts.actor()).bottom();
         // The modal's window-sized root is its scrim: every press around the dialog lands on it.
@@ -1627,12 +1627,15 @@ final class GpuHud implements GpuBoardHud {
         float overviewBottom = Math.max(RIGHT_BOTTOM, gap + dockHeight + STACK);
         place(overviewSlot, gap, SECOND_ROW, width - 2 * gap, height - SECOND_ROW - overviewBottom);
         float dialogWidth = Math.min(UiKit.DIALOG_WIDTH, width - 2 * gap);
-        // The game menu is the lobby's, a column of buttons as wide as its dialog there
-        float menuWidth = Math.min(DesignTokens.shipped().size().get("dialog.sm"), width - 2 * gap);
         for (Container<Actor> dialog : List.of(helpSlot, menuSlot, playersSlot)) {
-            float dialogHeight = Math.min(height(dialog), height - UiKit.DIALOG_MARGIN);
-            float shownWidth = dialog == menuSlot ? menuWidth : dialogWidth;
+            float margin = dialog == menuSlot ? 2 * gap : UiKit.DIALOG_MARGIN;
+            float dialogHeight = Math.min(height(dialog), height - margin);
+            float shownWidth = dialog == menuSlot ? width - 2 * gap : dialogWidth;
             place(dialog, (width - shownWidth) / 2, (height - dialogHeight) / 2, shownWidth, dialogHeight);
+        }
+        // Reveal the new column before the modal drops focus from hidden controls.
+        if (menuSlot.isVisible()) {
+            menuSlot.validate();
         }
         float toastWidth = Math.min(GpuToastStack.MAX_WIDTH, width - 2 * gap);
         // Toasts stand above the dock, which grows with its rows and notes

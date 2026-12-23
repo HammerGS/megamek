@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import javax.swing.AbstractButton;
 import javax.swing.JCheckBoxMenuItem;
@@ -39,20 +40,29 @@ final class GpuMenuCommands {
         return capture(menu, refresh, current, List.of());
     }
     static boolean menuShortcut(Container menu, KeyStroke key) {
+        JMenuItem item = enabledItem(menu, candidate -> key.equals(candidate.getAccelerator()));
+        if (item == null) {
+            return false;
+        }
+        item.doClick(0);
+        return true;
+    }
+
+    static JMenuItem enabledItem(Container menu, Predicate<JMenuItem> matches) {
         for (Component component : menu.getComponents()) {
             if (!(component instanceof JMenuItem item) || !item.isVisible() || !item.isEnabled() || swingOnly(item)) {
                 continue;
             }
             if (item instanceof JMenu group) {
-                if (menuShortcut(group.getPopupMenu(), key)) {
-                    return true;
+                JMenuItem found = enabledItem(group.getPopupMenu(), matches);
+                if (found != null) {
+                    return found;
                 }
-            } else if (key.equals(item.getAccelerator())) {
-                item.doClick(0);
-                return true;
+            } else if (matches.test(item)) {
+                return item;
             }
         }
-        return false;
+        return null;
     }
 
     private List<BoardScene.Command> capture(Container menu, Supplier<Container> refresh, BooleanSupplier current,

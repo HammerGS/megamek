@@ -667,6 +667,10 @@ class GpuForcesViewsTest {
                 assertFalse(menu.back(), "the first page has no way back; Esc closes the menu");
                 hud.click(root.findActor("GpuBoard.hud.menu.game"));
                 show.run();
+                assertFalse(root.findActor("resume").ascendantsVisible(), "compact width uses one panel");
+                assertTrue(((UiButton) root.findActor("GpuBoard.hud.menu.reinforce")).isDisabled());
+                assertTrue(((UiButton) root.findActor(ClientGUI.BOARD_SAVE_AS)).getText().toString()
+                      .equalsIgnoreCase(Messages.getString("GpuBoard.hud.menu.saveBoard")));
                 hud.click(root.findActor(GpuGameMenu.BACK));
                 show.run();
                 assertEquals(first, named(root.findActor("game-menu"), ""));
