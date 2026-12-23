@@ -897,6 +897,8 @@ class GpuMovePlanTest {
             // Rough ground at the run MP: turning either way there is beyond it, and so is every re-route.
             plan.planTo(ROUGH, 0, false);
             Snapshot rough = shown(moving);
+            assertEquals(-1, rough.facingCosts().get((rough.facing() + 1) % 6));
+            assertEquals(-1, rough.facingCosts().get((rough.facing() + 5) % 6));
             assertEquals(List.of("11,10 f0 WALK", "11,9 f0 WALK", "11,9 f1 WALK", "12,9 f1 RUN"), route(rough.route()));
             plan.turn(1);
             plan.turn(-1);
@@ -916,6 +918,7 @@ class GpuMovePlanTest {
             Snapshot through = shown(moving);
             assertEquals(List.of("11,10 f0 WALK", "11,10 f1 WALK", "12,10 f1 RUN"), route(through.route()));
             assertEquals(4, through.cost());
+            assertEquals(4, through.facingCosts().get(0), "Price the cheaper path, not a step added at the end");
             plan.turn(-1);
             Snapshot around = shown(moving);
             // Turning left at the destination would cost 5 MP.
@@ -1057,6 +1060,20 @@ class GpuMovePlanTest {
             Snapshot jumped = shown(moving);
             assertEquals(Band.JUMP, jumped.route().getLast().band());
             assertFalse(jumped.canPin());
+            int landing = (jumped.facing() + 3) % 6;
+            assertEquals(jumped.cost(), jumped.facingCosts().get(landing));
+            plan.faceAt(jumped.entityId(), NORTH_2, 0, landing);
+            Snapshot landed = shown(moving);
+            assertEquals(landing, landed.facing());
+            assertEquals(jumped.cost(), landed.cost());
+            assertEquals(NORTH_2, landed.destination());
+            int toward = (landing + 2) % 6;
+            plan.faceToward(NORTH_2.translated(toward, 3), 0);
+            Snapshot aimed = shown(moving);
+            assertEquals(toward, aimed.facing());
+            assertEquals(NORTH_2, aimed.destination());
+            assertEquals(jumped.cost(), aimed.cost());
+            assertEquals(Band.JUMP, aimed.route().getLast().band());
             plan.setMode(Mode.JUMP);
             assertEquals(Mode.AUTO, shown(moving).mode());
         }
@@ -1145,6 +1162,47 @@ class GpuMovePlanTest {
                 assertEquals(List.of(), selected.pins());
                 assertFalse(selected.canUndo());
             }
+        }
+    }
+
+    @Test
+    void standFacingIsFreeAndAbsoluteAndDoesNotCommitTheMove() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            onSwing(() -> {
+                moving.board.game.getOptions()
+                      .getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_CAREFUL_STAND).setValue(true);
+                moving.unit.setProne(true);
+                moving.display.selectEntity(moving.unit.getId());
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            plan.toggleStand();
+            Snapshot stood = shown(moving);
+            assertEquals(moving.unit.getPosition(), stood.destination());
+            assertEquals(java.util.Collections.nCopies(6, stood.cost()), stood.facingCosts());
+            plan.faceAt(stood.entityId(), stood.destination(), 0, 3);
+            Snapshot turned = shown(moving);
+            assertEquals(3, turned.facing());
+            assertEquals(stood.cost(), turned.cost());
+            assertEquals(stood.rolls(), turned.rolls());
+            assertTrue(moving.unit.isProne());
+            assertEquals(0, moving.unit.getFacing());
+            plan.faceAt(stood.entityId(), stood.destination(), 0, 1);
+            assertEquals(List.of(MoveStepType.GET_UP, MoveStepType.TURN_RIGHT), stepTypes(moving));
+            plan.undo();
+            assertEquals(turned.route(), shown(moving).route());
+            plan.undo();
+            assertEquals(stood.route(), shown(moving).route());
+            plan.standCarefully(true);
+            Snapshot careful = shown(moving);
+            assertEquals(java.util.Collections.nCopies(6, careful.cost()), careful.facingCosts());
+            plan.faceAt(careful.entityId(), careful.destination(), 0, 1);
+            assertEquals(1, shown(moving).facing());
+            plan.standCarefully(false);
+            plan.planTo(NORTH_EAST, 0, false);
+            assertEquals(NORTH_EAST, shown(moving).destination());
+            assertEquals(MoveStepType.GET_UP, stepTypes(moving).getFirst());
+            assertEquals(MoveStepType.TURN_RIGHT, stepTypes(moving).get(1));
         }
     }
 

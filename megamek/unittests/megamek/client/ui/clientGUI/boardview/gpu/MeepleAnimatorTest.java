@@ -78,6 +78,23 @@ class MeepleAnimatorTest {
         }
     }
 
+    @Test
+    void facingPreviewKeepsTheFallenBodyCenteredOnItsBase() {
+        var ground = BoardGeometry.center(HEX, 2).add(3, -4, 0);
+        var down = atlas.at(atlas.location().withProneCause(ProneCause.FORCED).withFallSide(FallSide.RIGHT));
+        for (int side = 0; side < 6; side++) {
+            var preview = new GpuFacingRing.Preview(down.id(), HEX, side, false, false);
+            var turned = preview.pose(down);
+            place(turned, ground, side * 60, false);
+            float floor = instance.world().min.z;
+            preview.centerFallen(turned, instance, ground);
+            var bounds = instance.world();
+            assertEquals(ground.x, bounds.getCenterX(), .001f);
+            assertEquals(ground.y, bounds.getCenterY(), .001f);
+            assertEquals(floor, bounds.min.z, .001f);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
     void tokensRollOutOfTheirRestingPoseAndStepOrTurnWithoutSnapping(boolean totalWarfare) {

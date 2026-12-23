@@ -21,8 +21,7 @@ import org.megamek.render.math.Vector2;
  * that height on Deploy's second line and steps it with the chip's ends or Ctrl+wheel, as the dock's stepper does. A
  * unit whose starting setup differs from how it began shows an amber tag ({@link GpuSetupTag}) above the chip naming
  * the changes between the two, which opens upward into each change under the pointer, so the board says what Deploy
- * sends. A unit whose facing matters gets the board chip's turn arrows at its sides, as a moving unit's, beside the
- * drag that faces any hex and MegaMek's Turn in More.
+ * sends. The ground facing ring and the flight's turn handles work as in movement.
  */
 final class GpuDeployConfirm implements GpuHud.Component {
     private static final String CLEAR = DeployCommand.DEPLOY_CLEAR_DEPLOY.getCmd();
@@ -38,12 +37,13 @@ final class GpuDeployConfirm implements GpuHud.Component {
     private final GpuSetupTag tag;
     /** The placed unit's turn arrows, at its sides below the chip. */
     private final GpuBoardChip.TurnArrows turns;
+    private final GpuFacingRing ring;
 
     private GpuHud.Inputs inputs;
     private int actorId = -1;
 
     GpuDeployConfirm(GpuHudKit kit, GpuBoardSource source, GpuHudState state, GpuNameplates nameplates,
-          GpuDeployHeight deployHeight) {
+          GpuDeployHeight deployHeight, BoardCamera camera) {
         this.source = source;
         this.nameplates = nameplates;
         this.state = state;
@@ -52,6 +52,7 @@ final class GpuDeployConfirm implements GpuHud.Component {
         root.setName("deploy-confirm");
         root.setTransform(false);
         root.setTouchable(Touchable.childrenOnly);
+        ring = new GpuFacingRing(ui, root, source, camera);
         chip = new GpuBoardChip.Chip(ui, "deploy-confirm", () -> run(doneId()),
               step -> deployHeight.step(actorId, step, false), () -> run(CLEAR));
         root.addActor(chip);
@@ -68,6 +69,7 @@ final class GpuDeployConfirm implements GpuHud.Component {
     @Override
     public void update(GpuHud.Inputs inputs) {
         this.inputs = inputs;
+        ring.beginFrame(inputs.frame());
         Vector2 at = anchor(inputs);
         chip.setVisible(at != null);
         if (at == null) {
@@ -89,10 +91,21 @@ final class GpuDeployConfirm implements GpuHud.Component {
         if (tagged) {
             tag.show(setup);
         }
-        GpuBoardChip.stack(root.getParent(), at.x, at.y + GpuBoardChip.LIFT, chip, tag);
         GpuBattleStatus.UnitStatus actor = GpuHudState.unit(inputs.frame().status(), actorId);
+        boolean ground = GpuFacingRing.covers(inputs.frame());
+        if (ground && actor.turns()) {
+            for (BoardScene.Unit unit : inputs.frame().scene().units()) {
+                if (unit.id() == actorId) {
+                    float top = ring.show(inputs, state, actor.position(), unit.location().elevation(), actor.facing());
+                    nameplates.clearRing(actorId, inputs.view().unitHeads().get(actorId), top);
+                    at.y = Math.max(top, nameplates.top(actorId, at.y));
+                    break;
+                }
+            }
+        }
+        GpuBoardChip.stack(root.getParent(), at.x, at.y + GpuBoardChip.LIFT, chip, tag);
         Rectangle rect = inputs.view().unitRects().get(actorId);
-        if (actor == null || !actor.turns() || rect == null) {
+        if (ground || actor == null || !actor.turns() || rect == null) {
             turns.hide();
             return;
         }

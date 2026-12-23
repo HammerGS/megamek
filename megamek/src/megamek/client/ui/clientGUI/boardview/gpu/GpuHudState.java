@@ -62,6 +62,9 @@ final class GpuHudState {
     record FireHex(int botId, Coords hex) { }
     /** The fire mission the bot sheet's Artillery page shows and has not fired, which the board marks; else null. */
     GpuBotOrderMarks.Aim plannedFire;
+    GpuFacingRing.Preview facingPreview;
+    /** Board Shift+click since the last HUD update, including a choice of the already planned facing. */
+    Coords shiftFacing;
     boolean overview;
     /** Deployment's overlay, which the Overlays popover's Expected damage chose last; null until it does. */
     DeployOverlay deployOverlay;

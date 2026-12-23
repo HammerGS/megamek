@@ -239,7 +239,7 @@ final class GpuNameplates implements GpuHud.Component {
             }
         }
         boolean moveStatus = inputs.preferences().overlays().moveStatus();
-        // The acting Mek's planned stand reads on its plate, on the hex it stands up in: "PRONE · STAND 7+".
+        // Show the planned stand on the projected Mek. The unit record still reports its actual posture.
         GpuMovePlan.Snapshot plan = inputs.frame().panels().move();
         GpuStandUp stand = plan.active() ? plan.traits().stand() : null;
         String standing = stand == null || !stand.planned() ? "" : UiTheme.upper(stand.chosen().rolls()
@@ -276,7 +276,8 @@ final class GpuNameplates implements GpuHud.Component {
                         .filter(a -> a.target() == unit.id() && a.boardId() == unit.boardId()
                               && a.at().equals(unit.position())).toList() : List.of();
             List<String> orders = unit.sensorContact() || unit.destroyed() ? List.of() : botTags(bots, unit);
-            if (!standing.isEmpty() && unit.id() == plan.entityId()) {
+            boolean rising = !standing.isEmpty() && unit.id() == plan.entityId();
+            if (rising) {
                 List<String> withStand = new ArrayList<>(orders);
                 withStand.add(standing);
                 orders = withStand;
@@ -291,7 +292,7 @@ final class GpuNameplates implements GpuHud.Component {
             boolean reading = hovered && (attacks.shown() == null || attacks.shown().target() != unit.id());
             String sub = tagged && !unit.sensorContact()
                   ? sub(unit, reading && enemy ? state.presented(state.focus()) : null, fire, orders,
-                        activeFlight ? plan.traits() : null) : "";
+                        activeFlight ? plan.traits() : null, rising) : "";
             boolean tag = unit.sensorContact() || !options.isEmpty()
                   || tagged && !(unit.label().isEmpty() && sub.isEmpty() && conditions.isEmpty());
             if (based && !tag) {
@@ -422,6 +423,14 @@ final class GpuNameplates implements GpuHud.Component {
         return plate == null ? head : plate.marker().getY() + plate.marker().getHeight();
     }
 
+    /** Keep the upper chevrons clear of the unit's tag and damage marks, especially in Tactical View. */
+    void clearRing(int unitId, Vector2 head, float top) {
+        Plate plate = plates.get(unitId);
+        if (plate != null && head != null && top > 0 && head.y < top) {
+            plate.place(new Vector2(head.x, top));
+        }
+    }
+
     /** The width of the unit's shown marker (its tag, else its pip), or 0 without one. */
     float width(int unitId) {
         Plate plate = plates.get(unitId);
@@ -436,7 +445,7 @@ final class GpuNameplates implements GpuHud.Component {
      * of these.
      */
     private static String sub(UnitStatus unit, UnitStatus from, GpuFireOrders.Snapshot fire, List<String> orders,
-          GpuMovePlan.Traits planned) {
+          GpuMovePlan.Traits planned, boolean rising) {
         if (unit.destroyed()) {
             return text(DESTROYED);
         }
@@ -445,6 +454,7 @@ final class GpuNameplates implements GpuHud.Component {
             return "";
         }
         List<String> parts = new ArrayList<>(unit.statusWords().stream()
+              .filter(word -> !rising || !("PRONE".equals(word.key()) || "HULLDOWN".equals(word.key())))
               .filter(word -> !GpuUnitConditions.tells(unit, word)).map(UnitStatusWords.StatusWord::label).toList());
         parts.addAll(orders);
         if (planned == null ? unit.altitude() > 0 : planned.altitude()) {

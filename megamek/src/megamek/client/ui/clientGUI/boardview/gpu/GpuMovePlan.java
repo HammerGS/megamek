@@ -428,7 +428,8 @@ final class GpuMovePlan implements AutoCloseable {
           int cost, int budget, EntityMovementType type, String typeLabel, boolean auto, int heat, int tmm,
           boolean legal, List<String> warnings, boolean canUndo, boolean canPin, boolean facingMatters,
           Map<Coords, Band> envelope, Set<Integer> mounts, int holdingRemaining, boolean cancellable,
-          boolean walkedOn, Traits traits, List<Roll> rolls, Map<String, Ask> asks, GpuMoveAttack.Options attacks) {
+          boolean walkedOn, Traits traits, List<Roll> rolls, Map<String, Ask> asks, GpuMoveAttack.Options attacks,
+          List<Integer> facingCosts) {
         static final Snapshot EMPTY = idle(0);
 
         /** A plan whose commands ask nothing first. */
@@ -441,7 +442,7 @@ final class GpuMovePlan implements AutoCloseable {
             this(active, planner, external, entityId, mode, explicit, gearLabel, route, hover, pins, destination,
                   facing, cost, budget, type, typeLabel, auto, heat, tmm, legal, warnings, canUndo, canPin,
                   facingMatters, envelope, mounts, holdingRemaining, cancellable, walkedOn, traits, rolls, Map.of(),
-                  GpuMoveAttack.Options.NONE);
+                  GpuMoveAttack.Options.NONE, List.of());
         }
 
         /** A plan whose path needs no roll. */
@@ -495,6 +496,7 @@ final class GpuMovePlan implements AutoCloseable {
             mounts = Set.copyOf(mounts);
             rolls = List.copyOf(rolls);
             asks = Map.copyOf(asks);
+            facingCosts = List.copyOf(facingCosts);
         }
 
         /** This plan with the questions its unit's commands ask first. */
@@ -502,7 +504,7 @@ final class GpuMovePlan implements AutoCloseable {
             return new Snapshot(active, planner, external, entityId, mode, explicit, gearLabel, route, hover, pins,
                   destination, facing, cost, budget, type, typeLabel, auto, heat, tmm, legal, warnings, canUndo,
                   canPin, facingMatters, envelope, mounts, holdingRemaining, cancellable, walkedOn, traits, rolls,
-                  asks, attacks);
+                  asks, attacks, facingCosts);
         }
 
         /**
@@ -529,6 +531,8 @@ final class GpuMovePlan implements AutoCloseable {
 
     /** What an envelope was searched from: the gear and the steps up to the last pin. */
     private record EnvelopeKey(int gear, List<StepKey> start) { }
+
+    private record FacingKey(PathKey path, Mode mode, int facing, boolean enabled, boolean placing) { }
 
     /** A wanted hover route: the hovered hex and floor for one plan and mode. */
     private record HoverKey(Coords hex, Integer elevation, PathKey plan, Mode mode) { }
@@ -618,6 +622,9 @@ final class GpuMovePlan implements AutoCloseable {
     private Facts attackFacts;
     private EnvelopeKey envelopeKey;
     private MovementDisplay.Envelope envelope = MovementDisplay.Envelope.NONE;
+    private MovementDisplay.Envelope pricedEnvelope;
+    private FacingKey facingKey;
+    private List<Integer> facingCosts = List.of();
     private MovementDisplay.Envelope bandsSource;
     private Mode bandsMode;
     private Map<Coords, Band> bands = Map.of();
@@ -827,7 +834,10 @@ final class GpuMovePlan implements AutoCloseable {
               planner && attacks.shown() == null && pinnable(md, path),
               attacks.shown() == null && facingMatters(entity), reach, mounts,
               held, !planner && (draft.length() > 0 || md.getGear() != MovementDisplay.GEAR_LAND
-              || md.isSelectingHex()), placesWalkOn(path), traits, rolls, asks(entity), attacks);
+              || md.isSelectingHex()), placesWalkOn(path), traits, rolls, asks(entity), attacks,
+              planner && facingMatters(entity) && attacks.shown() == null && unloading == Entity.NONE
+                    && !(entity instanceof megamek.common.units.MobileStructure) && !entity.getGame().isOnSpaceMap(entity)
+                    ? facingCosts(md, path, key, mode) : List.of());
         if (!next.equals(published)) {
             published = next;
         }
@@ -1051,6 +1061,17 @@ final class GpuMovePlan implements AutoCloseable {
                 return;
             }
             turnEnd(md, (path.getFinalFacing() + (direction < 0 ? 5 : 1)) % 6);
+        });
+    }
+
+    /** A ring press belongs to the displayed unit and destination, even if another input reaches Swing first. */
+    void faceAt(int actor, Coords at, int board, int wanted) {
+        command(md -> {
+            MovePath path = md.getPlannedMovement();
+            if (entityId == actor && at.equals(path.getFinalCoords()) && board == path.getFinalBoardId()
+                  && unloading == Entity.NONE && wanted != path.getFinalFacing()) {
+                face(md, wanted);
+            }
         });
     }
 
@@ -2728,11 +2749,17 @@ final class GpuMovePlan implements AutoCloseable {
         boolean pinned = !pins.isEmpty() && (pins.getLast() == path.length());
         Entry before = entry(md);
         Mode mode = mode(md);
-        MovePath reroute = (route && (mode != Mode.JUMP)) ? reroute(md, path, wanted) : null;
-        if ((reroute != null) && cheaper(reroute, path, wanted, mode)) {
-            md.plotPath(reroute);
-        } else {
+        if (path.getEntity() instanceof megamek.common.units.MobileStructure) {
+            // This turn needs the display's pivot chooser.
             md.faceToward(path.getFinalCoords().translated(wanted), path.getFinalBoardId());
+        } else {
+            if (route && mode != Mode.JUMP) {
+                searchEnvelope(md);
+            }
+            MovePath choice = facingPath(path, wanted, mode, envelope);
+            if (choice != null) {
+                md.plotPath(choice);
+            }
         }
         MovePath after = md.getPlannedMovement();
         if ((after.getFinalFacing() != wanted) || !after.isMoveLegal()
@@ -2747,27 +2774,62 @@ final class GpuMovePlan implements AutoCloseable {
         record(md, before);
     }
 
-    /** G9 (a): the cheapest legal path of the envelope from the last pin that ends on the destination in the facing. */
-    private @Nullable MovePath reroute(MovementDisplay md, MovePath path, int facing) {
-        searchEnvelope(md);
+    /** Total MP for each absolute facing, or -1 if unavailable. Never plot or search in a frame capture. */
+    private List<Integer> facingCosts(MovementDisplay md, MovePath path, PathKey key, Mode mode) {
+        FacingKey wanted = new FacingKey(key, mode, path.getFinalFacing(), available(md, MoveCommand.MOVE_TURN),
+              md.isSettingUpEntry());
+        var searched = envelopeKey(md, key).equals(envelopeKey) ? envelope : MovementDisplay.Envelope.NONE;
+        if (wanted.equals(facingKey) && pricedEnvelope == searched) {
+            return facingCosts;
+        }
+        List<Integer> costs = new ArrayList<>(6);
+        MovePath bare = GpuGroundActions.bare(path);
+        var ends = GpuGroundActions.endSteps(path);
+        for (int i = 0; i < 6; i++) {
+            if (i == wanted.facing() || wanted.placing()) {
+                costs.add(path.getMpUsed());
+                continue;
+            }
+            MovePath choice = wanted.enabled() ? facingPath(bare, i, mode, searched) : null;
+            if (choice != null) {
+                for (MoveStep step : ends) {
+                    MovePath kept = carriedAgain(choice, step);
+                    if (kept != null) {
+                        choice = kept;
+                    }
+                }
+            }
+            costs.add(choice == null ? -1 : choice.getMpUsed());
+        }
+        facingKey = wanted;
+        pricedEnvelope = searched;
+        facingCosts = List.copyOf(costs);
+        return facingCosts;
+    }
+
+    /** Price and apply the same legal alternative. A new facing replaces the previous end turn, not the move. */
+    private @Nullable MovePath facingPath(MovePath path, int facing, Mode mode, MovementDisplay.Envelope searched) {
+        MovePath turned = path.clone();
+        // A stand's free turns anchor the next destination click, but another facing replaces them.
+        int keep = pins.isEmpty() ? base(path) : pins.getLast();
+        while (turned.length() > keep && TURN_STEPS.contains(turned.getLastStep().getType())) {
+            turned.removeLastStep();
+        }
+        turned.rotatePathfinder(facing, false, ManeuverType.MAN_NONE);
+        MovePath direct = turned.isMoveLegal() && allowed(mode, turned.getLastStepMovementType()) ? turned : null;
+        if (path.length() == base(path) || mode == Mode.JUMP || path.getLastStep().isHasJustStood()) {
+            return direct;
+        }
         Coords destination = path.getFinalCoords();
         int boardId = path.getFinalBoardId();
-        Mode mode = mode(md);
-        return envelope.paths().stream()
+        return searched.paths().stream()
               .filter(candidate -> destination.equals(candidate.getFinalCoords())
                     && (candidate.getFinalBoardId() == boardId) && (candidate.getFinalFacing() == facing)
                     && (candidate.getFinalElevation() == path.getFinalElevation())
                     && (candidate.getFinalAltitude() == path.getFinalAltitude())
+                    && (direct == null || candidate.getMpUsed() < direct.getMpUsed())
                     && candidate.isMoveLegal() && allowed(mode, candidate.getLastStepMovementType()))
-              .min(Comparator.comparingInt(MovePath::getMpUsed)).orElse(null);
-    }
-
-    /** G9: whether the re-route costs less than the route plus a turn at the destination, or that turn is illegal. */
-    private static boolean cheaper(MovePath reroute, MovePath path, int facing, Mode mode) {
-        MovePath turned = path.clone();
-        turned.rotatePathfinder(facing, false, ManeuverType.MAN_NONE);
-        return !turned.isMoveLegal() || !allowed(mode, turned.getLastStepMovementType())
-              || (reroute.getMpUsed() < turned.getMpUsed());
+              .min(Comparator.comparingInt(MovePath::getMpUsed)).orElse(direct);
     }
 
     /**
@@ -2955,6 +3017,8 @@ final class GpuMovePlan implements AutoCloseable {
         history.clear();
         lastKey = null;
         factsKey = null;
+        facingKey = null;
+        pricedEnvelope = null;
         envelopeKey = null;
         envelope = MovementDisplay.Envelope.NONE;
         hoverWanted = null;
@@ -3150,9 +3214,20 @@ final class GpuMovePlan implements AutoCloseable {
         return base;
     }
 
-    /** The path length a plot continues from: the last pin, else the mode's start steps. */
+    /** A destination click continues a stand and its free facing, without making the player pin their own hex. */
     private int anchor(MovePath path) {
-        return pins.isEmpty() ? base(path) : Math.min(pins.getLast(), path.length());
+        if (!pins.isEmpty()) {
+            return Math.min(pins.getLast(), path.length());
+        }
+        int stand = GpuStandUp.index(path);
+        if (stand < 0) {
+            return base(path);
+        }
+        int next = stand + 1;
+        while (next < path.length() && TURN_STEPS.contains(path.getStep(next).getType())) {
+            next++;
+        }
+        return next;
     }
 
     /** Where the unit is after the first {@code length} steps of the path. */
