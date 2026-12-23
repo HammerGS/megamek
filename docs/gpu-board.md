@@ -81,6 +81,19 @@ They publish a `BoardScene` containing terrain and unit presentation data.
 A `BoardSource.Frame` packages that scene with the animation events, command descriptions,
 focus requests and other UI state needed by the native view.
 
+In space, the active craft's mint path and ghost are previews. Standard flight uses
+a solid line for plotted movement and numbered amber hexes for the straight continuation.
+Vector movement projects the ghost directly to the drift endpoint, even with no
+orders yet. The solid mint line and tick show travel; the white nose marker shows
+facing. When thrust changes the destination, a dashed amber line shows where the
+unit would have gone without thrust. The white arrow between the two endpoints
+shows the net change, not another leg. These previews hide during movement playback.
+Vector playback turns the craft at departure and glides directly to its destination
+with the nose held steady. The rules and movement reports still use every crossed hex.
+Other identified units' dashed vectors come from the settled board, not draft orders.
+They keep the owner's colour through firing, even after a unit acts. Red warns
+that drifting without thrust would take the craft off the board.
+
 Since batch 9 both capture through one owner, `BoardTiles` (the editor's palette samples and
 the tests use its one-shot `captureAll`): one `BoardArtwork`, the board's tiles, one
 invalidation rule (a changed hex invalidates the art and tile of its 3x3, because

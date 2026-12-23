@@ -96,6 +96,12 @@ const bool dryLight = false;
 #define u_normalMaps (dryLight ? 1.0 : boardNormals)
 #define u_wetness (dryLight ? 0.0 : boardWetness)
 #define u_specularAA float(int(u_filters) & 1)
+
+// The six low bits are the main material slot, followed by four packed family IDs.
+ivec4 terrainFamilies(int palette) {
+    return (ivec4(palette) >> ivec4(6, 10, 14, 18)) & 15;
+}
+
 #if defined(COVER_PASS) || defined(SOIL_PASS)
 
 // Profiled terrain has negative W (main slot) and negative X. Its YZ carry distances, never a mask layer.
@@ -105,12 +111,12 @@ vec4 terrainMaterial(vec4 m, float scale) {
     if (scale < 0.0) {
         // A natural wall encodes families instead of slots. The planting map needs their ground layers.
         int palette = int(-1.0 - m.w);
-        ivec4 ids = (ivec4(palette) >> ivec4(6, 10, 14, 18)) & 15;
+        ivec4 ids = terrainFamilies(palette);
         int mainSlot = (palette & ~63) | int(u_cliffLayers[ids.x].x);
 #ifdef COVER_PASS
         return vec4(u_cliffLayers[ids.y].x, u_cliffLayers[ids.z].x, u_cliffLayers[ids.w].x, -1 - mainSlot);
 #else
-        // The color pass resolves the two visible families per fragment.
+        // The color pass resolves each family into layers per fragment.
         return vec4(0.0, 0.0, 0.0, -1 - mainSlot);
 #endif
     }

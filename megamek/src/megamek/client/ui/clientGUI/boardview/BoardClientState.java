@@ -72,6 +72,7 @@ import megamek.common.board.FacingOption;
 import megamek.common.compute.Compute;
 import megamek.common.compute.ComputeArc;
 import megamek.common.compute.ComputeECM;
+import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.EquipmentActivation;
 import megamek.common.equipment.Minefield;
@@ -154,7 +155,6 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
     private final List<TacticalMark.C3Link> c3Links = new ArrayList<>();
     private final List<TacticalMark.VtolAttack> vtolAttacks = new ArrayList<>();
     private final List<TacticalMark.FlyOver> flyOvers = new ArrayList<>();
-    private final List<TacticalMark.MovementVector> movementVectors = new ArrayList<>();
     /** The attacks shown on the board, one per declared weapon or physical attack. */
     private final List<AttackAction> attacks = new ArrayList<>();
     private Coords losStart, losEnd;
@@ -426,7 +426,6 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
     /** The planned move's shown steps: their arrows, costs and announcements. */
     public List<TacticalMark.Step> getPathSteps() { return pathSteps; }
     public List<TacticalMark.FlightPath> getFlightPath() { return flightPath; }
-    public List<TacticalMark.MovementVector> getMovementVectors() { return Collections.unmodifiableList(movementVectors); }
     public List<TacticalMark.C3Link> getC3Links() { return Collections.unmodifiableList(c3Links); }
     public List<TacticalMark.VtolAttack> getVtolAttacks() { return Collections.unmodifiableList(vtolAttacks); }
     public List<TacticalMark.FlyOver> getFlyOvers() { return Collections.unmodifiableList(flyOvers); }
@@ -441,8 +440,20 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
         return Stream.of(losStart, losEnd).filter(coords -> coords != null && getBoard().contains(coords))
               .map(TacticalMark.LosEnd::new).toList();
     }
-    /** Whether the board shows the units' movement vectors (advanced vector movement, Movement phase). */
-    public boolean showsMovementVectors() { return game.useVectorMove() && game.getPhase().isMovement(); }
+    /** Snapshot confirmed drift with current visibility, including during target selection and firing playback. */
+    public List<TacticalMark.MovementVector> getMovementVectors() {
+        if (!game.useVectorMove() || game.getPhase().isBefore(GamePhase.MOVEMENT)
+              || game.getPhase().isDuringOrAfter(GamePhase.PHYSICAL) || !getBoard().isSpace()) {
+            return List.of();
+        }
+        return game.getEntitiesVector().stream()
+              .filter(entity -> entity.getBoardId() == boardId && entity.getPosition() != null
+                    && getBoard().contains(entity.getPosition()) && entity.isDeployed() && !entity.isDestroyed()
+                    && entity.getTransportId() == Entity.NONE
+                    && EntityVisibilityUtils.detectedOrHasVisual(localPlayer, game, entity)
+                    && !EntityVisibilityUtils.onlyDetectedBySensors(localPlayer, entity))
+              .map(entity -> TacticalMark.MovementVector.of(entity, getBoard())).toList();
+    }
     /** Shows {@code marks} until they are removed by {@link #removeMarks} (the same instances). */
     public void addMarks(Collection<? extends TacticalMark> marks) {
         published.addAll(marks);
@@ -882,25 +893,7 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
             movementTarget = null;
             return;
         }
-        // need to update the movement sprites based on the move path for this entity only way to do this is to clear
-        // and refresh (seems wasteful)
-
-        // first get the color for the vector
-        Color color = Color.blue;
-        if (movePath.getLastStep() != null) {
-            color = switch (movePath.getLastStep().getMovementType(true)) {
-                case MOVE_RUN, MOVE_VTOL_RUN, MOVE_OVER_THRUST -> GUIP.getMoveRunColor();
-                case MOVE_SPRINT, MOVE_VTOL_SPRINT -> GUIP.getMoveSprintColor();
-                case MOVE_JUMP -> GUIP.getMoveJumpColor();
-                case MOVE_ILLEGAL -> GUIP.getMoveIllegalColor();
-                default -> GUIP.getMoveDefaultColor();
-            };
-            movementTarget = movePath.getLastStep().getPosition();
-        } else {
-            movementTarget = null;
-        }
-
-        refreshMoveVectors(entity, movePath, color);
+        movementTarget = movePath.getLastStep() == null ? null : movePath.getFinalCoords();
 
         List<TacticalMark.Step> steps = new ArrayList<>();
         for (ListIterator<MoveStep> i = movePath.getSteps();
@@ -982,7 +975,6 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
         movementTarget = null;
         visibilityChanged();
         repaint();
-        refreshMoveVectors();
     }
 
     public void addStrafingCoords(Coords coords) {
@@ -1188,35 +1180,6 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
         repaint();
     }
 
-    public void refreshMoveVectors() {
-        clearAllMoveVectors();
-        if (game.useVectorMove()) {
-            for (Entity entity : game.getEntitiesVector()) {
-                if (entity.getPosition() != null) {
-                    addMovementVector(entity, entity.getVectors());
-                }
-            }
-        }
-    }
-
-    public void refreshMoveVectors(Entity entity, MovePath movePath, Color color) {
-        clearAllMoveVectors();
-        if (game.useVectorMove()) {
-            // same as normal but when I find the active entity I used the MovePath to get vector
-            for (Entity entity1 : game.getEntitiesVector()) {
-                if (entity1.getPosition() != null) {
-                    boolean planned = (entity != null) && (entity1.getId() == entity.getId());
-                    addMovementVector(entity1, planned ? movePath.getFinalVectors() : entity1.getVectors());
-                }
-            }
-        }
-    }
-
-    private void addMovementVector(Entity entity, int[] vectors) {
-        var vector = TacticalMark.MovementVector.of(entity, vectors, game.getBoard(), GUIP.getAttackArrowTransparency());
-        movementVectors.add(vector);
-    }
-
     public void clearC3Networks() {
         c3Links.clear();
     }
@@ -1228,10 +1191,6 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
 
     public void clearAllAttacks() {
         attacks.clear();
-    }
-
-    public void clearAllMoveVectors() {
-        movementVectors.clear();
     }
 
     /** The line-of-sight tool's endpoints on this board. */
@@ -1936,7 +1895,6 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
         clearAllAttacks();
         clearC3Networks();
         clearFlyOverPaths();
-        clearAllMoveVectors();
 
         published.clear();
 
@@ -1962,8 +1920,8 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
     }
 
     private final GameListener gameListener = new GameListenerAdapter() {
-        @Override public void gameEntityNew(GameEntityNewEvent event) { onClientThread(BoardClientState.this::entitiesChanged); }
-        @Override public void gameEntityRemove(GameEntityRemoveEvent event) { onClientThread(BoardClientState.this::entitiesChanged); }
+        @Override public void gameEntityNew(GameEntityNewEvent event) { onClientThread(BoardClientState.this::redrawAllEntities); }
+        @Override public void gameEntityRemove(GameEntityRemoveEvent event) { onClientThread(BoardClientState.this::redrawAllEntities); }
         @Override public void gameEntityChange(GameEntityChangeEvent gameEntityChangeEvent) {
             onClientThread(() -> {
                 Entity entity = gameEntityChangeEvent.getEntity();
@@ -1990,7 +1948,7 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
                 }
 
 
-                entitiesChanged();
+                redrawAllEntities();
             });
         }
         @Override public void gameNewAction(GameNewActionEvent event) {
@@ -2020,8 +1978,6 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
                 }
 
                 switch (gamePhaseChangeEvent.getNewPhase()) {
-                    case MOVEMENT -> refreshMoveVectors();
-                    case FIRING -> clearAllMoveVectors();
                     case INITIATIVE -> clearAllAttacks();
                     case INITIATIVE_REPORT, MOVEMENT_REPORT, FIRING_REPORT, PHYSICAL_REPORT, END_REPORT ->
                           redrawAllEntities();
@@ -2043,11 +1999,6 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
             });
         }
     };
-
-    private void entitiesChanged() {
-        redrawAllEntities();
-        if (game.getPhase().isMovement()) { refreshMoveVectors(); }
-    }
 
     private final megamek.common.event.board.BoardListenerAdapter boardListener = new megamek.common.event.board.BoardListenerAdapter() {
         @Override public void boardChangedHex(BoardEvent event) {

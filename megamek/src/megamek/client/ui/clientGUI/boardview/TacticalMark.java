@@ -151,26 +151,13 @@ public sealed interface TacticalMark {
     }
 
     /** A unit's movement vector (advanced vector movement): from its hex to where its velocity carries it. */
-    record MovementVector(Coords start, Coords end, int velocity, Color color) implements TacticalMark {
-        /**
-         * The vector of {@code entity} with {@code vectors}: grey when done, red when it leaves {@code board}, else its
-         * owner's colour; {@code transparency} is the attack arrows' alpha.
-         */
-        public static MovementVector of(Entity entity, int[] vectors, Board board, int transparency) {
+    record MovementVector(int unitId, Coords start, Coords end, Color color) implements TacticalMark {
+        /** A confirmed vector belongs to the same player after moving. Red warns of drift off the board. */
+        public static MovementVector of(Entity entity, Board board) {
             Coords start = entity.getPosition();
-            Coords end = Compute.getFinalPosition(start, vectors);
-            int velocity = 0;
-            for (int element : vectors) {
-                velocity += element;
-            }
-            Color color = entity.getOwner().getColour().getColour();
-            if (!board.contains(end)) {
-                color = new Color(0xff0000 | (transparency << 24), true);
-            }
-            if (entity.isDone()) {
-                color = new Color(0x696969 | (transparency << 24), true);
-            }
-            return new MovementVector(start, end, velocity, color);
+            Coords end = Compute.getFinalPosition(start, entity.getVectors());
+            Color color = board.contains(end) ? entity.getOwner().getColour().getColour(false) : Color.RED;
+            return new MovementVector(entity.getId(), start, end, color);
         }
     }
 

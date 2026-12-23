@@ -156,7 +156,28 @@ actor, calls MegaMek's own code and republishes the frame.
   when the corresponding action plays, not when the next update arrives. Draft orders, planned paths, selection
   highlights and range guides hide while units move. Measurements and player notes stay live. Completed ground
   moves leave no trail.
-- A flight's **Accel** and **Decel** change its current velocity. **More** offers the separate next-turn changes.
+- Pending checks sit below the projected hex of the unit or movement ghost at the current zoom. Intermediate
+  checks sit beside the movement line. End Phase control rolls are labelled separately from immediate checks,
+  even when both share a hex. Hover a check for its modifiers.
+- In standard space flight, each velocity point moves the craft one hex. **Move 1 hex** advances without spending
+  thrust. After the first hex, **Turn** shows its thrust cost. The numbered amber hexes show where continuing
+  straight would take you. **Move N** advances that stretch as one undoable action. Confirm when no hexes remain.
+  **Decel** and **Accel** change velocity before moving. Each change costs one thrust, up to the craft's maximum.
+  Hover either button to preview the new velocity, remaining thrust and cost to turn. **Velocity** shows the
+  starting and planned values with required movement below, then counts down the remaining hexes. Beside it,
+  **Thrust** shows spent versus maximum with safe thrust alongside. The current turn cost stays visible below it,
+  even before the first hex and during a velocity preview. Different left and right costs appear separately.
+  Amber marks a cost you cannot afford. The End Phase control roll preview includes the overthrust modifier;
+  the immediate single-hex structural damage check uses the thrust spent in that hex instead.
+  **More** offers next-turn velocity changes and **Ram** when a target is in reach.
+- With advanced vector movement, **Facing** tells you where the nose points and **Drift** shows the motion
+  you already have. **Rotate** changes facing without changing the end hex. **Thrust** previews the end hex
+  after applying one point of thrust in that facing. Confirm without making any edits to coast.
+  On first walk-on entry, the initial velocity is already set. Choose a facing for free and check the
+  projected end hex before **Enter**. Setup choices such as heat sinks remain in **More**. After entry,
+  compare the mint movement with the amber **Without thrust** endpoint. If opposing thrust cancels the drift,
+  **Stay in hex** commits the planned rotation and thrust without moving to another hex.
+- In atmosphere, **Accel** and **Decel** change current velocity. **More** offers the separate next-turn changes.
   On a ground map a flight's **Ground attack** opens a picker over the plotted move. Hover a flown hex to preview a
   run, click to pin it, and click another to move it. Strafe follows up to five hexes in a straight line; Strike
   selects one target. Altitude bombing assigns one or two bombs per consecutive hex; Dive bomb uses one hex.
@@ -339,6 +360,11 @@ whether the nameplate key shows every nameplate, the log's open state and the pl
   and ammunition stay as the client reports them. Live events that arrive during a review play after it, in order.
   A step pops up as the playback shows it: an attack as its shot lands, a piloting roll once its unit's move, a fall
   included, has played (`UnitPlayback.moving`), whenever its report arrived.
+  Resolved checks, hits, damage and misses stack above the unit's nameplate. The entire rise stays clear of
+  neighbouring labels and HUD panels; at the top edge results can slide beside the plate. High-G structural damage
+  and pilot injury use the server's Movement rolls, shared by the pop-ups and turn log without replaying them on
+  receipt of the phase report. Total thrust exceeding SI is a separate control roll: the plan warns about it,
+  but only the End Phase report supplies its result. Each control roll has its own card, including recovery.
   A report card's Replay plays only that event and keeps its actor inspected and its camera framing afterwards.
   The dock's Replay and explicit Play transport still traverse the sequence. Historical review never sends a live
   movement-completed notification to the client. While a firing, physical or end report still plays, the dock shows its
@@ -518,7 +544,7 @@ CANCEL (Esc by default) takes one step per press:
 2. a row dragged in a list (a target card's attack, a weapon of the sheet or declaration panel): it glides home and nothing moves;
 3. a keyboard focus outside the context menu, the sheet's popover and an open dialog: dropped;
 4. the context menu or a select list: closed;
-5. Help, Menu, Players or Tuning: closed, with the focus inside it;
+5. Help, Menu, Players or Tuning: closed, with the focus inside it. A Menu page first returns to its parent;
 6. the forces overview: closed;
 7. chat: closed;
 8. a bot order's hex pick: cancelled, no order sent;
@@ -578,7 +604,7 @@ view changes (open panels, the camera) stay on the GL thread. Names in quotes ar
 | `GpuToastStack` | centre, above the dock | MegaMek's toasts: at most 5, levels INFO, SUCCESS, WARNING, ERROR, GAMEMASTER | presses pass through |
 | `GpuForceOverview` | over the board; the panels it covers are hidden (the prototype blurs them) | a card for every presented unit, grouped, filtered and searchable | locate, selection rule, unit menu |
 | `GpuHelpDialog` | centred | Compact "Controls": category sidebar, action rows and current key badges; mouse gestures have their own category | none |
-| `GpuMenuPanel` | centred | the lobby's game menu (`GpuGameMenu`). Its first page: Resume, Save Game…, Quick Save, Players, the pages Game, Display, Commands, Maps (with more than one map), Settings and the Help page, then "Return to Lobby" (the Commands group's Reset Game, offered where the player may reset: its confirmation, then the game ends for everyone and the server returns to the lobby) and "Quit to Main Menu" (the client's exit: the save prompt, then the startup screen or MekHQ). A page opens in place with a Back button; Esc or Backspace goes back a page, and Esc on the first page closes the Menu | each item's own action, or a native surface (below) |
+| `GpuMenuPanel` | centred, with room on the right for a page | Resume, Save Game…, Quick Save, Players, Game, Display, Commands, Maps (with more than one map), Settings, Help, then "Return to Lobby" (Reset Game, where offered: confirm to end the game for everyone) and "Quit to Main Menu" (the client's save prompt, then the startup screen or MekHQ) | each item's own action, or a native surface (below) |
 | `GpuPlayersPanel` | centred | the players as the Swing player list shows them; each bot's commands under it | bot commands |
 | `GpuContextMenu` | popover | unit menus and the hex menu (its header: the hex, MegaMek's terrain line and level, then the hex tooltip's other lines of the hex: a building, bridge or fuel tank with its height and CF, minefields, objects on the ground, clearing and bridge-building work), each starting with a Select or Inspect item per unit of its hex and ending with MegaMek's map menu of its hex in sections (a group's commands between separators, no menu of menus), weapon-row and queued-attack menus, the dock's More, select lists; a group opens its submenu beside its item as a desktop menu does: the menus before it stay open, another group replaces the chain below its menu, Esc closes the deepest and a press outside closes all | existing commands only |
 | `GpuHexTip` | popover, beside the pointer | after the pointer rests on a hex of the board for `GpuHexTip.DELAY` (0.75 s), the hex and its menu header's lines in small text on a faint plate, the first line broken only between its terms into the fewest, most even lines; gone when the pointer leaves the hex or the board, at a press, and while a menu or dialog is open | none; it never takes input |
@@ -654,6 +680,19 @@ and a cleared selection have none.
   `RING_RADIUS`, `RING_SECONDS`. They are the defaults of the values in use (`enabled`, `speed`, `intensity`), which the
   Tuning utility's Board page edits under "Route pulse"; Defaults restores the constants.
 - **Limits.** The expanding ring stays on the destination floor's plane, including beyond that hex's boundary.
+
+In battle `GpuGameMenu` keeps the main column stationary. Game, Display, Commands, Maps and Help share one
+scrollable panel to its right; switching categories replaces that panel. Where both columns cannot fit, the page
+replaces the main column, as in the lobby. Up and Down move focus, Right opens a category, and Back, Left, Esc
+or Backspace return to the opening control. Esc at the root closes the Menu.
+
+Game groups Match, Forces and Save & Export. Reinforce… offers the existing MUL and Unit Generator actions to
+the Game Master. Save Board As… saves the board, not the game.
+
+Two commands belong to the unit rather than Game. An owned unit with operational Nova CEWS offers Nova Networks
+in its context menu. In the firing panel and the record sheet's Weapons tab, reordering changes that unit alone.
+Only **Save as default** records the displayed unit's order for future units of its chassis and model. Later drags
+do not change that snapshot.
 
 The Menu's items that open a native surface instead of Swing (`GpuMenuPanel`):
 

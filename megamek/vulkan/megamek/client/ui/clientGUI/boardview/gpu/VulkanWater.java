@@ -454,11 +454,22 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             for (var hit : impacts) {
                 var a = hit.from();
                 var b = hit.to();
-                float d = BoardRelief.distance(p.x, p.y, a.x, a.y, b.x, b.y) / hit.radius();
+                float x = b.x - a.x, y = b.y - a.y;
+                float dx = p.x - a.x, dy = p.y - a.y;
+                float t = BoardRelief.segmentFraction(dx, dy, x, y);
+                float d;
+                if (hit.jump() && t > 0 && t < 1) {
+                    // The jump runs across the current. Measure along the flow to its
+                    // local front so the slower sides reach less far into the pool.
+                    float along = (dx * y - dy * x) / (float) Math.sqrt(x * x + y * y);
+                    d = Math.abs(along - hit.advance(t));
+                } else {
+                    d = BoardRelief.distance(p.x, p.y, a.x, a.y, b.x, b.y);
+                }
+                d /= hit.radius();
+                if (hit.jump()) { d /= .73f + 1.08f * t * (1 - t); }
                 if (d >= gap) { continue; }
                 gap = d;
-                float x = b.x - a.x, y = b.y - a.y;
-                float t = Math.clamp(((p.x - a.x) * x + (p.y - a.y) * y) / Math.max(.001f, x * x + y * y), 0, 1);
                 vertices[i + 6] = BoardRelief.lerp(hit.start().across(), hit.end().across(), t);
                 vertices[i + 7] = BoardRelief.lerp(hit.start().delay(), hit.end().delay(), t);
                 vertices[i + 9] = hit.rate();

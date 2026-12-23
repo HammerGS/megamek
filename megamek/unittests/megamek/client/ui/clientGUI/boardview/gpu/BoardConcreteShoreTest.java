@@ -1042,6 +1042,28 @@ class BoardConcreteShoreTest {
               tile.surface(), tile.features(), List.of(), BoardLiquid.NONE, null)).toList());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1 })
+    void straighteningALongQuayKeepsTheChannelOpen(int drop) {
+        var land = Set.of(new Coords(2, 1), new Coords(3, 1), new Coords(3, 2),
+              new Coords(4, 2), new Coords(4, 3), new Coords(4, 4));
+        var upstream = BoardScenes.tile(new Coords(2, 4), BoardScene.Surface.GRASS, drop, 2, 0);
+        var channel = BoardScenes.replace(scene(land, BoardScene.Surface.CONCRETE, false), upstream);
+        var water = new BoardSurface(channel, channel.tile(CENTER));
+        assertWaterCentre(water);
+        assertUnfolded(water, "Fitted quay beside a level or descending channel");
+    }
+
+    @Test
+    void cityTechQuayKeepsThePavedCentreAboveTheWater() throws Exception {
+        var scene = BoardScenes.capturedScene("Map Set 2/16x17 CityTech.board");
+        var at = new Coords(11, 7);
+        var center = BoardGeometry.center(at, 0);
+        var pavement = new BoardSurface(scene, scene.tile(at));
+        assertTrue(Float.isFinite(BoardSurface.sampleHeight(pavement.faces, center.x, center.y, Float.NaN)),
+              "The inlet must leave the centre of 1208 on the paved apron");
+    }
+
     @Test
     void concreteNeverClosesAnInletAcrossItsWaterCentreOrFoldsItsBed() {
         for (int mask = 0; mask < 64; mask++) {

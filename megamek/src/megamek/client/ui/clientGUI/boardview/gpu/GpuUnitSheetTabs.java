@@ -75,7 +75,7 @@ final class GpuUnitSheetTabs {
      */
     record Inputs(List<Round> thisRound, GpuFireOrders.Heat forecast, Map<Integer, Character> declared,
           List<GpuBoardSource.Bind> binds, GpuUnitCard.Deltas deltas, Boolean sensorRanges, Boolean fieldOfFire,
-          boolean firingActor, int firingWeapon) { }
+          Boolean saveOrder, boolean firingActor, int firingWeapon) { }
 
     /** One line of "This round": a label ("Took 21") and its details. */
     record Round(String label, String text) { }
@@ -175,11 +175,14 @@ final class GpuUnitSheetTabs {
         BoardScene.Command field = GpuBoardActions.menuItem(inputs.frame().globalCommands(),
               ClientGUI.VIEW_TOGGLE_FIELD_OF_FIRE);
         fieldOfFire = field == null || !field.enabled() ? null : field.action();
+        BoardScene.Command save = GpuBoardActions.menuItem(inputs.frame().globalCommands(),
+              ClientGUI.FIRE_SAVE_WEAPON_ORDER);
         // The orders of the local declaration select and load the actor's weapons (G10, H30)
         boolean actor = firing && fire.editable();
         return new Inputs(round, firing ? fire.heat() : null, Map.copyOf(declared), inputs.preferences().binds(),
               deltas, ranges == null ? null : Boolean.TRUE.equals(ranges.selected()),
-              field == null ? null : Boolean.TRUE.equals(field.selected()), actor, actor ? fire.selectedWeapon() : -1);
+              field == null ? null : Boolean.TRUE.equals(field.selected()), save == null ? null : save.enabled(),
+              actor, actor ? fire.selectedWeapon() : -1);
     }
 
     /** The keyboard selection, part of what the sheet compares before it rebuilds. */
@@ -283,7 +286,7 @@ final class GpuUnitSheetTabs {
             case STATUS -> status(body, unit, density, width, inputs);
             case CREW -> crew(body, density, width);
             case ARMOR -> armor(body, density, width, inputs);
-            case WEAPONS -> weapons(body, density, width, inputs);
+            case WEAPONS -> weapons(body, unit, density, width, inputs);
             case SYSTEMS -> systems(body, density, width);
             case EXTRAS -> extras(body, unit, density, width, inputs);
         }
@@ -469,7 +472,7 @@ final class GpuUnitSheetTabs {
         }
         for (GpuReportLog.PsrItem psr : reports.psr()) {
             if (psr.entityId() == unitId) {
-                if (psr.kind().launch()) {
+                if (psr.kind().group() != GpuReportLog.Kind.PSR) {
                     rounds.add(new Round(GpuEventLine.outcome(psr, false).text(), GpuEventLine.dice(psr)));
                     continue;
                 }
@@ -1159,7 +1162,8 @@ final class GpuUnitSheetTabs {
         }
     }
 
-    private void weapons(Table body, Density density, float width, Inputs inputs) {
+    private void weapons(Table body, GpuBattleStatus.UnitStatus shownUnit, Density density, float width,
+          Inputs inputs) {
         List<Column> columns = new ArrayList<>(List.of(Column.values()));
         columns.remove(Column.ST);
         if (density != Density.WIDE) {
@@ -1175,6 +1179,16 @@ final class GpuUnitSheetTabs {
         header.left().padLeft(4);
         GpuUnitRecord.SystemControl order = control(GpuUnitRecord.WEAPON_ORDER);
         if (order != null) {
+            if (inputs.saveOrder() != null && !record.weapons().isEmpty() && shownUnit.id() == record.unitId()) {
+                UiButton save = GpuWeaponsPanel.orderButton(ui, source, shownUnit);
+                save.setDisabled(!inputs.saveOrder() || shownUnit.model().isBlank());
+                Table defaults = new Table();
+                Label name = ui.label(shownUnit.chassis() + " " + shownUnit.model(), "hud-medium", 12, UiTheme.MUTED);
+                name.setEllipsis(true);
+                defaults.add(name).growX().minWidth(0).padRight(6);
+                defaults.add(save);
+                body.add(defaults).width(width).padBottom(6).row();
+            }
             UiKit.Icon sort = ui.icon("list", 13, UiTheme.MUTED);
             sort.setName("record-weapon-order");
             ui.tip(sort).setText(text("GpuBoard.hud.unit.orderTip", order.choices().get(order.selected())));

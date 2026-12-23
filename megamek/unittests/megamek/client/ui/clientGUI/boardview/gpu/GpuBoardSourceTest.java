@@ -35,6 +35,7 @@ import megamek.common.Player;
 import megamek.common.ResolvedAttack;
 import megamek.common.SpecialHexDisplay;
 import megamek.common.board.Board;
+import megamek.common.board.BoardType;
 import megamek.common.board.Coords;
 import megamek.common.board.CubeCoords;
 import megamek.common.board.HexTile;
@@ -64,6 +65,7 @@ import megamek.common.units.UnitLocation;
 import megamek.common.weapons.lasers.innerSphere.medium.ISLaserMedium;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class GpuBoardSourceTest {
@@ -705,6 +707,82 @@ class GpuBoardSourceTest {
 
     private static BoardScene.Unit unit(BoardScene scene, int id) {
         return scene.units().stream().filter(unit -> unit.id() == id).findFirst().orElseThrow();
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "false, false", "true, false", "true, true" })
+    void spaceFlightGlidesAcrossTheCrossedHexesOnlyWithVectorMovement(boolean vector, boolean walkOn) throws Exception {
+        Board board = new Board(12, 12, Stream.generate(Hex::new).limit(144).toArray(Hex[]::new));
+        board.setBoardType(BoardType.FAR_SPACE);
+        try (GpuBoardFixture fixture = GpuBoardFixture.create(board)) {
+            Entity fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+            Entity before = walkOn ? new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk"))
+                  .getEntity() : null;
+            Coords start = new Coords(2, 11);
+            Coords end = start.translated(1, 4).translated(0);
+            Vector<UnitLocation> path = new Vector<>();
+            path.add(new UnitLocation(4, start, 1, 0, 0));
+            if (walkOn) {
+                before.setId(4);
+                before.setDeployed(false);
+                path.add(new UnitLocation(4, start, 0, 0, 0));
+            }
+            for (Coords hex : Coords.intervening(start, end)) {
+                if (!hex.equals(start)) {
+                    path.add(new UnitLocation(4, hex, 0, 0, 0));
+                }
+            }
+            var original = List.copyOf(path);
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.game.getOptions().getOption(OptionsConstants.ADVANCED_AERO_RULES_ADVANCED_MOVEMENT).setValue(vector);
+                fighter.setId(4);
+                fighter.setOwner(fixture.player);
+                fighter.setDeployed(true);
+                fighter.setPosition(end);
+                fighter.setFacing(0);
+                fighter.moved = EntityMovementType.MOVE_SAFE_THRUST;
+                fixture.game.addEntity(fighter, false);
+                fixture.game.fireGameEvent(new GameEntityChangeEvent(fixture.game, fighter, path, before));
+            });
+            SwingUtilities.invokeAndWait(() -> { });
+            var moves = fixture.source.takeFrame().movements();
+            if (walkOn) {
+                assertEquals(2, moves.size());
+                assertFalse(board.contains(moves.getFirst().path().getFirst().coords()));
+                assertEquals(start, moves.getFirst().path().getLast().coords());
+            }
+            var move = moves.getLast();
+            assertEquals(original, path);
+            if (!vector) {
+                assertEquals(path.stream().map(UnitLocation::coords).toList(),
+                      move.path().stream().map(BoardScene.Waypoint::coords).toList());
+                return;
+            }
+            var motion = new UnitMotion(move.path().getFirst());
+            motion.append(move.path(), move.type(), move.jumpMP());
+            var origin = BoardGeometry.center(start, 0);
+            var target = BoardGeometry.center(end, 0);
+            double interval = motion.remainingSeconds() / 12;
+            motion.advance(interval, 1);
+            assertTrue(motion.position().epsilonEquals(origin, .001f));
+            assertTrue(motion.facing() > 0 && motion.facing() < 60);
+            float previous = 0;
+            for (int i = 2; i < 12; i++) {
+                motion.advance(interval, 1);
+                var point = motion.position();
+                float fraction = (point.x - origin.x) / (target.x - origin.x);
+                assertEquals(origin.y + fraction * (target.y - origin.y), point.y, .001f);
+                if (fraction > 0) {
+                    assertEquals(0, motion.facing(), .001f);
+                    assertTrue(fraction > previous && fraction < 1);
+                }
+                previous = fraction;
+            }
+            assertTrue(previous > .5f);
+            motion.finish();
+            assertTrue(motion.position().epsilonEquals(target, .001f));
+            assertEquals(0, motion.facing(), .001f);
+        }
     }
 
     @Test

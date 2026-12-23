@@ -933,7 +933,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var sb = surface == null ? null : surface.relief.shade(b);
         var sc = surface == null ? null : surface.relief.shade(c);
         if (surface != null && naturalCliff(sa) && naturalCliff(sb) && naturalCliff(sc)
-              && dryBank(surface.tile, family)) {
+              && layeredBank(surface.tile, family)) {
             int palette = cliffPalette(family, family, family, family);
             cliffPoint(a, sa, palette);
             cliffPoint(b, sb, palette);
@@ -1012,7 +1012,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (!prepareFace(a.position, b.position, c.position)) { return; }
         int family = material.family();
         // TerrainSculpt.shadeColor tags unprojected cliffs with .5. Keep clipped wet rock and fixed panels intact.
-        if (naturalBank(a, b, c) && dryBank(scene.tile(at), family)) {
+        if (naturalBank(a, b, c) && layeredBank(scene.tile(at), family)) {
             int packed = cliffPalette(family, family, family, family);
             cliffPoint(a, packed);
             cliffPoint(b, packed);
@@ -1041,13 +1041,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return shade != null && shade.kind() == BoardRelief.Kind.CLIFF && !Float.isFinite(shade.projection());
     }
 
-    // Volcanic slopes carry ordinary rock and soil at the foot. Resolve those layers by height
-    // for both cooling crust and the solid banks around molten pools.
+    // A cliff can be owned by the pool above it. Continue the surrounding ground's layers
+    // on all exposed natural faces, including volcanic banks and dry slopes under a stream.
     private static boolean sculptedBank(BoardScene.Tile tile) {
-        return BoardSurfaceBlend.naturalBank(tile) || tile != null && tile.liquid().volcanic();
+        return BoardSurfaceBlend.naturalBank(tile) || tile != null && (tile.liquid().volcanic()
+              || TerrainShore.clearWater(tile) && tile.surface() != BoardScene.Surface.CONCRETE);
     }
 
-    private static boolean dryBank(BoardScene.Tile tile, int family) {
+    private static boolean layeredBank(BoardScene.Tile tile, int family) {
         return family < BoardSurfaceBlend.CRUST && family != BoardScene.Surface.CONCRETE.ordinal()
               && sculptedBank(tile);
     }

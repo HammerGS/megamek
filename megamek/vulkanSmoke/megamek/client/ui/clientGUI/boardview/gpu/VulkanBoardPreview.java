@@ -1178,7 +1178,8 @@ public final class VulkanBoardPreview {
                 }
             }
         }
-        var position = new Vector3();
+        var before = new Vector3();
+        var after = new Vector3();
         int water = 0, lava = 0;
         for (int p = 0; p < count; p++) {
             int owner = first.getInt(4 * (count + p));
@@ -1212,29 +1213,25 @@ public final class VulkanBoardPreview {
                 }
             }
             if ((owner == next || waterEdge) && first.getInt(z) != later.getInt(z)) {
-                // On a steep rapid the two intersections can be several metres apart along the ray.
-                // Measure the motion relative to the stationary picking mesh at each intersection.
                 float x = (2f * (p % WIDTH) + 1) / WIDTH - 1, y = 1 - (2f * (p / WIDTH) + 1) / HEIGHT;
                 var inverse = camera.camera.invProjectionView;
-                float before = position.set(x, y, 1 - 2 * first.getFloat(z)).prj(inverse).z;
-                float startX = position.x, startY = position.y;
-                float after = position.set(x, y, 1 - 2 * later.getFloat(z)).prj(inverse).z;
+                before.set(x, y, 1 - 2 * first.getFloat(z)).prj(inverse);
+                after.set(x, y, 1 - 2 * later.getFloat(z)).prj(inverse);
                 float travel = waves && wet.get(owner) ? 1
                       : reach > 0 && molten.get(owner) ? GpuWaterWaves.MAX_LAVA_LIFT : 0;
-                float change = before - after;
-                if (waves && wet.get(owner) && Math.abs(change) > BoardRelief.metres(1)) {
+                boolean valid = travel > 0 && Math.abs(before.z - after.z) <= BoardRelief.metres(travel);
+                if (!valid && waves && wet.get(owner)) {
+                    // A grazing ray can hit different parts of the same rapid as a wave passes.
+                    // Measure both offsets from the static mesh at their respective world positions.
                     var surfaces = board.picking().surfaces();
                     var a = surfaces.get(scene.tiles().get(owner - 1).coords());
                     var b = surfaces.get(scene.tiles().get(next - 1).coords());
-                    float start = BoardSurface.sampleHeight(a.water(), startX, startY, Float.NaN, true);
-                    float end = BoardSurface.sampleHeight(b.water(), position.x, position.y, Float.NaN, true);
-                    // Both points must be on the water mesh, within its maximum possible wave amplitude.
+                    float start = BoardSurface.sampleHeight(a.water(), before.x, before.y, Float.NaN, true);
+                    float end = BoardSurface.sampleHeight(b.water(), after.x, after.y, Float.NaN, true);
                     float limit = BoardRelief.metres(.5f * GpuOcean.MAX_WAVE_HEIGHT);
-                    if (Math.abs(before - start) <= limit && Math.abs(after - end) <= limit) {
-                        change -= start - end;
-                    }
+                    valid = Math.abs(before.z - start) <= limit && Math.abs(after.z - end) <= limit;
                 }
-                if (travel == 0 || !(Math.abs(change) <= BoardRelief.metres(travel))) {
+                if (!valid) {
                     throw new AssertionError("Unexpected liquid depth change at pixel " + p + ": " + before + " to " + after);
                 }
             }

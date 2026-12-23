@@ -94,6 +94,8 @@ public class MovePath implements Cloneable,
 
     private transient Game game;
     private transient Entity entity;
+    // Only the local draft needs this. The server deploys the entity before recompiling the received path.
+    private transient boolean previewDeployment;
 
     // holds the types of steps present in this movement
     private Set<MoveStepType> containedStepTypes = new HashSet<>();
@@ -370,6 +372,9 @@ public class MovePath implements Cloneable,
         if (compile) {
             try {
                 step.compile(getGame(), getEntity(), prev, getCachedEntityState());
+                if (previewDeployment && step.getType() == MoveStepType.DEPLOY) {
+                    step.setVectors(entity.deploymentVectors(step.getFacing()));
+                }
             } catch (Exception ignored) {
                 // N.B. the pathfinding will try steps off the map.
                 step.setMovementType(EntityMovementType.MOVE_ILLEGAL);
@@ -1812,7 +1817,13 @@ public class MovePath implements Cloneable,
         return copy;
     }
 
+    /** Keep the entry vector on the draft, not on the unit, through turns, withdrawal and local recompilation. */
+    public void previewDeploymentVectors() {
+        previewDeployment = true;
+    }
+
     protected void copyFields(MovePath copy) {
+        copy.previewDeployment = previewDeployment;
         copy.steps = new Vector<>(steps);
         copy.careful = careful;
         copy.containedStepTypes = new HashSet<>(containedStepTypes);

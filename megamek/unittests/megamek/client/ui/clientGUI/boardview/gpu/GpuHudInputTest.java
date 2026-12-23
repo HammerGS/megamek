@@ -1193,11 +1193,13 @@ class GpuHudInputTest {
         clickOn(menu.findActor("Lobby.menu.help"));
         update(waiting);
         assertNotNull(menu.findActor(GpuGameMenu.BACK), "the Help page");
+        assertSame(menu.findActor("keys"), hud.stage.getKeyboardFocus());
 
         assertTrue(escape());
         update(waiting);
         assertEquals(GpuHudState.Dialog.MENU, hud.state.dialog, "Esc on a page goes back");
         assertNull(menu.findActor(GpuGameMenu.BACK), "to the first page");
+        assertSame(menu.findActor("Lobby.menu.help"), hud.stage.getKeyboardFocus());
         assertTrue(escape());
         assertEquals(GpuHudState.Dialog.NONE, hud.state.dialog, "and Esc there closes the Menu");
     }

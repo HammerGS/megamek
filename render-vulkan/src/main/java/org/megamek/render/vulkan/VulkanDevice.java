@@ -42,7 +42,7 @@ public final class VulkanDevice implements AutoCloseable {
     private int family;
     private long alignment, uniformAlignment;
     private String name;
-    private int apiVersion, driverVersion;
+    private int vendorId, apiVersion, driverVersion;
     private boolean portability;
     private boolean indirectFirstInstance, independentBlend, bc4;
     private int indirectLimit, maxImageArrayLayers;
@@ -102,6 +102,7 @@ public final class VulkanDevice implements AutoCloseable {
     public long storageAlignment() { return alignment; }
     public int uniformAlignment() { return (int) uniformAlignment; }
     public String name() { return name; }
+    public int vendorId() { return vendorId; }
     /** Vendor-specific packed version, as reported by the driver. */
     public long driverVersion() { return Integer.toUnsignedLong(driverVersion); }
     public boolean portability() { return portability; }
@@ -239,6 +240,7 @@ public final class VulkanDevice implements AutoCloseable {
                 presentFences = surfaceMaintenance && supported.contains(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
                 physical = candidate;
                 name = properties.deviceNameString();
+                vendorId = properties.vendorID();
                 apiVersion = properties.apiVersion();
                 driverVersion = properties.driverVersion();
                 family = index;

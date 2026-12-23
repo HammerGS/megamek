@@ -2195,7 +2195,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
             currentlySelectedEntity.setPosition(anchor.coords());
             currentlySelectedEntity.setBoardId(anchor.boardId());
             currentlySelectedEntity.setFacing(anchor.facing());
-            currentlySelectedEntity.setDeployed(true);
+            markPlaced(currentlySelectedEntity);
             deployTrain(currentlySelectedEntity);
             if (savedGear == GEAR_JUMP) {
                 gear = GEAR_JUMP;
@@ -2448,7 +2448,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
             entity.setBoardId(boardId);
             entity.setFacing(facing);
             entity.setSecondaryFacing(facing);
-            entity.setDeployed(true);
+            markPlaced(entity);
             cmd = new MovePath(game, entity);
             addDeploymentToMovePath();
             settleEntryHeight(entity);
@@ -4754,10 +4754,13 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        // Large craft only use aero speed controls when not landed on the ground map.
-        if (currentEntity.isDropShip() && currentEntity.isAeroLandedOnGroundMap()) {
+        // Both immediate and next-turn velocity changes spend one point of this turn's thrust.
+        if ((currentEntity.isDropShip() && currentEntity.isAeroLandedOnGroundMap())
+              || cmd.getMpUsed() >= currentEntity.getRunMPWithoutMASC()) {
             setAccEnabled(false);
             setDecEnabled(false);
+            setAccNEnabled(false);
+            setDecNEnabled(false);
             return;
         }
 
@@ -7973,7 +7976,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
             movePath = new MovePath(game, entity);
             // If we are using WoD, clone the deployment step and possible jump steps.
             if (cmd.contains(MoveStepType.DEPLOY)) {
-                if (cmd.getStep(0).getType() == MoveStepType.START_JUMP) {
+                if (game.useVectorMove() && entity.isAero()) {
+                    // addStep recompiles its argument. Don't overwrite the draft's entry vectors during the search.
+                    movePath.previewDeploymentVectors();
+                    movePath.addStep(MoveStepType.DEPLOY);
+                } else if (cmd.getStep(0).getType() == MoveStepType.START_JUMP) {
                     movePath.addStep(cmd.getStep(0));
                     if (jumpSubGear == GEAR_SUB_MEK_BOOSTERS) {
                         movePath.addStep(cmd.getStep(1));
@@ -8059,8 +8066,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
         // Increment the entity's delta-v then compute the movement envelope. LAM and Aerospace both implement this
         // interface
         IAero ae = (IAero) entity;
-        int currentVelocity = ae.getCurrentVelocity();
-        ae.setCurrentVelocity(cmd.getFinalVelocity());
+        // In vector movement getCurrentVelocity() sums the vectors, still empty before first entry.
+        int currentVelocity = ae.getCurrentVelocityActual();
+        if (!game.useVectorMove()) {
+            ae.setCurrentVelocity(cmd.getFinalVelocity());
+        }
 
         // Refresh the new velocity envelope on the map.
         try {
@@ -8825,15 +8835,27 @@ public class MovementDisplay extends ActionPhaseDisplay {
             cmd.compile(game, entity, false);
             updateMove();
         } else if (actionCmd.equals(MoveCommand.MOVE_ACCELERATION.getCmd())) {
+            if (!isEnabled(MoveCommand.MOVE_ACCELERATION)) {
+                return;
+            }
             removeIllegalSteps();
             addStepToMovePath(MoveStepType.ACCELERATION);
         } else if (actionCmd.equals(MoveCommand.MOVE_DECELERATION.getCmd())) {
+            if (!isEnabled(MoveCommand.MOVE_DECELERATION)) {
+                return;
+            }
             removeIllegalSteps();
             addStepToMovePath(MoveStepType.DECELERATION);
         } else if (actionCmd.equals(MoveCommand.MOVE_ACC.getCmd())) {
+            if (!isEnabled(MoveCommand.MOVE_ACC)) {
+                return;
+            }
             addStepToMovePath(MoveStepType.ACC);
             computeMovementEnvelope(entity);
         } else if (actionCmd.equals(MoveCommand.MOVE_DEC.getCmd())) {
+            if (!isEnabled(MoveCommand.MOVE_DEC)) {
+                return;
+            }
             addStepToMovePath(MoveStepType.DEC);
             computeMovementEnvelope(entity);
         } else if (actionCmd.equals(MoveCommand.MOVE_EVADE.getCmd())) {
@@ -10642,6 +10664,13 @@ public class MovementDisplay extends ActionPhaseDisplay {
         clientgui.showSensorRanges(entity);
     }
 
+    private static void markPlaced(Entity entity) {
+        // A local placement isn't a completed deployment. Re-facing must still use the original entry velocity.
+        boolean first = entity.wasNeverDeployed();
+        entity.setDeployed(true);
+        entity.setNeverDeployed(first);
+    }
+
     private boolean pathZeroOrDeploy() {
         return (cmd.length() == 0) || isDeploymentOnly(cmd);
     }
@@ -10655,6 +10684,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
     private void addDeploymentToMovePath() {
         if ((gear == GEAR_JUMP) || (gear == GEAR_DFA)) {
             initializeJumpMovePath();
+        }
+        if (game.useVectorMove() && cmd.getEntity().isAero()) {
+            cmd.previewDeploymentVectors();
         }
         addStepToMovePath(MoveStepType.DEPLOY);
     }

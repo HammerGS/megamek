@@ -46,6 +46,15 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
     record Impact(GpuWaterfall.Landing start, GpuWaterfall.Landing end, float radius, float rate, boolean jump) {
         Vector3 from() { return start.point(); }
         Vector3 to() { return end.point(); }
+
+        /** The faster core carries the jump farther into the pool. Anchor the two ends
+         * at the banks and keep the spray and the foam on the same bowed front. */
+        float advance(float t) {
+            float scale = BoardRelief.metres(5.1f);
+            float x = BoardRelief.lerp(from().x, to().x, t), y = BoardRelief.lerp(from().y, to().y, t);
+            float jet = .71f + .62f * BoardRelief.gradient(x / scale, y / scale);
+            return radius * 4 * t * (1 - t) * Math.clamp(jet, .18f, 1);
+        }
     }
 
     /** The wet edge of an exposed rock, facing the incident current on a grade. */

@@ -15,6 +15,7 @@ import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.megamek.render.math.Ray;
 import org.megamek.render.math.Vector3;
 
@@ -174,6 +175,7 @@ class BoardWaterSlopeTest {
                   "No vertical wall may cut across the descent at " + step);
             assertSharedBank(high, low, edge, edge);
             assertSharedBank(high, low, edge, (edge + 1) % 6);
+            assertBankLighting(scene, high, low);
         }
         // The toe of the hillside at 1009 used to fold the dry ground back into a vertical wedge.
         var opposite = new BoardSurface(scene, scene.tile(new Coords(8, 10)));
@@ -212,6 +214,32 @@ class BoardWaterSlopeTest {
             }
             assertTrue(damp && dry, "The margin grades from wet gravel to dry ground on " + at);
         }
+    }
+
+    @Test
+    void mountainLakeShoreKeepsItsWaterlineWhereTheRapidsMeetTheLake() {
+        var scene = mountainLake(BoardScene.Surface.SNOW);
+        // 1010 receives a two-level drop. 1110 is flat, but the two shores are continuous.
+        var pool = new BoardSurface(scene, scene.tile(new Coords(9, 9)));
+        var lake = new BoardSurface(scene, scene.tile(new Coords(10, 9)));
+        var contact = new HashMap<Vector3, Float>();
+        for (var face : pool.faces) {
+            if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+            for (var p : List.of(face.a(), face.b(), face.c())) {
+                contact.put(p, pool.bankWaterHeight(p));
+            }
+        }
+        int shared = 0;
+        for (var face : lake.faces) {
+            if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+            for (var p : List.of(face.a(), face.b(), face.c())) {
+                var height = contact.remove(p);
+                if (height == null) { continue; }
+                assertEquals(height, lake.bankWaterHeight(p), .001f, "Shore wetness changes at " + p);
+                if (p.z > height + .001f) { shared++; }
+            }
+        }
+        assertTrue(shared > 0, "No shared bank above the waterline");
     }
 
     @ParameterizedTest
@@ -371,6 +399,33 @@ class BoardWaterSlopeTest {
                         previous = water;
                     }
                 }
+            }
+        }
+    }
+
+    @Test
+    void aDeepReceivingPoolDoesNotTurnTheOneLevelInletIntoAnOverhang() {
+        var source = new Coords(3, 3);
+        for (int direction = 0; direction < 6; direction++) {
+            var pool = source.translated(direction);
+            var left = source.translated((direction + 5) % 6);
+            var right = source.translated((direction + 1) % 6);
+            var levels = Map.of(source, 1, pool, 0, left, 1, right, 1,
+                  left.translated(direction), 0, right.translated(direction), 0);
+            var scene = scene(levels, Map.of(source, 1, pool, 2));
+            for (var at : List.of(left, right)) {
+                var bank = new BoardSurface(scene, scene.tile(at));
+                var center = BoardGeometry.center(at, 1);
+                assertEquals(center.z, bank.height(center.x, center.y), .003f);
+                int edge = Math.floorMod(1 - at.direction(pool), 6);
+                int faces = 0;
+                for (var face : bank.walls(scene, BoardGeometry.floor(scene))) {
+                    if (face.landEdge() != edge || face.finish() != BoardSurface.Finish.WALL) { continue; }
+                    var n = face.b().cpy().sub(face.a()).crs(face.c().cpy().sub(face.a())).nor();
+                    assertTrue(n.z > .25f, "Pinched inlet at " + at + " towards " + pool + " on " + face);
+                    faces++;
+                }
+                assertTrue(faces > 0);
             }
         }
     }
@@ -564,22 +619,72 @@ class BoardWaterSlopeTest {
     @Test
     void koziceCutBanksJoinTheBedAndDryCliffsAcrossDetailChanges() throws Exception {
         var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
-        var upper = new Coords(8, 12);
-        var lower = new Coords(7, 11);
+        assertCutBanks(scene, new Coords(8, 12), new Coords(7, 11));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = BoardScene.Surface.class, names = "CONCRETE", mode = EnumSource.Mode.EXCLUDE)
+    void mountainLakeBanksFollowTheirOwnTerrainOnBothSides(BoardScene.Surface family) {
+        // Keep the real shore, depth and elevation pattern. At 0910 the left bank stands at
+        // the crest, while 1009 on the other side is level with the receiving pool.
+        assertCutBanks(mountainLake(family), new Coords(8, 9), new Coords(9, 9));
+    }
+
+    @Test
+    void naturalStreamMeetsPavedLandingAroundTheBend() {
+        var scene = mountainLake(BoardScene.Surface.CONCRETE);
+        var concrete = BoardConcrete.of(scene);
+        // Each low bank meets both pools. The uphill water mesh must reach the quay too.
+        var landings = Map.of(new Coords(6, 7), new Coords(6, 6), new Coords(7, 6), new Coords(7, 5),
+              new Coords(8, 9), new Coords(9, 8));
+        for (var entry : landings.entrySet()) {
+            var upper = entry.getKey();
+            int edge = Math.floorMod(1 - upper.direction(entry.getValue()), 6);
+            var a = concrete.corner(upper, edge);
+            var b = concrete.corner(upper, edge + 1);
+            float rim = BoardGeometry.groundZ(scene.tile(entry.getValue()));
+            for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
+                var high = new BoardSurface(scene, scene.tile(upper), lod);
+                assertTrue(high.relief.wetCliff(edge), "Missing quay at " + upper);
+                for (var p : high.waterBoundary(edge)) {
+                    assertEquals(0, BoardScenes.distance(p, a, b), .002f, "Gap at " + upper + " / " + lod);
+                    assertTrue(p.z <= rim + .002f, "Water above the apron at " + upper);
+                }
+            }
+        }
+    }
+
+    private static BoardScene mountainLake(BoardScene.Surface land) {
+        var lake = BoardScenes.scene(new File("data/boards/Map Set 2/16x17 Mountain Lake.board"));
+        var tiles = lake.tiles().stream().map(t -> BoardScenes.newTile(t.coords(), t.elevation(),
+              t.waterDepth(), false, 0, t.liquid().present() ? t.surface() : land, List.of(), List.of())).toList();
+        return new BoardScene(0, lake.width(), lake.height(), tiles, List.of(), List.of(), -1, "", List.of());
+    }
+
+    private static void assertCutBanks(BoardScene scene, Coords upper, Coords lower) {
         var middle = BoardGeometry.center(upper, 0).lerp(BoardGeometry.center(lower, 0), .5f);
         var flow = BoardFlow.direction(upper, lower);
+        int direction = upper.direction(lower);
+        var left = upper.translated((direction + 5) % 6);
+        var right = upper.translated((direction + 1) % 6);
         float m = BoardRelief.metres(1);
         for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
             Map<Set<Vector3>, Integer> joins = new HashMap<>();
-            for (var at : List.of(upper, lower, new Coords(7, 12), new Coords(8, 11))) {
+            for (var at : List.of(upper, lower, left, right)) {
                 // Exercise a full/medium chunk boundary through the mouth too.
                 var detail = lod == TerrainLod.MEDIUM && at.getX() == upper.getX() ? TerrainLod.FULL : lod;
                 var surface = new BoardSurface(scene, scene.tile(at), detail);
                 var faces = new ArrayList<>(surface.faces);
                 faces.addAll(surface.walls(scene, BoardGeometry.floor(scene)));
                 var outward = BoardGeometry.center(lower, 0).sub(BoardGeometry.center(at, 0)).nor();
+                int bankEdge = Math.floorMod(1 - at.direction(lower), 6);
                 for (var face : faces) {
                     if (face.finish() == BoardSurface.Finish.OUTCROP || face.finish() == BoardSurface.Finish.DRESSING) {
+                        if (!surface.tile.liquid().present() && face.landEdge() >= 0) {
+                            var across = at.translated(BoardGeometry.edgeDirection(face.landEdge()));
+                            assertFalse(across.equals(upper) || across.equals(lower),
+                                  "Loose boulders on an open bank should be confined to the waterline at " + at);
+                        }
                         continue;
                     }
                     if (!surface.tile.liquid().present() && face.finish() == BoardSurface.Finish.WALL) {
@@ -592,8 +697,9 @@ class BoardWaterSlopeTest {
                         if (along < 2.5f && across < 11) {
                             assertTrue(normal.dot(outward) >= -.001f, () -> "Inverted wall at " + at + " / " + lod);
                         }
-                        if (detail == TerrainLod.FULL && along < 8 && across < 14) {
-                            // A long diagonal across the right ledge used to leave a black sliver here.
+                        // Follow the entire wall out to the dry cliff. A fold at the far corner of
+                        // 0912 used to draw a thin black line even when the mouth itself was clean.
+                        if (face.landEdge() == bankEdge || detail == TerrainLod.FULL && along < 8 && across < 14) {
                             var shade = surface.relief.shade(face.a()).normal().cpy()
                                   .add(surface.relief.shade(face.b()).normal()).add(surface.relief.shade(face.c()).normal());
                             assertTrue(normal.dot(shade) > 0, () -> "Reversed lighting on " + at + " at " + face.a());
@@ -626,49 +732,81 @@ class BoardWaterSlopeTest {
         var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
         var upper = new Coords(8, 12);
         var lower = new Coords(7, 11);
+        // The bank can belong to a different chunk and detail tier from the cliff above it.
+        assertBankLighting(scene, new BoardSurface(scene, scene.tile(upper), TerrainLod.MEDIUM),
+              new BoardSurface(scene, scene.tile(lower), TerrainLod.MEDIUM));
+    }
+
+    private static void assertBankLighting(BoardScene scene, BoardSurface high, BoardSurface low) {
+        var upper = high.tile.coords();
+        var lower = low.tile.coords();
         var middle = BoardGeometry.center(upper, 0).lerp(BoardGeometry.center(lower, 0), .5f);
         var flow = BoardFlow.direction(upper, lower);
-        // The bank can belong to a different chunk and detail tier from the cliff above it.
-        var upstream = new BoardSurface(scene, scene.tile(upper), TerrainLod.MEDIUM);
-        var downstream = new BoardSurface(scene, scene.tile(lower), TerrainLod.MEDIUM);
         float m = BoardRelief.metres(1);
-        for (var at : List.of(new Coords(8, 11), new Coords(7, 12))) {
+        var mouth = bankShades(scene, high, null);
+        int matched = 0;
+        for (var entry : bankShades(scene, low, null).entrySet()) {
+            var p = entry.getKey();
+            var across = mouth.get(p);
+            if (across == null) { continue; }
+            assertSameLight(p, across, entry.getValue());
+            matched++;
+        }
+        assertTrue(matched >= 6, "Each bank must share the waterline, lip and shoulder at " + upper);
+        for (int turn : new int[] { 5, 1 }) {
+            var at = upper.translated((upper.direction(lower) + turn) % 6);
             var land = new BoardSurface(scene, scene.tile(at), TerrainLod.FULL);
-            var walls = land.walls(scene, BoardGeometry.floor(scene));
-            for (var side : List.of(upstream, downstream, land)) {
-                Map<Vector3, BoardRelief.Shade> contact = new HashMap<>();
-                for (var face : side.faces) {
-                    if (face.finish() != BoardSurface.Finish.TOP) { continue; }
-                    for (var p : List.of(face.a(), face.b(), face.c())) {
-                        contact.put(p, side.relief.shade(p));
-                    }
-                }
-                int shared = 0;
-                for (var face : side == upstream ? land.faces : walls) {
-                    if (side == upstream ? face.finish() != BoardSurface.Finish.TOP
-                          : face.landEdge() < 0 || !at.translated(BoardGeometry.edgeDirection(face.landEdge())).equals(lower)) {
-                        continue;
-                    }
-                    for (var p : List.of(face.a(), face.b(), face.c())) {
-                        float along = ((p.x - middle.x) * flow.x + (p.y - middle.y) * flow.y) / m;
-                        float across = ((p.y - middle.y) * flow.x - (p.x - middle.x) * flow.y) / m;
+            for (var water : List.of(high, low)) {
+                // Both the crest and the toe must agree with the adjoining ground. On a
+                // low bank the water tile owns the wall, on a high bank the land owns it.
+                int rise = land.tile.elevation() - water.tile.elevation();
+                var cliff = rise < 0 ? water : land;
+                var across = rise < 0 ? at : water.tile.coords();
+                var bank = bankShades(scene, cliff, rise == 0 ? null : across);
+                for (var side : rise == 0 ? List.of(water) : List.of(water, land)) {
+                    int shared = 0;
+                    for (var entry : bankShades(scene, side, null).entrySet()) {
+                        var p = entry.getKey();
+                        var shade = bank.get(p);
+                        if (shade == null) { continue; }
+                        float x = (p.x - middle.x) / m, y = (p.y - middle.y) / m;
+                        float along = Math.abs(x * flow.x + y * flow.y);
+                        float offset = Math.abs(y * flow.x - x * flow.y);
                         // Stop before the third cliff at either end of the sculpted slope.
-                        if (Math.abs(along) < .1f || Math.abs(along) > 8 || Math.abs(across) > 14) { continue; }
-                        var adjacent = contact.remove(p);
-                        if (adjacent == null) { continue; }
-                        var cliff = land.relief.shade(p);
-                        assertEquals(1, adjacent.normal().dot(cliff.normal()), .0001f, "Lighting seam at " + p);
-                        assertEquals(adjacent.occlusion(), cliff.occlusion(), .001f, "Contact shadow at " + p);
-                        if (side == upstream && Math.abs(across) > 10) {
-                            assertTrue(p.z - upstream.bankWaterHeight(p) >= 1.65f * m,
+                        if (along < .1f || along > 8 || offset > 14) { continue; }
+                        assertSameLight(p, shade, entry.getValue());
+                        if (rise == 0 && water == high && high.tile.elevation() - low.tile.elevation() >= 2 && offset > 10) {
+                            assertTrue(p.z - high.bankWaterHeight(p) >= 1.65f * m,
                                   "The dry shoulder must clear the splash tint at " + p);
                         }
                         shared++;
                     }
+                    assertTrue(shared > 5, "Missing contact between " + at + " and " + water.tile.coords()
+                          + " from " + side.tile.coords() + ", count=" + shared);
                 }
-                assertTrue(shared > 5, "Missing contact between " + at + " and " + side.tile.coords());
             }
         }
+    }
+
+    private static void assertSameLight(Vector3 p, BoardRelief.Shade shade, BoardRelief.Shade adjacent) {
+        assertEquals(1, adjacent.normal().dot(shade.normal()), .0001f, "Lighting seam at " + p);
+        assertEquals(adjacent.occlusion(), shade.occlusion(), .001f, "Contact shadow at " + p);
+    }
+
+    /** Light at the ground vertices, or on the wall facing the specified neighbor. */
+    private static Map<Vector3, BoardRelief.Shade> bankShades(BoardScene scene, BoardSurface surface, Coords neighbor) {
+        Map<Vector3, BoardRelief.Shade> result = new HashMap<>();
+        var faces = neighbor == null ? surface.faces : surface.walls(scene, BoardGeometry.floor(scene));
+        for (var face : faces) {
+            if (neighbor == null ? face.finish() != BoardSurface.Finish.TOP : face.landEdge() < 0
+                  || !surface.tile.coords().translated(BoardGeometry.edgeDirection(face.landEdge())).equals(neighbor)) {
+                continue;
+            }
+            for (var p : List.of(face.a(), face.b(), face.c())) {
+                result.put(p, surface.relief.shade(p));
+            }
+        }
+        return result;
     }
 
     @Test
@@ -776,12 +914,13 @@ class BoardWaterSlopeTest {
         }
     }
 
-    @Test
-    void sprayFollowsTheDownhillCurrentInEveryDirection() {
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2 })
+    void sprayFollowsTheDownhillCurrentInEveryDirection(int drop) {
         var upper = new Coords(3, 3);
         for (int direction = 0; direction < 6; direction++) {
             var lower = upper.translated(direction);
-            var scene = scene(Map.of(upper, 2, lower, 0), Map.of(upper, 1, lower, 2));
+            var scene = scene(Map.of(upper, drop, lower, 0), Map.of(upper, 1, lower, 2));
             var surface = new BoardSurface(scene, scene.tile(lower), TerrainLod.FULL);
             var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of(lower, surface));
             var downstream = BoardFlow.direction(upper, lower);
@@ -789,11 +928,20 @@ class BoardWaterSlopeTest {
             assertEquals(1, impacts.size());
             var jump = impacts.getFirst();
             assertTrue(jump.jump());
+            assertEquals(0, jump.advance(0));
+            assertEquals(0, jump.advance(1));
+            assertTrue(jump.advance(.5f) > 0);
             List<GpuWaterfall.Landing> launches = new ArrayList<>();
             GpuWaterfall.spray(surface, jump, (hit, aim, data) -> {
                 assertTrue(BoardGeometry.contains(lower, hit.point().x, hit.point().y));
                 assertEquals(surface.waterHeight(hit.point().x, hit.point().y), hit.point().z, .01f);
                 assertTrue(aim.x * downstream.x + aim.y * downstream.y > 0 && aim.z > 0);
+                if (hit.delay() == 0) {
+                    var start = jump.from().cpy().lerp(jump.to(), hit.across());
+                    float travel = (hit.point().x - start.x) * downstream.x + (hit.point().y - start.y) * downstream.y;
+                    assertEquals(jump.advance(hit.across()), travel, .002f);
+                    assertTrue(travel <= jump.radius() + .002f);
+                }
                 launches.add(hit);
             });
             assertTrue(launches.stream().anyMatch(hit -> hit.delay() == 0));

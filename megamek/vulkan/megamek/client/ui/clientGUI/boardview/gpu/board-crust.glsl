@@ -13,16 +13,20 @@ vec4 solidSlots, bankSlots, crustCoverage;
 float bankHeat;
 vec3 heat = vec3(0.0);
 
+void crustFamilies(ivec4 family) {
+    solidSlots = vec4(greaterThanEqual(family, ivec4(u_magmaParams.x)));
+    bankSlots = vec4(equal(family, ivec4(u_magmaParams.y)));
+}
+
 void prepareCrust(vec3 n, vec3 V) {
     vec3 p = world / u_boardScale.z;
     MagmaProjection projection = magmaProjectionFor(p);
     bool mixed = surface.w < 0.0;
     int palette = int(-1.0 - surface.w);
-    ivec4 family = mixed ? (ivec4(palette) >> ivec4(6, 10, 14, 18)) & 15 : ivec4(int(round(tint.a)));
-    solidSlots = vec4(greaterThanEqual(family, ivec4(u_magmaParams.x)));
+    ivec4 family = mixed ? terrainFamilies(palette) : ivec4(int(round(tint.a)));
+    crustFamilies(family);
     if (!any(greaterThan(solidSlots, vec4(0.0)))) { return; }
 
-    bankSlots = vec4(equal(family, ivec4(u_magmaParams.y)));
     // A helper pixel outside the triangle can extrapolate a negative bank weight. Do not let it
     // cancel a positive crust slot and skip the normal needed by the adjacent specular derivative.
     crustCoverage = mixed ? max(tint, vec4(0.0)) : vec4(1.0, 0.0, 0.0, 0.0);

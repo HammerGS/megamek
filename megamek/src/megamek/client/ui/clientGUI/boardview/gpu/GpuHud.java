@@ -345,7 +345,7 @@ final class GpuHud implements GpuBoardHud {
         arrivalCues = new GpuArrivalCues(kit, source, state);
         incomingCues = new GpuIncomingCues(kit, source, state);
         boardTags = new GpuBoardTags(kit, "board-tags");
-        routeRolls = new GpuBoardTags(kit, "route-rolls");
+        routeRolls = new GpuBoardTags(kit, "route-rolls", moveConfirm);
         GpuAimDialog aim = new GpuAimDialog(kit, source, state, paperdolls);
         List<Component> parts = new ArrayList<>(List.of(nameplates, deployConfirm, moveConfirm, boardLabels,
               targetCards, losPanel,
@@ -366,7 +366,7 @@ final class GpuHud implements GpuBoardHud {
               // The edges' incoming marks lie on the board, under every unit's label and the move and deploy controls.
               slot(labels, incomingCues.boardActor()),
               slot(labels, nameplates.actor()), slot(labels, boardLabels.actor()), slot(labels, targetCards.actor()), slot(labels, losPanel.actor()),
-              // A planned route's rolls over the units' labels, which crowd its hexes in the Tactical View.
+              // Place movement checks after the nameplates so they can avoid this frame's labels.
               slot(labels, routeRolls.actor()),
               slot(labels, deployConfirm.actor()), slot(labels, moveConfirm.actor()),
               slot(popover, hexTip.actor()), slot(popover, incomingCues.actor()), slot(popover, arrivalCues.actor()),
@@ -405,7 +405,7 @@ final class GpuHud implements GpuBoardHud {
         drawerSlot = panel(chatLayer, dock.drawer().actor()).fill();
         overviewSlot = panel(overviewLayer, overview.actor()).fill();
         helpSlot = panel(centeredDialogs, help.actor()).fillX();
-        menuSlot = panel(centeredDialogs, menu.actor()).fillX();
+        menuSlot = slot(centeredDialogs, menu.actor()).fillX();
         playersSlot = panel(centeredDialogs, players.actor()).fillX();
         toastSlot = slot(toastLayer, toasts.actor()).bottom();
         // The modal's window-sized root is its scrim: every press around the dialog lands on it.
@@ -678,16 +678,22 @@ final class GpuHud implements GpuBoardHud {
             // A spheroid in atmosphere turns free in place though MegaMek disables its Turn.
             boolean turnsFree = flight != null && (flight.turnLeft().free() || flight.turnRight().free());
             if (!plan.active() || !plan.facingMatters()
-                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(scene) || turnsFree)) {
+                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(scene) || turnsFree
+                        || flight != null && flight.vector())) {
                 return false;
             }
-            if (flight != null) {
+            if (flight != null && !plan.setsUpEntry()) {
                 if (flight.owed().stream().anyMatch(owed -> owed.mark() != GpuFlight.Mark.NONE
                       && owed.boardId() == scene.boardId() && coords.equals(owed.coords()))) {
                     return true;
                 }
                 if (!turning && !flight.turnLeft().able() && !flight.turnRight().able()) {
                     return false;
+                }
+                if (flight.vector()) {
+                    var actor = GpuHudState.unit(status, plan.entityId());
+                    return actor != null && actor.boardId() == scene.boardId()
+                          && (coords.equals(actor.position()) || coords.equals(flight.space().end()));
                 }
             }
             if (plan.destination() != null) {
@@ -1621,12 +1627,15 @@ final class GpuHud implements GpuBoardHud {
         float overviewBottom = Math.max(RIGHT_BOTTOM, gap + dockHeight + STACK);
         place(overviewSlot, gap, SECOND_ROW, width - 2 * gap, height - SECOND_ROW - overviewBottom);
         float dialogWidth = Math.min(UiKit.DIALOG_WIDTH, width - 2 * gap);
-        // The game menu is the lobby's, a column of buttons as wide as its dialog there
-        float menuWidth = Math.min(DesignTokens.shipped().size().get("dialog.sm"), width - 2 * gap);
         for (Container<Actor> dialog : List.of(helpSlot, menuSlot, playersSlot)) {
-            float dialogHeight = Math.min(height(dialog), height - UiKit.DIALOG_MARGIN);
-            float shownWidth = dialog == menuSlot ? menuWidth : dialogWidth;
+            float margin = dialog == menuSlot ? 2 * gap : UiKit.DIALOG_MARGIN;
+            float dialogHeight = Math.min(height(dialog), height - margin);
+            float shownWidth = dialog == menuSlot ? width - 2 * gap : dialogWidth;
             place(dialog, (width - shownWidth) / 2, (height - dialogHeight) / 2, shownWidth, dialogHeight);
+        }
+        // Reveal the new column before the modal drops focus from hidden controls.
+        if (menuSlot.isVisible()) {
+            menuSlot.validate();
         }
         float toastWidth = Math.min(GpuToastStack.MAX_WIDTH, width - 2 * gap);
         // Toasts stand above the dock, which grows with its rows and notes

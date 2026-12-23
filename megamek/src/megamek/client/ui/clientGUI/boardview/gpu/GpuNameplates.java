@@ -398,6 +398,24 @@ final class GpuNameplates implements GpuHud.Component {
         }
     }
 
+    /** Keep the active unit's tag beside its trajectory when the line would run through the text. */
+    void clearVector(int unitId, GpuHud.Inputs inputs, Vector2 origin, Vector2 target, float width) {
+        Plate plate = plates.get(unitId);
+        if (plate == null || !plate.tag.hasParent()) {
+            return;
+        }
+        Table tag = plate.tag;
+        var line = new GpuCardPlacement.Line(origin.x, origin.y, target.x, target.y, MARKS_GAP);
+        if (line.overlaps(tag.getX(), tag.getY(), tag.getWidth(), tag.getHeight())) {
+            float x = tag.getX();
+            float side = target.x > origin.x ? -1 : 1;
+            tag.setX(Math.round(origin.x + side * ((width + tag.getWidth()) / 2 + MARKS_GAP) - tag.getWidth() / 2));
+            if (!plate.clear(tag, inputs)) {
+                tag.setX(x);
+            }
+        }
+    }
+
     /** The top of the unit's plate this frame, y up, or {@code head} when it has none. */
     float top(int unitId, float head) {
         Plate plate = plates.get(unitId);
@@ -434,7 +452,9 @@ final class GpuNameplates implements GpuHud.Component {
                   planned == null ? unit.altitude() : planned.elevation())));
         }
         if (planned != null) {
-            parts.add(UiTheme.upper(text("GpuBoard.hud.flight.chipVel", planned.flight().velocity())));
+            parts.add(UiTheme.upper(planned.flight().vector()
+                  ? text("SpaceFlight.chipDrift", planned.flight().space().drift())
+                  : text("GpuBoard.hud.flight.chipVel", planned.flight().velocity())));
         }
         if (from != null) {
             parts.add(hoverDetail(unit, from, fire));

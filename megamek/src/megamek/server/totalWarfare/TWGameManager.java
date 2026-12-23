@@ -9471,33 +9471,12 @@ public class TWGameManager extends AbstractGameManager {
         return vPhaseReport;
     }
 
-    /**
-     * Do a roll to avoid pilot damage from g-forces
-     *
-     * @param entity       The <code>Entity</code> that should make the PSR
-     * @param targetNumber The <code>int</code> to be used for this PSR.
-     */
-    void resistGForce(Entity entity, int targetNumber) {
-        // okay, print the info
-        Report r = new Report(9330);
-        r.subject = entity.getId();
-        r.addDesc(entity);
-        addReport(r);
-
-        // roll
-        final Roll diceRoll = Compute.rollD6(2);
-        r = new Report(9335);
-        r.subject = entity.getId();
-        r.add(Integer.toString(targetNumber));
-        r.add(diceRoll);
-
-        if (diceRoll.getIntValue() < targetNumber) {
-            r.choose(false);
-            addReport(r);
+    /** Roll to avoid pilot damage from G-forces. */
+    void resistGForce(Entity entity, PilotingRollData target) {
+        Report result = Report.subjectReport(9335, entity.getId()).add(target, true);
+        if (!recordCheck(new Report(9330).with(entity), result, target.getValue(), Compute.rollD6(2),
+              mainPhaseReport).passed()) {
             addReport(damageCrew(entity, 1));
-        } else {
-            r.choose(true);
-            addReport(r);
         }
     }
 
@@ -9514,33 +9493,7 @@ public class TWGameManager extends AbstractGameManager {
             return true;
         }
 
-        // okay, print the info
-        Report r = new Report(9320);
-        r.subject = entity.getId();
-        r.addDesc(entity);
-        r.add(roll.getLastPlainDesc(), true);
-        addReport(r);
-
-        // roll
-        final Roll diceRoll = Compute.rollD6(2);
-        r = new Report(9325);
-        r.subject = entity.getId();
-        r.add(roll.getValueAsString());
-        r.add(roll.getDesc());
-        r.add(diceRoll);
-        boolean suc;
-
-        if (diceRoll.getIntValue() < roll.getValue()) {
-            r.choose(false);
-            addReport(r);
-            suc = false;
-        } else {
-            r.choose(true);
-            addReport(r);
-            suc = true;
-        }
-
-        return suc;
+        return skillCheck(new Report(9320).with(entity), 9325, roll, Compute.rollD6(2), mainPhaseReport).passed();
     }
 
     /**

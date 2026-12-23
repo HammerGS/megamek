@@ -81,12 +81,16 @@ final class TerrainSculpt {
             formed.removeIf(face -> {
                 var land = face.landEdge() < 0 ? null
                       : scene.neighbor(tile, BoardGeometry.edgeDirection(face.landEdge()));
-                if (land != null && !land.liquid().present() && !BoardSurfaceBlend.natural(land)) { return false; }
+                // The raised pool can own the hillside down to a lower hex, even on the side
+                // away from the outlet. Carry the land cover over the whole exposed bank.
+                boolean bank = land != null && !land.liquid().present();
+                if (bank && !BoardSurfaceBlend.natural(land)) { return false; }
                 var a = surface.relief.shade(face.a());
                 var b = surface.relief.shade(face.b());
                 var c = surface.relief.shade(face.c());
                 boolean cover = a != null && b != null && c != null
-                      && (a.kind() == BoardRelief.Kind.GROUND || a.kind() == BoardRelief.Kind.SUBMERGED_CLIFF)
+                      && (a.kind() == BoardRelief.Kind.GROUND || a.kind() == BoardRelief.Kind.SUBMERGED_CLIFF
+                            || bank && a.kind().cliff())
                       && b.kind() == a.kind() && c.kind() == a.kind();
                 if (cover) { blended.add(face); }
                 return cover;

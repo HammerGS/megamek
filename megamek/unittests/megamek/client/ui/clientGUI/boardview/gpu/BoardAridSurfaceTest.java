@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.HashMap;
 import java.util.List;
 
 import megamek.common.Hex;
@@ -18,6 +19,46 @@ import org.megamek.render.math.Color;
 import org.megamek.render.math.Vector3;
 
 class BoardAridSurfaceTest {
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2 })
+    void looseSandFollowsTheCutAtAWaterStep(int drop) throws Exception {
+        var board = Board.createEmptyBoard(5, 5);
+        var high = new Coords(2, 2);
+        var low = high.translated(4);
+        var shelf = high.translated(1);
+        for (int x = 0; x < 5; x++) {
+            for (int y = 0; y < 5; y++) {
+                var at = new Coords(x, y);
+                int elevation = at.equals(low) ? 0 : at.equals(shelf) ? drop - 1 : drop;
+                board.setHex(at, new Hex(elevation, at.equals(high) || at.equals(low) ? "water:1" : "sand:1",
+                      "tropical", at));
+            }
+        }
+        var scene = BoardScenes.capture(board);
+        var pool = scene.tile(high);
+        var dune = scene.tile(high.translated(3));
+        var edge = BoardGeometry.center(high, drop).add(-BoardGeometry.width() / 6, -BoardGeometry.height() / 2,
+              -BoardRelief.metres(1.8f));
+        float step = BoardRelief.metres(.01f);
+        var land = BoardSurfaceBlend.sample(scene, dune, edge.x, edge.y - step, edge.z);
+        var bank = BoardSurfaceBlend.sample(scene, pool, edge.x, edge.y + step, edge.z);
+        assertTrue(land.tropical() > .99f, "The slope cuts through the veneer into its substrate");
+        assertEquals(land.sand(), bank.sand(), .001f, "The upstream water level cannot lift sand onto the cut");
+
+        // A different side of the upper pool overlooks a lower sandy shelf.
+        var surface = new BoardSurface(scene, pool, TerrainLod.FULL);
+        var plan = TerrainSculpt.prepare(scene, pool, surface, BoardGeometry.floor(scene), TerrainLod.FULL,
+              new HashMap<>());
+        var lip = plan.walls().stream().filter(f -> f.finish() == BoardSurface.Finish.CAP && f.landEdge() >= 0
+              && BoardGeometry.edgeDirection(f.landEdge()) == high.direction(shelf))
+              .flatMap(f -> List.of(f.a(), f.b(), f.c()).stream())
+              .filter(p -> p.z >= BoardGeometry.waterZ(pool)).toList();
+        assertFalse(lip.isEmpty());
+        assertTrue(BoardScenes.blendedTriangles(plan).stream().flatMap(t -> List.of(t.a(), t.b(), t.c()).stream())
+              .anyMatch(p -> lip.contains(p.vertex().position) && p.vertex().color.b == .5f && p.cover().sand() > .9f),
+              "The wall carries the same loose sand as its rim");
+    }
+
     @ParameterizedTest
     @ValueSource(ints = { -1, 0 })
     void shallowBankMeetsTheExposedLayerOfTheDune(int waterLevel) throws Exception {
