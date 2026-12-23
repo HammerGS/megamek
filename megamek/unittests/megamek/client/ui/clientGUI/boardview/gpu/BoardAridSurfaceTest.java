@@ -72,6 +72,24 @@ class BoardAridSurfaceTest {
     }
 
     @ParameterizedTest
+    @CsvSource({ "desert,road:1:9,DESERT,false,roads/gravel", "desert,road:1:9;sand:1,DESERT,true,roads/gravel",
+          "grass,road:1:9;sand:1,GRASS,true,roads/gravel", "snow,road:1:9,SNOW,false,snow-ground" })
+    void pavedShoulderKeepsTheSandCoverDistinctFromTheUnderlyingTerrain(String theme, String terrain,
+          BoardScene.Surface geology, boolean sand, String shoulder) throws Exception {
+        var board = Board.createEmptyBoard(1, 3);
+        for (int y = 0; y < 3; y++) {
+            var at = new Coords(0, y);
+            board.setHex(at, new Hex(0, terrain, theme, at));
+        }
+        var scene = BoardScenes.capture(board);
+        var tile = scene.tile(new Coords(0, 1));
+        assertEquals(geology, tile.surface());
+        assertEquals(sand, tile.groundCover().sand() > .9f);
+        var patches = GpuRoads.patches(tile, BoardRoad.of(scene, tile));
+        assertTrue(patches.stream().anyMatch(patch -> patch.texture().equals(shoulder)));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = { "grass", "desert", "mars", "rock", "lunar", "dirt", "volcano" })
     void applyingSharedSandChangesTheMaterialWithoutAddingFlatTerrainTriangles(String theme) throws Exception {
         var board = Board.createEmptyBoard(3, 3);

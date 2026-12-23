@@ -11,7 +11,7 @@ final class TerrainPanels {
 
     static final String BRIDGE_CONCRETE = "terrain/surfaces/" + BoardScene.Surface.CONCRETE.wallMaterial();
     static final String BRIDGE_STEEL = "structures/common/painted-steel";
-    static final String RETAINING_CONCRETE = "scenery/tunnel-concrete";
+    static final String RETAINING_CONCRETE = "structures/common/cast-concrete";
 
     /** The grime a Solaris lift's paint, steel and iron take where wear gathers (BoardElevator.Lift#wear). */
     private static final Color LIFT_GRIME = new Color(.5f, .41f, .32f, 1);

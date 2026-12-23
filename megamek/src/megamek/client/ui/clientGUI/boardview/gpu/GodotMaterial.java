@@ -342,6 +342,11 @@ final class GodotMaterial {
 
     /** The sprig on the original atlas and its coverage as fewer branches represent the same crown. */
     record Card(float x, float y, float width, float height, int turn, float near, float middle, float far) {
+        /** Keep the atlas transform when a model uses its own alpha cutoff at every mesh level. */
+        Card withGltfCutoff() {
+            return new Card(x, y, width, height, turn, 0, 0, 0);
+        }
+
         float cutoff(int level, float authored) {
             float value = switch (level) {
                 case 0 -> near;

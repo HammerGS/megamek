@@ -102,6 +102,19 @@ class BoardOrchardTest {
         }
     }
 
+    @Test
+    void winterForestAndOrchardShareTheAtlasButKeepTheirOwnDistantCoverage() {
+        File root = new File(Configuration.dataDir(), "models/board");
+        for (String species : List.of("birch", "orchard-leaning")) {
+            var source = RigidGlb.source(root, "vegetation/" + species + "-snow");
+            var distant = (RigidGlb.Data) RigidGlb.loadLods(source, root.toPath()).get(2);
+            var crown = distant.surfaces.get("canopy-snow-cutout");
+            assertEquals("vegetation/broadleaf-snow-cutout", crown.board());
+            float cutoff = distant.alphaTests.get("canopy-snow-cutout");
+            assertEquals(species.equals("birch") ? .12f : .30f, crown.card().cutoff(2, cutoff), species);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void shippedOrchardsHaveDistinctGeometryAndTexturedLods(boolean snow) {
@@ -138,7 +151,14 @@ class BoardOrchardTest {
                     hasSnow |= material.id.equals("snow") || material.id.equals("canopy-snow-cutout");
                     boolean cutout = material.id.endsWith("-cutout");
                     if (cutout) {
-                        assertEquals(.3f, ((RigidGlb.Data) data).alphaTests.get(material.id), .0001f);
+                        var model = (RigidGlb.Data) data;
+                        float cutoff = model.alphaTests.get(material.id);
+                        assertEquals(.3f, cutoff, .0001f);
+                        if (snow) {
+                            var crown = model.surfaces.get(material.id);
+                            assertEquals("vegetation/broadleaf-snow-cutout", crown.board());
+                            assertEquals(cutoff, crown.card().cutoff(lod, cutoff), name);
+                        }
                     }
                     // The camera-facing quad samples the crown, bark and fruit materials of the last mesh.
                     assertEquals(material.id.equals("impostor") ? 0 : 3, material.textures.size(),

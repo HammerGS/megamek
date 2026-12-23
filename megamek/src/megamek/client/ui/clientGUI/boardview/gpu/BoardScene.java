@@ -325,7 +325,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         ROCK("rock", "rock-ground", "temperate-debris", "temperate-cliff", "temperate-cliff", "rock-floor", 0.7f),
         CONCRETE("concrete", "concrete-ground", "temperate-debris", "temperate-cliff", "concrete-bank", null, 1),
         SNOW("snow", "snow-ground", "temperate-debris", "temperate-cliff", "snow-ground", null, -1),
-        LUNAR("lunar", "lunar-ground", "lunar-debris", "lunar-cliff", "lunar-cliff", "lunar-floor", 0.7f),
+        LUNAR("rock", "lunar-ground", "lunar-debris", "lunar-cliff", "lunar-cliff", "lunar-floor", 0.7f),
         FUNGUS("fungus", "fungus-ground", "fungus-debris", "fungus-cliff", "fungus-bank", "fungus-floor", 0.35f),
         DESERT("sand", "desert-ground", "arid-debris", "arid-cliff", "desert-cap", "desert-floor", 0.12f),
         MARS("mars", "mars-ground", "mars-ground", "mars-cliff", "mars-cap", "mars-floor", 0.12f),

@@ -598,7 +598,6 @@ final class GpuRoads {
     private static List<Patch> patches(Coords coords, BoardScene.Surface family, BoardRoad.Kind kind, int exits,
           BoardRoad road, boolean deck, boolean slabs, HexAppearance.TrafficControl control,
           BoardRoad.Crossing crossing, TerrainLod lod) {
-        boolean sand = family == BoardScene.Surface.SAND;
         boolean snow = family == BoardScene.Surface.SNOW;
         boolean paved = paved(kind);
         // The route's compacted soil continues across biome borders; only its loose verge takes the local cover.
@@ -630,8 +629,8 @@ final class GpuRoads {
         if (paved && !deck && !slabs && family != BoardScene.Surface.CONCRETE) {
             Area verge = road.footprint(BoardRoad.SHOULDER);
             verge.subtract(road.footprint(-FEATHER));
-            // Snow and sand verges fade into the same ground beside the road, so they keep its scale.
-            patches.add(new Patch(verge, snow ? "snow-ground" : sand ? "sand-verge" : "roads/gravel", Color.WHITE,
+            // Sand is a cover beneath the road. Only snow covers the gravel shoulder.
+            patches.add(new Patch(verge, snow ? "snow-ground" : "roads/gravel", Color.WHITE,
                   1, .025f, new Fade(BoardRoad.SHOULDER, -.2f, endFade)));
         }
         // A paved core carries its traffic: the mask gives the shader the heading and lane its wear follows.
