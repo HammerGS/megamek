@@ -302,7 +302,7 @@ final class GpuHud implements GpuBoardHud {
         waypoint = new GpuWaypointPopover(kit, source);
         nameplates = new GpuNameplates(kit, source, state);
         deployHeight = new GpuDeployHeight(source);
-        GpuDeployConfirm deployConfirm = new GpuDeployConfirm(kit, source, state, nameplates, deployHeight);
+        GpuDeployConfirm deployConfirm = new GpuDeployConfirm(kit, source, state, nameplates, deployHeight, camera);
         GpuMoveConfirm moveConfirm = new GpuMoveConfirm(kit, source, state, camera, nameplates, deployHeight);
         targetCards = new GpuTargetCards(kit, source, state, contextMenu);
         losPanel = new GpuLosPanel(kit.ui, stage, source, camera);
@@ -501,9 +501,11 @@ final class GpuHud implements GpuBoardHud {
             source.setPeekUnit(peek);
         }
         state.peekRecord = source.peekRecord();
+        state.facingPreview = null;
         for (Component component : components) {
             component.update(inputs);
         }
+        state.shiftFacing = null;
         // The leaders run to the cards where the cards placed themselves in this frame (G9).
         boardLabels.cards(targetCards.placed());
         layout();
@@ -647,7 +649,7 @@ final class GpuHud implements GpuBoardHud {
     }
 
     /**
-     * Whether a left press on {@code coords} starts the turning drag of a placement or a move: in the local deployment
+     * Outside the ground ring, whether a left press on {@code coords} starts a turning drag: in the local deployment
      * turn, on the hex where the acting unit was just placed; in the local movement turn, on the end of the planned
      * route, or on the unit while it has none (a walk-on unit on its entry hex included). Outside the planner (a
      * flight, a landed aerospace unit, another gear) it turns while MegaMek's Turn is enabled. A release without a drag
@@ -1303,6 +1305,9 @@ final class GpuHud implements GpuBoardHud {
                       .filter(row -> row.id() == flag.botId()).findFirst().orElseThrow();
                 waypoint.open(flag, bot.phaseLines(), point.x, point.y);
             } else if (!laysMine(coords, modifiers)) {
+                if (state.facingPreview != null && (modifiers & InputEvent.SHIFT_DOWN_MASK) != 0) {
+                    state.shiftFacing = coords;
+                }
                 clicks.leftClick(inputs.frame(), coords, clicked, modifiers, pointedZ, doubleClick);
             }
         }

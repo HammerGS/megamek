@@ -12,7 +12,7 @@ import org.megamek.render.math.Plane;
 import org.megamek.render.math.Ray;
 import org.megamek.render.math.Vector3;
 
-/** A left drag turns a placed unit or route end, or holds and aims the preview before placing it. */
+/** Drag facing for flights and specialized pivots. Ground units use the board's facing ring. */
 final class GpuBoardFacing {
     private static final long PLACEMENT_WAIT = 1500;
     /** A turning drag reads no facing this close to the model's middle, in hex widths. */
@@ -35,7 +35,7 @@ final class GpuBoardFacing {
      * the route's ghost when the press is on it: that turns it, though a flight's ghost hangs above another hex.
      */
     boolean begin(Coords at, Coords ghost, Coords preview, int modifiers) {
-        if (frame == null || hud.isModal() || hud.picking()
+        if (frame == null || hud.isModal() || hud.picking() || GpuFacingRing.covers(frame)
               || GpuBoardSource.isMeasurement(GpuBoardClicks.clickModifiers(frame, modifiers))) {
             return false;
         }

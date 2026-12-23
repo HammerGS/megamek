@@ -208,13 +208,13 @@ final class GpuHintLine implements GpuHud.Component {
         int pending = inputs.frame().panels().los().pending();
         GpuBattleStatus.Snapshot status = inputs.frame().status();
         if (pending == 0 && status.myTurn() && status.phase().isDeployment()) {
-            // Deployment: place, face by dragging from the unit when its facing means anything; the queue's chips
-            // show the overlays.
+            // Deployment: place, then face with the ground ring or a flight's drag.
             GpuBattleStatus.UnitStatus actor = GpuHudState.unit(status, status.actorId());
             List<String> deploying = new ArrayList<>(List.of(text("GpuBoard.hud.mouse.leftClick"),
                   text("GpuBoard.hud.hint.place")));
             if (actor == null || actor.turns()) {
-                deploying.addAll(List.of(text("GpuBoard.hud.mouse.leftDrag"), text("GpuBoard.hud.hint.face")));
+                deploying.addAll(List.of(text(GpuFacingRing.covers(inputs.frame()) ? "GpuBoard.hud.mouse.chevron"
+                      : "GpuBoard.hud.mouse.leftDrag"), text("GpuBoard.hud.hint.face")));
             }
             deploying.addAll(List.of(key(preferences, KeyCommandBind.DONE), text("GpuBoard.hud.deploy.confirm")));
             deploying.addAll(List.of(text("GpuBoard.hud.mouse.rightDrag"), text("GpuBoard.hud.hint.pan"),

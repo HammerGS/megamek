@@ -32,8 +32,8 @@ import org.megamek.render.math.Vector3;
  * Tactical View's base ring north). After Move, the dock's context command while it answers the unit's situation
  * (Stand up, Unjam…); a plain stance stays in the dock. A unit that changes elevation (a VTOL) gets Go down and Go up
  * as the chip's ends, its elevation leading the second line. Esc, a right-click or the dock's Clear take a route back,
- * so the chip has no Clear of its own. Beside the ghost, quiet turn arrows turn it (the dock keeps Turn left and Turn
- * right in More), and their tips teach the drag that faces any hex. The column (chip, setup tag) and the arrows are the
+ * so the chip has no Clear of its own. Ground units choose their facing on the projected hex; flights retain their
+ * turn handles. The column (chip, setup tag) and the handles are the
  * board chip's ({@link GpuBoardChip}), as deployment's. Before the unit has a route the chip stands on the unit itself,
  * offering Hold (the dock's Hold position: Done for a walked-on unit, whose entry MegaMek has yet to commit) and, for
  * a walked-on unit, ✕ to take the walk-on back; on its own hex the chip stands above the unit's tag. A walk-on unit
@@ -63,7 +63,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
     /** A walk-on unit's setup tag while it sets up its entry, above the chip: deployment's {@link GpuSetupTag}. */
     private final GpuSetupTag tag;
 
-    /** The turn arrows beside the ghost, the board chip's, as deployment's. */
+    private final GpuFacingRing ring;
     private final GpuBoardChip.TurnArrows turns;
     private final UiButton context;
     /** The height choice the ends step while the unit sets up its entry, deployment's {@link GpuDeployHeight}. */
@@ -92,6 +92,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
         root.setName("move-confirm");
         root.setTransform(false);
         root.setTouchable(Touchable.childrenOnly);
+        ring = new GpuFacingRing(ui, root, source, camera);
         chip = new GpuBoardChip.Chip(ui, "move-confirm", this::confirm,
               step -> stepHeight(step < 0 ? GO_DOWN : GO_UP, step), () -> source.moves().clearOrWithdraw());
         context = ui.button("hud-confirm-step", null, "", null);
@@ -134,7 +135,9 @@ final class GpuMoveConfirm implements GpuHud.Component {
         // infantry whose weapons all fire around it).
         BoardScene.Command turn = flight ? command(TURN) : null;
         GpuFlight flying = move.traits().flight();
-        boolean turning = ghost != null && (flight ? (usable(turn)
+        boolean groundRing = GpuFacingRing.covers(inputs.frame());
+        ring.beginFrame(inputs.frame());
+        boolean turning = ghost != null && !groundRing && (flight ? (usable(turn)
               || flying.vector() && (usable(command(MoveCommand.MOVE_TURN_LEFT.getCmd()))
                     || usable(command(MoveCommand.MOVE_TURN_RIGHT.getCmd())))
               || flying.actions().facing() != ManeuverType.MAN_NONE
@@ -243,8 +246,17 @@ final class GpuMoveConfirm implements GpuHud.Component {
             clearVector(inputs, move.entityId(), flying.space());
         }
         Vector2 head = ghost.head();
-        // On the unit's own hex its tag stands on the same head: the controls stand on the tag.
-        float bottom = ghost.home() ? Math.max(head.y, nameplates.top(move.entityId(), head.y)) : head.y;
+        float bottom = head.y;
+        if (groundRing && move.facingMatters()) {
+            float top = ring.show(inputs, state, ghost.coords(), ghost.level(), move.facing());
+            if (ghost.home()) {
+                nameplates.clearRing(move.entityId(), inputs.view().unitHeads().get(move.entityId()), top);
+            }
+            bottom = Math.max(bottom, top);
+        }
+        if (ghost.home()) {
+            bottom = Math.max(bottom, nameplates.top(move.entityId(), head.y));
+        }
         float turnWidth = ghost.width();
         if (drifting) {
             // The facing chevron and the offset thrust arrow can both extend past a small fighter's sprite.
@@ -316,7 +328,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
 
     /**
      * The destination's ghost on screen (y up): its ground point, the unit's screen size and the view. The chip stands
-     * on its head and the turn arrows at its sides.
+     * on its head and the ground facing ring surrounds its base.
      */
     private record Ghost(Coords coords, float level, Vector2 ground, float width, float height, boolean tactical,
           boolean home) {
@@ -386,6 +398,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
             occupied.add(new Rectangle(ghost.ground().x - ghost.width() / 2, bottom, ghost.width(), ghost.height()));
             occupied.add(new Rectangle(chip.getX(), chip.getY(), chip.getWidth(), chip.getHeight()));
             turns.addBounds(occupied);
+            ring.addBounds(occupied);
         }
     }
 

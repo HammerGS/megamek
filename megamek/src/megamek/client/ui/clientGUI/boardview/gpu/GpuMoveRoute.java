@@ -50,8 +50,14 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
     /** Ordinary previews fade over units; an attack goes to the target itself, without a ghost on top of it. */
     static GpuMoveRoute build(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move,
           BoardScene.Unit moving, int hoveredUnit) {
+        return build(scene, surfaces, move, moving, hoveredUnit, null);
+    }
+
+    static GpuMoveRoute build(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move,
+          BoardScene.Unit moving, int hoveredUnit, GpuFacingRing.Preview preview) {
         boolean plotted = !move.route().isEmpty();
         boolean attacking = move.attacks().shown() != null;
+        if (!plotted && !attacking && preview != null && preview.aiming()) { return null; }
         List<GpuMovePlan.Step> steps = plotted ? move.route()
               : attacking || hoveredUnit == Entity.NONE ? move.hover() : List.of();
         GpuFlight flight = move.traits().flight();
@@ -87,8 +93,13 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
         }
         var end = steps.getLast();
         int facing = plotted && move.facing() >= 0 ? move.facing() : end.facing();
+        boolean ring = preview != null && preview.actor() == moving.id() && preview.at().equals(end.coords());
+        if (ring) {
+            facing = preview.facing();
+        }
         var destination = points.getLast();
         var ghost = plotted && !attacking && end.boardId() == scene.boardId() && scene.tile(end.coords()) != null
+              && !(ring && end.coords().equals(moving.location().coords()) && end.level() == moving.location().elevation())
               ? new Ghost(moving, new BoardScene.Waypoint(end.coords(), end.level(), facing)) : null;
         float radius = BoardGeometry.width() / 2;
         List<Leg> legs = new ArrayList<>(bands.size());
@@ -124,7 +135,7 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
             }
         }
         Vector3 center = markerCenter(scene, destination);
-        return new GpuMoveRoute(legs, pins, destination, ghost, center, heading(center, facing, radius, vector),
+        return new GpuMoveRoute(legs, pins, destination, ghost, center, ring ? null : heading(center, facing, radius, vector),
               bands.isEmpty() ? end.band() : bands.getLast(), hexes, plotted || attacking ? 1 : .5f);
     }
 
@@ -257,7 +268,7 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
             ring(scene, surfaces, markers, scene.tile(destination.coords()), .05f, .02f, .02f,
                   attackColor == null ? alpha(rgb(colors.get(band)), strength) : attackColor, center.z);
         }
-        if (attack == null) {
+        if (attack == null && arrow != null) {
             Color white = alpha(Color.WHITE, legs.isEmpty() ? 1 : strength);
             markers.triangle(arrow.tip(), arrow.left(), arrow.notch(), white, white.a);
             markers.triangle(arrow.tip(), arrow.notch(), arrow.right(), white, white.a);

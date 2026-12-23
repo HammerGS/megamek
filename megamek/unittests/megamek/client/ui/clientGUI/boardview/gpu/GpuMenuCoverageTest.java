@@ -64,7 +64,7 @@ class GpuMenuCoverageTest {
     private static final String WITH_A_CLUB = "a club's physical option";
     /** Load and unload: a carrier's transport row and its riders on the map (GpuTransport); the Atlas carries none. */
     private static final String FOR_A_CARRIER = "a carrier's transport row";
-    /** The plan's turn: its keys, the arrows by the unit (GpuMoveConfirm) and a drag on the board. */
+    /** The plan's turn: its keys and the arrows by the unit. */
     private static final String ON_THE_BOARD = "the turn keys and the unit's arrows";
 
     @Test
@@ -195,7 +195,7 @@ class GpuMenuCoverageTest {
             });
             // More's Turn left stands for MegaMek's click-to-face Turn, the dock's secondary button for its Clear.
             assertReachable("deployment", deployment.board.source, Map.of("clear", CANCEL_KEY,
-                  "deployTurn", "dock.turnLeft", "deployClear", "dock-secondary"));
+                  "deployTurn", ON_THE_BOARD, "deployClear", "dock-secondary"));
         }
         // A report phase's only command besides Done is Clear, which Esc stands for.
         Map<String, String> reports = Map.of("clear", CANCEL_KEY);

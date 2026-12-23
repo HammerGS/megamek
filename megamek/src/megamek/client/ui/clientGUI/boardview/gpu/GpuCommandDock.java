@@ -3535,13 +3535,15 @@ final class GpuCommandDock implements GpuHud.Component {
         if (deploying) {
             // Placing is local until Deploy (Done) sends the unit, so the foot names the confirmation once it can.
             boolean turns = actor == null || actor.turns();
+            boolean ring = turns && GpuFacingRing.covers(inputs.frame());
             boolean ready = done != null && done.enabled();
             showPlacement(new Placement(actor, true, actor != null && actor.position() != null, "",
                   done == null ? "" : done.label(), ready, clear == null ? "" : clear.label(),
                   clear != null && clear.enabled(), "", ready
-                  ? text(turns ? "GpuBoard.hud.deploy.footReady" : "GpuBoard.hud.deploy.footReadyFixed",
+                  ? text(ring ? "GpuBoard.hud.deploy.ringReady" : turns ? "GpuBoard.hud.deploy.footReady"
+                        : "GpuBoard.hud.deploy.footReadyFixed",
                         UiTheme.upper(done.label()), GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE))
-                  : text(turns ? "GpuBoard.hud.deploy.footPlace" : "GpuBoard.hud.deploy.footPlaceFixed")));
+                  : text(turns && !ring ? "GpuBoard.hud.deploy.footPlace" : "GpuBoard.hud.deploy.footPlaceFixed")));
             return;
         }
         head(headline, false);
@@ -4068,18 +4070,17 @@ final class GpuCommandDock implements GpuHud.Component {
             case NO_PHYSICAL -> others(PHYSICAL_SHOWN).anyMatch(BoardScene.Command::enabled);
             case GENERIC -> others(Set.of()).count() > rowCommands().size() || !setupOverflow().isEmpty()
                   || !turnItems().isEmpty();
-            case ENTRY -> inputs.frame().panels().move().facingMatters() || !setupOverflow().isEmpty();
+            case ENTRY -> !turnItems().isEmpty() || !setupOverflow().isEmpty();
             case BOT_ORDERS -> source != null && botTarget() != null && botTarget().caspar();
             default -> false;
         };
     }
 
-    /**
-     * Turn left and Turn right, one hexside each, as the unit's arrows on the board and a drag turn it: the plan's and
-     * walk-on step 1's while facing matters (once the unit stands on its entry hex), and a deploying unit's that turns
-     * once it is placed. A flight's are in its row instead.
-     */
+    /** Single-step turns outside the ground ring. A flight's are in its row instead. */
     private List<BoardScene.Command> turnItems() {
+        if (GpuFacingRing.covers(inputs.frame())) {
+            return List.of();
+        }
         int deploying = deployingActor();
         if (deploying >= 0) {
             GpuBattleStatus.UnitStatus actor = state.presented(deploying);

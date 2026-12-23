@@ -25,8 +25,8 @@ import org.megamek.render.math.Vector2;
  * they act on, so both read and act the same way. The chip ({@link Chip}) is one row: its main button says what it
  * sends (Deploy, Move · Run 4/5, Hold) and, on a second line, what the unit ends with (its height, TMM, heat); a unit
  * with a choice of heights gets lower and higher as the chip's ends, and a unit that can be taken back a ✕. Above the
- * chip stands the unit's setup tag ({@link GpuSetupTag}); the column keeps inside the window as one piece. A unit
- * whose facing matters gets quiet turn arrows at its sides ({@link TurnArrows}), below the chip.
+ * chip stands the unit's setup tag ({@link GpuSetupTag}); the column keeps inside the window as one piece. Flights
+ * keep their side controls ({@link TurnArrows}); ground facing uses {@link GpuFacingRing}.
  */
 final class GpuBoardChip {
     /** The column's distance above the unit, and from the window's edges. */
