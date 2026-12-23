@@ -727,7 +727,16 @@ public class DeploymentDisplay extends StatusBarPhaseDisplay {
               || !clientgui.getClient().isMyTurn()) {
             return;
         }
-        int facing = Math.floorMod(entity.getFacing() + Integer.signum(step), 6);
+        facePlaced(Math.floorMod(entity.getFacing() + Integer.signum(step), 6));
+    }
+
+    /** Select a hexside directly, including one pointing off the board. This does not deploy the unit. */
+    public void facePlaced(int facing) {
+        Entity entity = currentEntity();
+        if (isIgnoringEvents() || entity == null || entity.getPosition() == null || entity.isDeployed()
+              || !clientgui.getClient().isMyTurn() || facing == entity.getFacing()) {
+            return;
+        }
         processTurn(entity, entity.getPosition().translated(facing), false);
     }
 

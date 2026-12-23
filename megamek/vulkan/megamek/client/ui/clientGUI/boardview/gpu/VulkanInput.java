@@ -601,6 +601,10 @@ final class VulkanInput implements AutoCloseable {
             }
             battle.services.boardCursor(cursor);
         }
+        return publishHover(source, next, moving);
+    }
+
+    GpuBoardClicks.Pick publishHover(BoardSource source, GpuBoardClicks.Pick next, boolean moving) {
         if (!next.equals(hover) || moving != hoverHeld) {
             hover = next;
             hoverHeld = moving;

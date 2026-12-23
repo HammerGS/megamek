@@ -54,6 +54,22 @@ class GpuMoveRouteTest {
     }
 
     @Test
+    void theRingReplacesTheRouteHeadingBothAtHomeAndOnLanding() {
+        for (var at : List.of(mover.location().coords(), new Coords(0, 2))) {
+            var step = new GpuMovePlan.Step(at, 0, 0, 3, GpuMovePlan.Band.JUMP, false);
+            var move = plan(List.of(step), List.of(), List.of(), 0);
+            var preview = new GpuFacingRing.Preview(mover.id(), at, 2, false, true);
+            var path = GpuMoveRoute.build(scene, surfaces, move, mover, Entity.NONE, preview);
+            assertNull(path.arrow());
+            if (at.equals(mover.location().coords())) {
+                assertNull(path.ghost());
+            } else {
+                assertEquals(2, path.ghost().arrival().facing());
+            }
+        }
+    }
+
+    @Test
     void aTurnOnAnUpperFloorKeepsBothVerticalLegsAndThePinnedFloor() {
         var here = mover.location().coords();
         var up = new GpuMovePlan.Step(here, 0, 5, 0, GpuMovePlan.Band.WALK, false);
@@ -97,5 +113,7 @@ class GpuMoveRouteTest {
         assertNull(path.ghost());
         assertTrue(path.arrow().tip().y < path.center().y);
         assertNull(GpuMoveRoute.build(scene, surfaces, preview, mover, 9));
+        var aim = new GpuFacingRing.Preview(mover.id(), mover.location().coords(), 2, false, true);
+        assertNull(GpuMoveRoute.build(scene, surfaces, preview, mover, Entity.NONE, aim));
     }
 }

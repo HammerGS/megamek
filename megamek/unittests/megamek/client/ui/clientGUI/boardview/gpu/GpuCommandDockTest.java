@@ -1078,7 +1078,7 @@ class GpuCommandDockTest {
             assertNull(dock.find("dock-stop"));
 
             // A phase without its own dock shows MegaMek's first available commands in its order and Done under
-            // MegaMek's label; the rest wait in More, where Turn left and right replace the click-to-face Turn.
+            // MegaMek's label; the rest wait in More. A ground unit faces on the board instead.
             ran.clear();
             Case deploy = deployment();
             show(hud, dock, deploy);
@@ -1087,8 +1087,8 @@ class GpuCommandDockTest {
             assertEquals("DEPLOY", caption(dock, "dock-main"));
             press(hud, dock, deploy, "dock-command-deployUnload", "dock-main");
             assertEquals(List.of("deployUnload", DONE), ran);
-            assertTrue(usable(dock).containsAll(List.of("dock.turnLeft", "dock.turnRight", "deployRemove")),
-                  usable(dock).toString());
+            assertTrue(usable(dock).contains("deployRemove"));
+            assertFalse(usable(dock).contains("dock.turnLeft") || usable(dock).contains("dock.turnRight"));
             assertFalse(usable(dock).contains("deployTurn"));
             // A Done that also skips shows once.
             show(hud, dock, withInfo(nonPlanner(), DONE, DONE));

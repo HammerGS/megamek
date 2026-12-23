@@ -37,6 +37,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
     final GpuRoutePulse pulse = new GpuRoutePulse();
     private Map<GpuMovePlan.Band, Integer> colors = Map.of();
     private GpuMoveRoute.Ghost plotted;
+    private GpuFacingRing.Preview facing;
     private boolean replot;
     private GpuHudData panels;
     private GpuBotOrderMarks.Ground groundOrders;
@@ -99,9 +100,10 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
     void update(BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex, boolean hideArrows,
           UnitPlayback playback, BoardSource.UiPreferences.Overlays overlays) {
         var scene = presented.scene();
-        replot |= move != presented.panels().move()
+        replot |= !java.util.Objects.equals(facing, hud.facingPreview) || move != presented.panels().move()
               || move.route().isEmpty() && hoveredUnit != hovered
               || !GpuBoardMarks.sameDrawing(this.scene, scene);
+        facing = hud.facingPreview;
         hoveredUnit = hovered;
         hoveredHex = hex;
         statusBadges = overlays.statusBadges();
@@ -169,7 +171,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
         if (GpuMovePlan.drawsRoute(move)) {
             for (var unit : scene.units()) {
                 if (unit.id() != move.entityId()) { continue; }
-                var plan = GpuMoveRoute.build(scene, surfaces, move, unit, hoveredUnit);
+                var plan = GpuMoveRoute.build(scene, surfaces, move, unit, hoveredUnit, facing);
                 if (plan != null) {
                     plotted = plan.ghost();
                     plan.draw(scene, surfaces, move, colors, orders, pulse, this, this);

@@ -472,6 +472,17 @@ final class GpuBoardSource implements BoardSource {
         });
     }
 
+    void facePlaced(int unitId, Coords at, int board, int facing) {
+        command(() -> {
+            if (phasePanel.get() instanceof DeploymentDisplay deployment) {
+                Entity unit = deployment.currentEntity();
+                if (unit != null && unit.getId() == unitId && at.equals(unit.getPosition()) && unit.getBoardId() == board) {
+                    deployment.facePlaced(facing);
+                }
+            }
+        });
+    }
+
     private volatile GpuDeploySetup.Choice setupChoice = GpuDeploySetup.Choice.NONE;
 
     /**

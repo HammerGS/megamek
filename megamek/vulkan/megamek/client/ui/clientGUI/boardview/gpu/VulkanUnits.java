@@ -15,6 +15,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -138,6 +139,7 @@ final class VulkanUnits implements AutoCloseable {
     private final Matrix4 ghostTransform = new Matrix4(), destination = new Matrix4(), jointPose = new Matrix4();
     private boolean hazard;
     private GpuMoveRoute.Ghost plotted;
+    private GpuFacingRing.Preview facing;
     private final BoundingBox casters = new BoundingBox().inf();
     private final BoundingBox moving = new BoundingBox().inf();
     private final Rectangle previous = new Rectangle(), previousNear = new Rectangle(), footprint = new Rectangle();
@@ -156,6 +158,10 @@ final class VulkanUnits implements AutoCloseable {
 
     void marks(VulkanBoardUi ui, BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex,
           BoardSource.UiPreferences.Overlays overlays) throws IOException {
+        if (!Objects.equals(facing, hud.facingPreview)) {
+            facing = hud.facingPreview;
+            dirty = true;
+        }
         if (marks == null) {
             marks = ui.marks(ground);
             dirty = true;
@@ -711,6 +717,9 @@ final class VulkanUnits implements AutoCloseable {
                 float ghost = destroyed ? playback.ghost(unit, death, rebuilt) : 0;
                 if (destroyed && ghost == 0) { continue; }
                 var group = assigned.get(unit);
+                if (facing != null && unit != placing && !destroyed) {
+                    unit = facing.pose(unit);
+                }
                 if (ghost > 0) { unit = unit.attackGhost(); }
                 var shift = stackOffsets[i];
                 var travel = UnitPlacement.travel(scene, unit, playback, shift);
@@ -943,6 +952,9 @@ final class VulkanUnits implements AutoCloseable {
             ghostTransform.set(instance.transform);
             hazard = UnitPlacement.hazard(tile) != null;
             return;
+        }
+        if (facing != null && resting && !tactical && ghost == 0) {
+            facing.centerFallen(unit, instance, position);
         }
         if (built < 1 || opacity < 1) {
             var bounds = instance.world();

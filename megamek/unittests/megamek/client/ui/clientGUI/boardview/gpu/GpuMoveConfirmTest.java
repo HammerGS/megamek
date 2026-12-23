@@ -7,6 +7,9 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudFixtures.FIRST;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,12 +24,17 @@ import megamek.client.ui.toolkit.UiButton;
 import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import org.junit.jupiter.api.Test;
 import org.megamek.render.math.Rectangle;
 import org.megamek.render.math.Vector2;
+import org.mockito.ArgumentCaptor;
 
 /**
  * The board's Move chip on a flat board under an isometric camera: the tag where a flight's owed hexes leave the map,
@@ -37,6 +45,215 @@ class GpuMoveConfirmTest {
     private static final String GO_UP = MoveCommand.MOVE_RAISE_ELEVATION.getCmd();
     private static final String GO_DOWN = MoveCommand.MOVE_LOWER_ELEVATION.getCmd();
     private static final BoardScene BOARD = BoardScenes.scene(hex -> BoardScenes.tile(hex, 0, 0));
+
+    @Test
+    void facingTargetsFollowTheCameraAndOnlyLegalClicksChangeThePlan() {
+        GpuHudTestStage.run(hud -> {
+            Chip chip = new Chip(hud);
+            var step = new GpuMovePlan.Step(AT, BOARD.boardId(), 0, 0, GpuMovePlan.Band.WALK, false);
+            var move = GpuHudFixtures.with(GpuHudFixtures.move(true, List.of(step)),
+                  Map.of("destination", AT, "facingCosts", List.of(1, 2, 3, -1, 3, 2)));
+            for (int pixels : List.of(112, 65, 24)) {
+                boolean tactical = pixels != 112;
+                chip.camera.setIsometric(!tactical);
+                if (!tactical) { chip.camera.orbit(43, 12); }
+                chip.camera.center(BoardGeometry.center(AT, 0));
+                chip.camera.camera.zoom = BoardGeometry.width() / pixels;
+                chip.camera.update();
+                var view = new GpuHud.HudView(tactical, false, Map.of(), Map.of(), Map.of(), null, FIRST);
+                var inputs = chip.show(move, view, chip.command(DONE_ID, true));
+                Vector2 center = GpuNameplates.project(chip.camera.camera, BoardGeometry.center(AT, 0));
+                assertEquals(null, chip.root.hit(center.x, center.y, true));
+                for (int side = 0; side < 6; side++) {
+                    Actor arrow = chip.find("move-confirm-facing-" + side);
+                    Vector2 next = GpuNameplates.project(chip.camera.camera, BoardGeometry.center(AT.translated(side), 0));
+                    // The projected sector's bounding box is asymmetric. Check the painted tip itself.
+                    var batch = mock(Batch.class);
+                    var quads = ArgumentCaptor.forClass(float[].class);
+                    arrow.draw(batch, 1);
+                    verify(batch, atLeastOnce()).draw(any(Texture.class), quads.capture(), eq(0), eq(Batch.QUAD));
+                    Vector2 tip = new Vector2(quads.getValue()[0], quads.getValue()[1]);
+                    assertTrue(tip.dst2(center.x, center.y) > next.dst2(center.x, center.y) * .25f);
+                    assertEquals(arrow, hud.stage.hit(tip.x, tip.y, true));
+                    assertEquals(null, arrow.hit(next.x - arrow.getX(), next.y - arrow.getY(), true));
+                    // Both wings lie along the projected edge, not perpendicular to a screen-space bearing.
+                    var a = BoardGeometry.corner(AT, 0, 1 - side);
+                    var b = BoardGeometry.corner(AT, 0, 2 - side);
+                    for (float along : List.of(.12f, .88f)) {
+                        var wing = a.cpy().lerp(b, along).mulAdd(BoardGeometry.center(AT.translated(side), 0)
+                              .sub(BoardGeometry.center(AT, 0)), .1f);
+                        var projected = GpuNameplates.project(chip.camera.camera, wing);
+                        assertEquals(arrow, hud.stage.hit(projected.x, projected.y, true));
+                    }
+                    Vector2 axis = next.sub(center).nor();
+                    Vector2 actual = tip.sub(center).nor();
+                    assertEquals(axis.x, actual.x, .01);
+                    assertEquals(axis.y, actual.y, .01);
+                }
+                hud.move(chip.find("move-confirm-facing-2"));
+                chip.confirm.update(inputs);
+                assertEquals(2, chip.state.facingPreview.facing());
+                hud.stage.mouseMoved(1, 1);
+                hud.draw();
+                chip.confirm.update(inputs);
+                assertEquals(0, chip.state.facingPreview.facing());
+                hud.click(chip.find("move-confirm-facing-3"));
+                org.mockito.Mockito.verifyNoInteractions(chip.moves);
+            }
+            hud.click(chip.find("move-confirm-facing-4"));
+            verify(chip.moves).faceAt(FIRST, AT, BOARD.boardId(), 4);
+            assertTrue(chip.ran.isEmpty());
+        });
+    }
+
+    @Test
+    void crossingBetweenChevronsNeverDropsThePreviewOntoTheBoard() {
+        GpuHudTestStage.run(hud -> {
+            var chip = new Chip(hud);
+            var step = new GpuMovePlan.Step(AT, BOARD.boardId(), 0, 0, GpuMovePlan.Band.WALK, false);
+            var move = GpuHudFixtures.with(GpuHudFixtures.move(true, List.of(step)),
+                  Map.of("destination", AT, "facingCosts", List.of(2, 2, 2, 2, 2, 2)));
+            for (boolean tactical : List.of(false, true)) {
+                chip.camera.setIsometric(!tactical);
+                if (!tactical) { chip.camera.orbit(34, -12); }
+                chip.camera.center(BoardGeometry.center(AT, 0));
+                chip.camera.camera.zoom = BoardGeometry.width() / 320;
+                chip.camera.update();
+                var view = new GpuHud.HudView(tactical, false, Map.of(), Map.of(), Map.of(), null, FIRST);
+                var inputs = chip.show(move, view, chip.command(DONE_ID, true));
+                for (int side = 0; side < 6; side++) {
+                    int next = (side + 1) % 6;
+                    var center = BoardGeometry.center(AT, 0);
+                    var from = center.cpy().lerp(BoardGeometry.center(AT.translated(side), 0), .67f);
+                    var to = center.cpy().lerp(BoardGeometry.center(AT.translated(next), 0), .67f);
+                    int previous = side;
+                    for (int i = 0; i <= 20; i++) {
+                        var p = GpuNameplates.project(chip.camera.camera, from.cpy().lerp(to, i / 20f));
+                        hud.stage.stageToScreenCoordinates(p);
+                        hud.stage.mouseMoved(Math.round(p.x), Math.round(p.y));
+                        hud.stage.act(0);
+                        chip.confirm.update(inputs);
+                        int shown = chip.state.facingPreview.facing();
+                        assertTrue(shown == previous || shown == next, "Unexpected facing " + shown + " from " + side);
+                        assertEquals(chip.find("move-confirm-facing-" + shown),
+                              hud.stage.hit(Math.round(p.x), hud.height() - Math.round(p.y), true));
+                        previous = shown;
+                    }
+                    assertEquals(next, previous);
+                }
+            }
+            org.mockito.Mockito.verifyNoInteractions(chip.moves);
+        });
+    }
+
+    @Test
+    void aChosenFacingSurvivesCrossingOtherArrowsUntilUnlockedOrMovingOn() {
+        GpuHudTestStage.run(hud -> {
+            var chip = new Chip(hud);
+            var step = new GpuMovePlan.Step(AT, BOARD.boardId(), 0, 0, GpuMovePlan.Band.WALK, false);
+            var move = GpuHudFixtures.with(GpuHudFixtures.move(true, List.of(step)),
+                  Map.of("destination", AT, "facingCosts", List.of(1, 2, 3, -1, 3, 2)));
+            var done = chip.command(DONE_ID, true);
+            chip.show(move, done);
+            hud.click(chip.find("move-confirm-facing-2"));
+            verify(chip.moves).faceAt(FIRST, AT, BOARD.boardId(), 2);
+            var selected = GpuHudFixtures.with(move, Map.of("facing", 2));
+            chip.show(selected, done);
+            hud.move(chip.find("move-confirm-facing-4"));
+            chip.show(selected, done);
+            assertEquals(2, chip.state.facingPreview.facing());
+            hud.click(chip.find("move-confirm-facing-2"));
+            hud.move(chip.find("move-confirm-facing-4"));
+            chip.show(selected, done);
+            assertEquals(4, chip.state.facingPreview.facing());
+            hud.click(chip.find("move-confirm-facing-2"));
+            hud.move(chip.find("move-confirm-facing-1"));
+            chip.show(selected, done);
+            assertEquals(2, chip.state.facingPreview.facing());
+            var next = AT.translated(1);
+            var plotted = GpuHudFixtures.with(move, Map.of("destination", next,
+                  "route", List.of(GpuHudFixtures.with(step, Map.of("coords", next)))));
+            chip.show(plotted, done);
+            hud.move(chip.find("move-confirm-facing-5"));
+            chip.show(plotted, done);
+            assertEquals(5, chip.state.facingPreview.facing());
+            org.mockito.Mockito.verifyNoMoreInteractions(chip.moves);
+            assertTrue(chip.ran.isEmpty());
+        });
+    }
+
+    @Test
+    void onlyShiftPreviewsThePickedHexAndReleasingItRestoresThePlanWithoutMouseMotion() {
+        GpuHudTestStage.run(hud -> {
+            hud.window.setTouchable(Touchable.childrenOnly);
+            Chip chip = new Chip(hud);
+            var step = new GpuMovePlan.Step(AT, BOARD.boardId(), 0, 0, GpuMovePlan.Band.WALK, false);
+            var move = GpuHudFixtures.with(GpuHudFixtures.move(true, List.of(step)),
+                  Map.of("destination", AT, "facingCosts", List.of(1, 2, 3, -1, 3, 2)));
+            for (int viewIndex = 0; viewIndex < 3; viewIndex++) {
+                boolean tactical = viewIndex == 2;
+                chip.camera.setIsometric(!tactical);
+                chip.camera.setPerspective(viewIndex == 1);
+                if (!tactical) { chip.camera.orbit(39, 12); }
+                chip.camera.center(BoardGeometry.center(AT, 0));
+                chip.camera.camera.zoom = BoardGeometry.width() / 80;
+                chip.camera.update();
+                for (int side : List.of(2, 4, 3, 1, 5, 0)) {
+                    var far = AT.translated(side, 3);
+                    var view = new GpuHud.HudView(tactical, false, Map.of(), Map.of(), Map.of(), far, -1);
+                    var point = GpuNameplates.project(chip.camera.camera, BoardGeometry.center(far, 0));
+                    hud.stage.stageToScreenCoordinates(point);
+                    hud.host.pointerX = (int) point.x;
+                    hud.host.pointerY = (int) point.y;
+                    hud.stage.mouseMoved(hud.host.pointerX, hud.host.pointerY);
+                    hud.draw();
+                    var inputs = chip.show(move, view, chip.command(DONE_ID, true));
+                    assertEquals(null, hud.stage.hit(hud.host.pointerX, hud.height() - hud.host.pointerY, true));
+                    assertEquals(0, chip.state.facingPreview.facing());
+                    int shift = tactical ? Keys.SHIFT_RIGHT : Keys.SHIFT_LEFT;
+                    hud.host.held.add(shift);
+                    chip.confirm.update(inputs);
+                    assertEquals(side == 3 ? 0 : side, chip.state.facingPreview.facing(), "View " + viewIndex);
+                    chip.confirm.update(GpuHudFixtures.with(inputs, Map.of("view", GpuHud.HudView.EMPTY)));
+                    assertEquals(0, chip.state.facingPreview.facing());
+                    hud.host.held.remove(shift);
+                    chip.confirm.update(inputs);
+                    assertEquals(0, chip.state.facingPreview.facing());
+                }
+            }
+            org.mockito.Mockito.verifyNoInteractions(chip.moves);
+            assertTrue(chip.ran.isEmpty());
+        });
+    }
+
+    @Test
+    void shiftCanAimAgainFromALockedJumpLandingWithoutChangingTheLockUntilClicked() {
+        GpuHudTestStage.run(hud -> {
+            var chip = new Chip(hud);
+            var landing = AT.translated(0, 2);
+            var step = new GpuMovePlan.Step(landing, BOARD.boardId(), 0, 0, GpuMovePlan.Band.JUMP, false);
+            var move = GpuHudFixtures.with(GpuHudFixtures.move(true, List.of(step)),
+                  Map.of("destination", landing, "facingCosts", List.of(2, 2, 2, 2, 2, 2)));
+            var view = new GpuHud.HudView(false, false, Map.of(), Map.of(), Map.of(), landing.translated(2, 2), -1);
+            var inputs = chip.show(move, view, chip.command(DONE_ID, true));
+            hud.host.held.add(Keys.SHIFT_LEFT);
+            chip.state.shiftFacing = landing.translated(0, 3);
+            chip.confirm.update(inputs);
+            chip.state.shiftFacing = null;
+            assertEquals(0, chip.state.facingPreview.facing());
+            hud.host.held.clear();
+            chip.confirm.update(inputs);
+            hud.host.held.add(Keys.SHIFT_LEFT);
+            chip.confirm.update(inputs);
+            assertEquals(landing, chip.state.facingPreview.at());
+            assertEquals(2, chip.state.facingPreview.facing());
+            hud.host.held.clear();
+            hud.move(chip.find("move-confirm-facing-4"));
+            chip.confirm.update(inputs);
+            assertEquals(0, chip.state.facingPreview.facing());
+            org.mockito.Mockito.verifyNoInteractions(chip.moves);
+        });
+    }
 
     /** The chip in the harness's window over a mocked source, the commands it ran and the camera that places it. */
     private static final class Chip {
