@@ -54,6 +54,19 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
         boolean attacking = move.attacks().shown() != null;
         List<GpuMovePlan.Step> steps = plotted ? move.route()
               : attacking || hoveredUnit == Entity.NONE ? move.hover() : List.of();
+        GpuFlight flight = move.traits().flight();
+        boolean vector = flight != null && flight.vector();
+        if (vector) {
+            // Vector steps turn or thrust at the origin. The actual travel is expanded only at submission.
+            var end = flight.space().end();
+            if (flight.space().offBoard() || scene.tile(end) == null
+                  || end.equals(moving.location().coords()) && move.facing() == moving.location().facing()) {
+                return null;
+            }
+            plotted = true;
+            steps = List.of(new GpuMovePlan.Step(end, scene.boardId(), moving.location().elevation(),
+                  move.facing(), GpuMovePlan.Band.WALK, true));
+        }
         if (steps.isEmpty() || scene.tile(moving.location().coords()) == null) { return null; }
         List<BoardScene.Waypoint> points = new ArrayList<>(List.of(moving.location()));
         List<GpuMovePlan.Band> bands = new ArrayList<>();
@@ -95,7 +108,8 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
                 var band = bands.get(i - 1);
                 float length = previous.dst(at) / radius;
                 boolean draped = ground && onGround(scene, before);
-                var strokes = strokes(scene, surfaces, previous, at, band, draped, travelled, length);
+                List<Stroke> strokes = vector ? List.of()
+                      : strokes(scene, surfaces, previous, at, band, draped, travelled, length);
                 legs.add(new Leg(previous, at, band, draped, travelled, length, strokes));
                 travelled += length;
             }
@@ -110,7 +124,7 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
             }
         }
         Vector3 center = markerCenter(scene, destination);
-        return new GpuMoveRoute(legs, pins, destination, ghost, center, heading(center, facing, radius),
+        return new GpuMoveRoute(legs, pins, destination, ghost, center, heading(center, facing, radius, vector),
               bands.isEmpty() ? end.band() : bands.getLast(), hexes, plotted || attacking ? 1 : .5f);
     }
 
@@ -133,11 +147,17 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
         return result;
     }
 
-    private static Arrow heading(Vector3 anchor, int facing, float radius) {
+    private static Arrow heading(Vector3 anchor, int facing, float radius, boolean vector) {
         var center = new Vector3(anchor).add(0, 0, .09f * radius);
         float angle = facing * 60 * MathUtils.degreesToRadians;
         Vector3 ahead = new Vector3(MathUtils.sin(angle), MathUtils.cos(angle), 0).scl(radius);
         Vector3 across = new Vector3(ahead.y, -ahead.x, 0);
+        if (vector) {
+            return new Arrow(center.cpy().mulAdd(ahead, 1.08f),
+                  center.cpy().mulAdd(ahead, .75f).mulAdd(across, .32f),
+                  center.cpy().mulAdd(ahead, .86f),
+                  center.cpy().mulAdd(ahead, .75f).mulAdd(across, -.32f));
+        }
         return new Arrow(new Vector3(center).mulAdd(ahead, .9f),
               new Vector3(center).mulAdd(ahead, .55f).mulAdd(across, .24f),
               new Vector3(center).mulAdd(ahead, .65f),
@@ -185,20 +205,36 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
     void draw(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move,
           Map<GpuMovePlan.Band, Integer> colors, BoardOrderGeometry orders, GpuRoutePulse pulse,
           GpuBoardMarks.Triangle sink, GpuBoardMarks.Triangle markers) {
-        if (ghost != null) {
+        GpuFlight flight = move.traits().flight();
+        boolean space = flight != null && flight.space() != null;
+        boolean vector = space && flight.vector();
+        if (ghost != null && !vector) {
             // The pulse runs to the ghost and keeps its rhythm while the plan stays the same.
-            pulse.arrive(List.of(ghost.mover().id(), ghost.mover().location().coords(), move.route()), hexes,
-                  center, rgb(colors.get(band)));
+            pulse.arrive(List.of(ghost.mover().id(), ghost.mover().location().coords(), move.route(), destination), hexes,
+                  center, space ? GpuBoardMarks.MINT : rgb(colors.get(band)));
         }
         GpuMoveAttack attack = move.attacks().shown();
-        Color attackColor = attack == null ? null
+        Color attackColor = space ? GpuBoardMarks.MINT : attack == null ? null
               : new Color(attack.accent().r, attack.accent().g, attack.accent().b, 1);
         if (!legs.isEmpty()) {
-            var lit = ghost != null ? pulse : null;
+            var lit = ghost != null && !vector ? pulse : null;
             for (var leg : legs) {
                 Color color = attackColor == null ? alpha(rgb(colors.get(leg.band())), strength) : attackColor;
                 if (lit != null) {
                     orders.trace(lit, leg.from(), leg.to(), leg.jump(), leg.draped(), leg.travelled(), leg.length(), color);
+                }
+                if (space) {
+                    BoardActionGeometry.segment(sink, leg.from(), leg.to(), DASH_WIDTH, color);
+                    if (vector && leg.length() > 2) {
+                        Vector3 tick = leg.from().cpy().lerp(leg.to(), .55f);
+                        Vector3 forward = leg.to().cpy().sub(leg.from()).nor().scl(BoardGeometry.width() / 2);
+                        Vector3 side = new Vector3(-forward.y, forward.x, 0);
+                        for (float width : new float[] { -.15f, .15f }) {
+                            BoardActionGeometry.segment(sink, tick.cpy().mulAdd(forward, -.21f).mulAdd(side, width),
+                                  tick, DASH_WIDTH, color);
+                        }
+                    }
+                    continue;
                 }
                 for (var mark : leg.strokes()) {
                     if (leg.jump()) {

@@ -49,6 +49,7 @@ final class GpuEventLine {
                       : text("GpuBoard.hud.log.attackTitle", name, target);
             }
             case PSR -> name == null ? entry.phase() : text("GpuBoard.hud.log.psrTitle", name);
+            case HIGH_G, CONTROL -> name == null ? entry.phase() : name;
             case HEAT -> name == null ? entry.phase() : text("GpuBoard.hud.log.heatTitle", name);
             default -> !entry.heading().isBlank() ? entry.heading() : name != null ? name : entry.phase();
         };
@@ -83,8 +84,9 @@ final class GpuEventLine {
             parts.add(Part.plain(SEPARATOR + entry.notFired()));
         } else if (step != null) {
             parts.add(outcome(step.roll(), false));
-            if (step.roll().kind() != GpuReportLog.CheckKind.LANDING && step.roll().kind() != GpuReportLog.CheckKind.LAUNCH
-                  && !step.roll().reasons().isBlank()) {
+            var kind = step.roll().kind();
+            if (kind != GpuReportLog.CheckKind.LANDING && kind != GpuReportLog.CheckKind.LAUNCH
+                  && kind != GpuReportLog.CheckKind.STRUCTURE && !step.roll().reasons().isBlank()) {
                 parts.add(Part.plain(SEPARATOR + step.roll().reasons()));
             }
         } else {
@@ -108,15 +110,28 @@ final class GpuEventLine {
                   : roll.damage() > 0 ? text("GpuBoard.hud.labels.launchDamage", roll.damage())
                   : text("GpuBoard.hud.labels.launchFailed");
             case BAY_DOOR -> text(passed ? "GpuBoard.hud.labels.doorIntact" : "GpuBoard.hud.labels.doorDestroyed");
+            case STRUCTURE -> text(passed ? "GpuBoard.hud.labels.structureSafe" : "GpuBoard.hud.labels.structureLost");
+            case PILOT_INJURY -> text(passed ? "GpuBoard.hud.labels.pilotSafe" : "GpuBoard.hud.labels.pilotHit");
+            case CONTROL -> text(passed ? "GpuBoard.hud.labels.controlPassed" : "GpuBoard.hud.labels.controlLost");
+            case RANDOM_MOVEMENT -> text("GpuBoard.hud.labels.randomMovement");
+            case ALREADY_OUT_OF_CONTROL -> text(passed ? "GpuBoard.hud.labels.stillOutOfControl"
+                  : "GpuBoard.hud.labels.randomMovement");
+            case RECOVERY -> text(passed ? "GpuBoard.hud.labels.controlRegained"
+                  : "GpuBoard.hud.labels.stillOutOfControl");
             case NON_FALL -> text(passed ? "GpuBoard.hud.labels.psrPassed" : "GpuBoard.hud.labels.psrFailed");
             case PILOTING -> board
                   ? text(passed ? "GpuBoard.hud.labels.psrPassed" : "GpuBoard.hud.labels.falls")
                   : text(passed ? "GpuBoard.hud.log.passed" : "GpuBoard.hud.log.failedFalls");
         };
-        return new Part(UiTheme.upper(result), SIZE, passed ? UiTheme.MINT : UiTheme.CORAL);
+        boolean stillOut = roll.kind() == GpuReportLog.CheckKind.ALREADY_OUT_OF_CONTROL;
+        return new Part(UiTheme.upper(result), SIZE, !passed ? UiTheme.CORAL : stillOut ? UiTheme.AMBER : UiTheme.MINT);
     }
 
     static String dice(GpuReportLog.PsrItem roll) {
+        if (roll.kind() == GpuReportLog.CheckKind.ALREADY_OUT_OF_CONTROL) {
+            // Only a failure by more than five worsens an existing loss of control. This is not a recovery roll.
+            return text("GpuBoard.hud.log.controlRoll", roll.targetNumber(), roll.roll());
+        }
         return roll.targetNumber() == TargetRoll.AUTOMATIC_FAIL ? ""
               : text("GpuBoard.hud.log.roll", roll.targetNumber(), roll.roll());
     }

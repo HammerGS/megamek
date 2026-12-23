@@ -907,14 +907,24 @@ final class GpuBoardSource implements BoardSource {
                 points.add(point);
             }
         }
-        // A walk-on replay starts a hex beyond the board edge, so the unit walks in rather than appearing there.
+        boolean vectorFlight = entity.isAero() && board.isSpace() && view.game.useVectorMove()
+              && (type == EntityMovementType.MOVE_SAFE_THRUST || type == EntityMovementType.MOVE_OVER_THRUST);
+        if (vectorFlight) {
+            vectorTravel(points);
+        }
+        BoardScene.Waypoint vectorApproach = null;
         if (walkedOn && start == null && !points.isEmpty() && points.getFirst().footprint().size() <= 1) {
             BoardScene.Waypoint entry = points.getFirst();
             Coords beyond = offBoardBehind(entry.coords(), Math.round(entry.facing()), view.getBoard()::contains);
             if (beyond != null) {
-                points.addFirst(new BoardScene.Waypoint(beyond, entry.elevation(), entry.facing(), entry.proneCause(),
+                var approach = new BoardScene.Waypoint(beyond, entry.elevation(), entry.facing(), entry.proneCause(),
                       entry.aeroState(), entry.footprint().isEmpty() ? List.of() : List.of(beyond), entry.form(),
-                      entry.fallSide(), entry.hullDown()));
+                      entry.fallSide(), entry.hullDown());
+                if (vectorFlight && points.size() > 1) {
+                    vectorApproach = approach;
+                } else {
+                    points.addFirst(approach);
+                }
             }
         }
         // An infantry path carries no posture: troops that hit the deck lie down where their movement ends.
@@ -953,9 +963,45 @@ final class GpuBoardSource implements BoardSource {
                   && frame.scene().units().stream()
                         .anyMatch(unit -> unit.id() == entityId && samePlace(unit.location(), captured.location()));
             if (view == movingView && !shown) {
+                // Keep the artificial approach separate so normal corner smoothing cannot bend the drift.
+                if (vectorApproach != null && captured != null) {
+                    var entry = points.getFirst();
+                    queueMovement(entity, captured.at(entry), List.of(vectorApproach, entry), type, jumpMP, movementMP);
+                }
                 queueMovement(entity, captured, points, type, jumpMP, movementMP);
             }
             publishScene(next, false);
+        }
+    }
+
+    /** The server lists crossed hexes for the rules. Replay the rotations at departure, then one straight drift. */
+    private static void vectorTravel(List<BoardScene.Waypoint> points) {
+        if (points.size() < 2) {
+            return;
+        }
+        Coords origin = points.getFirst().coords();
+        int first = 1;
+        while (first < points.size() && points.get(first).coords().equals(origin)) {
+            first++;
+        }
+        if (first == points.size()) {
+            return;
+        }
+        var departure = points.get(first - 1);
+        var arrival = points.getLast();
+        for (int i = first; i < points.size(); i++) {
+            var point = points.get(i);
+            if (point.aeroState() != BoardScene.AeroState.AIRBORNE || !Objects.equals(point.form(), departure.form())
+                  || UnitMotion.changesPosture(departure, point)) {
+                return;
+            }
+        }
+        points.subList(first, points.size() - 1).clear();
+        if (departure.facing() != arrival.facing()) {
+            // Some updates include the new facing only on the first hex of travel.
+            points.add(first, new BoardScene.Waypoint(origin, departure.elevation(), arrival.facing(),
+                  departure.proneCause(), departure.aeroState(), departure.footprint(), departure.form(),
+                  departure.fallSide(), departure.hullDown()));
         }
     }
 
@@ -2023,7 +2069,8 @@ final class GpuBoardSource implements BoardSource {
               firingLines(panel), view.getWeaponRanges().stream().map(range -> new BoardScene.RangeBorder(
                     range.coords(), range.borders(), TacticalStyle.rangeColor(range.bracket()).getRGB(),
                     TacticalStyle.rangeText(range.bracket()))).toList(),
-              markers, tacticalMarks.capture(view, ownSteps, move.active() && move.traits().flight() != null,
+              markers, tacticalMarks.capture(view, ownSteps,
+                    move.active() && move.traits().flight() != null ? move.entityId() : Entity.NONE,
                     Stream.concat(transportMarks(move).stream(), spheroidReach(board, move).stream()).toList())
                     .withRuler(rulerSnapshot.ruler()),
               view.getRangeLabels().stream().map(label -> new BoardScene.RangeLabel(label.coords(),

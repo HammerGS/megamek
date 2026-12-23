@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import megamek.client.ui.Messages;
 import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Stage;
 import megamek.common.board.Coords;
@@ -78,7 +79,10 @@ record GpuBoardTagProjection(BoardScene scene, Camera camera, float stage) {
     static List<GpuBoardTags.Tag> routeRolls(BoardScene scene, BoardSource.Frame frame, GpuHudState state,
           BoardCamera board, Stage view, float layoutScale) {
         var move = frame.panels().move();
-        if (scene == null || frame.scene() == null || move.rolls().isEmpty() || !GpuMovePlan.drawsRoute(move)
+        GpuFlight flight = move.traits().flight();
+        var space = flight == null ? null : flight.space();
+        boolean compare = space != null && (space.changed() || move.setsUpEntry() && space.vector());
+        if (scene == null || frame.scene() == null || move.rolls().isEmpty() && !compare || !GpuMovePlan.drawsRoute(move)
               || state.turnLocked(frame.status())) {
             return List.of();
         }
@@ -104,7 +108,50 @@ record GpuBoardTagProjection(BoardScene scene, Camera camera, float stage) {
                 shown.add(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, ink, away, roll));
             }
         }
+        if (compare) {
+            BoardScene.Unit unit = BoardActionGeometry.unit(scene, move.entityId());
+            if (unit != null) {
+                projection.vectorTags(view, space, unit.location().elevation(), move.facing(), shown);
+            }
+        }
         return shown;
+    }
+
+    /** Project the same offset as the white arrow, including after a camera rotation. */
+    private void vectorTags(Stage view, GpuFlight.Space space, float level, int facing, List<GpuBoardTags.Tag> tags) {
+        var plan = space.plan();
+        float width = BoardGeometry.width() / camera.zoom * stage;
+        if (plan.placing()) {
+            if (!space.offBoard() && !space.end().equals(plan.origin())) {
+                Vector2 end = stagePoint(camera, stage, BoardGeometry.center(space.end(), level));
+                var guide = new GpuCardPlacement.Line(end.x, end.y, end.x, end.y, width * .55f);
+                vectorTag(view, tags, end, new Vector2(1, 0), guide,
+                      Messages.getString("SpaceFlight.arrival", space.end().getBoardNum(), GpuHudKit.facing(facing)),
+                      UiTheme.MINT);
+            }
+            return;
+        }
+        var arrow = BoardFlightGeometry.thrustArrow(space, level);
+        Vector2 from = stagePoint(camera, stage, arrow.from());
+        Vector2 to = stagePoint(camera, stage, arrow.to());
+        Vector2 out = new Vector2(to.y - from.y, from.x - to.x).nor();
+        Vector2 base = stagePoint(camera, stage, BoardGeometry.center(plan.unpowered(), level));
+        if (out.dot(new Vector2(from).sub(base)) < 0) {
+            out.scl(-1);
+        }
+        var guide = new GpuCardPlacement.Line(from.x, from.y, to.x, to.y, Math.max(4, width * .055f));
+        if (!plan.offBoard() && !plan.origin().equals(plan.unpowered())) {
+            vectorTag(view, tags, from, out, guide,
+                  Messages.getString("SpaceFlight.without", plan.unpowered().getBoardNum()), UiTheme.AMBER);
+        }
+        vectorTag(view, tags, new Vector2(from).add(to).scl(.5f), out, guide, plan.thrustLabel(), UiTheme.TEXT);
+    }
+
+    private static void vectorTag(Stage view, List<GpuBoardTags.Tag> tags, Vector2 at, Vector2 out,
+          GpuCardPlacement.Line guide, String label, Color ink) {
+        if (at.x >= 0 && at.y >= 0 && at.x <= view.getWidth() && at.y <= view.getHeight()) {
+            tags.add(new GpuBoardTags.Tag(at, label, false, 0, 0, ink, out, null, guide));
+        }
     }
 
     /** The hexes of the line on this board, starting with the moving unit. A turn stays on the same hex. */

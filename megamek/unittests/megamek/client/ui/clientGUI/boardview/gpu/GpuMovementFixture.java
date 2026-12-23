@@ -24,6 +24,7 @@ import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.boardview.TacticalMark.Envelope;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.MovementEnvelopeSpriteHandler;
 import megamek.client.ui.clientGUI.unitDisplay.UnitDisplayState;
+import megamek.client.ui.dialogs.phaseDisplay.AutomaticEjectionWarning;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.MegaMekController;
@@ -59,6 +60,7 @@ final class GpuMovementFixture implements AutoCloseable {
         when(client.isMyTurn()).thenReturn(true);
         when(client.getMyTurn()).thenReturn(new GameTurn(board.player.getId()));
         when(gui.getClient()).thenReturn(client);
+        when(gui.getAutomaticEjectionWarning()).thenReturn(mock(AutomaticEjectionWarning.class));
         when(menu.getComponents()).thenReturn(new Component[0]);
         when(gui.getMenuBar()).thenReturn(menu);
         when(gui.getUnitDisplayState()).thenReturn(mock(UnitDisplayState.class));

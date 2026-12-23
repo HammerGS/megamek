@@ -116,9 +116,13 @@ final class GpuMovePlan implements AutoCloseable {
      * One roll's breakdown: why it is rolled, its modifiers as "description\tvalue" (the base skill first, unsigned)
      * and what it needs on 2d6.
      */
-    record Check(String reason, List<String> modifiers, String needs) {
+    record Check(String reason, List<String> modifiers, String needs, @Nullable String damageCheck) {
         Check {
             modifiers = List.copyOf(modifiers);
+        }
+
+        Check(String reason, List<String> modifiers, String needs) {
+            this(reason, modifiers, needs, null);
         }
     }
 
@@ -506,7 +510,9 @@ final class GpuMovePlan implements AutoCloseable {
          * (Core Rulebook p. 224): an aerospace unit as a ground unit, though MegaMek plots its later flight.
          */
         boolean setsUpEntry() {
-            return walkedOn && route.isEmpty() && (traits.flight() == null);
+            GpuFlight flight = traits.flight();
+            return walkedOn && route.isEmpty() && (flight == null || flight.vector()
+                  && flight.space().plan() != null && flight.space().plan().placing());
         }
     }
 
@@ -542,7 +548,8 @@ final class GpuMovePlan implements AutoCloseable {
     private record GroundKey(int entityId, PathKey plan, boolean light, int mines, int piloting, int game) { }
 
     /** What a flight depends on: its path and the unit's velocity, thrust, fuel and structure. */
-    private record FlightKey(int entityId, PathKey plan, int velocity, int walk, int run, int fuel, int si) { }
+    private record FlightKey(int entityId, PathKey plan, int velocity, int walk, int run, int fuel, int si,
+          @Nullable Coords driftEnd, boolean placing) { }
 
     /**
      * What a carrier's passengers depend on: its path, the reach its rings may lie in, the hex pick open, and where
@@ -561,7 +568,7 @@ final class GpuMovePlan implements AutoCloseable {
 
     private record RamContact(GpuBattleStatus.UnitStatus unit, int velocity, boolean evading) { }
 
-    private record RamKey(List<StepKey> steps, List<RamContact> aircraft) { }
+    private record RamKey(List<StepKey> steps, Coords end, List<RamContact> aircraft) { }
 
     private record AttackKey(PathKey path, Mode mode, int round, int turn, int board, int charge, int jump,
           List<GpuBattleStatus.UnitStatus> units) { }
@@ -677,7 +684,7 @@ final class GpuMovePlan implements AutoCloseable {
         boolean offerRams = picking || (groundRun == null && !holding && md.getGear() == MovementDisplay.GEAR_LAND && flies(entity)
               && entity.isDeployed() && path.getFinalCoords() != null
               && !md.isSelectingHex() && !md.isSettingUpEntry() && !ends(path) && available(md, MoveCommand.MOVE_RAM));
-        RamKey wanted = offerRams ? new RamKey(key.steps(), ramContacts(entity, path, status)) : null;
+        RamKey wanted = offerRams ? new RamKey(key.steps(), path.getFinalCoords(), ramContacts(entity, path, status)) : null;
         if (!Objects.equals(wanted, ramKey)) {
             ramFrom = offerRams ? path.clone() : null;
             ramKey = wanted;
@@ -707,8 +714,15 @@ final class GpuMovePlan implements AutoCloseable {
               ? hover(md, key, hover, elevation, reach) : List.of();
         boolean explicit = planner && (mode != Mode.AUTO);
         boolean aloft = md.isSettingUpEntry() && entity.isAero();
-        GpuFlight flight = aloft ? null : flight(entity, path, key);
+        boolean vectorEntry = aloft && entity.isDeployed() && path.getGame().useVectorMove();
+        GpuFlight flight = aloft && !vectorEntry ? null : flight(entity, path, key, vectorEntry);
         List<Roll> rolls = shown.rolls();
+        if (flight != null && flight.space() != null && !flight.owed().isEmpty() && flight.exit() == null
+              && ramShown == null && !picking && flightPreview != MoveStepType.RAM) {
+            Coords end = flight.space().end();
+            rolls = Stream.concat(rolls.stream(), Stream.of(plate(end, path.getFinalBoardId(),
+                  Messages.getString("SpaceFlight.ahead", end.getBoardNum()), Tone.ROLL))).toList();
+        }
         if (flight != null && ground && ramShown == null) {
             var run = groundRun == null ? null : groundRun.capture(path, hover, status);
             flight = flight.withActions(flight.actions().withGround(run));
@@ -1048,12 +1062,19 @@ final class GpuMovePlan implements AutoCloseable {
      */
     private void turnEnd(MovementDisplay md, int wanted) {
         MovePath path = md.getPlannedMovement();
-        if (!Compute.useSpheroidAtmosphere(source.currentView().game, path.getEntity())) {
+        boolean vector = path.getGame().useVectorMove();
+        if (!vector && !Compute.useSpheroidAtmosphere(source.currentView().game, path.getEntity())) {
             md.faceToward(path.getFinalCoords().translated(wanted), path.getFinalBoardId());
             return;
         }
         MovePath turned = path.clone();
         turned.rotatePathfinder(wanted, false, ManeuverType.MAN_NONE);
+        if (vector && turned.length() > path.length()) {
+            boolean left = turned.getStepVector().get(path.length()).getType() == MoveStepType.TURN_LEFT;
+            if (!available(md, left ? MoveCommand.MOVE_TURN_LEFT : MoveCommand.MOVE_TURN_RIGHT)) {
+                return;
+            }
+        }
         if ((turned.length() > path.length())
               && (turned.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL)) {
             md.plotPath(turned);
@@ -1108,8 +1129,9 @@ final class GpuMovePlan implements AutoCloseable {
     void faceToward(@Nullable Coords from, Coords hex, int boardId) {
         command(md -> {
             MovePath path = md.getPlannedMovement();
-            if (hex != null && boardId == path.getFinalBoardId() && !hex.equals(path.getFinalCoords())) {
-                face(md, path.getFinalCoords().direction(hex));
+            Coords pivot = md.isSettingUpEntry() ? path.getEntity().getPosition() : path.getFinalCoords();
+            if (hex != null && pivot != null && boardId == path.getFinalBoardId() && !hex.equals(pivot)) {
+                face(md, pivot.direction(hex));
             }
         });
         steer(md -> {
@@ -1119,12 +1141,16 @@ final class GpuMovePlan implements AutoCloseable {
                 return;
             }
             FlightEdit previous = lastFlightEdit(md);
+            boolean vector = path.getGame().useVectorMove();
+            if (vector && from != null && from.equals(path.getEntity().getPosition())) {
+                end = from;
+            }
             boolean flew = false;
             if (((from == null) || from.equals(end)) && !hex.equals(end) && faceManeuver(md, end.direction(hex))) {
                 return;
             }
             if ((from != null) && !from.equals(end)) {
-                MovePath ahead = flies(path.getEntity()) ? flownTo(path, from) : null;
+                MovePath ahead = !vector && flies(path.getEntity()) ? flownTo(path, from) : null;
                 if (ahead == null) {
                     return;
                 }
@@ -1147,7 +1173,9 @@ final class GpuMovePlan implements AutoCloseable {
             }
             if (wanted != turning.getFinalFacing()) {
                 MovePath bare = turning.clone();
-                while ((bare.length() > base(bare)) && TURN_STEPS.contains(bare.getLastStep().getType())) {
+                int keep = vector ? previous != null && previous.dragTurn() ? previous.before().length() : path.length()
+                      : base(bare);
+                while ((bare.length() > keep) && TURN_STEPS.contains(bare.getLastStep().getType())) {
                     bare.removeLastStep();
                 }
                 if (bare.length() != turning.length()) {
@@ -1168,6 +1196,8 @@ final class GpuMovePlan implements AutoCloseable {
                 recordFlight(md, path, true);
             } else if (previous != null && previous.dragTurn()) {
                 recordFlight(md, previous.before(), true);
+            } else if (vector && path.getFinalFacing() != wanted) {
+                recordFlight(md, path, true);
             }
         });
     }
@@ -1348,7 +1378,7 @@ final class GpuMovePlan implements AutoCloseable {
                   || (launching.getLastStep().getType() == MoveStepType.UNDOCK))) {
                 launching.removeLastStep();
             }
-            if (ends(launching) || (launching.getFinalVelocityLeft() > 0)) {
+            if (ends(launching) || (!launching.getGame().useVectorMove() && launching.getFinalVelocityLeft() > 0)) {
                 return;
             }
             MovePath before = launching.clone();
@@ -1389,6 +1419,22 @@ final class GpuMovePlan implements AutoCloseable {
                 MovePath before = path.clone();
                 md.plotPath(on);
                 recordFlight(md, before, false);
+            }
+        });
+    }
+
+    /** One space-flight edit: travel one hex, or change the drift by one thrust point. */
+    void advanceSpace(boolean vector) {
+        flight(md -> {
+            MovePath path = md.getPlannedMovement();
+            if (!path.getEntity().isSpaceborne() || md.getGear() != MovementDisplay.GEAR_LAND
+                  || vector != path.getGame().useVectorMove() || vector && !available(md, MoveCommand.MOVE_THRUST)) {
+                return;
+            }
+            MovePath next = vector ? GpuFlight.thrust(path) : GpuFlight.flownOn(path, 1);
+            if (next != null) {
+                md.plotPath(next);
+                recordFlight(md, path, false);
             }
         });
     }
@@ -1554,11 +1600,13 @@ final class GpuMovePlan implements AutoCloseable {
         }
         action.run();
         MovePath after = before == null ? null : md.getPlannedMovement();
-        if ((after != null) && (after.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL)
-              && (before.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL)) {
+        if (after == null || md.currentEntity() != entity) {
+            return;
+        }
+        if (after.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
             md.plotPath(before);
             toast(md, "GpuBoard.hud.flight.unreachable");
-        } else if (after != null && after.length() > before.length() && md.currentEntity() == entity) {
+        } else if (after.length() > before.length()) {
             // The board sends a drag then a click. MovementDisplay extends the path on the drag.
             recordFlight(md, before, false);
         }
@@ -1614,6 +1662,7 @@ final class GpuMovePlan implements AutoCloseable {
         Entity actor = md.currentEntity();
         MovePath attack = aimed.approach().clone().addStep(MoveStepType.RAM);
         if (ramKey == null || !steps(md.getPlannedMovement()).equals(ramKey.steps())
+              || !ramKey.end().equals(md.getPlannedMovement().getFinalCoords())
               || target == null || !ramCandidate(actor, target, attack.getFinalBoardId())
               || !hex.equals(target.getPosition())
               || (game.getBoard(actor).isGround() && attack.getFinalAltitude() != target.getAltitude())
@@ -1658,7 +1707,7 @@ final class GpuMovePlan implements AutoCloseable {
             return false;
         }
         Game game = source.currentView().game;
-        GpuFlight flight = flight(entity, ramFrom, current);
+        GpuFlight flight = flight(entity, ramFrom, current, false);
         int reach = flight.spheroid() == null ? flight.togo()
               : Math.max(0, flight.spheroid().reach() - flight.flown());
         List<RamTarget> found = new ArrayList<>();
@@ -1700,20 +1749,24 @@ final class GpuMovePlan implements AutoCloseable {
         String why = null;
         MovePath approach = null;
         if (roll.getValue() != TargetRoll.IMPOSSIBLE) {
-            if ((ramFrom.length() == 0 && from.equals(other.getPosition()))
+            if (((game.useVectorMove() || ramFrom.length() == 0) && entity.getPosition().equals(other.getPosition()))
                   || from.distance(other.getPosition()) > togo) {
                 why = Messages.getString("GpuBoard.hud.flight.ramOutOfReach");
             } else {
-                approach = ramFrom.clone();
-                approach.compile(game, entity, false);
-                approach.findPathTo(other.getPosition(), MoveStepType.FORWARDS);
+                if (game.useVectorMove()) {
+                    approach = SharedUtility.previewVectorMove(ramFrom);
+                } else {
+                    approach = ramFrom.clone();
+                    approach.compile(game, entity, false);
+                    approach.findPathTo(other.getPosition(), MoveStepType.FORWARDS);
+                }
                 MovePath ramming = approach.clone().addStep(MoveStepType.RAM);
                 roll = action.toHit(game, ramming);
                 if (!other.getPosition().equals(approach.getFinalCoords())
                       || (approach.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL)) {
                     why = Messages.getString("GpuBoard.hud.flight.ramOutOfReach");
                     approach = null;
-                } else if (game.getBoard(entity).isGround() && ramming.getFinalVelocityLeft() > 0) {
+                } else if (!game.useVectorMove() && ramming.getFinalVelocityLeft() > 0) {
                     why = Messages.getString("GpuBoard.hud.flight.ramTooSoon");
                 } else {
                     return new RamTarget(GpuFlightActions.ram(entity, ramming, other, roll), approach, roll);
@@ -2959,26 +3012,25 @@ final class GpuMovePlan implements AutoCloseable {
     }
 
     /**
-     * The flight of an airborne aerospace unit that moves by TW's velocity and thrust (MegaMek's CMD_AERO buttons),
-     * null for every other unit, a landed one and vector movement (advanced, its own buttons). MegaMek plots its path.
+     * The flight of an airborne or spaceborne aerospace unit, including advanced vector movement.
      */
-    private @Nullable GpuFlight flight(Entity entity, @Nullable MovePath path, PathKey key) {
+    private @Nullable GpuFlight flight(Entity entity, @Nullable MovePath path, PathKey key, boolean placing) {
         if ((path == null) || !flies(entity)) {
             return null;
         }
         IAero aero = (IAero) entity;
         FlightKey wanted = new FlightKey(entity.getId(), key, aero.getCurrentVelocity(), entity.getWalkMP(),
-              entity.getRunMP(), aero.getCurrentFuel(), aero.getSI());
+              entity.getRunMPWithoutMASC(), aero.getCurrentFuel(), aero.getSI(),
+              path.getGame().useVectorMove() ? path.getFinalCoords() : null, placing);
         if (!wanted.equals(flightKey)) {
-            cachedFlight = GpuFlight.of(aero, entity, path, source.currentView().game.getBoard(entity));
+            cachedFlight = GpuFlight.of(aero, entity, path, source.currentView().game.getBoard(entity), placing);
             flightKey = wanted;
         }
         return cachedFlight;
     }
 
     private boolean flies(Entity entity) {
-        return entity.isAero() && (entity instanceof IAero) && entity.isAirborne()
-              && !source.currentView().game.useVectorMove();
+        return entity.isAero() && entity instanceof IAero && (entity.isAirborne() || entity.isSpaceborne());
     }
 
     private static boolean plannerGear(MovementDisplay md) {
@@ -3315,6 +3367,7 @@ final class GpuMovePlan implements AutoCloseable {
     private static List<Roll> rolls(MovePath path, Entity entity, List<SharedUtility.PathRoll> pathRolls) {
         record Place(Coords coords, int boardId) { }
         Map<Place, List<String>> targets = new LinkedHashMap<>();
+        Map<Place, List<String>> endPhase = new LinkedHashMap<>();
         Map<Place, List<Check>> checks = new LinkedHashMap<>();
         for (SharedUtility.PathRoll pathRoll : pathRolls) {
             int value = pathRoll.roll().getValue();
@@ -3329,9 +3382,18 @@ final class GpuMovePlan implements AutoCloseable {
             int boardId = (step == null) ? entity.getBoardId() : step.getBoardId();
             boolean fails = (value == TargetRoll.IMPOSSIBLE) || (value == TargetRoll.AUTOMATIC_FAIL);
             Place place = new Place(coords, boardId);
-            targets.computeIfAbsent(place, key -> new ArrayList<>())
-                  .add(fails ? Messages.getString("GpuBoard.hud.roll.fails") : value + "+");
-            checks.computeIfAbsent(place, key -> new ArrayList<>()).add(check(pathRoll.roll(), fails));
+            String target = fails ? Messages.getString("GpuBoard.hud.roll.fails") : value + "+";
+            Check check = check(pathRoll.roll(), fails);
+            switch (pathRoll.kind()) {
+                case NORMAL -> targets.computeIfAbsent(place, key -> new ArrayList<>()).add(target);
+                case END_PHASE_CONTROL -> endPhase.computeIfAbsent(place, key -> new ArrayList<>()).add(target);
+                case STRUCTURE, PILOT -> {
+                    String damage = Messages.getString(pathRoll.kind() == SharedUtility.RollKind.STRUCTURE
+                          ? "SpaceFlight.structure" : "SpaceFlight.pilot", target);
+                    check = new Check(check.reason(), check.modifiers(), check.needs(), damage);
+                }
+            }
+            checks.computeIfAbsent(place, key -> new ArrayList<>()).add(check);
         }
         boolean aero = entity.isAero();
         String key = aero ? "GpuBoard.hud.roll.control" : "GpuBoard.hud.roll.psr";
@@ -3363,6 +3425,11 @@ final class GpuMovePlan implements AutoCloseable {
         for (Place place : checks.keySet()) {
             List<String> values = targets.getOrDefault(place, List.of());
             String text = values.isEmpty() ? "" : Messages.getString(key, String.join(", ", values));
+            for (Check check : checks.get(place)) {
+                if (check.damageCheck() != null) {
+                    text = text.isEmpty() ? check.damageCheck() : text + " · " + check.damageCheck();
+                }
+            }
             if (place.equals(flown)) {
                 // The maneuver's plate names it and its thrust, where MegaMek flies it (mock 6)
                 String named = Messages.getString("GpuBoard.hud.roll.maneuver",
@@ -3374,6 +3441,10 @@ final class GpuMovePlan implements AutoCloseable {
                       ? Messages.getString("GpuBoard.hud.roll.verticalLand")
                       : Messages.getString("GpuBoard.hud.roll.land", lander.getLandingLength());
                 text = text.isEmpty() ? named : named + " · " + text;
+            }
+            if (endPhase.containsKey(place)) {
+                String deferred = Messages.getString("SpaceFlight.control", String.join(", ", endPhase.get(place)));
+                text = text.isEmpty() ? deferred : text + "\n" + deferred;
             }
             rolls.add(new Roll(place.coords(), place.boardId(), text, title, checks.get(place)));
         }

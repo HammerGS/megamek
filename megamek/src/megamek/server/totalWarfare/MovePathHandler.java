@@ -2848,12 +2848,10 @@ class MovePathHandler extends AbstractTWRuleHandler {
                     }
 
                     // check for pilot damage
-                    int hits = entity.getCrew().getHits();
-                    int health = 6 - hits;
-
-                    if ((thrustUsed > (2 * health)) && !getGame().useVectorMove() && !(entity instanceof TeleMissile)) {
-                        int targetRoll = 2 + (thrustUsed - (2 * health)) + (2 * hits);
-                        gameManager.resistGForce(entity, targetRoll);
+                    PilotingRollData pilot = a.checkGForce(thrustUsed);
+                    if (pilot.getValue() != TargetRoll.CHECK_FALSE && !getGame().useVectorMove()
+                          && !(entity instanceof TeleMissile)) {
+                        gameManager.resistGForce(entity, pilot);
                     }
 
                     thrustUsed = 0;

@@ -14712,6 +14712,23 @@ public abstract class Entity extends TurnOrdered
         return arcHeat;
     }
 
+    /** Initial velocity follows the entry facing. Returning craft reverse and halve their exit vectors. */
+    public int[] deploymentVectors(int facing) {
+        if (wasNeverDeployed()) {
+            if (this instanceof IAero aero && aero.getCurrentVelocityActual() > 0) {
+                int[] initial = new int[6];
+                initial[facing] = aero.getCurrentVelocityActual();
+                return initial;
+            }
+            return getVectors().clone();
+        }
+        int[] returning = new int[6];
+        for (int i = 0; i < returning.length; i++) {
+            returning[(i + 3) % 6] = getVector(i) / 2;
+        }
+        return returning;
+    }
+
     public int[] getVectors() {
         return vectors;
     }

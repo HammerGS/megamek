@@ -451,6 +451,8 @@ final class GpuLogPanel implements GpuHud.Component {
             group("GpuBoard.hud.log.physical", listed, GpuReportLog.Kind.PHYSICAL, cards);
             group("GpuBoard.hud.log.pilotingRolls", listed, GpuReportLog.Kind.PSR, cards);
             group("GpuBoard.hud.log.launchChecks", listed, GpuReportLog.Kind.LAUNCH, cards);
+            group("GpuBoard.hud.log.highG", listed, GpuReportLog.Kind.HIGH_G, cards);
+            group("GpuBoard.hud.log.controlRolls", listed, GpuReportLog.Kind.CONTROL, cards);
             group("GpuBoard.hud.log.heatStatus", listed, GpuReportLog.Kind.HEAT, cards);
             if (!artillery.isEmpty()) {
                 section(text("GpuBoard.hud.log.artilleryInFlight"), String.valueOf(artillery.size()));
@@ -528,7 +530,10 @@ final class GpuLogPanel implements GpuHud.Component {
                 movesAdded = true;
             }
             List<Step> steps = history.steps(entry);
-            if (steps.isEmpty() || steps.stream().anyMatch(history::played)) {
+            if (entry.kind() == GpuReportLog.Kind.CONTROL && steps.size() > 1) {
+                // The server groups a unit's control rolls under one target breakdown.
+                steps.stream().filter(history::played).forEach(step -> cards.add(card(entry, List.of(step))));
+            } else if (steps.isEmpty() || steps.stream().anyMatch(history::played)) {
                 cards.add(card(entry, steps));
             }
         }
@@ -548,9 +553,14 @@ final class GpuLogPanel implements GpuHud.Component {
         String disc = step != null ? String.format(Locale.ROOT, "%02d", state.history.number(step))
               : entry.kind() == GpuReportLog.Kind.HEAT && entry.heat() != null ? String.valueOf(entry.heat()) : "";
         boolean current = opened == null ? steps.contains(shown.cursor()) : opened.equals(entry);
+        String report = current ? entry.text() : "";
+        if (current && step != null && step.roll() != null
+              && step.roll().kind() == GpuReportLog.CheckKind.PILOT_INJURY && !entry.rolls().isBlank()) {
+            report += "\n" + entry.rolls();
+        }
         return new Card(entry, disc, false, actor != Entity.NONE && !shown.friendly().contains(actor),
               GpuEventLine.who(entry, actor), GpuEventLine.what(entry, step), roll(entry, step),
-              current ? extras(entry, step) : List.of(), current ? entry.text() : "", steps,
+              current ? extras(entry, step) : List.of(), report, steps,
               step != null ? step.unitId() : subject, current, entry.equals(shown.match()));
     }
 
