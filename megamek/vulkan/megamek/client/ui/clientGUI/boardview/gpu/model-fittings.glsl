@@ -185,14 +185,6 @@ float installation(vec4 spec, vec2 uv, float aa, inout vec4 base) {
         base.rgb = mix(frame, base.rgb, glass);
         return glass;
     }
-    if (kind == 21) {
-        vec2 p = fract(uv * vec2(spec.y, 2.0));
-        float lane = base.a;
-        float window = panelBox(p, vec4(.112, 2.0 * spec.w - .063, .89, 2.0 * spec.w + .063), aa * 2.0);
-        float rib = safetyBands(p.x * 4.0, aa * 12.0);
-        base.rgb *= 1.0 - lane * rib * .41 - .49 * window;
-        return window * (1.0 - step(.5, uv.y));
-    }
     if (kind == 23 || kind == 24) {
         // The jet and pool belong to separate meshes. Weather the stone around their measured opening.
         float d = length(uv - spec.yz) - spec.w;

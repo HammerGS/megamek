@@ -411,11 +411,9 @@ final class GpuMaterialMaps {
                           ? map(required(material, material.heightmap(), "heightmap")) : null;
                     MaterialPixels opacity = map(material.opacity());
                     var openings = VehicleCutout.read(material);
-                    var fittings = material.fittings();
-                    boolean habitat = fittings != null && fittings[0] == 21;
                     float[] tint = material.albedoColor();
                     boolean tinted = tint[0] != 1 || tint[1] != 1 || tint[2] != 1 || tint[3] != 1;
-                    if (reuse && !tinted && opacity == null && openings == null && !habitat) { return out; }
+                    if (reuse && !tinted && opacity == null && openings == null) { return out; }
                     float[] linear = { GpuColor.linear(tint[0]), GpuColor.linear(tint[1]), GpuColor.linear(tint[2]) };
                     boolean flipped = heights != null && material.heightmapFlipped();
                     for (int pixel = 0, at = 0; pixel < width * this.height; pixel++, at += 4) {
@@ -428,10 +426,6 @@ final class GpuMaterialMaps {
                         int alpha = opacity == null ? primary.value(pixel, 3) : opacity.value(pixel, GodotMaterial.RED);
                         if (openings != null) {
                             alpha = openings.solid((pixel % width + .5f) / width, (pixel / width + .5f) / height) ? 255 : 0;
-                        }
-                        if (habitat) {
-                            float row = (pixel / width + .5f) * 2 / height % 1;
-                            alpha = row >= fittings[2] && row < .979f ? 255 : 0;
                         }
                         out[at + 3] = (byte) (heights != null ? height(heights, pixel, flipped) : Math.round(alpha * tint[3]));
                     }

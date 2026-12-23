@@ -18,13 +18,18 @@ import org.junit.jupiter.api.Test;
 class BoardBuildingDesignTest {
     @Test void mixedFacadeAtlasesProtectWindowsAndRoofs() throws Exception {
         var root = java.nio.file.Path.of("data/models/board/textures/structures");
-        var habitat = GpuMaterialMaps.packPixels(GpuMaterialMaps.board("structures/lunar/habitat-wall"),
-              GpuMaterialMaps.Layout.COLOR);
+        var wall = GpuMaterialMaps.board("structures/lunar/habitat-wall");
+        var habitat = GpuMaterialMaps.packPixels(wall, GpuMaterialMaps.Layout.COLOR);
+        var windows = javax.imageio.ImageIO.read(GpuMaterialMaps.emission(wall).map());
+        assertEquals(habitat.width(), windows.getWidth());
+        assertEquals(habitat.height(), windows.getHeight());
         for (int offset : new int[] { 0, habitat.height() / 2 }) {
             int row = offset + habitat.height() / 8;
             assertEquals(0, habitat.value(row * habitat.width() + 40, 3), "Window stays unpainted");
+            assertNotEquals(0, windows.getRGB(40, row) & 0xFFFFFF, "Window lights at night");
             assertEquals(255, habitat.value((row + habitat.height() / 8) * habitat.width() + 40, 3),
                   "Wall panel receives tint");
+            assertEquals(0, windows.getRGB(40, row + habitat.height() / 8) & 0xFFFFFF, "Wall stays dark");
         }
         // The standard kits' far atlases (tools/buildings/far_levels.py): what glows there (a lit window without a pane of
         // its own) stays unpainted, their walls take the tint.
