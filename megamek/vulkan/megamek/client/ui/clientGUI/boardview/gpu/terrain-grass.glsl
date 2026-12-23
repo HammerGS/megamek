@@ -37,7 +37,7 @@ struct CoverRoot {
     vec2 heading;
     // Earth tundra's sward rather than a meadow's blade.
     bool sward;
-    // A tussock's blade: its tuft's size and its own distance from the tuft's centre, 0 to 1, heading out by `heading`.
+    // A blade within a tuft: its tuft's size and its own distance from the tuft's centre, 0 to 1, heading out by `heading`.
     float tuft, reach;
 };
 
@@ -133,7 +133,7 @@ bool groundCover(int part, out CoverRoot root) {
         root.rank = float(index) * float(GRASS_ROOTS_PER_HEX) / float(2 * cells);
         return true;
     }
-    // Grass and wheat: a tile's candidates follow a low-discrepancy sequence from the tile's own start, each a little
+    // Wheat and sward candidates follow a low-discrepancy sequence from the tile's own start, each a little
     // off it, so every prefix by rank is evenly spread.
     float rank = float(index);
     uint blade = start ^ (uint(index) * 0x27D4EB2Fu + (part == 1 ? 0x2545F491u : 0x165667B1u));
@@ -153,14 +153,28 @@ bool groundCover(int part, out CoverRoot root) {
         root.position.z -= .018 * u_metre;
         return true;
     }
-    // A meadow's blade grows by the near end of its chance, the sward by the far end: the candidates the meadow leaves.
+    // Keep tundra's sward on its original sequence. In a meadow the ranks visit each
+    // one-metre clump once before filling its outer leaves. 29 is coprime to the 64 cells.
     vec2 uv = (world - u_groundMap.xy) * u_groundMap.z;
     vec2 grows = textureLod(u_groundCover, uv, 0.0).rg;
-    bool meadow = grows.r > chance;
-    root.sward = !meadow && grows.g > 1.0 - chance;
-    if (!meadow && !root.sward || !groundAt(world, shares, root.position, root.slope)) { return false; }
+    root.sward = grows.r <= chance && grows.g > 1.0 - chance;
+    if (!root.sward) {
+        const int row = int(GRASS_TILE_METRES), tufts = row * row;
+        int group = (index * 29 + int(start % uint(tufts))) % tufts;
+        ivec2 at = cell * row + ivec2(group % row, group / row);
+        vec3 heart = meadowTuft(at);
+        root.tuft = heart.z;
+        root.reach = (float(index / tufts) + grassRandom(blade + 2u)) / (GRASS_TILE_BLADES / float(tufts));
+        float angle = heart.z * 41.3 + float(index / tufts) * 2.4 + grassRandom(blade);
+        root.heading = vec2(cos(angle), sin(angle));
+        vec2 centre = vec2(at) + heart.xy;
+        world = (centre + root.heading * root.reach * mix(.10, .31, grassRandom(blade))) * u_metre;
+        uv = (world - u_groundMap.xy) * u_groundMap.z;
+        if (textureLod(u_groundCover, uv, 0.0).r <= chance) { return false; }
+    }
+    if (!groundAt(world, shares, root.position, root.slope)) { return false; }
     root.position.z -= .001 * u_coverHexWidth;
-    if (meadow) {
+    if (!root.sward) {
         // A lip: the ground a metre and a half on falls away by more than the slope here. The blade leans out that way
         // as far as the ground falls: standing behind the lip, arching over it, hanging down a face.
         float ahead = 1.5 * u_metre, reach = ahead * u_groundMap.z, z = root.position.z;
@@ -190,7 +204,8 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
     vec3 root = place.position;
     bool tussock = kind == 10, wheat = kind == 1, crop = kind >= 1 && kind <= 8, grass = kind == 0, sward = place.sward;
     // A blade on a lip hangs out over it.
-    bool rim = grass && place.lean > 0.0;
+    bool meadowBlade = grass && !sward;
+    bool rim = meadowBlade && place.lean > 0.0;
     float pixels = u_coverPixels / max(.001, abs((u_projViewTrans * vec4(root, 1.0)).w));
     // A field's plants thin out as they shrink, each survivor widening by as much, until they fade into the ground's
     // crop colour (terrain-crops.glsl); so does a tussock once it has stood up. Grass only thins out, over the
@@ -213,7 +228,8 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
     vec2 slope = place.slope;
     // A lip's blades fan out within some 40 degrees of their heading down the bank; a tussock's head out from its centre.
     float angle = rim ? atan(place.heading.y, place.heading.x) + (grassRandom(seed) - .5) * 1.38
-          : tussock ? atan(place.heading.y, place.heading.x) + (grassRandom(seed) - .5) * .63 : grassRandom(seed) * 6.2831853;
+          : tussock || meadowBlade ? atan(place.heading.y, place.heading.x) + (grassRandom(seed) - .5) * .63
+          : grassRandom(seed) * 6.2831853;
     float variation = grassRandom(seed + 23u);
     vec2 direction = vec2(cos(angle), sin(angle));
     vec3 side = vec3(-direction.y, direction.x, 0.0);
@@ -253,15 +269,18 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
         v_coverRoot = root.xy / u_worldMetre;
         return true;
     }
-    float meadow = wheat || sward || tussock ? 1.0 : meadowCover(root.xy / u_worldMetre);
-    // Mostly short meadow growth with fewer tall stems. The same field colours the ground below it.
+    float light = 1.0;
+    float meadow = meadowBlade ? meadowCover(root.xy / u_worldMetre, light) : 1.0;
+    // A few tufts carry much taller stalks, especially in the dry swathes.
+    float vigour = meadowVigour(meadow, place.tuft);
     float height = wheat ? u_levelHeight * CROP_HEIGHT * mix(.9, 1.06, variation)
-          : u_coverHexWidth * mix(.014, GRASS_MAX_HEIGHT, variation * variation) * mix(.45, 1.0, meadow * meadow);
+          : u_coverHexWidth * mix(.011, GRASS_MAX_HEIGHT, vigour)
+                * mix(.66, 1.0, variation) * (1.0 - .38 * place.reach);
     float width = wheat ? u_coverHexWidth * (t > WHEAT_EAR.x && t < WHEAT_EAR.y ? .0026 : .0009)
                 * mix(.85, 1.15, grassRandom(seed + 37u))
-          // A meadow's blade is a pixel wide at its root or more: hairlines shimmer.
-          : max(u_coverHexWidth * mix(.001, .002, grassRandom(seed + 37u)) * mix(.75, 1.0, meadow),
-                .5 * u_coverHexWidth / pixels) * (1.0 - t);
+          // Each ribbon widens below the tips. Keep at least a pixel through the body.
+          : max(u_coverHexWidth * mix(.00068, .00132, grassRandom(seed + 37u)) * mix(.69, 1.0, vigour),
+                .5 * u_coverHexWidth / pixels) * (.85 + .15 * smoothstep(.0, .28, t)) * (1.0 - t * t);
     vec3 stands = vec3(0.0);
     if (sward) {
         // Long blades that lie over: `height` is their length. The straw grows longest, the russet sedge shortest. A
@@ -294,10 +313,8 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
         tip = height * (vec3(direction * mix(.15, .95, lean) * mix(.75, 1.0, droop), mix(1.0, mix(.6, .08, droop), lean))
               + vec3(u_wind.xy * u_wind.z * (.15 + .1 * gust), 0.0));
     } else {
-        vec3 rest = vec3(direction * (wheat ? mix(.02, .10, grassRandom(seed + 51u)) : mix(.25, .65, grassRandom(seed + 51u))),
-              1.0);
-        // Uneven clumps fan out at rest. The slope and wind still bend the blade from its planted root.
-        if (grass && !sward) { rest.xy *= mix(1.85, 1.1, variation); }
+        // Inner leaves stand, outer ones arch away from the same heart.
+        vec3 rest = vec3(direction * (wheat ? mix(.02, .10, grassRandom(seed + 51u)) : mix(.21, 1.95, place.reach)), 1.0);
         // The sward lies over, combed one way by the prevailing wind, its tips a little above the ground.
         if (sward) {
             direction = normalize(direction * .75 + vec2(.84, -.54));
@@ -325,6 +342,7 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
         tip = height * (acrossWind * (cos(windAngle) / acrossLength) + vec3(u_wind.xy * sin(windAngle), 0.0));
         control = vec3(0.0, 0.0, height * (wheat ? .5 : .65));
         // It leaves the ground at a slant and arches over.
+        if (meadowBlade) { control.xy = tip.xy * .24 + side.xy * (variation - .5) * height * .32; }
         if (sward) { control = height * vec3(direction * .18, .62); }
         if (rim) {
             // Behind the lip a blade stands, leaning out; past it nothing holds a blade up: it arches out over the edge
@@ -361,17 +379,19 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
                 smoothstep(GRASS_START_PIXELS, GRASS_FULL_PIXELS, pixels)), tone)
           // A tuft is dark at its heart and pale at its tips.
           : tussock ? tundraSwardColor(stands, .2 + .8 * smoothstep(0.0, .7, t), tone) * mix(.6, 1.0, smoothstep(0.0, .35, t))
-          // A lip's blades hang half under the sward above them, in the meadow's darker tones.
-          : mix(toLinear(vec3(.28, .34, .135)), toLinear(vec3(.56, .57, .284)), tone * mix(1.0, .6, place.lean)), 1.0);
-    // Once the meadow is fully grown, shade the sheltered roots and round the sides of each broad blade.
-    if (grass && !sward && pixels > GRASS_FULL_PIXELS) {
-        float closeUp = smoothstep(GRASS_FULL_PIXELS, 3.0 * GRASS_FULL_PIXELS, pixels);
-        vec3 tipLight = mix(vec3(1.04, 1.15, .95), vec3(1.35, 1.16, .90), tone);
-        color.rgb *= mix(vec3(1.0), mix(vec3(.47, .54, .38), tipLight, t), closeUp);
+          : mix(toLinear(vec3(.32, .403, .161)), toLinear(vec3(.64, .575, .331)),
+                smoothstep(.27, .87, .48 * meadow + .19 * vigour + .33 * tone) * mix(1.0, .6, place.lean)), 1.0);
+    if (meadowBlade) {
+        // Dark, sheltered roots and translucent tips. Round the blade only once its width is visible.
+        float closeUp = smoothstep(.65 * GRASS_FULL_PIXELS, 2.5 * GRASS_FULL_PIXELS, pixels);
+        vec3 sheen = mix(vec3(.39, .44, .29), vec3(1.95, 1.94, 1.78), smoothstep(.06, .91, t));
+        // A distant leaf narrower than a pixel takes some of the turf's colour as it thins.
+        vec3 turf = mix(toLinear(vec3(.32, .36, .18)), toLinear(vec3(.46, .45, .26)), meadow);
+        color.rgb = light * mix(turf, color.rgb * sheen, .19 + .81 * closeUp);
         normal = normalize(normal + closeUp * (.32 * samplePoint.x * side + .16 * t * vec3(direction, 0.0)));
     }
     color.rgb = mix(color.rgb, toLinear(vec3(.18, .14, .08)), scar * .75);
-    v_coverData = vec2(wheat ? 1.0 : grass || tussock ? .25 : 0.0, t);
+    v_coverData = vec2(wheat ? 1.0 : .25, t);
     v_coverRoot = root.xy / u_worldMetre;
     return true;
 }

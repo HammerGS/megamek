@@ -1,7 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // Solid crust and cooled banks: occluding relief, stable plates and deep red fissures.
-// Retain the solid fissures' existing emission; the thermal calibration applies to liquid only.
-const vec3 MAGMA_CRACK_RADIANCE = vec3(.25, .022, .0015);
 float magmaRepeatMetres() { return 12.0; }
 vec2 magmaRelief(vec2 uv, vec2 dx, vec2 dy, vec4 surface, vec2 parallax) {
     // Measure the relief ray in screen pixels with the projection's full Jacobian. A grazing, anisotropic
@@ -68,10 +66,6 @@ mat3 magmaDomain(inout vec3 position) {
     position += .32 * sin(phase);
     return mat3(vec3(1.0, .47 * slope.y, 1.91 * slope.z),
           vec3(1.73 * slope.x, 1.0, .47 * slope.z), vec3(.47 * slope.x, 1.57 * slope.y, 1.0));
-}
-
-vec3 magmaHeatColor(float heat) {
-    return mix(vec3(.55, .006, .0002), vec3(.95, .24, .004), heat * heat * heat);
 }
 
 vec3 magmaRadiance(Volcanic material, float bank, float strength) {

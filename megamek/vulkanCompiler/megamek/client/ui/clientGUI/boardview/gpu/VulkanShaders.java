@@ -146,7 +146,7 @@ public final class VulkanShaders {
                   read("shore-wave.glsl"), read("shore-wetting.glsl"),
                   "#define CROP_HEX_METRES (u_boardScale.x / u_metre)", "#define CROP_KEEP u_cropKeep",
                   "#define CROP_FADE u_cropFade", "#define u_detailScale u_coverParams.z",
-                  "#define MEADOW_SURFACE", read("terrain-vegetation-wind.glsl"),
+                  "#define MEADOW_SURFACE", read("terrain-vegetation-wind.glsl"), read("terrain-meadow.glsl"),
                   read("terrain-crops.glsl"), read("terrain-field-floor.glsl"),
                   "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE, read("terrain-wetland.glsl"),
                   """
@@ -179,8 +179,8 @@ public final class VulkanShaders {
         if (file.equals("cover.vert")) {
             String blades = String.join("\n", GroundCoverPlan.BLADE_DEFINES, damage(),
                   "#define CROP_HEIGHT " + GpuBiomeVegetation.CROP_HEIGHT, read("color-space.glsl"),
-                  read("terrain-vegetation-wind.glsl"), read("terrain-meadow.glsl"), read("terrain-tundra-sward.glsl"),
-                  read("terrain-hexes.glsl"), read("terrain-crops.glsl"), read("terrain-grass.glsl"));
+                  read("terrain-vegetation-wind.glsl"), read("terrain-tundra-sward.glsl"),
+                  read("terrain-hexes.glsl"), read("terrain-meadow.glsl"), read("terrain-crops.glsl"), read("terrain-grass.glsl"));
             return prefix + source.replace("// COVER_BLADES", blades);
         }
         if (file.equals("unit.vert") || file.equals("casualty.vert")) {
@@ -221,7 +221,7 @@ public final class VulkanShaders {
                   + "\n" + read("visibility.glsl");
             if (file.equals("mesh.frag") || soil || crust || impostor || file.equals("cover.frag")
                   || file.equals("unit.frag") || file.equals("glass.frag") || file.equals("water.frag")
-                  || file.equals("ice.frag") || iceCoat) {
+                  || file.equals("ice.frag") || file.equals("magma.frag") || iceCoat) {
                 lighting += "\n#define LOCAL_LIGHTS\n" + read("lava-lighting.glsl");
             }
             lighting += "\n" + read("board-lighting.glsl");

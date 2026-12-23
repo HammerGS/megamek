@@ -4,6 +4,8 @@ float bedDepth = 0.0, caustic = 0.0, waterBounce = 0.0, terrainCavity = 1.0;
 #endif
 #ifdef CRUST_PASS
 float volcanic = 0.0;
+#elif defined(MAGMA_PASS)
+float bankLighting = 0.0;
 #endif
 
 // The switch is uniform across the draw. Take derivatives before cutouts and keep the final
@@ -184,9 +186,12 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     sheen *= 1.0 - volcanic;
 #endif
 #ifdef MAGMA_PASS
-    // Only the matte cooling skin responds to the sun. Heat is added after shadowing.
-    return ambient * occlusion + directLight(sunlight, incidence) * matte;
-#else
+    // The stationary rim continues the rough bank into the melt. Only that fraction
+    // picks up the local light of its neighbours. Keep the hot interior self-lit.
+    if (bankLighting <= 0.0) return ambient * occlusion + directLight(sunlight, incidence) * matte;
+    reflection = vec3(0.0);
+    sheen = vec3(0.0);
+#endif
 #ifdef COVER_PASS
     // Light transmitted through the leaf sees the reverse normal and reverse view.
     matte = .85 * matte + .15 * diffuseReflectance(-N, L, -V, rough, f0) * diffuse;
@@ -260,6 +265,8 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     indirect += sunlight * diffuse * vec3(.73, .95, 1.0) * (waterBounce * occlusion);
     sun *= 1.0 + caustic;
 #endif
-    return indirect + sun * (matte + sheen);
+#ifdef MAGMA_PASS
+    indirect = mix(ambient * occlusion, indirect, bankLighting);
 #endif
+    return indirect + sun * (matte + sheen);
 }

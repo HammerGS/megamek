@@ -22,7 +22,9 @@ Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin) {
     vec2 p = cap * scale, du = dx * scale, dv = dy * scale;
     vec4 rock = magmaTexel(u_magmaCrustLayers.z, p, du, dv);
     float ridge = height - melt.surface.r;
-    float thickness = max(ridge, 0.0) + .19 * skin.z - 1.05 * max(.80 - rock.r, 0.0);
+    // A broad part of the measured plate surface lies near .55. Its deeper relief
+    // should open fissures without melting every raised surface on a quiet pool.
+    float thickness = max(ridge, 0.0) + .19 * skin.z - .63 * max(.576 - rock.r, 0.0);
     float solid = smoothstep(.018, .14, thickness);
     float cold = max(solid, .79 * smoothstep(.035, .21, -ridge));
 

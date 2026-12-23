@@ -854,6 +854,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
                   null, 0, 0, 1, normalMaps, false, specularAA, softShadows);
             magma.materials().environment(radiance, sourceLight.environmentGain());
+            magma.materials().borrowLights(materials);
+            units.searchlights.write(magma.materials());
             magma.materials().transport(cmd, flowTime, 0, 0, 0);
             weather.storm.illuminate(magma.materials());
             magma.materials().displacement(wavePixels);

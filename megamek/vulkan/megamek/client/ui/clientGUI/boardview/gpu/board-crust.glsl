@@ -5,6 +5,7 @@ layout(binding=8) uniform sampler2DArray u_fullSizeColor;
 layout(binding=9) uniform sampler2DArray u_fullSizeData;
 #define u_magmaCoverage u_magmaParams.z
 #define u_magmaLayers (vec4(u_magmaParams.w) * vec4(1.0, 3.0, 3.0, 3.0) + vec4(0.0, 0.0, 1.0, 2.0))
+#define u_magmaCrustLayers u_magmaLayers
 // CRUST_MATERIAL
 
 // One triplanar evaluation per fragment, shared by the bank and crust slots on all slopes.
@@ -39,6 +40,7 @@ void prepareCrust(vec3 n, vec3 V) {
     crustCoverage /= max(dot(crustCoverage, vec4(1.0)), .00001);
     if (dot(crustCoverage, solidSlots) > 0.0) {
         crust = magmaSurface(projection, n, V, vec3(0.0), 1.0, vec4(0.0));
+        crust = magmaRind(crust, projection, n, shore);
     }
 }
 
