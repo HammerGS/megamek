@@ -175,6 +175,8 @@ bool groundCover(int part, out CoverRoot root) {
     if (!groundAt(world, shares, root.position, root.slope)) { return false; }
     root.position.z -= .001 * u_coverHexWidth;
     if (!root.sward) {
+        // A tuft growing through scattered litter or bare earth stays shorter and greener.
+        root.tuft *= smoothstep(.0, .9, shares.r);
         // A lip: the ground a metre and a half on falls away by more than the slope here. The blade leans out that way
         // as far as the ground falls: standing behind the lip, arching over it, hanging down a face.
         float ahead = 1.5 * u_metre, reach = ahead * u_groundMap.z, z = root.position.z;

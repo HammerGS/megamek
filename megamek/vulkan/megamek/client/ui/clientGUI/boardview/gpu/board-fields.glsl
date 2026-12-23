@@ -182,6 +182,9 @@ float coverGradient(vec4 shares, ivec4 ids) {
 void crustFamilies(ivec4 family);
 #endif
 
+// The wall UV carries the share of exposed rock through bank-to-cliff corners.
+float cliffExposure() { return clamp(-1.0 - texCoord.x, 0.0, 1.0); }
+
 void prepareCliffPair(ivec4 ids, vec3 n, vec3 p, vec4 raw) {
     cliff.indices = dominantPair(raw);
     cliff.rock = vec4(0.0);
@@ -207,7 +210,7 @@ void prepareCliffPair(ivec4 ids, vec3 n, vec3 p, vec4 raw) {
             return;
         }
     }
-    float rock = clamp(-1.0 - texCoord.x, 0.0, 1.0);
+    float rock = cliffExposure();
     // An authored mix settles back into the same level ground at the rounded foot.
     // Loose debris cannot end in a straight line along the last row of triangles.
     float shelf = bankProfile.w * smoothstep(.85, .99, n.z) * (1.0 - smoothstep(0.0, .6, bankProfile.z));
@@ -435,30 +438,15 @@ void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields
     base.rgb += color - turf.rgb;
 }
 
-// The plateaux carry horizontal distances. On the bank itself they become the
-// drop from the crest and rise from the toe. Keep the end values continuous
-// across both joins, including when a hill changes direction under the sun.
-float stepRelief(float eyeZ, vec3 albedo) {
-    vec2 d = max(bankProfile.xz, vec2(0.0));
-    if (bankProfile.y < 0.0 || (bankProfile.y == 0.0 && min(d.x, d.y) > 4.5)) { return 1.0; }
-    float trace = smoothstep(.68, .99, eyeZ);
-    float crest, foot;
-    if (bankProfile.y > 0.0) {
-        // A vertical cliff retains its own lighting between the lip and the scree.
-        float span = clamp(d.x + d.y, .01, 2.0 * u_levelHeight / u_metre);
-        crest = 1.0 - smoothstep(.0, .41 * span, d.x);
-        foot = 1.0 - smoothstep(.04 * span, .93 * span, d.y);
-    } else {
-        float reach = 2.75 + 1.75 * groundFields.x;
-        crest = 1.0 - smoothstep(.0, reach, d.x);
-        foot = 1.0 - smoothstep(.0, reach, d.y);
-    }
-    // Preserve highlight detail on pale sandstone and snow.
+// A dry shoulder grades into damper soil downhill. Only the bank carries
+// this change in colour. Both ends meet level ground at its original tone.
+float bankTone(vec3 albedo) {
+    float rise = bankProfile.z / max(bankProfile.x + bankProfile.z, .01);
+    float interior = smoothstep(0.0, .15, min(rise, 1.0 - rise));
+    float shoulder = smoothstep(.28, .72, rise + .16 * (groundFields.x - .5));
     float peak = max(albedo.r, max(albedo.g, albedo.b));
-    float pale = smoothstep(.16, .69, peak);
-    crest *= 1.0 - pale;
-    foot *= 1.0 - .28 * pale;
-    return 1.0 + mix(.13, .48, trace) * crest - mix(.12, .43, trace) * foot;
+    float tone = mix(-.12, .24 * max(0.0, 1.0 - peak), shoulder);
+    return 1.0 + (1.0 - cliffExposure()) * interior * tone;
 }
 
 // Snow caught in low drifts is colder in the hollows. Use the same height fields for the

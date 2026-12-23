@@ -700,7 +700,7 @@ void beachSurface(ivec4 families, float desert, float sediment, vec3 face, vec2 
         float bars = smoothstep(.38, .69, .52 * groundFields.y + .23 * groundFields.x + .25 * base.a);
         amount *= 1.0 - sediment * scour * (.21 + .79 * bars);
     }
-    amount = beachWeight(amount, grain.a, base.a);
+    amount = heightFeather(amount, grain.a, base.a);
     vec3 tone = groundToneOf(bvec4(true, false, false, false), grain.rgb, p, groundFields.x,
           groundFields.y, groundFields.z, 0.0, 0.0) * mix(vec3(1.0), vec3(1.04, .88, .74), desert);
     vec2 xy;
@@ -1017,7 +1017,7 @@ void cutBank(vec3 n, vec3 face, vec3 wx, vec3 wy, float side, int family,
         if (family == int(DESERT_FAMILY)) stone.rgb *= mix(vec3(1.0), authoredPigmentGain(SANDSTONE_WALL), wall);
         stone.rgb *= mix(.43, 1.0, smoothstep(.04, 1.65, foot + .61 * (stone.a - .5)));
     }
-    float exposure = beachWeight(bare * (1.0 - weights.z), stone.a, color.a);
+    float exposure = heightFeather(bare * (1.0 - weights.z), stone.a, color.a);
     color = mix(color, stone, exposure);
     finish = mix(finish, orm, exposure);
     normal = normalize(mix(normal, side * (u_normalMaps > .5 ? normalize(mapped) : n), exposure));
@@ -1119,8 +1119,7 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
 #ifdef SOIL_PASS
     if (!topOnly && bankProfile.y > 0.0 && texCoord.x < 0.0) {
         // Bias the projection away from the edge of a fold without turning its cover into turf.
-        float rock = clamp(-1.0 - texCoord.x, 0.0, 1.0);
-        weights = mix(weights, cliffPlanes(n, face), rock);
+        weights = mix(weights, cliffPlanes(n, face), cliffExposure());
     }
 #endif
     if (stone) {
@@ -1706,8 +1705,8 @@ void main() {
                 vec2 xy;
                 vec3 finish;
                 vec4 leaves = levelLayer(litter, wx.xy, wy.xy, finish, xy);
-                float share = mix(canopy.x, floorRoleWeight(base.a, leaves.a, canopy.x), .48);
-                leaves.rgb *= 1.0 - .48 * canopy.y;
+                float share = heightFeather(canopy.x, leaves.a, base.a);
+                leaves.rgb *= 1.0 - .28 * canopy.y;
                 base = mix(base, leaves, share);
                 orm = mix(orm, finish, share);
                 if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(slopeNormal, xy, 2), share)); }
@@ -1836,6 +1835,9 @@ void main() {
         if (mud > 0.0) { mudSurface(p.xy, dx.xy, dy.xy, slopeNormal, mud, base, orm, N, soil); }
         film = soil.x;
         damp = soil.y;
+    }
+    if (natural && bankProfile.y > 0.0 && texCoord.y >= 0.0 && tint.r >= 0.0) {
+        base.rgb *= bankTone(base.rgb);
     }
 #endif
 #if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
@@ -2026,9 +2028,6 @@ void main() {
     film *= 1.0 - .72 * wash.y;
 #endif
     if (projected) {
-#ifdef SOIL_PASS
-        if (natural && texCoord.y >= 0.0 && tint.r >= 0.0) { base.rgb *= stepRelief(V.z, base.rgb); }
-#endif
         float gridWeight = smoothstep(.15, .35, face.z);
 #ifdef SOIL_PASS
         if (bankProfile.y < 0.0) {

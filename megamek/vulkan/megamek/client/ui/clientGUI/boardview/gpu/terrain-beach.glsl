@@ -73,11 +73,6 @@ float beachShelf(float depth, vec2 fields) {
     return 1.0 - smoothstep(.25, .6, depth + (dot(fields, vec2(.35, .65)) - .5) * .15);
 }
 
-// Pebble crowns break through first. Keep both ends of the fade exact.
-float beachWeight(float share, float grain, float bed) {
-    return clamp(share + (grain - bed) * 1.5 * share * (1.0 - share), 0.0, 1.0);
-}
-
 // Sand collects on a long windward face with a shorter, steeper lee. Use the same
 // profile in the open and where the dunes bend to follow a shore.
 vec2 sandRidge(vec2 direction, float phase, float strength, float grain, inout vec3 tone) {

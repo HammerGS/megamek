@@ -41,14 +41,15 @@ vec2 woodlandCover(uint owner, vec3 point, float up) {
         vec4 root = groundRecord(i);
         vec3 delta = point - root.xyz;
         float d2 = dot(delta, delta);
-        // Sparse crowns leave grassy gaps. Overlapping crowns accumulate a deeper layer.
-        sky *= min(1.0, d2 * root.w * root.w);
+        // Taper each crown to zero before combining it with its neighbours.
+        float crown = max(0.0, 1.0 - d2 * root.w * root.w);
+        sky *= 1.0 - crown * crown;
         trunk = min(trunk, d2);
     }
     if (sky >= 1.0) { return vec2(0.0); }
-    float drift = .56 * biomeNoise(point.xy / 2.8) + .44 * biomeNoise(point.xy / .67 + 13.0);
-    float cover = 1.0 - sky;
-    float litter = smoothstep(.01, .96, cover + 2.55 * cover * sky * (drift - .5));
+    float drift = .46 * biomeNoise(point.xy / 1.6) + .54 * biomeNoise(point.xy / .34 + 13.0);
     float shade = 1.0 - smoothstep(.07, .95, trunk);
+    float cover = 1.0 - sky;
+    float litter = mix(cover * cover, 1.0 - sky * sky, smoothstep(.21, .85, drift));
     return vec2(litter, shade) * smoothstep(.60, .89, up);
 }
