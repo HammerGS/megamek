@@ -1208,7 +1208,8 @@ public final class VulkanBoardPreview {
                 }
             }
         }
-        var position = new Vector3();
+        var before = new Vector3();
+        var after = new Vector3();
         int water = 0, lava = 0;
         for (int p = 0; p < count; p++) {
             int owner = first.getInt(4 * (count + p));
@@ -1236,14 +1237,23 @@ public final class VulkanBoardPreview {
                 }
             }
             if ((owner == next || waterEdge) && first.getInt(z) != later.getInt(z)) {
-                // Keep the one-metre limit for this wind, even across a shared water edge.
                 float x = (2f * (p % WIDTH) + 1) / WIDTH - 1, y = 1 - (2f * (p / WIDTH) + 1) / HEIGHT;
                 var inverse = camera.camera.invProjectionView;
-                float before = position.set(x, y, 1 - 2 * first.getFloat(z)).prj(inverse).z;
-                float after = position.set(x, y, 1 - 2 * later.getFloat(z)).prj(inverse).z;
+                before.set(x, y, 1 - 2 * first.getFloat(z)).prj(inverse);
+                after.set(x, y, 1 - 2 * later.getFloat(z)).prj(inverse);
                 float travel = waves && wet.get(owner) ? 1
                       : reach > 0 && molten.get(owner) ? GpuWaterWaves.MAX_LAVA_LIFT : 0;
-                if (travel == 0 || !(Math.abs(before - after) <= BoardRelief.metres(travel))) {
+                boolean valid = travel > 0 && Math.abs(before.z - after.z) <= BoardRelief.metres(travel);
+                if (!valid && waves && wet.get(owner) && owner == next) {
+                    // A grazing ray can hit different parts of the same rapid as a wave passes.
+                    // Measure both offsets from the static mesh at their respective world positions.
+                    var faces = board.picking().surfaces().get(scene.tiles().get(owner - 1).coords()).water();
+                    float start = BoardSurface.sampleHeight(faces, before.x, before.y, Float.NaN);
+                    float end = BoardSurface.sampleHeight(faces, after.x, after.y, Float.NaN);
+                    float limit = BoardRelief.metres(travel) * .5f;
+                    valid = Math.abs(before.z - start) <= limit && Math.abs(after.z - end) <= limit;
+                }
+                if (!valid) {
                     throw new AssertionError("Unexpected liquid depth change at pixel " + p + ": " + before + " to " + after);
                 }
             }

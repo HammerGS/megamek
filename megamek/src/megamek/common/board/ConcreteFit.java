@@ -1405,7 +1405,7 @@ public final class ConcreteFit {
     /**
      * Takes out a quay's hex corner between two sides that face water or other ground and nearly run on (a turn under
      * {@link #RUN_ON}): the corner moves onto the straight line between its two neighbouring corners, unless that line
-     * leaves a standing footprint of a hex there on the water's side, the corner is fixed (a fixed hex, the board's
+     * cuts a hex centre or standing footprint, the corner is fixed (a fixed hex, the board's
      * edge), or it would move farther than {@link #maxMove}. Over a few passes, so the runs join into the longest
      * straight ones.
      */
@@ -1585,17 +1585,20 @@ public final class ConcreteFit {
         return best;
     }
 
-    /** Whether the line a to b leaves a point of a standing footprint of a land hex at the corner on its far side. */
+    /** Whether straightening the bank from a to b cuts into a hex centre or a standing footprint. */
     private boolean cuts(Corner corner, Point a, Point b) {
         float dx = b.x - a.x, dy = b.y - a.y, length = (float) Math.hypot(dx, dy);
         for (Cell tile : corner.tiles) {
-            List<Point> footprint = outside(tile) ? null : standing.get(tile.coords());
+            // Successive passes can walk a whole bank across the centre even when each corner stays
+            // within maxMove. Keep the inner third of each hex clear on both sides of the new line.
+            boolean outer = outside(tile);
+            float side = cross(a, b, center(tile.coords())) / length;
+            if ((outer ? -side : side) < hexHeight / 6 - .001f * scale) { return true; }
+            List<Point> footprint = outer ? null : standing.get(tile.coords());
             if (footprint == null) { continue; }
-            Point c = center(tile.coords());
-            float land = Math.signum(dx * (c.y - a.y) - dy * (c.x - a.x));
             for (Point p : footprint) {
                 float along = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (length * length);
-                if (along > -.25f && along < 1.25f && land * (dx * (p.y - a.y) - dy * (p.x - a.x)) / length < -.001f * scale) {
+                if (along > -.25f && along < 1.25f && cross(a, b, p) / length < -.001f * scale) {
                     return true;
                 }
             }
