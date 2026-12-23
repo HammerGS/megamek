@@ -838,8 +838,19 @@ class BoardWaterfallTest {
     @Test
     void curvedWaterfallBanksCarryTheCliffFootOntoTheLowerGround() throws Exception {
         var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
-        // The two dry banks beside the 2404 waterfall turn down towards the receiving pool at 2505.
-        for (var coords : List.of(new Coords(23, 4), new Coords(24, 3))) {
+        // Both banks beside 2404 turn towards the lower pool at 2505. At 0912 a second
+        // rise, away from the mouth, meets the high bank of the 0913 cascade.
+        assertCliffFoot(scene, new Coords(23, 4), new Coords(24, 3), new Coords(8, 11));
+    }
+
+    @Test
+    void shortDescentKeepsTheCliffFootOnTheInsideOfTheBend() {
+        var scene = BoardScenes.scene(new File("data/boards/Map Set 2/16x17 Mountain Lake.board"));
+        assertCliffFoot(scene, new Coords(6, 6), new Coords(7, 5));
+    }
+
+    private static void assertCliffFoot(BoardScene scene, Coords... banks) {
+        for (var coords : banks) {
             var bank = new BoardSurface(scene, scene.tile(coords));
             int checked = 0;
             for (var face : bank.faces) {

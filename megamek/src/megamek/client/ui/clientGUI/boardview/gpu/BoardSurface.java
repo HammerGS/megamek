@@ -1907,7 +1907,7 @@ final class BoardSurface {
         var last = cascade((edge + 1) % 6);
         boolean start = last == null || first != null && 2 * sample <= SHORE_SEGMENTS;
         var slope = start ? first : last;
-        if (slope == null || !slope.layeredBank() || !relief.sharedStreamBank(start ? edge : (edge + 1) % 6)) { return; }
+        if (slope == null || !relief.sharedStreamBank(start ? edge : (edge + 1) % 6)) { return; }
         float width = Math.abs(slope.across(point.x, point.y));
         if (width <= .21f) { return; }
         float m = BoardRelief.metres(1);
@@ -1965,10 +1965,6 @@ final class BoardSurface {
 
         Vector2 flow() {
             return new Vector2(dx, dy).nor().scl(Math.signum(-change));
-        }
-
-        boolean layeredBank() {
-            return rock != null && BoardRocks.blocks(rock);
         }
 
         /** Lateral position looking downstream, independent of which pool owns the sample. */
@@ -2214,11 +2210,22 @@ final class BoardSurface {
                 }
             }
         }
-        // Use the same distance in metres for the inland fade and the material's waterline.
-        // Otherwise even a dry spur below the upper pool stays dark up to the hex boundary.
+        if (waterGrades == null || !Float.isFinite(bankZ)) { return height; }
+        // Pull the splash tint off dry spurs below a descending stream. Once beyond the
+        // mouth and its damp margin, use the same waterline as the adjacent level pool.
+        float nearestMouth = Float.POSITIVE_INFINITY;
+        for (var slope : waterGrades) {
+            if (slope != null) {
+                nearestMouth = Math.min(nearestMouth, square(x - slope.x) + square(y - slope.y));
+            }
+        }
         float reach = BoardRelief.metres(1.8f);
         float dry = BoardRelief.smooth((float) Math.sqrt(nearest) / reach);
-        return Math.min(height, bankZ - dry * reach);
+        float radius = .5f * BoardGeometry.width(), extent = square(radius + reach);
+        float influence = BoardRelief.smooth((extent - nearestMouth) / (extent - square(radius)));
+        float pool = BoardGeometry.waterZ(form);
+        float grade = BoardRelief.smooth(Math.abs(waterGrade(x, y) - pool) / BoardGeometry.hexScale());
+        return BoardRelief.lerp(pool, Math.min(height, bankZ - dry * grade * reach), influence);
     }
 
     /** Emerged ground follows the damp margin, but never acquires a water column from a higher pool upstream. */
@@ -3704,10 +3711,6 @@ final class BoardSurface {
 
     /** Triangulates a planar outline, including concave shores and cliff rims that cannot use a centre fan. */
     static void polygon(Vector3[] contour, Finish finish, List<Face> destination) {
-        polygon(contour, finish, destination, false);
-    }
-
-    static void polygon(Vector3[] contour, Finish finish, List<Face> destination, boolean graded) {
         float[] xy = new float[contour.length * 2];
         for (int i = 0; i < contour.length; i++) {
             xy[i * 2] = contour[i].x - contour[0].x;
@@ -3733,10 +3736,7 @@ final class BoardSurface {
                 }
                 Vector3 a = p[longest], b = p[(longest + 1) % 3], c = p[(longest + 2) % 3];
                 float tolerance = .001f * BoardGeometry.hexScale() * a.dst(b);
-                // A narrow ear with a long diagonal is harmless on flat ground. Across a
-                // carved bank it stretches a whole cliff over the width of one rim sample.
-                float area = Math.abs(upward(face));
-                if (area > tolerance && (!graded || area > .24f * a.dst2(b))) { continue; }
+                if (Math.abs(upward(face)) > tolerance) { continue; }
                 for (int j = start; j < destination.size(); j++) {
                     if (i == j) { continue; }
                     Face other = destination.get(j);
@@ -3744,7 +3744,6 @@ final class BoardSurface {
                     for (int k = 0; k < 3; k++) {
                         if (q[k] != b || q[(k + 1) % 3] != a) { continue; }
                         Vector3 d = q[(k + 2) % 3];
-                        if (area > tolerance && c.dst2(d) >= .98f * a.dst2(b)) { continue; }
                         Face first = new Face(d, b, c, finish), second = new Face(d, c, a, finish);
                         if (Math.min(upward(first), upward(second)) <= tolerance) { continue; }
                         destination.set(i, first);

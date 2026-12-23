@@ -90,6 +90,7 @@ void terrainCoverage(vec3 world, float edge, float waterLevel, float fineMix, ou
     float drainage = mix(1.4, max(3.6, u_levelHeight / u_metre * 1.4), smoothstep(.15, .85, drainNoise));
     vec3 wetTiles = vec3(0.0);
     float wetAbove = 0.0, wetBelow = 0.0;
+    vec3 channel = vec3(0.0);
     float tundraTiles = 0.0, tundraAbove = 0.0, tundraBelow = 0.0;
     // Like peat, low mats continue between covered terraces and taper down an isolated bank.
     // Keep this field independent of screen derivatives so vegetation can use it on the CPU as well.
@@ -135,6 +136,10 @@ void terrainCoverage(vec3 world, float edge, float waterLevel, float fineMix, ou
                 wetAbove += wetWeight * step(world.z + .15, z);
                 wetBelow += wetWeight * step(z + .15, world.z);
                 int liquid = int(tile.g * 255.0 + .5) & 15;
+                if (liquid != 0) {
+                    float dz = level - world.z * u_metre / u_levelHeight;
+                    channel += w * (1.0 - smoothstep(1.0, 1.5, abs(dz))) * vec3(1.0, dz, dz * dz);
+                }
                 liquids += vec4(liquid == 1, liquid == 2, liquid == 3, liquid == 4) * lw
                       * (1.0 - smoothstep(.05, .25, abs(waterLevel - level)));
             }
@@ -148,7 +153,11 @@ void terrainCoverage(vec3 world, float edge, float waterLevel, float fineMix, ou
     // Wet neighbours on both sides of this height share a peat bank across the whole drop.
     // Only sediment connects: the narrower cover mask still confines pools and plants to their supported level.
     float connected = smoothstep(0.0, .18, min(wetAbove, wetBelow) / max(total, .0001));
-    fringe.yzw = max(fringe.yzw, wetTiles / max(total, .0001) * connected);
+    // The weighted variance vanishes beside a level pool. Where two water heights meet,
+    // carry sediment all the way to both shores. Crops and pools retain their height limits.
+    float change = max(0.0, channel.x * channel.z - channel.y * channel.y);
+    float stream = smoothstep(0.0, .0225, change / max(total * total, .0001));
+    fringe.yzw = max(fringe.yzw, wetTiles / max(total, .0001) * max(connected, stream));
     liquids /= max(dot(liquids, vec4(1.0)), .0001);
 }
 

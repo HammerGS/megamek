@@ -85,8 +85,14 @@ final class TerrainSculpt {
                 var a = surface.relief.shade(face.a());
                 var b = surface.relief.shade(face.b());
                 var c = surface.relief.shade(face.c());
+                // The hillside below a raised channel belongs to the water hex. Use the same
+                // turf, soil and cliff layers here as on the continuation owned by dry land.
+                boolean bank = land != null && !land.liquid().present()
+                      && (surface.relief.sharedStreamBank(face.landEdge())
+                            || surface.relief.sharedStreamBank(face.landEdge() + 1));
                 boolean cover = a != null && b != null && c != null
-                      && (a.kind() == BoardRelief.Kind.GROUND || a.kind() == BoardRelief.Kind.SUBMERGED_CLIFF)
+                      && (a.kind() == BoardRelief.Kind.GROUND || a.kind() == BoardRelief.Kind.SUBMERGED_CLIFF
+                            || bank && a.kind().cliff())
                       && b.kind() == a.kind() && c.kind() == a.kind();
                 if (cover) { blended.add(face); }
                 return cover;

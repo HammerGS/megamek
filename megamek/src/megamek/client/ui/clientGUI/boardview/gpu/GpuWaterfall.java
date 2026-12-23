@@ -594,6 +594,7 @@ final class GpuWaterfall {
             int column = vapour ? i - 3 * puffs : i % puffs;
             float t = (column + random.nextFloat()) / (vapour ? mist : puffs);
             Landing hit = jump.start().lerp(jump.end(), t);
+            hit.point.mulAdd(downstream, jump.advance(t));
             hit.point.z = surface.waterHeight(hit.point.x, hit.point.y);
             direction.set(downstream).scl(.46f + random.nextFloat())
                   .mulAdd(along, random.nextFloat() - .5f).add(0, 0, .72f + random.nextFloat()).nor();
@@ -610,7 +611,7 @@ final class GpuWaterfall {
         for (int i = 0; i < flecks; i++) {
             float t = random.nextFloat();
             var origin = jump.from().cpy().lerp(jump.to(), t);
-            origin.mulAdd(downstream, -run * (.95f + 1.85f * random.nextFloat()));
+            origin.mulAdd(downstream, jump.advance(t) - run * (.95f + 1.85f * random.nextFloat()));
             origin.z = surface.waterHeight(origin.x, origin.y);
             float end = surface.waterHeight(origin.x + run * downstream.x, origin.y + run * downstream.y);
             float grade = (origin.z - end) / (metres * verticalMetre());

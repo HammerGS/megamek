@@ -749,11 +749,12 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
             float chips = crest * smoothstep(.26, .69, pockets) * rockiness(lowerCover.x);
             // Worn level dirt opens onto solid rock. Keep loose debris along the crest and foot.
             rubble = max(rubble, .82 * chips);
-            bedrock = apron == 1 && bankProfile.y == 0.0 && .9 * bare > rubble;
+            bedrock = apron == 1 && .9 * bare > rubble;
             rubble = max(rubble, .9 * bare);
         }
         float settled = 1.0 - smoothstep(-u_levelHeight, 0.0, world.z);
         float worn = rubble * smoothstep(.50, .88, share) * (1.0 - .37 * settled);
+        if (bankProfile.y < 0.0) { worn *= smoothstep(.02, .35, bankProfile.x); }
         if (worn > want) {
             slot = bedrock ? u_cliffLayers[apron].w : u_cliffLayers[apron].z;
             want = worn;
@@ -868,12 +869,19 @@ float bankUp(vec3 n, vec3 face) {
 
 // A stream cuts through the cap and into the wall. Continue the surrounding cliff's bedding,
 // joint offsets and normal maps across the steep parts of the dry banks.
-void cutBank(vec3 n, vec3 face, vec3 wx, vec3 wy, float side, float share,
+void cutBank(vec3 n, vec3 face, vec3 wx, vec3 wy, float side, int family,
       inout vec4 color, inout vec3 finish, inout vec3 normal) {
-    float slot = u_cliffLayers[int(DESERT_FAMILY)].w;
+    if (family >= 12 || family == 4) return;
+    float slot = u_cliffLayers[family].w;
     if (slot < 0.0) return;
     vec3 p = world / u_metre;
-    float bare = 1.0 - smoothstep(.61, .89, bankUp(n, face) + .20 * (groundFields.y - .5));
+    float up = clamp(n.z, 0.0, 1.0);
+    float foot = bankProfile.y < 0.0 ? max(bankProfile.x, 0.0) : bankProfile.z;
+    float rim = bankProfile.y < 0.0 ? 4.0 : bankProfile.x;
+    // Keep the same turf, snow or weathered cap on the shoulder as on this family's cliff.
+    float variation, toe, lip, sod, cap;
+    float bare = cliffRoles(float(family), family == int(FUNGUS_FAMILY), p, up, foot, rim,
+          1.0, groundFields, 0.0, 0.0, true, 0.0, world.z, variation, toe, lip, sod, cap).w;
     if (bare <= .001) return;
     cliffStone(p);
     vec4 entry = u_terrain[int(slot)];
@@ -892,19 +900,17 @@ void cutBank(vec3 n, vec3 face, vec3 wx, vec3 wy, float side, float share,
         orm += weight * cliffFinish(vec3(uv, entry.x), grad, blend, xy) * vec3(1.0, entry.zw);
         if (u_normalMaps > .5) mapped += weight * groundNormal(n, xy, axis);
     }
-    float foot = bankProfile.y < 0.0 ? max(bankProfile.x, 0.0) : bankProfile.z;
-    float rim = bankProfile.y < 0.0 ? 4.0 : bankProfile.x;
     // On a sloping river the extended water plane can run through a dry
     // buttress. Carry the wall's colour across the joint above the splash zone.
     float wall = bankProfile.y < 0.0 ? (1.0 - smoothstep(.24, 1.15, bankProfile.z)) * smoothstep(.03, .48, foot) : 0.0;
     foot = max(foot, 2.35 * wall);
-    weatherCliff(p, n.z, foot, rim, .5, 1.0, cliffDeposits(DESERT_FAMILY), cliff.faults,
+    weatherCliff(p, n.z, foot, rim, .5, 1.0, cliffDeposits(float(family)), cliff.faults,
           stone.a, orm.r, stone.rgb, orm.g);
     if (bankProfile.y < 0.0) {
-        stone.rgb *= mix(vec3(1.0), authoredPigmentGain(SANDSTONE_WALL), wall);
+        if (family == int(DESERT_FAMILY)) stone.rgb *= mix(vec3(1.0), authoredPigmentGain(SANDSTONE_WALL), wall);
         stone.rgb *= mix(.43, 1.0, smoothstep(.04, 1.65, foot + .61 * (stone.a - .5)));
     }
-    float exposure = share * beachWeight(bare * (1.0 - weights.z), stone.a, color.a);
+    float exposure = beachWeight(bare * (1.0 - weights.z), stone.a, color.a);
     color = mix(color, stone, exposure);
     finish = mix(finish, orm, exposure);
     normal = normalize(mix(normal, side * (u_normalMaps > .5 ? normalize(mapped) : n), exposure));
@@ -927,11 +933,13 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
     float scale = texCoord.x;
     float up = n.z;
 #ifdef SOIL_PASS
-    if (hasDesert && !topOnly && texCoord.y >= 0.0) up = bankUp(n, face);
+    if (!topOnly && texCoord.y >= 0.0) up = bankUp(n, face);
 #endif
 #if defined(SOIL_PASS) || defined(CRUST_PASS)
     if (surface.w < 0.0) {
-        preparePalette(texCoord.x < 0.0 ? vec3(n.xy, up) : n);
+        // Smooth normals carry the cap and the soil across neighbouring triangles. Use
+        // the geometric slope only to choose the projection, never to cut the material.
+        preparePalette(n);
         scale = 1.0 / u_boardScale.z;
     }
 #endif
@@ -1465,10 +1473,11 @@ void main() {
     vec2 bankFields = vec2(.5);
     float earth = 0.0, sandstone = 0.0;
     int apron = -1;
+    ivec2 pair = mixed ? dominantPair(coverShares) : ivec2(0, 1);
     float up = slopeNormal.z;
     bool weathered = bankProfile.y < 0.0 ? bankProfile.x > -1.0 : bankProfile.y == 0.0 || up > .75;
     if (natural && !gravelOnly && up >= .25 && texCoord.y >= 0.0) {
-        int id = mixed ? families[dominantPair(coverShares).x] : families.x;
+        int id = families[pair.x];
         bool mineral = mineralCap(id);
         bool exposed = bankProfile.y >= 0.0 || bankProfile.x > -.45;
         if (mineral && u_cliffLayers[id].y >= 0.0 && exposed) {
@@ -1483,8 +1492,10 @@ void main() {
             }
         }
         if (texCoord.x >= 0.0 && !mineral) {
-            bool rocky = rockyTop(id);
-            if (bankProfile.y == 0.0 && (rocky || (lowerCover.x > 0.0 && (bankProfile.x < 7.0 || bankProfile.z < 11.0)))
+            // An exposed shelf and its continuation inside a water hex share the same weathered rock.
+            bool rocky = rockyTop(id) && exposed && bankProfile.y <= 0.0;
+            bool foot = bankProfile.y == 0.0 && lowerCover.x > 0.0 && (bankProfile.x < 7.0 || bankProfile.z < 11.0);
+            if ((rocky || foot)
                   && id < 12 && id != 4 && id != int(FUNGUS_FAMILY) && u_cliffLayers[id].z >= 0.0) {
                 apron = id;
             } else if (u_gravelSlot >= 0.0 && up < .99 && bankProfile.z < (bankProfile.y > 0.0 ? 4.8 : 8.6)) {
@@ -1508,9 +1519,23 @@ void main() {
             bankDeposits(p, fields, sandstone, earth, apron, slopeNormal, side, wx.xy, wy.xy, base, orm, N);
         }
     }
-    if (natural && !topOnly && hasDesert && desert > 0.0 && texCoord.x >= 0.0 && bankProfile.y <= 0.0
-          && texCoord.y >= 0.0 && !gravelOnly) {
-        cutBank(slopeNormal, face, wx, wy, side, desert, base, orm, N);
+    if (natural && !topOnly && texCoord.x >= 0.0 && bankProfile.y <= 0.0 && texCoord.y >= 0.0
+          && !gravelOnly && slopeNormal.z < .88) {
+        // Continue both sides of a terrain transition down the cut, in their ground proportions.
+        vec4 firstColor = base;
+        vec3 firstFinish = orm, firstNormal = N;
+        cutBank(slopeNormal, face, wx, wy, side, families[pair.x], firstColor, firstFinish, firstNormal);
+        float other = coverShares[pair.y];
+        if (other > .01 && families[pair.x] != families[pair.y]) {
+            cutBank(slopeNormal, face, wx, wy, side, families[pair.y], base, orm, N);
+            other /= coverShares[pair.x] + other;
+            firstColor = mix(firstColor, base, other);
+            firstFinish = mix(firstFinish, orm, other);
+            firstNormal = normalize(mix(firstNormal, N, other));
+        }
+        base = firstColor;
+        orm = firstFinish;
+        N = firstNormal;
     }
     float gravelCover = 0.0;
     // A washed bed follows the local water surface through a descent. Keep the material and its
@@ -1521,7 +1546,10 @@ void main() {
     // A snowy surface ends at the waterline even on a steep bank. Fading sediment to the dry
     // material there would expose white snow under the water. Rock faces have a separate tag.
     bool snowyBank = (flags & 4) != 0;
-    float bedUp = snowyBank ? 1.0 : slopeNormal.z;
+    // Submerged sediment spans the sloping sides of the channel. The shelf threshold alone
+    // would trace the triangles of a deep pool in the refracted view.
+    float settled = (1.0 - smoothstep(-1.6, -.22, bankProfile.x)) * smoothstep(.08, .37, slopeNormal.z);
+    float bedUp = snowyBank ? 1.0 : mix(slopeNormal.z, GRAVEL_UP, settled);
     if (gravelBed() && bankProfile.x < max(.34, waterLine) && bedUp > .32 && basalt < 1.0) {
         // The main slot names a triangle's palette. Its actual contribution can fall to zero along a bank.
         float arid = 0.0;
@@ -1553,9 +1581,9 @@ void main() {
         }
         float wash = sediment * smoothstep(.32, GRAVEL_UP, bedUp) * (1.0 - basalt);
         // Rapids scour the face clean. Loose stones gather on the flatter shelves.
-        if (!gravelOnly && !snowyBank) { wash *= 1.0 - .82 * rush; }
+        if (!gravelOnly && !snowyBank) { wash *= 1.0 - .82 * rush * (1.0 - settled); }
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
-        if (snowyBank) { weight = mix(wash, weight, .22); }
+        weight = mix(weight, wash, snowyBank ? .78 : .78 * settled);
         base = mix(base, stones, weight);
         orm = mix(orm, finish, weight);
         if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight)); }
@@ -1762,10 +1790,10 @@ void main() {
 #ifdef SOIL_PASS
         float dry = 1.0;
         if (bankProfile.y < 0.0) {
-            // Keep the fractional level of a sloping stream. The local water
-            // line sits one hexScale below its game level, even between the two banks.
+            // The bed follows the fractional stream level. Exposed ground above it
+            // keeps its actual elevation across the join to the dry hex.
             float above = bankProfile.x * u_metre;
-            level = (world.z - above + u_boardScale.x / BOARD_HEX.x) / u_levelHeight;
+            level = max(level, (world.z - above + u_boardScale.x / BOARD_HEX.x) / u_levelHeight);
             dry = 1.0 - smoothstep(0.0, .25, -above / u_levelHeight);
         }
         float snow = (flags & 4) != 0 ? smoothstep(.45, .7, dot(base.rgb, vec3(.2126, .7152, .0722))) : 0.0;
