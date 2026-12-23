@@ -185,11 +185,12 @@ void preparePalette(vec3 n) {
     if (molten) { raw = crustCoverage; }
 #endif
 #ifdef SOIL_PASS
-    // Slot zero carries the local substrate. Use the same metre field as the grass roots.
-    // Volcanic crust and submerged beds keep their own coverage.
-    if (ids.x != 2 && ids.x < 12 && raw.x > 0.0 && bankProfile.y >= 0.0 && any(equal(ids.yzw, ivec3(2)))) {
+    // Slot zero carries the local substrate. Wind exposes the same patches on both sides
+    // of the bank. Fade them below the waterline, where the bed keeps its sediment.
+    if (ids.x != 2 && ids.x < 12 && raw.x > 0.0 && any(equal(ids.yzw, ivec3(2)))) {
+        float dry = bankProfile.y < 0.0 ? smoothstep(-.4, 0.0, bankProfile.x) : 1.0;
         scour = vec4(equal(ids, ivec4(2))) * sandExposure(world.xy / u_metre)
-              * smoothstep(0.0, .06, raw.x);
+              * smoothstep(0.0, .06, raw.x) * dry;
     }
     if (!topOnly && texCoord.x < 0.0) {
         prepareCliff(ids, n, raw);

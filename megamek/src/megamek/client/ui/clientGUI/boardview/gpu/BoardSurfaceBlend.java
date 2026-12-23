@@ -274,7 +274,7 @@ public final class BoardSurfaceBlend {
 
         /** Point-independent facts about one tile; the arrays keep the query order: itself, then directions 0-5. */
         private record Contacts(boolean blendable, boolean water, boolean ownerContact, BoardScene.Tile[] touching,
-              int bedFamily, BoardScene.Tile[] pools, BoardScene.Tile[] lava) { }
+              int bedFamily, boolean descending, BoardScene.Tile[] pools, BoardScene.Tile[] lava) { }
 
         private final BoardScene scene;
         private final BoardScene.Tile owner;
@@ -483,7 +483,7 @@ public final class BoardSurfaceBlend {
         private Contacts derive(BoardScene.Tile at) {
             boolean water = aqueous(at);
             List<BoardScene.Tile> touching = new ArrayList<>(7), pools = new ArrayList<>(7), lava = new ArrayList<>(0);
-            boolean highBank = false;
+            boolean highBank = false, descending = false;
             for (int direction = -1; direction < 6; direction++) {
                 BoardScene.Tile tile = direction < 0 ? at : scene.neighbor(at, direction);
                 if (contact(at, tile)) {
@@ -493,6 +493,7 @@ public final class BoardSurfaceBlend {
                 // A graded stream shares a continuous bed just as level pools do. Keep cliffs and falls separate.
                 if (water && aqueous(tile) && (tile.elevation() == at.elevation() || BoardSurface.waterSlope(at, tile))) {
                     pools.add(tile);
+                    descending |= tile.elevation() < at.elevation();
                 }
                 if (tile != null && tile.liquid().volcanic()) { lava.add(tile); }
             }
@@ -511,7 +512,7 @@ public final class BoardSurfaceBlend {
                 }
             }
             return new Contacts(blendable(at), water, contact(owner, at), touching.toArray(BoardScene.Tile[]::new),
-                  bedFamily, pools.toArray(BoardScene.Tile[]::new), lava.toArray(BoardScene.Tile[]::new));
+                  bedFamily, descending, pools.toArray(BoardScene.Tile[]::new), lava.toArray(BoardScene.Tile[]::new));
         }
 
         /** Water hexes share their bank/bed fields across their boundaries, independently of triangle ownership. */
@@ -545,6 +546,7 @@ public final class BoardSurfaceBlend {
             float offset = 0;
             float bed = 0;
             int bedFamily = 0;
+            float coverZ = z;
             boolean water = around.water();
             if (water) {
                 // Extend the neighbouring cover fields to the curved bank. Absolute hex distance would end the blend
@@ -555,6 +557,10 @@ public final class BoardSurfaceBlend {
                     nearest = Math.min(nearest, distance(land.coords(), x, y));
                 }
                 offset = Math.max(0, nearest);
+                // A descending bank can expose the ground under a dune well below the upstream pool.
+                // Match the dry cut at the join and recover the pool's sediment towards the bed.
+                float pool = Math.max(z, at.elevation() * level);
+                coverZ = around.descending() ? BoardRelief.lerp(z, pool, BoardRelief.smooth(offset / width)) : pool;
                 bedFamily = around.bedFamily();
                 float radius = (float) Math.hypot(x - BoardGeometry.centerX(at.coords()), y - BoardGeometry.centerY(at.coords()));
                 float radial = radius / (BoardGeometry.height() * .5f);
@@ -599,9 +605,7 @@ public final class BoardSurfaceBlend {
                     weight *= 1 - BoardRelief.smooth((dz - .35f) / .65f);
                 }
                 if (weight < .0001f) { continue; }
-                // A raised dune exposes its substrate at the foot. Match the column there instead of
-                // projecting its cap onto the bank. A level beach keeps its sand across the recessed bed.
-                Cover cover = cover(tile, water ? Math.max(z, at.elevation() * level) : z);
+                Cover cover = cover(tile, coverZ);
                 float above = water ? 0 : (z - BoardGeometry.groundZ(tile)) / metre;
                 if (above > 0) {
                     lower[receivers] = cover;
