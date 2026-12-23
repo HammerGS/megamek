@@ -330,10 +330,13 @@ Done so far, in short:
   pads play each alert as the game will. Nothing on Audio was dropped. The start screen, the lobby's gear, the
   battle's View menu, the map editor's and preview's View menu and the "my turn" sound prompt's Settings link all
   open the native card. A route whose page is not native yet opens it on its first page.
-- Client Settings, part 2 (Display): the Display page's Scale, Language and Accessibility. Scale has two sliders,
+- Client Settings, part 2 (Display): the Display page's Scale, Graphics, Language and Accessibility. Scale has two sliders,
   shown as percentages: Menus and lobby (`GUIScale`, which the start screen and the lobby apply at once) and Battle
   HUD (`BoardUiScale`, the Tuning panel's UI scale, which the battle and the map editor apply at once). A scale
-  applies where its slider is let go, so the card does not rescale under the pointer. Language changes the client
+  applies where its slider is let go, so the card does not rescale under the pointer. On systems where the startup
+  chooser offers two graphics cards, Graphics adapter sets the same preference for the next start. It shows the
+  active adapter until one is chosen. Reset leaves the choice alone, and a forced device hides it for that run.
+  Language changes the client
   preferences' locale and shows a "Restart to apply" chip until MegaMek starts again. The colour-blind palette and
   Reduce motion apply to each screen as it opens. The page's preview is a live sample: a unit's armour, heat and
   structure bars in the status colours of the palette that is set, with the heat bar moving unless motion is

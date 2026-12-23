@@ -53,6 +53,20 @@ class GpuGraphicsCardTest {
     }
 
     @Test
+    void displayFallsBackToTheRunningDeviceWithoutChangingStartup() {
+        GUIPreferences.getInstance().setBoardGraphicsCard("");
+        try {
+            GpuGraphicsCard.activeVendor(0x8086);
+            assertEquals(GpuGraphicsCard.INTEGRATED, GpuGraphicsCard.selection(""));
+            assertEquals(GpuGraphicsCard.DISCRETE, GpuGraphicsCard.selection("discrete"));
+            assertFalse(GpuGraphicsCard.chosen());
+            assertEquals(GpuGraphicsCard.DISCRETE, GpuGraphicsCard.preferred());
+        } finally {
+            GpuGraphicsCard.activeVendor(0x10DE);
+        }
+    }
+
+    @Test
     void eitherSavedCardIsAChoice() {
         for (GpuGraphicsCard card : GpuGraphicsCard.values()) {
             GUIPreferences.getInstance().setBoardGraphicsCard(card.name());
@@ -79,6 +93,7 @@ class GpuGraphicsCardTest {
         System.setProperty(GpuGraphicsCard.PROPERTY, "integrated");
         assertTrue(GpuGraphicsCard.chosen(), "a run with the property never asks");
         assertFalse(GpuGraphicsCard.asks());
+        assertTrue(GpuGraphicsCard.selectableCards().isEmpty(), "a forced card cannot be changed in Display");
         assertEquals(GpuGraphicsCard.INTEGRATED, GpuGraphicsCard.preferred());
     }
 
