@@ -79,6 +79,7 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
             var card = GpuGraphicsCard.applied();
             gpu = window.openDevice(filter, filter.isEmpty() && card != null && !GpuGraphicsCard.cards().isEmpty()
                   ? card::matches : null);
+            GpuGraphicsCard.activeVendor(gpu.vendorId());
             LOGGER.info("3D board: Vulkan {} on {}, driver {}", gpu.apiVersion(), gpu.name(), gpu.driverVersion());
             cache = new VulkanPipelineCache(gpu, Configuration.configDir().toPath().resolve("gpu-pipeline-cache"));
         } catch (RuntimeException | Error failure) {

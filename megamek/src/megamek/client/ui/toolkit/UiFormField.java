@@ -26,16 +26,21 @@ public class UiFormField extends Table {
     private Status status = Status.NONE;
     private String statusText;
 
-    UiFormField(UiKit kit, String labelText, Actor input) {
+    UiFormField(UiKit kit, String labelText, Actor input, Actor trailing) {
         this.kit = kit;
         this.input = input;
         float gap = TOKENS.space().get("xs");
         top().left();
         defaults().left().growX();
-        add(kit.label(labelText, "hud-medium", 12.5f, color("text.secondary"))).row();
+        int columns = trailing == null ? 1 : 2;
+        add(kit.label(labelText, "hud-medium", 12.5f, color("text.secondary"))).colspan(columns).row();
         // The input fills the width the form gives it, rather than TextField's fixed 150 minimum, unless it keeps its own
-        add(input).minWidth(0).fill(UiKit.fillsFormColumn(input) ? 1f : 0f, 0f).padTop(gap).row();
-        messageCell = add(message).padTop(gap);
+        add(input).minWidth(0).fill(UiKit.fillsFormColumn(input) ? 1f : 0f, 0f).padTop(gap);
+        if (trailing != null) {
+            add(trailing).expand(false, false).fillY().padTop(gap);
+        }
+        row();
+        messageCell = add(message).colspan(columns).padTop(gap);
         refresh();
     }
 

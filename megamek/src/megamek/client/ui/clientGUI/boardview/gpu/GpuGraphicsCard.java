@@ -38,6 +38,8 @@ public enum GpuGraphicsCard {
     private static final MMLogger LOGGER = MMLogger.create(GpuGraphicsCard.class);
     /** The card requested at startup. Each renderer reports the actual adapter separately. */
     private static volatile GpuGraphicsCard applied;
+    /** The adapter Vulkan actually opened, which may differ from the request. */
+    private static volatile GpuGraphicsCard active = DISCRETE;
     /** {@link #cards()}, listed once per run; null until first asked. */
     private static volatile List<String> cards;
 
@@ -66,6 +68,11 @@ public enum GpuGraphicsCard {
         List<String> names = cards;
         if (names == null) { cards = names = supported() ? optimusCards() : List.of(); }
         return names;
+    }
+
+    /** The cards Client Settings can offer, in enum order, unless this run forces a device. */
+    public static List<String> selectableCards() {
+        return System.getProperty(PROPERTY) != null || vulkanDeviceOverride() ? List.of() : cards();
     }
 
     /**
@@ -106,6 +113,18 @@ public enum GpuGraphicsCard {
 
     /** The choice requested for this run, or null before the first call to apply. */
     static GpuGraphicsCard applied() { return applied; }
+
+    static void activeVendor(int vendor) {
+        active = DISCRETE.matches(vendor) ? DISCRETE : INTEGRATED;
+    }
+
+    static GpuGraphicsCard active() { return active; }
+
+    /** Display an unset choice as the running adapter without turning it into a saved preference. */
+    public static GpuGraphicsCard selection(String saved) {
+        GpuGraphicsCard card = named(saved);
+        return card == null ? active : card;
+    }
 
     /** Configure LWJGL and choose the Windows adapter before a hardware scan or renderer discovery. */
     public static void prepare() {

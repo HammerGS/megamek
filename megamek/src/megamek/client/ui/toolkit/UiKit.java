@@ -1200,7 +1200,12 @@ public final class UiKit {
 
     /** A token form field: {@code label} above the input, and a helper or status message below it. */
     public UiFormField formField(String label, Actor input) {
-        return new UiFormField(this, label, input);
+        return formField(label, input, null);
+    }
+
+    /** A form field with a trailing actor sharing the input's row, independent of the label and status message. */
+    public UiFormField formField(String label, Actor input, Actor trailing) {
+        return new UiFormField(this, label, input, trailing);
     }
 
     /**
