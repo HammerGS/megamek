@@ -375,6 +375,8 @@ final class BoardRelief {
     /** Nearby visual entrances, derived once when this mesh places its decorative rocks. */
     private List<BoardTunnel> tunnels;
     private BoardObstacles obstacles;
+    /** Ground markings on this receiving hex, including paint placed by neighbouring hexes. */
+    final BoardDecals.Opacity paint;
     /** Separate liquid fields within {@link #SHORE_WINDOW} of this hex, NaN until computed for this scene. */
     private float[] shoreWeights, moltenShoreWeights;
     /**
@@ -399,6 +401,11 @@ final class BoardRelief {
     TerrainLod detail() { return detail; }
 
     BoardRelief(BoardScene scene, BoardScene.Tile tile, int ramps, TerrainLod detail) {
+        this(scene, tile, ramps, detail, null);
+    }
+
+    BoardRelief(BoardScene scene, BoardScene.Tile tile, int ramps, TerrainLod detail, BoardDecals.Opacity paint) {
+        this.paint = paint;
         this.scene = scene;
         this.tile = tile;
         river = new BoardRiver(scene);
@@ -5842,7 +5849,10 @@ final class BoardRelief {
         return obstacles.obstructs(base, radius, height);
     }
 
-    boolean visibleScatter(Vector3 base, float height) { return BoardScatter.visible(scene, tile, base, height); }
+    boolean visibleScatter(Vector3 base, float height) {
+        // A whole shrub or stone cannot fade like grass. Clear its root on the opaque side of a painted edge.
+        return (paint == null || paint.at(base.x, base.y) < .5f) && BoardScatter.visible(scene, tile, base, height);
+    }
 
     /**
      * Move a rock's or shrub's complete footprint to the nearest supported side of a bridge passage; null where neither

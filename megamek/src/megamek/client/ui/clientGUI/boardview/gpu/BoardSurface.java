@@ -607,23 +607,28 @@ final class BoardSurface {
     }
 
     BoardSurface(BoardScene scene, BoardScene.Tile tile, TerrainLod lod) {
-        this(scene, tile, true, lod);
+        this(scene, tile, lod, null);
+    }
+
+    BoardSurface(BoardScene scene, BoardScene.Tile tile, TerrainLod lod, BoardDecals.Opacity paint) {
+        this(scene, tile, true, lod, false, paint);
     }
 
     TerrainLod lod() { return lod; }
 
     /** Classic routes keep their course and end heights in an otherwise sharp, unmoved column, on straight ramps. */
     static BoardSurface columns(BoardScene scene, BoardScene.Tile tile, TerrainLod lod) {
-        return new BoardSurface(scene, tile, false, lod, true);
+        return new BoardSurface(scene, tile, false, lod, true, null);
     }
 
     boolean columns() { return columns; }
 
     private BoardSurface(BoardScene scene, BoardScene.Tile tile, boolean detailed, TerrainLod lod) {
-        this(scene, tile, detailed, lod, false);
+        this(scene, tile, detailed, lod, false, null);
     }
 
-    private BoardSurface(BoardScene scene, BoardScene.Tile tile, boolean detailed, TerrainLod lod, boolean columns) {
+    private BoardSurface(BoardScene scene, BoardScene.Tile tile, boolean detailed, TerrainLod lod, boolean columns,
+          BoardDecals.Opacity paint) {
         BoardScene.Tile shown = tile;
         if (!columns || !tile.bare()) { scene = scene.groundScene(); }
         tile = scene.tile(tile.coords());
@@ -639,7 +644,7 @@ final class BoardSurface {
         }
         ramps = ramps(scene, tile);
         // The relief first: a water hex lays out its waterline round the steps the relief puts beside it.
-        relief = new BoardRelief(scene, tile, ramps, lod);
+        relief = new BoardRelief(scene, tile, ramps, lod, paint);
         settleRelief();
         if (columns) {
             if (tile.liquid().present()) {

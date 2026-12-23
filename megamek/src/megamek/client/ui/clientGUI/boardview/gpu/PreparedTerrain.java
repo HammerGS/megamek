@@ -70,7 +70,8 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water, Wat
         progress.begin("surfaces", chunkTiles.size());
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
             check.run();
-            surfaces.put(tile.coords(), new BoardSurface(scene, tile, lod));
+            var opacity = BoardDecals.Opacity.of(paint.getOrDefault(tile.coords(), List.of()));
+            surfaces.put(tile.coords(), new BoardSurface(scene, tile, lod, opacity));
             progress.advance();
         })));
         // Every neighbour's top is complete before cliff construction borrows it. Each task still owns its walls.
@@ -172,13 +173,14 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water, Wat
         }
         if (needed.isEmpty()) { return Map.of(); }
         Map<Coords, BoardSurface> result = new ConcurrentHashMap<>();
+        var supportScene = planting == null ? scene : planting.scene;
         needed.values().parallelStream().forEach(tile -> settings.run(() -> {
             check.run();
-            var own = lod == TerrainLod.FULL ? surfaces.get(tile.coords()) : null;
-            // A game's plants stand on the original ground: this chunk's own surface while no ground has changed.
-            result.put(tile.coords(), own != null && original ? own
-                  : planting != null ? planting.support(tile.coords())
-                  : new BoardSurface(scene, tile));
+            var own = surfaces.get(tile.coords());
+            // Roots stand on the original terrain. The same paint clears scatter at every detail.
+            result.put(tile.coords(), lod == TerrainLod.FULL && own != null && original ? own
+                  : new BoardSurface(supportScene, supportScene.tile(tile.coords()), TerrainLod.FULL,
+                        own == null ? null : own.relief.paint));
         }));
         return result;
     }

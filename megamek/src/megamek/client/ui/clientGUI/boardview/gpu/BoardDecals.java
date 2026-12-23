@@ -259,6 +259,7 @@ final class BoardDecals {
 
         /** Ground paint from the receiving hex's stamps ({@link #index}), or null when nothing paints it. */
         static Opacity of(List<Stamp> stamps) {
+            if (stamps.isEmpty()) { return null; }
             float margin = BoardGeometry.hexScale();
             List<Placed> paints = new ArrayList<>();
             for (Stamp stamp : stamps) {
