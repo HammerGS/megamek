@@ -52,7 +52,7 @@ class BoardLegacyArtTest {
 
     @ParameterizedTest(name = "{0} becomes {1} turned {2}")
     @CsvSource({ "fluff:14:25, decal/runway/centreline, 60", "fluff:40:5, decal/landing-pads/vtol-asphalt, -60",
-          "fluff:71:27, decal/lettering/letter-a, -30", "fluff:91:2, decal/sport/tennis-court-green, -60" })
+          "fluff:71:27, decal/lettering/letter-a, -30" })
     void aOneHexArtTokenBecomesItsDecal(String terrain, String decal, double rotation) throws Exception {
         Board board = converted(terrain);
         Hex game = board.getHex(AT);
@@ -67,6 +67,24 @@ class BoardLegacyArtTest {
         Hex saved = written(board).getHex(AT);
         assertTrue(art(saved).isEmpty(), "A .board2 holds no art token");
         assertEquals(game.getDecorations(), saved.getDecorations());
+    }
+
+    @ParameterizedTest(name = "{0} becomes {1} turned {2}")
+    @CsvSource({ "fluff:91:2, scenery/sport/tennis-court, -60, 0", "fluff:91:6, scenery/sport/tennis-court, -120, 2",
+          "fluff:91:7, scenery/sport/basketball-court, 0, 0", "fluff:91:11, scenery/sport/basketball-court, 120, 2" })
+    void aCourtTokenBecomesItsModel(String terrain, String model, double rotation, int recoloured) throws Exception {
+        Board board = converted(terrain);
+        var court = board.getHex(AT).getDecorations().getFirst();
+        assertEquals(1, board.getHex(AT).getDecorations().size());
+        assertEquals("prop", court.kind());
+        assertEquals(model, court.asset());
+        assertEquals(rotation, court.rotation(), 1e-9);
+        assertEquals(recoloured, court.colours().slots().size(), "The green courts are the models' own colours, the blue ones painted");
+        Hex saved = written(board).getHex(AT);
+        assertTrue(art(saved).isEmpty(), "A .board2 holds no art token");
+        assertEquals(board.getHex(AT).getDecorations().stream().map(BoardDecoration::asset).toList(),
+              saved.getDecorations().stream().map(BoardDecoration::asset).toList());
+        assertEquals(court.colours(), saved.getDecorations().getFirst().colours());
     }
 
     @Test

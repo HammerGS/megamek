@@ -1781,7 +1781,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (editor != null) { editor.building(layout, part); }
     }
 
-    private void nightLights(Coords at, Matrix4 transform, List<RigidGlb.NightLight> lamps) {
+    @Override
+    public void nightLights(Coords at, Matrix4 transform, List<RigidGlb.NightLight> lamps) {
         if (lamps.isEmpty()) { return; }
         for (var lamp : BoardPropPlacement.placedLights(lamps, transform, id(scene, at) - 1)) {
             lights.add(lamp, VulkanLocalLights.Kind.NIGHT_LAMP);
