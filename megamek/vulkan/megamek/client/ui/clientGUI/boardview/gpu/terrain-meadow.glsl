@@ -15,7 +15,7 @@ vec2 meadowCover(vec2 metres) {
 
 // Group the warmer seed heads with the older grass. Leave open pockets between stands.
 vec3 meadowTint(vec2 meadow) {
-    return mix(vec3(.53, .89, 1.05), vec3(1.86, 1.29, 1.63), meadow.x) * mix(.54, 1.43, meadow.y);
+    return mix(vec3(.69, .90, .69), vec3(1.50, 1.19, 1.24), meadow.x) * mix(.64, 1.27, meadow.y);
 }
 
 float meadowVigour(float stand, float tuft) {
