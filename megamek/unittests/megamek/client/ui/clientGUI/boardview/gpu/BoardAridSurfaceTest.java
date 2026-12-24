@@ -7,11 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -19,6 +21,64 @@ import org.megamek.render.math.Color;
 import org.megamek.render.math.Vector3;
 
 class BoardAridSurfaceTest {
+    @ParameterizedTest
+    @CsvSource({ "1,false", "2,false", "1,true", "2,true", "3,false" })
+    void sandFollowsSlopesButCliffsExposeTheUnderlyingRock(int drop, boolean marked) throws Exception {
+        var board = Board.createEmptyBoard(5, 5);
+        var high = new Coords(2, 2);
+        for (int x = 0; x < 5; x++) {
+            for (int y = 0; y < 5; y++) {
+                var at = new Coords(x, y);
+                String terrain = marked && high.equals(at) ? "sand:1;cliff_top:1:63" : "sand:1";
+                board.setHex(at, new Hex(high.equals(at) ? drop : 0, terrain, "rock", at));
+            }
+        }
+        var scene = BoardScenes.capture(board);
+        var samples = bankSand(scene, high).values();
+        assertFalse(samples.isEmpty(), "The middle of the bank must be sampled");
+        float sand = marked || drop >= 3 ? 0 : scene.tile(high).groundCover().sand();
+        for (var share : samples) { assertEquals(sand, share, .001f); }
+    }
+
+    @Test
+    void sandThinsAcrossTheJoinBetweenTwoSlopes() throws Exception {
+        var board = Board.createEmptyBoard(5, 5);
+        var dune = new Coords(2, 2);
+        var rock = dune.translated(2);
+        for (int x = 0; x < 5; x++) {
+            for (int y = 0; y < 5; y++) {
+                var at = new Coords(x, y);
+                int rise = at.equals(dune) || at.equals(rock) ? 1 : 0;
+                board.setHex(at, new Hex(rise, at.equals(dune) ? "sand:1" : "", "rock", at));
+            }
+        }
+        var scene = BoardScenes.capture(board);
+        var left = bankSand(scene, dune);
+        var right = bankSand(scene, rock);
+        left.keySet().retainAll(right.keySet());
+        assertFalse(left.isEmpty(), "The slopes must share an edge");
+        left.forEach((v, sand) -> {
+            assertTrue(sand > 0 && sand < 1, "Sand and rock mix at the boundary");
+            assertEquals(sand, right.get(v), .001f, "Both faces must give the same mix at " + v);
+        });
+    }
+
+    private static Map<Vector3, Float> bankSand(BoardScene scene, Coords coords) {
+        var tile = scene.tile(coords);
+        var surface = new BoardSurface(scene, tile, TerrainLod.FULL);
+        var plan = TerrainSculpt.prepare(scene, tile, surface, BoardGeometry.floor(scene), TerrainLod.FULL,
+              new HashMap<>());
+        float height = BoardGeometry.groundZ(tile);
+        var sand = new HashMap<Vector3, Float>();
+        for (var t : BoardScenes.blendedTriangles(plan)) {
+            for (var p : List.of(t.a(), t.b(), t.c())) {
+                var v = p.vertex().position;
+                if (v.z > .35f * height && v.z < .65f * height) { sand.put(v, p.cover().sand()); }
+            }
+        }
+        return sand;
+    }
+
     @ParameterizedTest
     @ValueSource(ints = { 1, 2 })
     void looseSandFollowsTheCutAtAWaterStep(int drop) throws Exception {

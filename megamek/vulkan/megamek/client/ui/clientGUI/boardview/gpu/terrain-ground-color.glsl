@@ -20,16 +20,14 @@ vec3 authoredPigmentGain(vec3 gain) {
 // Downhill every eased level darkens the ground by an eighth of its reflectance: 12.5% at level -1, building to
 // 50% at level -6 and below, so each level of a deep pit reads apart. A bed under water (dry 0), which its depth
 // already darkens, keeps the gentle .06 above level -1.5.
-vec3 levelGrade(vec3 c, float level, float fungus, float dry) {
+vec3 levelGrade(vec3 c, float level, float extraStops, float dry) {
     if (level == 0.0) return c;
     level = max(level, mix(-1.5, -6.0, dry));
     float up = 6.0 * (1.0 - exp(-max(level, 0.0) / 6.0));
     float down = 6.0 * (1.0 - exp(-max(-level, 0.0) / 6.0));
-    // Every family darkens and warms alike downhill; fungus keeps its stronger, paler lift uphill.
+    // Low ground is darker and warmer. Lift the high ground at the surface's own rate.
     c *= vec3(1.0, 1.0 - .01 * down, 1.0 - .04 * down);
-    float luma = dot(c, vec3(.2126, .7152, .0722));
-    c = mix(vec3(luma), c, 1.0 - fungus * .04 * up);
-    float exposure = exp2(mix(.10, .16, fungus) * up);
+    float exposure = exp2((.10 + extraStops) * up);
     float peak = max(c.r, max(c.g, c.b));
     // Map peak p to e*p/(1+(e-1)*p), with positive derivative even at bright texture samples.
     // The one scalar preserves RGB ratios; it does not clamp separate channels or force a new white ceiling.

@@ -185,6 +185,12 @@ void crustFamilies(ivec4 family);
 // The wall UV carries the share of exposed rock through bank-to-cliff corners.
 float cliffExposure() { return clamp(-1.0 - texCoord.x, 0.0, 1.0); }
 
+// The same grains and shoreline wash continue across the rounded foot of a slope.
+float bankShelf(float up) {
+    if (texCoord.x >= 0.0) { return 1.0; }
+    return (1.0 - cliffExposure()) * smoothstep(.67, .94, up);
+}
+
 void prepareCliffPair(ivec4 ids, vec3 n, vec3 p, vec4 raw) {
     cliff.indices = dominantPair(raw);
     cliff.rock = vec4(0.0);
@@ -232,10 +238,10 @@ void prepareCliffPair(ivec4 ids, vec3 n, vec3 p, vec4 raw) {
         if (id == int(DESERT_FAMILY) || id == int(MARS_FAMILY) || id == int(VOLCANO_FAMILY)) {
             roles.x += roles.y;
             roles.y = 0.0;
-            if (id != int(DESERT_FAMILY)) {
-                roles.x += roles.z;
-                roles.z = 0.0;
-            }
+            // The horizontal grain projection takes over as the slope levels out.
+            float onWall = id == int(DESERT_FAMILY) ? 1.0 - bankShelf(n.z) : 0.0;
+            roles.x += roles.z * (1.0 - onWall);
+            roles.z *= onWall;
         }
         if (id != 4) { roles = mix(roles, vec4(1, 0, 0, 0), shelf); }
         ivec2 pair = dominantPair(roles);
@@ -440,13 +446,16 @@ void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields
 
 // A dry shoulder grades into damper soil downhill. Only the bank carries
 // this change in colour. Both ends meet level ground at its original tone.
-float bankTone(vec3 albedo) {
+float bankTone(vec3 albedo, float grass, inout float meadow) {
     float rise = bankProfile.z / max(bankProfile.x + bankProfile.z, .01);
     float interior = smoothstep(0.0, .15, min(rise, 1.0 - rise));
     float shoulder = smoothstep(.28, .72, rise + .16 * (groundFields.x - .5));
     float peak = max(albedo.r, max(albedo.g, albedo.b));
     float tone = mix(-.12, .24 * max(0.0, 1.0 - peak), shoulder);
-    return 1.0 + (1.0 - cliffExposure()) * interior * tone;
+    float bank = (1.0 - cliffExposure()) * interior;
+    // Exposed soil dries with the turf on the shoulder and stays damp at the foot.
+    meadow = mix(meadow, grass, shoulder * bank);
+    return 1.0 + bank * tone;
 }
 
 // Snow caught in low drifts is colder in the hollows. Use the same height fields for the
@@ -510,7 +519,7 @@ void naturalGround(vec3 p, vec3 fields, vec3 face, inout vec3 normal, ivec4 fami
                 float h = lowerCover.y;
                 float lip = smoothstep(.0, .146, h);
                 float bed = smoothstep(.003, .248, -h);
-                response += share * vec3(.160 * lip - .086 * bed) * (.21 + fields.x + .57 * fields.z);
+                response += share * vec3(.225 * lip - .132 * bed) * (.21 + fields.x + .57 * fields.z);
             }
             pigment += response;
             bvec4 tests = bvec4(id == 2, id == int(DESERT_FAMILY), id == int(MARS_FAMILY), false);

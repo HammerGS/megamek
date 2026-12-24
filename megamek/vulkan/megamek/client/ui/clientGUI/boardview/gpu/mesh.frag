@@ -766,11 +766,12 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
     if (cap >= 0.0 && desert > 0.0) {
         float foot = exp(-above / (1.5 + 6.0 * variation));
         float scree = 0.0;
-        if (!mineral && texCoord.x >= 0.0 && u_aridGravel.x >= 0.0) {
+        float shelf = bankShelf(up);
+        if (!mineral && u_aridGravel.x >= 0.0 && shelf > 0.0) {
             // Fragments settle in the pockets above the toe, thinning on steeper rock and the plateau.
             float talus = smoothstep(.63, .85, up) * (1.0 - smoothstep(.86, .99, up));
             scree = max(foot * .55 * smoothstep(.28, .64, variation) * smoothstep(.25, .6, up),
-                  talus * (.34 + .33 * variation));
+                  talus * (.34 + .33 * variation)) * shelf;
         }
         float shell = dot(fields, vec3(.365, .085, .55));
         if (below < 4.8 || shell > .31) {
@@ -779,14 +780,14 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
             float wind = smoothstep(.493, .708, shell + .395 * broken + (basalt ? .011 : 0.0));
             // The wind scours one continuous surface. On level sand the water mesh has no
             // cliff-rim distance, so use the slope to fade out the rim accent on both sides.
-            float shelf = .92 * wind * (mineral ? smoothstep(.79, .97, up) * (1.0 - .83 * foot)
+            float wornShelf = .92 * wind * (mineral ? smoothstep(.79, .97, up) * (1.0 - .83 * foot)
                   : smoothstep(.72, .96, up));
             float edge = 1.0 - smoothstep(.05, 1.15 + 3.65 * variation, below);
             if (!mineral) { edge *= 1.0 - smoothstep(.78, .96, up); }
             float shoulder = edge * smoothstep(.35, .86, up)
                   * (.08 + .90 * smoothstep(.235, .71, fields.x * .4 + pockets * .6 + broken));
             float basin = 1.0 - smoothstep(-u_levelHeight, 0.0, world.z);
-            exposure = desert * mix(shelf, 1.0, shoulder) * (1.0 - .38 * basin);
+            exposure = desert * mix(wornShelf, 1.0, shoulder) * (1.0 - .38 * basin);
         }
         if (broadGrain && mineral && up > .60 && exposure < .92) {
             float amount = (.70 - .44 * smoothstep(.29, .68, fields.x)) * desert;
@@ -813,11 +814,10 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
     if (apron >= 0 && !mineral && apron != int(DESERT_FAMILY)) {
         float foot = exp(-above / (1.5 + 6.0 * variation));
         float scatter = foot * smoothstep(.28, .64, variation);
-        float rubble = scatter;
+        float rock = rockiness(lowerCover.x);
+        float rubble = scatter * bankScatter(float(apron), rock, pockets);
         bool bedrock = false;
-        if (apron == 0 || apron == int(TROPICAL_FAMILY)) {
-            rubble *= mix(.25, 1.0, rockiness(lowerCover.x));
-        } else if (apron == 5) {
+        if (apron == 5) {
             float scoured = snowScour(p, below, fields, pockets);
             // Match the foot of the snowy face, including where the ground flattens out.
             float debris = SNOW_DEBRIS * scatter;
@@ -825,12 +825,12 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
             bedrock = scoured > debris && u_cliffLayers[apron].w >= 0.0;
         } else if (apron == 2) {
             rubble *= .55;
-        } else {
+        } else if (rockyTop(apron)) {
             if (apron == 1) { rubble *= .60; }
             float bare = smoothstep(.50, .72, dot(fields, vec3(.3, .1, .6)));
             bare *= (1.0 - scatter) * (1.0 - .75 * foot) * smoothstep(.82, .97, up);
             float crest = 1.0 - smoothstep(.12, 1.6 + 3.8 * fields.x, below);
-            float chips = crest * smoothstep(.26, .69, pockets) * rockiness(lowerCover.x);
+            float chips = crest * smoothstep(.26, .69, pockets) * rock;
             // Worn level dirt opens onto solid rock. Keep loose debris along the crest and foot.
             rubble = max(rubble, .82 * chips);
             bedrock = apron == 1 && .9 * bare > rubble;
@@ -1743,13 +1743,15 @@ void main() {
         orm = firstFinish;
         N = firstNormal;
     }
-    // A common film of neutral regolith settles on both the loose grains and the
-    // exposed rocks. Preserve their luminance, relief and lighting at crater lips.
+    // A common film of regolith settles on loose grains and exposed rocks.
+    float lunar = 0.0;
     if (natural && !gravelOnly) {
-        float lunar = dot(coverShares, vec4(equal(families, ivec4(int(LUNAR_FAMILY)))));
+        lunar = smoothstep(.16, .91, dot(coverShares, vec4(equal(families, ivec4(int(LUNAR_FAMILY))))));
         if (lunar > 0.0) {
             float dust = dot(base.rgb, vec3(.2126, .7152, .0722));
-            base.rgb = mix(base.rgb, vec3(dust), .83 * smoothstep(.16, .91, lunar));
+            float fines = smoothstep(.20, .80, dot(groundFields, vec3(.38, .08, .54)));
+            vec3 regolith = vec3(1.060, 1.0, .910) * (dust * mix(.91, 1.42, fines));
+            base.rgb = mix(base.rgb, regolith, .88 * lunar);
         }
     }
     float gravelCover = 0.0;
@@ -1836,8 +1838,10 @@ void main() {
         film = soil.x;
         damp = soil.y;
     }
+    float meadow = turf.a;
     if (natural && bankProfile.y > 0.0 && texCoord.y >= 0.0 && tint.r >= 0.0) {
-        base.rgb *= bankTone(base.rgb);
+        float grass = dot(coverShares, vec4(equal(families, ivec4(0))));
+        base.rgb *= bankTone(base.rgb, grass, meadow);
     }
 #endif
 #if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
@@ -1969,6 +1973,10 @@ void main() {
     if (hasShore && u_wavePixels > 0.0 && bankProfile.y != 0.0 && bankProfile.y > -1.5 && !topOnly) {
         vec4 wetEdge = shoreWetting(world, bankProfile.y < 0.0 ? slopeNormal : face, bankProfile.xy, surfaceOwner, waterLine,
               max(length(wx), length(wy)) / u_metre, u_detail, N);
+        // The beach dries out at its upper edge. Keep spray on the wall as the bank meets that shelf.
+        if (bankProfile.y > 0.0 && texCoord.x < 0.0 && texCoord.y >= 0.0) {
+            wetEdge *= 1.0 - bankShelf(slopeNormal.z);
+        }
         absorption = max(absorption, wetEdge.x);
         film = max(film, wetEdge.y);
         wash = wetEdge.zw;
@@ -2052,7 +2060,9 @@ void main() {
             dry = 1.0 - smoothstep(0.0, .25, -above / u_levelHeight);
         }
         float snow = (flags & 4) != 0 ? smoothstep(.45, .7, dot(base.rgb, vec3(.2126, .7152, .0722))) : 0.0;
-        vec3 graded = levelGrade(base.rgb, level, 0.0, dry);
+        // Higher turf dries out. Dust also makes the lunar highlands paler than the low plains.
+        float extraStops = .14 * meadow + .34 * lunar;
+        vec3 graded = levelGrade(base.rgb, level, extraStops, dry);
         base.rgb = snow > 0.0 ? mix(graded, snowLevelGrade(base.rgb, level), snow) : graded;
         // Only the clipped bed receives the sediment and submerged colour treatment.
         if (hasShore && bankProfile.y < 0.0 && bankProfile.x < 0.0) {

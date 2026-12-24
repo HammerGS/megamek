@@ -64,9 +64,8 @@ final class TerrainBlend {
         var sampler = new BoardSurfaceBlend.Sampler(scene, tile);
         return prepare(BoardSurfaceBlend.family(tile), faces, vertices,
               v -> v.color.b > .375f && v.color.b < .625f
-                    ? sampler.sampleFoot(v.position.x, v.position.y, v.position.z)
-                    : new BoardSurfaceBlend.Footing(sampler.sample(v.position.x, v.position.y, v.position.z),
-                          BoardSurfaceBlend.NO_FOOT), spacing);
+                    ? sampler.sampleFoot(v)
+                    : new BoardSurfaceBlend.Footing(sampler.sample(v), BoardSurfaceBlend.NO_FOOT), spacing);
     }
 
     private static Map<Palette, List<Triangle>> prepare(int family, List<BoardSurface.Face> faces,
@@ -87,15 +86,15 @@ final class TerrainBlend {
 
     /** Water coverage may split a bank first; retain those vertices and their dry/submerged shading data. */
     void appendPolygon(BoardScene.Surface family,
-          List<TerrainVertex> polygon, Function<Vector3, BoardSurfaceBlend.Cover> cover, float spacing) {
+          List<TerrainVertex> polygon, Function<TerrainVertex, BoardSurfaceBlend.Cover> cover, float spacing) {
         appendPolygon(family.ordinal(), polygon, cover, spacing);
     }
 
     void appendPolygon(int family,
-          List<TerrainVertex> polygon, Function<Vector3, BoardSurfaceBlend.Cover> cover, float spacing) {
+          List<TerrainVertex> polygon, Function<TerrainVertex, BoardSurfaceBlend.Cover> cover, float spacing) {
         List<Point> points = new ArrayList<>(polygon.size());
         Function<TerrainVertex, BoardSurfaceBlend.Footing> vertexCover
-              = v -> new BoardSurfaceBlend.Footing(cover.apply(v.position), BoardSurfaceBlend.NO_FOOT);
+              = v -> new BoardSurfaceBlend.Footing(cover.apply(v), BoardSurfaceBlend.NO_FOOT);
         for (var vertex : polygon) { points.add(new Point(vertex, vertexCover.apply(vertex))); }
         for (int i = 1; i + 1 < points.size(); i++) {
             Point a = points.getFirst(), b = points.get(i), c = points.get(i + 1);
