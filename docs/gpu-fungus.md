@@ -24,7 +24,7 @@ The source register in `mm-data/tools/materials/originals.json` records the maps
 | `fungus-floor` | Moss on sunken ground | 24 m |
 | `fungus-debris` | Scales along the rim | 12 m |
 | `fungus-bank` | Fibrous mantle | 12 m |
-| `fungus-cliff` | Blue rock | 12 m |
+| `fungus-cliff` | Broken violet rock | 12 m |
 
 Colour, relief, normal and finish follow the same rotated patches and stay anchored as the
 camera moves. The Material Maker projects under `tools/materials/terrain/surfaces/` reference

@@ -262,8 +262,8 @@ volcanic hexes are molten.
 emitted radiance of the authored melt. The bounded light approximation does
 not integrate the changing area of exposed melt on each frame.
 
-The [flow project](../../mm-data/tools/materials/terrain/lava/lava-flow/) keeps the original
-UI artwork and motion across its 24 m span. The [crust project](../../mm-data/tools/materials/terrain/lava/lava-crust/)
+The [flow project](../../mm-data/tools/materials/terrain/lava/lava-flow/) uses
+[Lava 005](https://ambientcg.com/a/Lava005) and keeps the motion across its 24 m span. The [crust project](../../mm-data/tools/materials/terrain/lava/lava-crust/)
 samples [Cracked dry mud 03](https://polyhaven.com/a/mud_cracked_dry_03) across 12 m.
 The plates use its relief to expose incandescent material in the deepest fissures.
 The installed [maps and descriptors](../../mm-data/data/models/board/textures/terrain/lava/)
@@ -273,14 +273,15 @@ sit together. For the crust, the Material Maker Original Maps target writes only
 | --- | --- |
 | `NAME_albedo.png` | Surface colour under the material tint |
 | `NAME_normal.png` | OpenGL tangent normal |
-| `NAME_orm.png` | Occlusion, roughness and metallic channels |
+| `lava-crust_orm.png` | Occlusion, roughness and metallic channels |
+| `lava-flow_roughness.png` | Roughness of the skin on the melt |
 | `NAME_heightmap.png` | Relief for both materials. On solid crust it also locates the heat and glow. |
-| `lava-flow_emission.png` | Linear radiance from the exposed melt |
-| `lava-flow_coverage.png` | Fraction of the surface occupied by melt |
+| `lava-flow_emission.png` | Radiance of the exposed melt and the fraction of the surface it occupies |
 
 For the crust, `GpuMaterialMaps` evaluates `max(0, 1 - height / limit) ^ power` on linear height.
 `heat_height` and `emission_power` set the bright core. `glow_height` and `mask_power` place
-a softer fringe along each fissure. The two flow images supply their values directly.
+a softer fringe along each fissure. For the flow, `emission_power` and `emission_tint` turn the emission
+map into linear radiance and `mask_power` turns its red channel into melt coverage.
 The GPU has four layers for each set. The surface layer carries height, roughness, occlusion
 and relief scale. The heat layer carries molten RGB or crust intensity plus the corresponding
 mask in alpha. Colour and normals occupy the other two layers.

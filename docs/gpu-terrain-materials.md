@@ -498,7 +498,7 @@ Terrain surface names combine the family with the role. The top uses `ground`, t
 Sand and desert use `arid-cliff`. The latter keeps its layered sandstone and the desert
 rim keeps its pale cracked hardpan. The face material, cap and loose boulder can have
 different sources. The arid boulder uses `arid-stone` at 2.6 m. The volcanic wall uses
-the original basalt and the rim uses pitted stone. Lunar dust, sand and rock each have
+cracked columns and the rim uses pitted stone. Lunar dust, sand and rock each have
 separate ground maps. See [terrain realism](gpu-terrain-realism.md) for the visual checks.
 
 `mesh.frag`, `board-fields.glsl` and the terrain helpers share projections and material
@@ -679,7 +679,8 @@ volcanic substrates. The tint follows the existing cover weights at contacts.
 
 `volcano-ground` uses [Rock Ground](https://polyhaven.com/a/rock_ground) for the ash and grit.
 `volcano-cap` uses [Pitted mossy rock](https://polyhaven.com/a/rock_pitted_mossy) on the rim.
-`volcano-cliff` retains the UI basalt projects and also supplies the loose boulders.
+`volcano-cliff` uses [Marble Cliff 01](https://polyhaven.com/a/marble_cliff_01), tinted to basalt, and also supplies
+the loose boulders.
 These three surfaces use the existing world projection, mesh and material detail levels.
 
 Theme variations belong in the shared material/cover system, while SAND, ICE,

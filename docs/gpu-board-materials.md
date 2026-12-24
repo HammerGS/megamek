@@ -155,7 +155,7 @@ several ways. The image content stays in the provider's format.
 
 | Material | Extra binding | Interpretation |
 | --- | --- | --- |
-| `terrain/lava/lava-flow` | Original UI `texture_coverage` and `texture_emission` | Independent melt mask and radiance follow the flowing coordinates. |
+| `terrain/lava/lava-flow` | `texture_coverage` and `texture_emission` both read the Lava005 emission map | `emission_power` and `emission_tint` set the radiance. `mask_power` sets the exposed melt. Both follow the flowing coordinates. |
 | `terrain/lava/lava-crust` | `texture_emission` and `texture_glow` both read the original height map | Heat comes from deep cracks. A wider glow mask softens the transition onto each plate. |
 | `terrain/ice/ice-sheet` | `texture_cracks` uses Ice002 displacement | `crack_depth` selects shallow cracks. The ice pigment supplies the scattering variation. |
 
