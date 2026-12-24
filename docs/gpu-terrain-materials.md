@@ -55,27 +55,21 @@ the industrial pavement at 4723–4728 one straight wall from shore to shore.
 
 `BoardConcrete` owns the fitted corners shared by the top, neighbouring ground and
 shoreline. Transition bands use those fitted edge normals, keeping a straight rim
-and a constant slope width. Each cast wall triangle retains its own face normal,
-including non-planar junctions.
-Cast wall rows join the canonical corners directly, so the face cannot bow away
-from its straight slab rim at a cliff-to-slope junction. At dry board edges the
-slope and the outer cut use the same corner profile: the slope stays in the upper
-hex with its foot on the lattice corner, and the cut follows the upper hex's edge,
-so the board keeps its hex outline at every height. Fitted concrete corners on the
-board edge keep their lattice place as well. Straight-sided
-panels split at adjoining terrain heights and use flat facets across their diagonals,
-preserving shared boundary samples without narrow triangle fans at the slope ends.
-Concrete and outer cut walls retain one texture orientation across their facets.
-Their actual normals light the geometry without rotating or switching the texture
-projection at a triangle boundary.
-Concrete samples its cast map in a frame running along that rim and down in
-world height. Slab joints and grain therefore follow diagonal faces instead of
-shearing between world XZ/YZ projections. The normal and cavity maps use the same
-coordinates, with normal relief expressed in the actual face's tangent frame.
-Courses keep their absolute level heights. Each map takes one sample, with no added
-geometry, textures or draw passes.
-The outer cut also keeps its face normals separate from the road or ground above;
-sharing the upward rim normals produces diagonal shading bands on the cut wall.
+and a constant slope width. Dry retaining walls meet along a straight joint between
+their fitted landings. At a three-level junction the middle landing divides this
+joint into two spans. A flat pour uses its face normal. Where the fitted corners
+cannot share a plane, the surface follows the relief grid and shares normals
+between triangles within each pour. Adjacent pours keep their own normals at
+a turn. At the board edge the slope stays in the upper hex and its foot sits on
+the lattice corner. The outer cut keeps its own face normals and the board outline.
+
+The yard and straight, axis-aligned walls use one 4.8 m joint grid with a common
+origin. On diagonal walls the grid ends at the coping. A fixed frame along the
+rim projects the cast map, normal and cavity detail down the wall in world
+height. Courses follow game levels. The wall profile carries the position along
+each pour so an inside corner gets a single seal. The coping, footing and joint
+chamfers perturb the lighting normal when normal maps are enabled. All of these
+details use the same maps and draw pass as the surrounding concrete.
 
 Dry grassy two-level transitions have two earthen faces separated by a shallow shoulder
 at the intermediate level. `BoardRelief.band` shapes it within the existing transition
@@ -91,12 +85,16 @@ and darkens the soil under the lip into a root mat, half a metre to a metre of d
 before the paler subsoil of the face. From 100 projected pixels per hex the grass
 engine's rim blades hang over both contours; see [grass rendering](gpu-grass-rendering.md).
 A meadow dries towards any convex rim only in patches (`groundToneFor`), never as a
-yellow band tracing every edge.
+yellow band tracing every edge. At the river, the exposed soil continues through
+the waterline and fades under the submerged gravel. The same depth threshold
+(`GRAVEL_LINE`) controls both parts of the transition.
 
 Poured tops use six triangles and a rectangular cast wall panel uses two. A road cut,
 water contact or junction can require additional boundary vertices. Concrete keeps
 its own material down to the foot, without a rock foundation or fallen rubble.
-Natural terrain must not spread its material across concrete or subdivide it for that blend.
+Along a level paved edge, the adjacent soil blend refines its interior while preserving
+both slab endpoints. Adding a midpoint to only the soil side can expose a hairline
+crack when the GPU rounds the projected positions.
 A natural step of up to two levels above paving, a paved road included, slopes back inside its own hex
 (`BoardRelief.room`, `band`), so its foot ends on the paving's straight edge; a roadless cliff stands on that edge.
 A bank's corner that stays on the lattice beside paving (a paved road changing level, a road ramp, lower natural
@@ -499,7 +497,7 @@ Sand and desert use `arid-cliff`. The latter keeps its layered sandstone and the
 rim keeps its pale cracked hardpan. The face material, cap and loose boulder can have
 different sources. The arid boulder uses `arid-stone` at 2.6 m. The volcanic wall uses
 cracked columns and the rim uses pitted stone. Lunar dust, sand and rock each have
-separate ground maps. See [terrain realism](gpu-terrain-realism.md) for the visual checks.
+separate ground maps. See [lighting and inspection](#lighting-grading-and-inspection) for the visual checks.
 
 `mesh.frag`, `board-fields.glsl` and the terrain helpers share projections and material
 weights for colour, normal, occlusion and roughness. Cross-family contacts are described in

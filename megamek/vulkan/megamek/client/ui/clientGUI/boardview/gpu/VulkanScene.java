@@ -1178,7 +1178,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (material == VulkanGround.CONCRETE_WALL && v.color.b < .625f) {
             // Water clipping preserves both wall distances. Depth-zero water tags the rim by its sign.
             float projection = v.color.b == .45f ? (v.color.a - .5f) * (2 * (float) Math.PI) : Float.NaN;
-            slabPoint(v.position, v.normal, layer, groundLight(v), v.uv.x, v.uv.y < 0 ? -1 - v.uv.y : v.uv.y, projection);
+            float column = v.color.b == .45f ? v.color.g : .5f;
+            slabPoint(v.position, v.normal, layer, column, v.uv.x, v.uv.y < 0 ? -1 - v.uv.y : v.uv.y, projection);
         } else {
             // Clipping into a water sheet moves the rock's tint from alpha to the spare UV.
             float tint = material.stone() ? (v.color.b < .999f ? v.uv.y : v.color.a) : -1;
@@ -1316,9 +1317,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     // A cast wall uses the three pigment channels for height, depth and fixed rim azimuth, even on a board
     // without a ground profile. Negative red distinguishes it from a tinted surface in mesh.frag.
-    private void slabPoint(Vector3 p, Vector3 n, Surface layer, float occlusion, float height, float depth,
+    // Contact shading is evaluated per fragment, leaving the other UV free for the corner position.
+    private void slabPoint(Vector3 p, Vector3 n, Surface layer, float column, float height, float depth,
           float projection) {
-        position(p, n, layer.scale(), occlusion);
+        position(p, n, layer.scale(), column);
         if (!Float.isFinite(projection)) { projection = (float) Math.atan2(face.y, face.x); }
         vertices.add(-1 - Math.max(0, height), depth, projection, VulkanGround.CONCRETE_WALL.family());
     }
@@ -1329,7 +1331,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         float occlusion = shade == null ? 1 : shade.occlusion();
         if (shade != null && shade.kind() == BoardRelief.Kind.PIT_WALL) { occlusion = pitHeight(shade.rim()); }
         if (material == VulkanGround.CONCRETE_WALL && shade != null && !rock) {
-            slabPoint(p, n, layer, occlusion, shade.rim(), shade.foot(), shade.projection());
+            slabPoint(p, n, layer, shade.level(), shade.rim(), shade.foot(), shade.projection());
         } else if (shade == null && surface != null && surface.tile.bare()) {
             float dust = 1 - surface.drySediment(p);
             position(p, n, layer.scale(), occlusion);

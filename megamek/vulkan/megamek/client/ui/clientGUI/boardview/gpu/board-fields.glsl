@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 layout(location=8) in vec4 profileData; // rim or water distance, wall/shore tag, distance to foot, authored blend
 vec4 bankProfile;
+const float GRAVEL_LINE = -.28; // in metres, where gravel can completely cover the soil
 layout(location=10) in vec4 lowerCover;
 layout(binding=7) uniform sampler2DArray u_detail;
 
@@ -18,11 +19,14 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
     float slope = 1.0 - smoothstep(.68, .96, face.z + .18 * (fields.y - .5));
     float reach = 1.0 - smoothstep(.2, 3.0 + 4.0 * fields.x, bankProfile.z);
     soil = max(soil, slope * (.64 + .36 * reach));
-    if (bankProfile.y >= -1.0 && bankProfile.y < 0.0 && bankProfile.x > 0.0) {
+    if (bankProfile.y >= -1.0 && bankProfile.y < 0.0) {
         float height = u_boardScale.x / (BOARD_HEX.x * u_metre);
         float cut = cutBank(face.z) * (1.0 - smoothstep(.025, height, bankProfile.x));
         soil = max(soil, cut * (.70 + .30 * fields.y));
     }
+    // The sediment reaches full cover below the surface. Keep the exposed soil through the wash
+    // so the waterline never opens a strip of grass between the bank and the submerged gravel.
+    if (bankProfile.y < 0.0) { soil *= smoothstep(GRAVEL_LINE, -.07, bankProfile.x); }
     float exposed = soil;
     soil = max(soil, wear);
     float best = 2.0 * soil - 1.0 + 1.52 * soil * (1.0 - soil) * (1.0 - base.a);
@@ -431,7 +435,7 @@ void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields
         color *= 1.0 + detail * clamp(straw * vec3(.87, .84, .70) - .06, -.66, 1.38);
     }
     float share = 0.0;
-    if (texCoord.x >= 0.0 && u_mantleSlot >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > 0.0)) {
+    if (texCoord.x >= 0.0 && u_mantleSlot >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > GRAVEL_LINE)) {
         share = wornSoil(worldMetres, grad, fields, turf.a, face, wear, base, orm, N, color);
     }
     float rim = bankProfile.y < 0.0 ? 0.0 : 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, bankProfile.x);

@@ -111,18 +111,27 @@ final class TerrainBlend {
         return x * x + y * y + z * z <= 1e-8f;
     }
 
+    void lock(Vector3 a, Vector3 b) {
+        if (splits == null) { splits = BoardRelief.TopEdges.acquire(); }
+        splits.lock(a, b);
+    }
+
+    private float span2(Vector3 a, Vector3 b) {
+        return splits != null && splits.locked(a, b) ? 0 : a.dst2(b);
+    }
+
     private void append(int family, Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
           Point a, Point b, Point c, float spacing, int depth) {
         int ma = a.cover().mask(), mb = b.cover().mask(), mc = c.cover().mask();
         int mask = ma | mb | mc;
-        float ab = a.vertex().position.dst2(b.vertex().position), bc = b.vertex().position.dst2(c.vertex().position);
-        float ca = c.vertex().position.dst2(a.vertex().position);
+        float ab = span2(a.vertex().position, b.vertex().position), bc = span2(b.vertex().position, c.vertex().position);
+        float ca = span2(c.vertex().position, a.vertex().position);
         boolean crowded = Integer.bitCount(mask) > 4;
         boolean mixedPoint = Integer.bitCount(ma) > 4 || Integer.bitCount(mb) > 4 || Integer.bitCount(mc) > 4;
         // A long top fan must not stretch a four-metre boundary into a half-hex fade. Linear cover needs no
         // extra geometry; probe its edges and interior before subdividing a mixed triangle.
         float longest = Math.max(ab, Math.max(bc, ca));
-        if (depth < 12 && (crowded || Integer.bitCount(mask) > 1 && longest > spacing * spacing)
+        if (depth < 12 && longest > 0 && (crowded || Integer.bitCount(mask) > 1 && longest > spacing * spacing)
               && !(crowded && mixedPoint && longest <= spacing * spacing)) {
             boolean split;
             if (bc > ab && bc >= ca) { split = appendSplit(family, cover, b, c, a, spacing, depth, mask); }

@@ -50,6 +50,7 @@ final class TerrainSculpt {
         // the waterline before the water hex's own theme can paint individual sectors of the shore.
         boolean water = BoardSurfaceBlend.aqueous(tile);
         if (!water && BoardSurfaceBlend.cliffBoundary(scene, tile)) {
+            surface.relief.pavedSeams(materials::lock);
             if (tile.liquid().volcanic()) {
                 formed.addAll(ground);
                 ground.clear();
@@ -200,8 +201,7 @@ final class TerrainSculpt {
     }
 
     /**
-     * A dry vertex's packed data as {@link #sculptVertex} writes it: occlusion; a cliff's rockiness or else the integer
-     * game level; the kind; the tint, or a cliff's fixed texture azimuth where it has one.
+     * The dry vertex stores occlusion, the level or wall profile, the kind, and the tint or fixed wall azimuth.
      */
     static Color shadeColor(BoardRelief.Kind shadeKind, float occlusion, float shadeLevel, float tint, float projection) {
         float kind = switch (shadeKind) {
@@ -214,7 +214,7 @@ final class TerrainSculpt {
             case PIT -> .75f;
             case ROCK -> 1;
         };
-        // A cliff carries its rockiness here; everything else its integer game level.
+        // Walls use a unit interval for rock coverage or position along cast concrete.
         float level = shadeKind.cliff() ? Math.clamp(shadeLevel, 0, 1) : Math.clamp((Math.round(shadeLevel) + 64) / 255f, 0, 1);
         Color data = new Color(occlusion, level, kind, tint);
         if (shadeKind == BoardRelief.Kind.CLIFF && Float.isFinite(projection)) {

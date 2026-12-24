@@ -1063,7 +1063,7 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
     if (topOnly || texCoord.x >= 0.0) { groundFields = groundPatches(world / u_metre); }
     // A single non-volcanic bed can be fully covered by the gravel below. Keep the fields for beach
     // and biome overlays. Even snow's .12 m height offset cannot expose soil below -.16 - .12 m.
-    gravelOnly = gravelBed() && bankProfile.y <= -1.0 && bankProfile.x <= -.28 && n.z >= GRAVEL_UP
+    gravelOnly = gravelBed() && bankProfile.y <= -1.0 && bankProfile.x <= GRAVEL_LINE && n.z >= GRAVEL_UP
           && surface.w >= 0.0 && texCoord.y >= 0.0 && int(round(tint.a)) != int(VOLCANO_FAMILY);
     if (gravelOnly) {
         color = vec4(0.0);
@@ -1366,6 +1366,8 @@ void main() {
     vec3 V = towardEye(world);
     vec3 wx = dFdx(world), wy = dFdy(world);
 #ifdef SOIL_PASS
+    float border = min(bankProfile.x, bankProfile.z - .48);
+    float borderDx = dFdx(border), borderDy = dFdy(border);
     // Rock profiles measure height above the moving stream. Reconstruct its grade from
     // the same local waterline, independently of the slope of the rock itself.
     float waterZ = world.z - bankProfile.x * u_metre;
@@ -1462,14 +1464,15 @@ void main() {
             // VulkanScene.slabPoint keeps the same rim direction across each cast wall's facets.
             float metre = u_boardScale.z;
             ConcretePanel panel = concretePanel(world / metre, wx / metre, wy / metre, vec2(cos(tint.b), sin(tint.b)),
-                  -1.0 - tint.r, tint.g, u_boardScale.y / metre, 1.0 / (texCoord.x * metre));
+                  -1.0 - tint.r, tint.g, u_boardScale.y / metre, 1.0 / (texCoord.x * metre), texCoord.y, vec2(du.y, dv.y), slopeNormal.z);
             vec2 xy;
             orm = groundLayer(panel.uv, panel.gradient, base, xy, -1, false);
             base.rgb *= panel.shade;
             surfaceOcclusion = panel.occlusion;
             if (u_normalMaps > .5) {
                 xy = xy * 2.0 - 1.0;
-                N = concreteNormal(panel.tangent, slopeNormal, vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy)))));
+                vec3 scan = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+                N = concreteNormal(panel.tangent, slopeNormal, scan + vec3(panel.bevel, 0.0));
             }
         } else {
             turf = projectedGround(slopeNormal, face, wx, wy, base, orm, N, rain);
@@ -1713,7 +1716,12 @@ void main() {
             }
         }
         naturalGround(p, fields, slopeNormal, N, families, mixed ? 4 : 1, fungus, base, orm);
-        if (paving) { concreteYard(p.xy, setback, base.rgb, orm, N); }
+        if (paving) {
+            // Recover the inward direction of the coping on the ground, independent of the screen axes.
+            vec2 inward = vec2(wy.y * borderDx - wx.y * borderDy, wx.x * borderDy - wy.x * borderDx);
+            inward *= sign(wx.x * wy.y - wx.y * wy.x) / max(length(inward), 1e-10);
+            concreteYard(p.xy, setback, border, inward, base.rgb, orm, N);
+        }
         if (setback < 1.65) {
             float contact = 1.0 - smoothstep(.015, .27, setback);
             float dirt = trampled * (.17 + .33 * fields.y);
@@ -1787,7 +1795,8 @@ void main() {
         float sediment = snowyBank
               ? 1.0 - smoothstep(-.16, waterLine, bankProfile.x + .12 * (base.a - stones.a))
               : 1.0 - smoothstep(-.08, .34, bankProfile.x);
-        if (bankProfile.y >= -1.0 && !snowyBank && bankProfile.x > -.28) {
+        float shoreBlend = 0.0;
+        if (bankProfile.y >= -1.0 && !snowyBank && bankProfile.x > GRAVEL_LINE) {
             // Coarse bars reach up flatter banks. Fine turf survives in the intervening pockets.
             float drift = biomeNoise(world.xy / (u_metre * 1.65)) * .69 + .31 * stones.a;
             vec2 bank = bankSediment(bankProfile.x, .995 * waterLine, bankFields, drift);
@@ -1798,7 +1807,11 @@ void main() {
             float shallow = bank.x + .5 * dry * (bank.y - bank.x) + grass * (bank.x * bank.x * bank.x - bank.x);
             float turfEdge = grass * smoothstep(.27, .67, .58 * drift + .42 * bankFields.x);
             float cut = grass * cutBank(slopeNormal.z);
-            float bar = mix(bank.x, bank.x * bank.x * bank.x, turfEdge * cut) * (1.0 - .88 * cut);
+            shoreBlend = grass * (1.0 - smoothstep(-.12, .23, bankProfile.x));
+            // The eroded face holds a mix of mud and pebbles where the wash reaches it.
+            float line = bankProfile.x + .21 * (base.a - stones.a) + .25 * (drift - .5);
+            float wet = 1.0 - smoothstep(-.105, .225, line);
+            float bar = mix(bank.x, bank.x * bank.x * bank.x, turfEdge * cut) * (1.0 - cut * (.81 - .59 * wet));
             float channel = mix(sediment, bar, smoothstep(-.21, .03, bankProfile.x));
             sediment = mix(channel, shallow, clamp(2.0 * (bankProfile.y + 1.0), 0.0, 1.0));
         }
@@ -1806,7 +1819,7 @@ void main() {
         // Rapids scour the face clean. Loose stones gather on the flatter shelves.
         if (!gravelOnly && !snowyBank) { wash *= 1.0 - .82 * rush * (1.0 - settled); }
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
-        weight = mix(weight, wash, snowyBank ? .78 : .78 * settled);
+        weight = mix(weight, wash, snowyBank ? .78 : max(.54 * shoreBlend, .78 * settled));
         base = mix(base, stones, weight);
         orm = mix(orm, finish, weight);
         if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight)); }
