@@ -1958,11 +1958,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     static FloatArray beachEdges(BoardScene scene, Map<Coords, BoardFlow.Current> currents) {
         var open = TerrainShore.openWaters(scene);
         int cells = scene.width() * scene.height();
-        // No banks at sea. Rivers and small ponds only tint sand already painted on their shores.
-        if (open.cardinality() == cells || (open.isEmpty()
-              && scene.tiles().stream().noneMatch(tile -> tile != null && tile.groundCover().sand() > 0))) {
-            return null;
-        }
+        // No banks at sea, and no beaches along rivers and small ponds.
+        if (open.isEmpty() || open.cardinality() == cells) { return null; }
         return groundRanges(scene, (tile, edges) -> {
             if (TerrainShore.nearBeach(scene, tile, currents, open)) {
                 TerrainShore.appendBeach(scene, tile, currents, open, edges);

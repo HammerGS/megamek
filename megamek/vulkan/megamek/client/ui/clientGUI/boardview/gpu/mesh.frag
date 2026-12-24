@@ -680,11 +680,7 @@ void beachSurface(ivec4 families, float desert, float sediment, vec3 face, vec2 
     }
     vec2 beach = beachCover(p.xy, level) * shelf * sandOnSlope(face.z);
     float sand = dot(coverShares, vec4(equal(families, ivec4(2))));
-    float dry = sand * (1.0 - sediment) * smoothstep(.7, .94, face.z);
-    vec3 bank = vec3(0.0, 0.0, 25.0);
-    if (dry > 0.0 && beach.y < 1.0) { bank = sandBank(p.xy, world.z / u_levelHeight); }
-    dry *= 1.0 - smoothstep(14.0, 24.0, bank.z);
-    float amount = max(dry, mix(beach.x, beach.y, max(sand, sediment))) * soil;
+    float amount = mix(beach.x, beach.y, max(sand, sediment)) * soil;
     if (amount <= 0.0) { return; }
     vec2 uv = (p.xy * vec2(1, -1) + groundFields.xy * vec2(2.0, .65)) * u_beachMaterial.y;
     mat2 grad = mat2(dx * vec2(1, -1), dy * vec2(1, -1)) * (u_beachMaterial.y / u_metre);
@@ -702,7 +698,6 @@ void beachSurface(ivec4 families, float desert, float sediment, vec3 face, vec2 
           groundFields.y, groundFields.z, 0.0, 0.0) * mix(vec3(1.0), vec3(1.04, .88, .74), desert);
     vec2 xy;
     vec3 finish = patchFinish(at, grad, xy) * vec3(1.0, u_beachMaterial.zw);
-    beachRidges(bank, groundFields, dry, pixelMetres, grain.a, xy, tone);
     if (shore) {
         // Capillary wetting darkens sand past the last wave even on a still day.
         float line = bankProfile.x + .21 * (groundFields.y - .5) + .09 * (grain.a - .5);

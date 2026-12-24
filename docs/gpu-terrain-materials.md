@@ -617,8 +617,8 @@ Authored `ground_fluff` gradients mix themes (including Desert and Mars), not SA
 
 [Ground 079 L](https://ambientcg.com/view?id=Ground079L) supplies the sand grain.
 The source spans 12 m. `sandDrifts` in `terrain-beach.glsl` adds broad asymmetric ridges
-in world metres. Local variations bend the windward slope and lee. At the water's edge
-`beachRidges` follows the bank. These affect pigment and surface normal, leaving the flat
+in world metres. Local variations bend the windward slope and lee. They affect pigment
+and surface normal, leaving the flat
 mesh at six triangles where no mixed-material boundary requires refinement.
 
 `BoardAridSurfaceTest` covers actual artwork capture of SAND with desert, Mars,

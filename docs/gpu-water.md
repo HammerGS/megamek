@@ -141,12 +141,9 @@ Still, open clear water deposits fine sand along low natural shores. The
 On a DESERT shore the sand picks up a warmer ochre tint in proportion to
 the desert cover. The hardpan remains visible inland. The same rules for
 currents and lake size keep river and pond banks free of beach sand.
-On mapped SAND near the water, low ridges curve roughly parallel to the bank.
-The shader blends offsets to nearby shore segments before shaping the relief.
-This leaves the grain fixed in world space as the direction changes around
-a bend. Ridges die away at the wet edge and give way to the wind ripples
-inland. Their contrast fades with pixel size. A same-level river or pond can
-guide existing SAND without depositing a beach over its gravel. Where
+Mapped SAND beside such a shore lies smooth under the wash and gives way to
+the wind ripples inland. Beside a river or a pond the ripples run to the bank.
+No ridges follow the shoreline: parallel to a hex edge they read as raked. Where
 a river meets a beach, both banks and the shallow bed use distance from the
 same shoreline, with the tallest pebbles showing through the sand first.
 The sandy shelf gives way to gravel 0.25 to 0.6 levels below the waterline.
@@ -157,7 +154,7 @@ water the low parts of the margin collect some loose sand, using the bank's
 existing variation. Grass patches exposed through the dune continue over
 the rim. Level SAND still extends into the shallows.
 
-`GpuTerrain.beachShore` supplies the water level of each shore edge.
+`VulkanScene.beachEdges` supplies the water level of each shore edge.
 `terrain-beach.glsl` uses the rendered height and slope to taper sand at the
 foot of a rise, within the first quarter level. The meadow map uses the same
 dry margin so grass can grow above the beach. The sculpt shader blends the

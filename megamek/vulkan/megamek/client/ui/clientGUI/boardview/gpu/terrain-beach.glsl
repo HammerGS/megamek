@@ -1,5 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-// GpuTerrain.beachShore: centre in metres, water level, edge slope (+4 for dry sand guidance only).
+// VulkanScene.beachEdges: centre in metres, water level, edge slope.
 int beachFirst;
 float u_beachShoreCount;
 
@@ -29,7 +29,6 @@ vec2 beachCover(vec2 point, float level) {
     float nearest = 1e6;
     for (int i = 0; i < int(u_beachShoreCount + .5); i++) {
         vec4 edge = groundRecord(beachFirst + 4 * i);
-        if (edge.w > 2.0) continue;
         vec3 offset = beachOffset(point, level, edge);
         nearest = min(nearest, dot(offset, offset));
         if (nearest <= 1.5 * 1.5) return vec2(1.0);
@@ -44,27 +43,6 @@ vec2 beachCover(vec2 point, float level) {
     return vec2(margin, drift);
 }
 
-// Only for exposed SAND. Blend segment offsets so the crests turn gradually around a point.
-vec3 sandBank(vec2 point, float level) {
-    float closest = 625.0;
-    vec4 samples = vec4(0.0);
-    for (int i = 0; i < int(u_beachShoreCount + .5); i++) {
-        vec4 edge = groundRecord(beachFirst + 4 * i);
-        if (edge.w > 2.0) edge.w -= 4.0;
-        vec3 offset = beachOffset(point, level, edge);
-        float d2 = dot(offset, offset);
-        closest = min(closest, d2);
-        float w = max(0.0, 1.0 - d2 / 625.0);
-        w *= w;
-        samples += vec4(offset.xy, d2, 1.0) * (w * w);
-    }
-    if (samples.w < 1e-6) return vec3(0.0, 0.0, 25.0);
-    vec3 mean = samples.xyz / samples.w;
-    // Flat at the wet edge and where opposing shores cancel on narrow spits.
-    vec2 across = mean.xy * inversesqrt(max(dot(mean.xy, mean.xy), 36.0));
-    return vec3(across * smoothstep(4.0, 42.0, closest), sqrt(mix(mean.z, closest, .25)));
-}
-
 float sandOnSlope(float up) {
     return smoothstep(.25, .78, up);
 }
@@ -73,31 +51,18 @@ float beachShelf(float depth, vec2 fields) {
     return 1.0 - smoothstep(.25, .6, depth + (dot(fields, vec2(.35, .65)) - .5) * .15);
 }
 
-// Sand collects on a long windward face with a shorter, steeper lee. Use the same
-// profile in the open and where the dunes bend to follow a shore.
-vec2 sandRidge(vec2 direction, float phase, float strength, float grain, inout vec3 tone) {
-    float crest = sin(phase);
-    float trough = smoothstep(.22, 1.0, -crest + (.5 - grain) * 1.5);
-    tone *= 1.0 + strength * (.081 - .29 * trough);
-    return -.26 * direction * (strength * cos(phase) * (.9 + crest * .62));
-}
-
 // Open sand keeps a common wind direction across hex edges. Perturb the phase
 // of the broad drifts in metres without bending or stretching the scanned grain.
+// Sand collects on a long windward face with a shorter, steeper lee.
 vec2 sandDrifts(vec2 p, vec3 fields, float dry, float footprint, float grain, inout vec3 tone) {
     float strength = dry * (1.0 - smoothstep(.28, .82, footprint));
     if (strength <= 0.0) { return vec2(0.0); }
     const vec2 wind = vec2(.2249, .9744);
     float phase = 2.22 * dot(wind, p) + dot(fields, vec3(6.8, 1.5, 4.7))
           + 4.87 * biomeNoise(p * .094) + .63 * biomeNoise(p * .42);
-    return sandRidge(wind, phase, strength * (1.37 + .77 * fields.x), grain, tone);
-}
-
-// The cross-shore coordinate turns the crests along a bend. Grain stays fixed in world space.
-void beachRidges(vec3 bank, vec3 fields, float dry, float footprint, float grain, inout vec2 xy, inout vec3 tone) {
-    if (dry <= 0.0) { return; }
-    float phase = 2.8 * bank.z + dot(fields, vec3(7.0, 1.5, 3.0));
-    float strength = dot(bank.xy, bank.xy) * (1.0 - smoothstep(11.0, 18.0, bank.z))
-          * (1.0 - smoothstep(.26, .8, footprint)) * (.5 + fields.x) * dry;
-    xy += vec2(.5, -.5) * sandRidge(bank.xy, phase, strength, grain, tone);
+    strength *= 1.37 + .77 * fields.x;
+    float crest = sin(phase);
+    float trough = smoothstep(.22, 1.0, -crest + (.5 - grain) * 1.5);
+    tone *= 1.0 + strength * (.081 - .29 * trough);
+    return -.26 * wind * (strength * cos(phase) * (.9 + crest * .62));
 }
