@@ -408,7 +408,7 @@ float meadowThatch(vec2 point, float pixel) {
     return clamp(brightness, -.54, 1.1);
 }
 
-void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields, float foot, float wear,
+float grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields, float foot, float wear,
       inout vec4 base, inout vec3 orm, inout vec3 N) {
     // Light catches the raised tips above overlapping leaves. Shade only the turf
     // contribution, then lay the individual bent blades over it at close range.
@@ -442,10 +442,12 @@ void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields
     vec3 tone = groundToneOf(bvec4(false, false, false, true), color, worldMetres,
           fields.x, fields.y, fields.z, rim, foot);
     color = mix(tone, color, share);
+    float remainingTurf = turf.a * (1.0 - share);
     if (bankProfile.y == 0.0) {
-        N = meadowNormal(N, worldMetres.xy, pixelMetres, turf.a * (1.0 - share));
+        N = meadowNormal(N, worldMetres.xy, pixelMetres, remainingTurf);
     }
     base.rgb += color - turf.rgb;
+    return remainingTurf;
 }
 
 // A dry shoulder grades into damper soil downhill. Only the bank carries

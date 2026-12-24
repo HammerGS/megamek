@@ -1655,6 +1655,7 @@ void main() {
     }
     // Extend the local cliff-foot and cap material onto the shelf. Only loose soil feeds gravel.
     vec2 bankFields = vec2(.5);
+    float remainingTurf = 0.0;
     float earth = 0.0, sandstone = 0.0;
     int apron = -1;
     ivec2 pair = mixed ? dominantPair(coverShares) : ivec2(0, 1);
@@ -1698,7 +1699,7 @@ void main() {
         if (turf.a > 0.0) {
             mat2 grad = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1)) / u_metre;
             float foot = exp(-bankProfile.z / (1.5 + 6.0 * fields.x));
-            grassSurface(p, grad, turf, slopeNormal, fields, foot, trampled, base, orm, N);
+            remainingTurf = grassSurface(p, grad, turf, slopeNormal, fields, foot, trampled, base, orm, N);
             vec2 canopy = woodlandCover(objectID, p, slopeNormal.z) * turf.a;
             if (canopy.x > 0.0) {
                 // In the hollows this same forest floor already replaces the meadow at basin scale.
@@ -1806,7 +1807,10 @@ void main() {
                   vec4(equal(families, ivec4(int(TROPICAL_FAMILY)))));
             float shallow = bank.x + .5 * dry * (bank.y - bank.x) + grass * (bank.x * bank.x * bank.x - bank.x);
             float turfEdge = grass * smoothstep(.27, .67, .58 * drift + .42 * bankFields.x);
-            float cut = grass * cutBank(slopeNormal.z);
+            // Keep gravel over the turf until the soil beneath it is exposed. Scouring by slope alone
+            // can uncover a ribbon of grass between the gravel and the eroded bank.
+            float bare = 1.0 - remainingTurf;
+            float cut = grass * cutBank(slopeNormal.z) * bare * bare;
             shoreBlend = grass * (1.0 - smoothstep(-.12, .23, bankProfile.x));
             // The eroded face holds a mix of mud and pebbles where the wash reaches it.
             float line = bankProfile.x + .21 * (base.a - stones.a) + .25 * (drift - .5);
