@@ -113,6 +113,16 @@ class BoardBiomeTest {
     }
 
     @Test
+    void aPavedBoardKeepsItsSurfaceProfileWithoutPlantingGrass() {
+        var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.CONCRETE, 0, -1, 0));
+        var plan = new GroundCoverPlan();
+        plan.survey(scene);
+        assertTrue(plan.needsProfile());
+        assertFalse(plan.has(GroundCoverPlan.Kind.GRASS));
+        assertFalse(plan.riverbed());
+    }
+
+    @Test
     void tintedWaterKeepsItsBedAndOnlyUsesSublevelMaterialsBelowZero() {
         var plan = new GroundCoverPlan();
         var liquid = new BoardLiquid(BoardLiquid.Kind.WATER, "mars", 0);

@@ -18,11 +18,19 @@ import org.junit.jupiter.api.Test;
 class BoardBuildingDesignTest {
     @Test void mixedFacadeAtlasesProtectWindowsAndRoofs() throws Exception {
         var root = java.nio.file.Path.of("data/models/board/textures/structures");
-        var habitat = javax.imageio.ImageIO.read(root.resolve("lunar/habitat-wall_albedo.png").toFile());
-        assertEquals(0, habitat.getRGB(40, 65) >>> 24, "Upper window stays unpainted");
-        assertEquals(0, habitat.getRGB(40, 325) >>> 24, "Lower window stays unpainted");
-        assertEquals(255, habitat.getRGB(40, 130) >>> 24, "Upper wall panel receives tint");
-        assertEquals(255, habitat.getRGB(40, 390) >>> 24, "Lower wall panel receives tint");
+        var wall = GpuMaterialMaps.board("structures/lunar/habitat-wall");
+        var habitat = GpuMaterialMaps.packPixels(wall, GpuMaterialMaps.Layout.COLOR);
+        var windows = javax.imageio.ImageIO.read(GpuMaterialMaps.emission(wall).map());
+        assertEquals(habitat.width(), windows.getWidth());
+        assertEquals(habitat.height(), windows.getHeight());
+        for (int offset : new int[] { 0, habitat.height() / 2 }) {
+            int row = offset + habitat.height() / 8;
+            assertEquals(0, habitat.value(row * habitat.width() + 40, 3), "Window stays unpainted");
+            assertNotEquals(0, windows.getRGB(40, row) & 0xFFFFFF, "Window lights at night");
+            assertEquals(255, habitat.value((row + habitat.height() / 8) * habitat.width() + 40, 3),
+                  "Wall panel receives tint");
+            assertEquals(0, windows.getRGB(40, row + habitat.height() / 8) & 0xFFFFFF, "Wall stays dark");
+        }
         // The standard kits' far atlases (tools/buildings/far_levels.py): what glows there (a lit window without a pane of
         // its own) stays unpainted, their walls take the tint.
         java.util.List<java.nio.file.Path> atlases;

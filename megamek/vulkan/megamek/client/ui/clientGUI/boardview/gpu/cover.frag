@@ -54,7 +54,7 @@ void main() {
         vec2 scale = vec2(entry.y, -entry.y);
         vec3 uv = vec3(v_coverRoot * scale, entry.x);
         scale /= u_boardScale.z;
-        rough = textureGrad(sampler2DArray(finishMap, groundFilter), uv, dx.xy * scale, dy.xy * scale).g * entry.z;
+        rough = patchRead(finishMap, groundPatch(uv), mat2(dx.xy * scale, dy.xy * scale)).g * entry.z;
     }
 #endif
     // Apply the same wet pigment and downhill grade as the ground under the blades.

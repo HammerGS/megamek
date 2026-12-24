@@ -75,14 +75,15 @@ void waterLight(sampler2DArray detail, vec3 face, vec3 wx, vec3 wy, vec2 profile
     vec2 drift = (vec2(.012, .008) + .041 * u_seaWind.xy * u_seaWind.z) * u_fallTime;
     vec4 ripple = textureGrad(detail, vec3(at * 1.16 + drift, 0.0), footprint[0] * 1.16, footprint[1] * 1.16);
     float bend = .033 + .042 * u_seaWind.z + .005 * abs(height);
-    vec2 focus = at * 1.58 - drift.yx * .54 + bend * (ripple.rg - .5);
-    float lines = textureGrad(detail, vec3(focus, 0.0), footprint[0] * 1.58, footprint[1] * 1.58).a;
+    float scale = reflected ? 1.58 : 2.43;
+    vec2 focus = at * scale - drift.yx * .54 + bend * (ripple.rg - .5);
+    float lines = textureGrad(detail, vec3(focus, 0.0), footprint[0] * scale, footprint[1] * scale).a;
     float flux = lines * (.27 + .73 * ripple.a) + .18 * ripple.a;
     energy *= exp(-abs(height) * (reflected ? .15 : .24)) * (1.0 - .46 * u_seaWind.z);
     if (reflected) {
         waterBounce = incidence * energy * (.025 + .58 * flux);
     } else {
-        caustic = energy * (3.2 * flux - .23);
+        caustic = energy * (1.84 * flux - .14);
     }
 }
 

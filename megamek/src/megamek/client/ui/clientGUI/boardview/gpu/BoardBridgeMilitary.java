@@ -41,11 +41,11 @@ final class BoardBridgeMilitary {
     private BoardBridgeMilitary() { }
 
     private static BoardBridge.Finish steel(String colour) {
-        return new BoardBridge.Finish("structures/common/weathered-paint", 3, GpuColor.linear(Color.valueOf(colour)), null);
+        return BoardBridge.Finish.steel(GpuColor.linear(Color.valueOf(colour)));
     }
 
     private static BoardBridge.Finish planks(Vector3 across) {
-        return new BoardBridge.Finish("structures/common/timber-planks", 7, GpuColor.linear(Color.valueOf("#f2e2c2")), across);
+        return new BoardBridge.Finish("structures/common/bridge-planks", 4, GpuColor.linear(Color.valueOf("#f2e2c2")), across);
     }
 
     private static BoardBridge.Finish treadway(Vector3 along) {

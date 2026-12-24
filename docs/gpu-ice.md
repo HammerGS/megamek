@@ -13,19 +13,17 @@ is present. Rules for discovery, movement and breaking ice stay in the game code
 | `GpuBiomeSurface` | Per-hex ice flags (texture B channel) for the land-ice edge; bit 7 marks land ice with no border within reach. |
 | `Terrain`, `ServerHelper.checkEnteringBlackIce`, `MovePathHandler` | Store discovery, reveal black ice during movement and publish the changed hex. |
 | `BoardEditorTerrain` | Authoring markers for hidden flags, independently of gameplay appearance. |
-| `data/models/board/textures/terrain/ice` | Chromatic scattering-tint input, normal and packed optical controls. |
+| `data/models/board/textures/terrain/ice` | Original Ice002 pigment, relief, normal and roughness maps and the retained procedural floe field. |
 
-The Material Maker project `mm-data/tools/materials/terrain/ice/ice-sheet` exports the
-`terrain/ice/ice-sheet` material, a Godot 4 `ShaderMaterial` of its preview shader `ice-sheet.gdshader`
-([board materials](gpu-board-materials.md#shadermaterials)): `ice-sheet_albedo`, `_normal`,
-`_heightmap`, `_orm` (roughness), `_sss` (cloudiness) and `ice-sheet_cracks` (`texture_cracks`).
-A second Export node writes `ice-sheet_floes`, which only the game reads, repeating over 102 m (six plates,
-16 floes): R joints, G where snow settles first, B the cracks between a broken border's shards,
-A each shard's value, flat up to its edge.
-Run `python tools/materials/export.py` from the `mm-data` root.
-`u_iceCoverage` scales its repeat by its exported width against the catalogued 1024 pixels.
-Its maps share arrays with the other full-size maps (`GpuAssets.fullSizeMaps`), which take the
-largest layer's size: a wider export would enlarge every layer.
+The Material Maker project `mm-data/tools/materials/terrain/ice/ice-sheet` exports a Godot 4
+[`ShaderMaterial`](gpu-board-materials.md#shadermaterials). The descriptor points directly
+to the original supplier PNGs. The albedo also supplies cloudiness. Low areas of the height
+map supply the fractures. `crack_depth` sets their depth threshold.
+
+The game reads the existing `ice-sheet_floes.png` over 102 m (six plates, 16 floes). R locates
+joints, G indicates snow accumulation, B marks broken border cracks and A gives each shard a
+constant value. This field stays separate from the four supplier images. `u_iceCoverage` uses
+a reference width of 1024 pixels. See the [authoring guide](gpu-board-materials.md) for exports.
 
 The albedo is a chromatic input to the optical coat, not a final diffuse albedo
 or measured transmission coefficient. The shader divides a filtered RGB sample

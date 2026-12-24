@@ -1122,7 +1122,7 @@ public final class VulkanBoardPreview {
             animated = verifyLiquids(board, scene, camera, first, later, picks);
             var replay = render(board, target, commands, readback, 0);
             int mismatch = first.mismatch(replay);
-            if (mismatch >= 0 && (picks.lava() == 0 || !roundingAtMoltenEdge(scene, first, replay, mismatch))) {
+            if (mismatch >= 0) {
                 throw new AssertionError("Replay changed " + path + " " + difference(target, first, replay, mismatch));
             }
         }
@@ -1145,36 +1145,6 @@ public final class VulkanBoardPreview {
                     + "%d animated pixels, %d refraction pixels%n",
               path, ids.cardinality(), covered, picks.ground(), picks.water(), picks.lava(), picks.bridges(),
               animated, board.snapshotPixels());
-    }
-
-    /**
-     * Stationary captures can round a few dry pixels beside molten light to adjacent 8-bit values.
-     * Keep this below one pixel per 100,000. Alpha, ownership and depth must always replay exactly.
-     */
-    private static boolean roundingAtMoltenEdge(BoardScene scene, ByteBuffer first, ByteBuffer replay, int mismatch) {
-        int count = WIDTH * HEIGHT;
-        if (mismatch >= 4 * count || !first.slice(4 * count, 8 * count).equals(replay.slice(4 * count, 8 * count))) {
-            return false;
-        }
-        int changed = 0;
-        for (int i = mismatch & ~3; i < 4 * count; i += 4) {
-            if (first.getInt(i) == replay.getInt(i)) { continue; }
-            if (++changed * 100_000L >= count || first.get(i + 3) != replay.get(i + 3)) { return false; }
-            for (int c = i; c < i + 3; c++) {
-                if (Math.abs((first.get(c) & 255) - (replay.get(c) & 255)) > 1) { return false; }
-            }
-            int id = first.getInt(4 * count + i);
-            if (id == 0) { return false; }
-            var tile = scene.tiles().get(id - 1);
-            if (tile.liquid().present()) { return false; }
-            boolean bank = false;
-            for (int side = 0; side < 6 && !bank; side++) {
-                var other = scene.neighbor(tile, side);
-                bank = other != null && other.liquid().molten();
-            }
-            if (!bank) { return false; }
-        }
-        return true;
     }
 
     private static int verifyLiquids(VulkanBoardRenderer board, BoardScene scene, BoardCamera camera, ByteBuffer first,
@@ -1217,13 +1187,19 @@ public final class VulkanBoardPreview {
             int z = 4 * (2 * count + p);
             boolean waterEdge = owner != next && wet.get(owner) && wet.get(next);
             if (waterEdge) {
-                // An oblique ray can cross the shared edge of two moving water faces. Require both owners
-                // within one pixel in both frames and the stationary gameplay pick on that same boundary.
+                // An oblique ray can cross the shared edge of two moving water faces. Keep the one-pixel
+                // check on level water. A rapid can move the join by the projected height of its crest.
                 var a = scene.tiles().get(owner - 1);
                 var b = scene.tiles().get(next - 1);
                 var hit = board.pick(p % WIDTH, p / WIDTH, WIDTH, HEIGHT);
+                int radius = 1;
+                if (a.elevation() != b.elevation() && BoardSurface.waterSlope(a, b)) {
+                    var center = BoardGeometry.center(a.coords(), a.elevation());
+                    float pixel = BoardCamera.worldUnitsPerPixel(camera.camera, center);
+                    radius = (int) Math.ceil(BoardRelief.metres(1) / pixel);
+                }
                 if (!waves || a.frozen() || b.frozen() || a.coords().distance(b.coords()) != 1
-                      || !nearby(later, p, 1, id -> id == owner) || !nearby(first, p, 1, id -> id == next)
+                      || !nearby(later, p, radius, id -> id == owner) || !nearby(first, p, radius, id -> id == next)
                       || hit == null || (!hit.coords().equals(a.coords()) && !hit.coords().equals(b.coords()))) {
                     throw new AssertionError("Unexpected water boundary change at " + p + " from " + owner + " to " + next);
                 }
@@ -1244,13 +1220,15 @@ public final class VulkanBoardPreview {
                 float travel = waves && wet.get(owner) ? 1
                       : reach > 0 && molten.get(owner) ? GpuWaterWaves.MAX_LAVA_LIFT : 0;
                 boolean valid = travel > 0 && Math.abs(before.z - after.z) <= BoardRelief.metres(travel);
-                if (!valid && waves && wet.get(owner) && owner == next) {
+                if (!valid && waves && wet.get(owner)) {
                     // A grazing ray can hit different parts of the same rapid as a wave passes.
                     // Measure both offsets from the static mesh at their respective world positions.
-                    var faces = board.picking().surfaces().get(scene.tiles().get(owner - 1).coords()).water();
-                    float start = BoardSurface.sampleHeight(faces, before.x, before.y, Float.NaN);
-                    float end = BoardSurface.sampleHeight(faces, after.x, after.y, Float.NaN);
-                    float limit = BoardRelief.metres(travel) * .5f;
+                    var surfaces = board.picking().surfaces();
+                    var a = surfaces.get(scene.tiles().get(owner - 1).coords());
+                    var b = surfaces.get(scene.tiles().get(next - 1).coords());
+                    float start = BoardSurface.sampleHeight(a.water(), before.x, before.y, Float.NaN, true);
+                    float end = BoardSurface.sampleHeight(b.water(), after.x, after.y, Float.NaN, true);
+                    float limit = BoardRelief.metres(.5f * GpuOcean.MAX_WAVE_HEIGHT);
                     valid = Math.abs(before.z - start) <= limit && Math.abs(after.z - end) <= limit;
                 }
                 if (!valid) {

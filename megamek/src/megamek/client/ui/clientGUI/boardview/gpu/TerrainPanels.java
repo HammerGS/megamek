@@ -10,7 +10,7 @@ final class TerrainPanels {
     private TerrainPanels() { }
 
     static final String BRIDGE_STEEL = "structures/common/painted-steel";
-    static final String RETAINING_CONCRETE = "scenery/tunnel-concrete";
+    static final String RETAINING_CONCRETE = "structures/common/cast-concrete";
 
     /** A face lies rather than stands where its normal rises above this. */
     private static final float LYING = .7f;

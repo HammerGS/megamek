@@ -13,6 +13,26 @@ import org.megamek.render.math.Vector3;
 
 class GpuWaterWavesTest {
     @Test
+    void moltenSurfaceSharesEveryMovingVertexWithTheBoardCut() {
+        var scene = BoardScenes.scene(at -> BoardScenes.tile(at, BoardSurfaceBlend.BANK, 0));
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM)) {
+            var surface = new BoardSurface(scene, scene.tile(new Coords(3, 8)), lod);
+            var vertices = new HashSet<Vector3>();
+            for (var face : GpuWaterWaves.faces(surface.waterFaces, lod, true)) {
+                vertices.addAll(List.of(face.a(), face.b(), face.c()));
+            }
+            var rim = new HashSet<Vector3>();
+            for (var face : surface.cutFaces) {
+                for (var p : List.of(face.a(), face.b(), face.c())) {
+                    if (p.z == BoardGeometry.waterZ(surface.tile)) { rim.add(p); }
+                }
+            }
+            assertTrue(rim.size() > BoardSurface.SHORE_SEGMENTS);
+            assertTrue(vertices.containsAll(rim), lod + " leaves a gap between a rising lava face and its cut");
+        }
+    }
+
+    @Test
     void lodRetainsTheWetOutlineAndSamplesOnlyTheInterior() {
         List<BoardScene.Tile> tiles = new ArrayList<>();
         for (int x = 0; x < 5; x++) {

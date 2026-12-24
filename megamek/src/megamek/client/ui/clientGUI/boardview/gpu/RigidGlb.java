@@ -123,10 +123,10 @@ final class RigidGlb {
      * actually uses it while the material is open, so a packed renderer can reuse the metal channel.
      */
     record Surface(float roughness, float metallic, float scatter, String map, float[] tint, float[] glow, Relief relief,
-          String board, boolean dielectricScatter) {
+          String board, boolean dielectricScatter, GodotMaterial.Card card, float[] fittings) {
         /** glTF's own metallic-roughness: no scattering, emission as glTF's factor and texture give it, no relief. */
         Surface(float roughness, float metallic, String map) {
-            this(roughness, metallic, 0, map, new float[] { 1, 1, 1 }, new float[3], null, null, false);
+            this(roughness, metallic, 0, map, new float[] { 1, 1, 1 }, new float[3], null, null, false, null, null);
         }
     }
 
@@ -697,7 +697,7 @@ final class RigidGlb {
         result.images.put(base.key(), base);
         var target = new ModelMaterial(id, new Color(Color.WHITE));
         target.textures.add(new ModelTexture(ModelTexture.USAGE_DIFFUSE, base.key()));
-        result.surfaces.put(id, boardSurface(board, base, target, result));
+        result.surfaces.put(id, boardSurface(board, base, target, result, false));
         if (board.blended()) { result.blends.put(id, board.blendMode()); }
         result.materials.add(target);
     }
@@ -721,7 +721,7 @@ final class RigidGlb {
         var surface = result.surfaces.get(id);
         result.surfaces.put(id, new Surface(surface.roughness(), surface.metallic(), surface.scatter(), surface.map(),
               mapped ? colour : surface.tint(), mapped ? surface.glow() : colour, surface.relief(), surface.board(),
-              surface.dielectricScatter()));
+              surface.dielectricScatter(), surface.card(), surface.fittings()));
     }
 
     /** Material {@code id}'s own emission in place of its board material's, as {@link #boardSurface} leaves it: an even glow. */
@@ -756,7 +756,8 @@ final class RigidGlb {
      * leaves out, each sampled as the base colour is. Its factors and maps replace the GLB's own metallic-roughness.
      * Its metadata says when it glows, unless the GLB's material has already said so, and whether its alpha is a paint mask.
      */
-    private static Surface boardSurface(GodotMaterial board, Image base, ModelMaterial target, Data result) {
+    private static Surface boardSurface(GodotMaterial board, Image base, ModelMaterial target, Data result,
+          boolean useGltfCutoff) {
         String emission = board.text("metadata/mmEmission");
         result.emissions.putIfAbsent(target.id, emission == null ? Emission.ALWAYS : Emission.of(emission));
         if (board.flag("metadata/mmPaintMask", false)) { result.paintMasks.add(target.id); }
@@ -772,7 +773,9 @@ final class RigidGlb {
         for (int usage : new int[] { ModelTexture.USAGE_NORMAL, ModelTexture.USAGE_AMBIENT, ModelTexture.USAGE_EMISSIVE }) {
             File map = switch (usage) {
                 case ModelTexture.USAGE_NORMAL -> board.normal();
-                case ModelTexture.USAGE_AMBIENT -> board.occlusion();
+                // A standalone roughness image also identifies the material's occlusion layout.
+                // A missing AO input evaluates to white, just as in the corresponding GLB slot.
+                case ModelTexture.USAGE_AMBIENT -> board.occlusion() != null ? board.occlusion() : board.roughnessMap();
                 default -> ownGlow ? null : finish.emission();
             };
             if (map != null && target.texture(usage) == null) {
@@ -783,10 +786,13 @@ final class RigidGlb {
               finish.depthV(), finish.minimumLayers(), finish.maximumLayers());
         // An authored lamp/window may choose its own colour on a shared glass finish. Do not add the
         // library's default window glow to that explicit glTF emission (e.g. a cool stadium floodlight lens).
+        var card = board.card();
+        if (card != null && useGltfCutoff) { card = card.withGltfCutoff(); }
         return new Surface(finish.roughness(), finish.metallic(), finish.scatter(),
               finish.map() == null ? null : image.apply(finish.map()), finish.tint(), ownGlow ? new float[3] : finish.glow(), relief,
               GpuMaterialMaps.name(board, GpuMaterialMaps.boardTextures()),
-              board.subsurfaceEnabled() && board.subsurfaceStrength() > 0 && board.metallic() == 0);
+              board.subsurfaceEnabled() && board.subsurfaceStrength() > 0 && board.metallic() == 0,
+              card, board.fittings());
     }
 
     private static Path imagePath(File file, Path root, String value) throws IOException {
@@ -800,7 +806,8 @@ final class RigidGlb {
      * {@code snow} reads each material's {@code mmSnow} extras instead of its own
      * values where they name them: {@code name}, {@code textures} by role ({@code baseColor}, {@code normal},
      * {@code occlusion}, {@code emissive}), {@code colourScale} (linear factors on its triangles' vertex colours) and {@code colours}
-     * (its one primitive's linear vertex colours). The bare species' GLB carries them.
+     * (its one primitive's linear vertex colours). A winter crown sharing a card with sparser trees can set
+     * {@code useGltfCutoff} to retain the model's alpha cutoff at every mesh level. The bare species' GLB carries them.
      */
     private static ModelData convert(File file, String id, Asset asset, List<NodeModel> roots, boolean snow) {
         try {
@@ -889,7 +896,7 @@ final class RigidGlb {
                 var board = base == null || base.file() == null ? null
                       : GpuMaterialMaps.boardMaterial(new File(base.file()), GpuMaterialMaps.boardTextures());
                 result.surfaces.put(target.id, board == null ? new Surface(roughness, metallic, surfaceMap)
-                      : boardSurface(board, base, target, result));
+                      : boardSurface(board, base, target, result, Boolean.TRUE.equals(changes.get("useGltfCutoff"))));
                 if (board != null && board.blended() && material.getAlphaMode() == MaterialModelV2.AlphaMode.MASK) { result.fades.add(target.id); }
                 // Glass: blended in its board material's .tres mode, so premultiplied glass keeps its whole reflection.
                 if (material.getAlphaMode() == MaterialModelV2.AlphaMode.BLEND) {

@@ -6,16 +6,9 @@ float u_beachShoreCount;
 void loadBeach(uint owner) {
     u_beachShoreCount = 0.0;
     if (owner == 0u || u_beachMaterial.x < 0.0) { return; }
-    int base = int(u_beachDirectory) * 4;
-    int at = base + int(owner);
-    float start = intBitsToFloat(u_surfaceData[at - 1]);
-    u_beachShoreCount = intBitsToFloat(u_surfaceData[at]) - start;
-    beachFirst = base + int(start) * 4;
-}
-
-vec4 beachEdge(int i) {
-    int at = beachFirst + 4 * i;
-    return intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1], u_surfaceData[at + 2], u_surfaceData[at + 3]));
+    ivec2 range = groundRange(u_beachDirectory, owner);
+    beachFirst = range.x;
+    u_beachShoreCount = float((range.y - range.x) / 4);
 }
 
 // Offset from a shoreline segment in metres, including the rise away from its water level.
@@ -35,7 +28,7 @@ vec2 beachCover(vec2 point, float level) {
     const float limit = 12.0;
     float nearest = 1e6;
     for (int i = 0; i < int(u_beachShoreCount + .5); i++) {
-        vec4 edge = beachEdge(i);
+        vec4 edge = groundRecord(beachFirst + 4 * i);
         if (edge.w > 2.0) continue;
         vec3 offset = beachOffset(point, level, edge);
         nearest = min(nearest, dot(offset, offset));
@@ -56,7 +49,7 @@ vec3 sandBank(vec2 point, float level) {
     float closest = 625.0;
     vec4 samples = vec4(0.0);
     for (int i = 0; i < int(u_beachShoreCount + .5); i++) {
-        vec4 edge = beachEdge(i);
+        vec4 edge = groundRecord(beachFirst + 4 * i);
         if (edge.w > 2.0) edge.w -= 4.0;
         vec3 offset = beachOffset(point, level, edge);
         float d2 = dot(offset, offset);
@@ -80,9 +73,24 @@ float beachShelf(float depth, vec2 fields) {
     return 1.0 - smoothstep(.25, .6, depth + (dot(fields, vec2(.35, .65)) - .5) * .15);
 }
 
-// Pebble crowns break through first. Keep both ends of the fade exact.
-float beachWeight(float share, float grain, float bed) {
-    return clamp(share + (grain - bed) * 1.5 * share * (1.0 - share), 0.0, 1.0);
+// Sand collects on a long windward face with a shorter, steeper lee. Use the same
+// profile in the open and where the dunes bend to follow a shore.
+vec2 sandRidge(vec2 direction, float phase, float strength, float grain, inout vec3 tone) {
+    float crest = sin(phase);
+    float trough = smoothstep(.22, 1.0, -crest + (.5 - grain) * 1.5);
+    tone *= 1.0 + strength * (.081 - .29 * trough);
+    return -.26 * direction * (strength * cos(phase) * (.9 + crest * .62));
+}
+
+// Open sand keeps a common wind direction across hex edges. Perturb the phase
+// of the broad drifts in metres without bending or stretching the scanned grain.
+vec2 sandDrifts(vec2 p, vec3 fields, float dry, float footprint, float grain, inout vec3 tone) {
+    float strength = dry * (1.0 - smoothstep(.28, .82, footprint));
+    if (strength <= 0.0) { return vec2(0.0); }
+    const vec2 wind = vec2(.2249, .9744);
+    float phase = 2.22 * dot(wind, p) + dot(fields, vec3(6.8, 1.5, 4.7))
+          + 4.87 * biomeNoise(p * .094) + .63 * biomeNoise(p * .42);
+    return sandRidge(wind, phase, strength * (1.37 + .77 * fields.x), grain, tone);
 }
 
 // The cross-shore coordinate turns the crests along a bend. Grain stays fixed in world space.
@@ -91,9 +99,5 @@ void beachRidges(vec3 bank, vec3 fields, float dry, float footprint, float grain
     float phase = 2.8 * bank.z + dot(fields, vec3(7.0, 1.5, 3.0));
     float strength = dot(bank.xy, bank.xy) * (1.0 - smoothstep(11.0, 18.0, bank.z))
           * (1.0 - smoothstep(.26, .8, footprint)) * (.5 + fields.x) * dry;
-    float crest = sin(phase);
-    // A short, steeper lee face and a little more dark grit in the hollows.
-    xy -= bank.xy * vec2(1.0, -1.0) * (.13 * strength * cos(phase) * (.9 + crest * .62));
-    float trough = smoothstep(.22, 1.0, -crest + (.5 - grain) * 1.5);
-    tone *= 1.0 + strength * (.065 - .24 * trough);
+    xy += vec2(.5, -.5) * sandRidge(bank.xy, phase, strength, grain, tone);
 }

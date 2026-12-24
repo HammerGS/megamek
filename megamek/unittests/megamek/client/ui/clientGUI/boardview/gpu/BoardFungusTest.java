@@ -306,7 +306,7 @@ class BoardFungusTest {
     }
 
     @Test
-    void hangingMyceliumGlowsByItsMaterialsEmissionMap() {
+    void hangingMyceliumEmitsCyanLightFromItsOriginalSurfaceMap() {
         var root = new File("data/models/board").toPath().toAbsolutePath();
         var near = RigidGlb.loadLods(root.resolve("fungus/cliff-mycelium.glb").toFile(), root).getFirst();
         List<String> emission = new ArrayList<>();
@@ -319,7 +319,15 @@ class BoardFungusTest {
             }
         }
         assertEquals(1, emission.size());
-        assertTrue(emission.getFirst().endsWith("mycelium_emission.png"), emission.getFirst());
+        var plant = (RigidGlb.Data) near;
+        var surface = plant.surfaces.get("mycelium");
+        var map = GpuMaterialMaps.board(surface.board());
+        assertEquals(map.albedo(), map.emission());
+        assertEquals(map.emission().toPath().toAbsolutePath().normalize().toString(),
+              plant.images.get(emission.getFirst()).file());
+        float[] light = surface.tint();
+        assertTrue(light[2] > light[1] && light[1] > light[0] && light[0] > 0);
+        assertEquals(0f, surface.glow()[2], "Dark areas use the same pigment mask as daylight");
     }
 
     @Test

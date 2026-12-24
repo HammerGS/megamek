@@ -1,15 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // Shared by terrain and grass. Directory texels name sparse, fixed-ground-size image layers.
 layout(binding=13) uniform sampler2DArray u_groundDamage;
-layout(std430, binding=14) readonly buffer GroundChanges {
-    vec4 u_shocks[4];
-    vec3 u_groundDamageGrid;
-    float u_activeShocks;
-    vec2 u_groundDamageSize;
-    vec2 u_groundScorch;
-    // Four floats per material with the sparse five-word damage records immediately after the table.
-    int u_surfaceData[];
-};
 #define u_shockCount int(u_activeShocks)
 // SHOCKS
 

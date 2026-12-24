@@ -15,7 +15,7 @@ struct Volcanic {
 
 vec2 magmaRelief(vec2 uv, vec2 dx, vec2 dy, vec4 surface, vec2 parallax);
 #ifndef magmaEmissionMapFlag
-vec3 magmaEmission(vec2 heat, float strength);
+void plateGrain(inout Volcanic crust, vec2 uv, vec2 dx, vec2 dy);
 #endif
 float magmaRepeatMetres();
 // The metres one repeat of the actual texture covers.
@@ -62,7 +62,12 @@ Volcanic magmaSample(vec2 uv, vec2 dx, vec2 dy, vec3 eye, bool relief) {
     vec2 coverage = heat.ra;
     vec3 emission = vec3(0.0);
 #endif
-    return Volcanic(textureGrad(u_fullSizeColor, vec3(uv, u_magmaLayers.x), dx, dy).rgb, normal, surface, coverage, emission);
+    vec3 albedo = textureGrad(u_fullSizeColor, vec3(uv, u_magmaLayers.x), dx, dy).rgb;
+    Volcanic material = Volcanic(albedo, normal, surface, coverage, emission);
+#ifndef magmaEmissionMapFlag
+    plateGrain(material, uv, dx, dy);
+#endif
+    return material;
 }
 
 Volcanic magmaMix(Volcanic a, Volcanic b, float weight) {
@@ -79,31 +84,64 @@ MagmaProjection magmaProjectionFor(vec3 world) {
     return MagmaProjection(world, dFdx(world), dFdy(world));
 }
 
+// Retain the solid fissures' existing emission; the thermal calibration applies to liquid only.
+const vec3 MAGMA_CRACK_RADIANCE = vec3(.25, .022, .0015);
+
+vec3 magmaHeatColor(float heat) {
+    return mix(vec3(.55, .006, .0002), vec3(.95, .24, .004), heat * heat * heat);
+}
+
+vec3 magmaEmission(vec2 heat, float strength) {
+    // Emission is added AFTER sunlight, occlusion and cloud/geometry shadowing. Night never extinguishes heat.
+    // Each material variant supplies its fixed source radiance; shared display exposure remains downstream.
+    vec3 hot = magmaHeatColor(heat.x);
+    vec3 emission = hot * heat.x * strength;
+    vec3 crackGlow = MAGMA_CRACK_RADIANCE * heat.y * strength * (1.0 - heat.x);
+    return emission + crackGlow;
+}
+
+// The last hot fragments have stopped moving at the bank. Project them once in world
+// metres so a fissure continues across the boundary between the two draw calls.
+Volcanic magmaRind(Volcanic material, MagmaProjection p, vec3 face, float shore) {
+    if (abs(shore) >= MAGMA_MARGIN || face.z < .25) return material;
+    // Fragments buckle and break as they cool. Warp both samples and their derivatives
+    // together, leaving the hot flow and the large walkable plates at their own scales.
+    const mat2 bend = mat2(.53, 1.41, 1.79, -.55);
+    vec2 phase = bend * p.position.xy;
+    vec2 slope = .21 * cos(phase);
+    mat2 warp = mat2(1.0) + mat2(slope * bend[0], slope * bend[1]);
+    const vec2 scale = vec2(1.0, -1.0) / 2.91;
+    vec2 uv = (p.position.xy + .21 * sin(phase)) * scale;
+    vec2 dx = (warp * p.dx.xy) * scale, dy = (warp * p.dy.xy) * scale;
+    vec4 rock = magmaTexel(u_magmaCrustLayers.z, uv, dx, dy);
+    vec2 cracks = magmaTexel(u_magmaCrustLayers.w, uv, dx, dy).ra;
+    const mat2 rubble = .31 * mat2(.8, .6, -.6, .8);
+    float chip = magmaTexel(u_magmaCrustLayers.z, rubble * uv + .28, rubble * dx, rubble * dy).r;
+    float ridges = smoothstep(.44, .68, .68 * chip + .32 * rock.r);
+    // Broken tongues of rock extend into the current. Recede on the cooler side of
+    // the same outcrop without opening a seam at the boundary between the draws.
+    float fold = magmaTexel(u_magmaCrustLayers.z, uv * .112, dx * .112, dy * .112).r;
+    float shelf = smoothstep(.40, .607, .70 * fold + .30 * chip);
+    float reach = mix(.010, .069, .20 * ridges + .80 * shelf);
+    float weight = smoothstep(mix(-.025, -MAGMA_MARGIN, shelf), -.004, shore)
+          * (1.0 - smoothstep(reach - .009, reach + .009, shore));
+    weight *= smoothstep(.25, .75, face.z);
+    vec3 albedo = textureGrad(u_fullSizeColor, vec3(uv, u_magmaCrustLayers.x), dx, dy).rgb;
+    albedo *= max(.25, .66 + 2.0 * (chip - .51)) * mix(1.13, .52, smoothstep(-.046, .044, shore));
+    vec3 normal = face;
+    if (u_normalMaps > .5) {
+        vec3 n = (magmaTexel(u_magmaCrustLayers.y, uv, dx, dy).rgb * 255.0 - 128.0) / 127.0;
+        vec3 gradient = vec3(transpose(warp) * vec2(n.x, -n.y), 0.0);
+        normal = normalize(face + 1.36 * (gradient - dot(gradient, face) * face));
+    }
+    vec2 heat = cracks * mix(.09, 2.26, smoothstep(-.028, .038, shore)) * mix(1.08, .27, ridges);
+    heat *= mix(1.38, .46, shelf);
+    heat = min(heat, vec2(1.0));
+    Volcanic rind = Volcanic(albedo, normal, rock, heat, magmaEmission(heat, 1.0));
+    return magmaMix(material, rind, weight);
+}
+
 // MAGMA_CONDITION
-
-vec3 magmaHash(vec2 cell) {
-    vec3 p = fract(vec3(cell, cell.x + cell.y) * vec3(.1031, .1030, .0973));
-    p += dot(p, p.yzx + 33.33);
-    return fract((p.xxy + p.yzz) * p.zyx);
-}
-
-Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin) {
-    vec3 random = magmaHash(vec2(17.0, 83.0));
-    float angle = random.x * 6.2831853;
-    mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
-    float scale = mix(.8, 1.2, random.z);
-    uv = rotation * uv * scale + random.yz;
-    dx = rotation * dx * scale;
-    dy = rotation * dy * scale;
-    eye.xy = rotation * eye.xy * scale;
-    skin.xy = rotation * skin.xy * scale;
-    Volcanic material = magmaLayer(uv, dx, dy, eye, skin);
-    // Rotate the height gradient back with the texture. Rotating colour alone mislights the fissures.
-    material.normal.xy = transpose(rotation) * material.normal.xy * (scale * 12.0 / magmaRepeatMetres())
-          / max(material.normal.z, .15);
-    material.normal.z = 0.0;
-    return material;
-}
 
 Volcanic magmaSurface(MagmaProjection projection, vec3 face, vec3 eye, vec3 origin, float mobility, vec4 waves) {
     // Warp the source point after transport. A tangent at the destination is only accurate for short trips.
@@ -152,14 +190,3 @@ Volcanic magmaSurface(MagmaProjection projection, vec3 face, vec3 eye, vec3 orig
 Volcanic magmaSurface(vec3 world, vec3 face, vec3 eye, vec3 origin, float mobility, vec4 waves) {
     return magmaSurface(magmaProjectionFor(world), face, eye, origin, mobility, waves);
 }
-
-#ifndef magmaEmissionMapFlag
-vec3 magmaEmission(vec2 heat, float strength) {
-    // Emission is added AFTER sunlight, occlusion and cloud/geometry shadowing. Night never extinguishes heat.
-    // Each material variant supplies its fixed source radiance; shared display exposure remains downstream.
-    vec3 hot = magmaHeatColor(heat.x);
-    vec3 emission = hot * heat.x * strength;
-    vec3 crackGlow = MAGMA_CRACK_RADIANCE * heat.y * strength * (1.0 - heat.x);
-    return emission + crackGlow;
-}
-#endif

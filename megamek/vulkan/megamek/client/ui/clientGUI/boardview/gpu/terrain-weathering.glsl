@@ -2,6 +2,31 @@
 #define GROUND_NOISE(uv) textureLod(u_surfaceNoise, rainNoiseAt(uv), 0.0)
 
 #ifdef SOIL_PASS
+vec3 patchSurface(PatchView p, mat2 grad, out vec2 normal, bool mud) {
+    vec3 finish;
+    if (mud) {
+        // Wet mud retains its full cavity shadow and mixes squared roughness with the soil below.
+        finish = materialAt(p.uv, 0.0, p.turn * grad, true, normal);
+        finish.y *= finish.y;
+    } else {
+        finish = groundFinish(p.uv, p.turn * grad, normal);
+    }
+    normal = (normal - .5) * p.turn + .5;
+    return finish;
+}
+
+vec3 patchFinish(GroundPatch p, mat2 grad, out vec2 normal, bool mud) {
+    vec2 a, b, c;
+    vec3 finish = patchSurface(p.a, grad, a, mud) * p.weight.x
+          + patchSurface(p.b, grad, b, mud) * p.weight.y + patchSurface(p.c, grad, c, mud) * p.weight.z;
+    normal = mat3x2(a, b, c) * p.weight;
+    return finish;
+}
+
+vec3 patchFinish(GroundPatch p, mat2 grad, out vec2 normal) {
+    return patchFinish(p, grad, normal, false);
+}
+
 // The contour varies by up to .28 of a level. Keep dry plateaus and steep banks out
 // of the transition, and save both noise samples below the first full sublevel.
 float sunkenShare(vec3 world, float up) {
@@ -25,21 +50,20 @@ float floorRoleWeight(float ground, float floorHeight, float share) {
 #endif
 
 // Use two overlapping scales for the broad color patches, plus fine detail and regional variation.
-vec3 groundPatches(vec3 world, out vec4 drift) {
+vec3 groundPatches(vec3 world) {
     vec3 broad = GROUND_NOISE(world.xy / 700.0).rgb;
     vec3 middle = GROUND_NOISE(world.xy / 430.0 + .19).rgb;
     vec3 region = GROUND_NOISE(world.xy / 2600.0 + .73).rgb;
-    // Independent unused channels move the fine grains and broad fractures continuously across hexes.
-    drift.xy = (broad.rb - .5) * .21 + (middle.rg - .5) * .053 + (region.gb - .5) * .49;
-    drift.zw = (region.bg - .5) * .29 + (middle.gr - .5) * .026;
     return vec3(broad.g * .6 + middle.b * .4, GROUND_NOISE(world.xy / 160.0 + .41).b, region.r);
 }
 
 // Exposed riverbank and near-water sediment, measured in metres above the local waterline.
 // Break up the edge using the existing world fields while keeping both ends of the bank fixed.
-vec2 bankSediment(float above, float margin, vec2 fields) {
+vec2 bankSediment(float above, float margin, vec2 fields, float scatter) {
     float progress = clamp((margin - above) / max(margin - .01, .001), 0.0, 1.0);
-    progress += (fields.x * .35 + fields.y * .65 - .5) * .3 * progress * (1.0 - progress);
+    float sorting = .33 * fields.x + .26 * fields.y + .41 * scatter;
+    float bar = smoothstep(.30, .71, sorting);
+    progress += 1.94 * (bar - .5) * progress * (1.0 - progress);
     return vec2(progress, 1.0 - smoothstep(-.25, .05, above));
 }
 
@@ -63,7 +87,7 @@ float wornTurf(float broad, float fine, float region, float up) {
 
 vec3 grassWeathering(vec4 wear) {
     // Soil in worn turf, straw-coloured tips.
-    return vec3(.24, .11, .025) * mix(wear.z, wear.w, .70) - vec3(.12, .24, .18) * mix(wear.x, wear.y, .25);
+    return vec3(.34, .18, .046) * mix(wear.z, wear.w, .74) - vec3(.18, .30, .24) * mix(wear.x, wear.y, .25);
 }
 
 vec3 fungalWeathering(vec4 wear) {
@@ -90,7 +114,7 @@ vec3 materialWeathering(float familyId, vec4 wear, vec3 fields, float cavity) {
     } else if (abs(familyId - 2.0) < .5) {
         return vec3(0.0); // SAND is a tile cover, not a theme. Only exposed substrate weathers.
     } else if (abs(familyId - 3.0) < .5) { // Rock: fissures and pale mineral edges.
-        recess = vec3(.27, .28, .28); crest = vec3(.22, .21, .18); grain = vec2(0.0, .04);
+        recess = vec3(.36, .34, .33); crest = vec3(.33, .32, .3); grain = vec2(.15, .41);
     } else if (abs(familyId - 4.0) < .5) {
         // Ground concrete collects a light, uneven film of grime, strongest in pores. Its height is a float finish,
         // not rocky relief: brightening its crests made false raised outlines across the pavement.

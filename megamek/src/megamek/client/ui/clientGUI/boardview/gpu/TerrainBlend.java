@@ -64,9 +64,8 @@ final class TerrainBlend {
         var sampler = new BoardSurfaceBlend.Sampler(scene, tile);
         return prepare(BoardSurfaceBlend.family(tile), faces, vertices,
               v -> v.color.b > .375f && v.color.b < .625f
-                    ? sampler.sampleFoot(v.position.x, v.position.y, v.position.z)
-                    : new BoardSurfaceBlend.Footing(sampler.sample(v.position.x, v.position.y, v.position.z),
-                          BoardSurfaceBlend.NO_FOOT), spacing);
+                    ? sampler.sampleFoot(v)
+                    : new BoardSurfaceBlend.Footing(sampler.sample(v), BoardSurfaceBlend.NO_FOOT), spacing);
     }
 
     private static Map<Palette, List<Triangle>> prepare(int family, List<BoardSurface.Face> faces,
@@ -87,15 +86,15 @@ final class TerrainBlend {
 
     /** Water coverage may split a bank first; retain those vertices and their dry/submerged shading data. */
     void appendPolygon(BoardScene.Surface family,
-          List<TerrainVertex> polygon, Function<Vector3, BoardSurfaceBlend.Cover> cover, float spacing) {
+          List<TerrainVertex> polygon, Function<TerrainVertex, BoardSurfaceBlend.Cover> cover, float spacing) {
         appendPolygon(family.ordinal(), polygon, cover, spacing);
     }
 
     void appendPolygon(int family,
-          List<TerrainVertex> polygon, Function<Vector3, BoardSurfaceBlend.Cover> cover, float spacing) {
+          List<TerrainVertex> polygon, Function<TerrainVertex, BoardSurfaceBlend.Cover> cover, float spacing) {
         List<Point> points = new ArrayList<>(polygon.size());
         Function<TerrainVertex, BoardSurfaceBlend.Footing> vertexCover
-              = v -> new BoardSurfaceBlend.Footing(cover.apply(v.position), BoardSurfaceBlend.NO_FOOT);
+              = v -> new BoardSurfaceBlend.Footing(cover.apply(v), BoardSurfaceBlend.NO_FOOT);
         for (var vertex : polygon) { points.add(new Point(vertex, vertexCover.apply(vertex))); }
         for (int i = 1; i + 1 < points.size(); i++) {
             Point a = points.getFirst(), b = points.get(i), c = points.get(i + 1);
@@ -112,18 +111,27 @@ final class TerrainBlend {
         return x * x + y * y + z * z <= 1e-8f;
     }
 
+    void lock(Vector3 a, Vector3 b) {
+        if (splits == null) { splits = BoardRelief.TopEdges.acquire(); }
+        splits.lock(a, b);
+    }
+
+    private float span2(Vector3 a, Vector3 b) {
+        return splits != null && splits.locked(a, b) ? 0 : a.dst2(b);
+    }
+
     private void append(int family, Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
           Point a, Point b, Point c, float spacing, int depth) {
         int ma = a.cover().mask(), mb = b.cover().mask(), mc = c.cover().mask();
         int mask = ma | mb | mc;
-        float ab = a.vertex().position.dst2(b.vertex().position), bc = b.vertex().position.dst2(c.vertex().position);
-        float ca = c.vertex().position.dst2(a.vertex().position);
+        float ab = span2(a.vertex().position, b.vertex().position), bc = span2(b.vertex().position, c.vertex().position);
+        float ca = span2(c.vertex().position, a.vertex().position);
         boolean crowded = Integer.bitCount(mask) > 4;
         boolean mixedPoint = Integer.bitCount(ma) > 4 || Integer.bitCount(mb) > 4 || Integer.bitCount(mc) > 4;
         // A long top fan must not stretch a four-metre boundary into a half-hex fade. Linear cover needs no
         // extra geometry; probe its edges and interior before subdividing a mixed triangle.
         float longest = Math.max(ab, Math.max(bc, ca));
-        if (depth < 12 && (crowded || Integer.bitCount(mask) > 1 && longest > spacing * spacing)
+        if (depth < 12 && longest > 0 && (crowded || Integer.bitCount(mask) > 1 && longest > spacing * spacing)
               && !(crowded && mixedPoint && longest <= spacing * spacing)) {
             boolean split;
             if (bc > ab && bc >= ca) { split = appendSplit(family, cover, b, c, a, spacing, depth, mask); }

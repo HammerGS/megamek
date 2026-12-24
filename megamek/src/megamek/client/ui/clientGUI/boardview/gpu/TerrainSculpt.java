@@ -50,6 +50,7 @@ final class TerrainSculpt {
         // the waterline before the water hex's own theme can paint individual sectors of the shore.
         boolean water = BoardSurfaceBlend.aqueous(tile);
         if (!water && BoardSurfaceBlend.cliffBoundary(scene, tile)) {
+            surface.relief.pavedSeams(materials::lock);
             if (tile.liquid().volcanic()) {
                 formed.addAll(ground);
                 ground.clear();
@@ -72,7 +73,7 @@ final class TerrainSculpt {
                 boolean cliff = surface.relief.shade(face.a()).kind() != BoardRelief.Kind.GROUND;
                 GpuWaterCover.coveredPolygons(surface, face, waters,
                       polygon -> materials.appendPolygon(BoardSurfaceBlend.family(tile), polygon,
-                            p -> cliff ? sampler.sampleCliff(p.x, p.y, p.z) : sampler.sample(p.x, p.y, p.z), spacing));
+                            cliff ? sampler::sampleCliff : sampler::sample, spacing));
             }
         } else if (water) {
             // Every natural bank and bed triangle queries one shared field. Processing only the sectors facing
@@ -99,8 +100,7 @@ final class TerrainSculpt {
             var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
             for (var face : blended) {
                 GpuWaterCover.coveredPolygons(surface, face,
-                      waters, polygon -> materials.appendPolygon(surface.family(face), polygon,
-                            p -> sampler.sample(p.x, p.y, p.z), spacing));
+                      waters, polygon -> materials.appendPolygon(surface.family(face), polygon, sampler::sample, spacing));
             }
             // The ice pass needs the original bed beneath its broken edges. Only the exposed bank blends.
             if (tile.frozen()) { return new Plan(walls, ground, formed, bed, bedNormals, materials.finish()); }
@@ -120,8 +120,7 @@ final class TerrainSculpt {
                             vertex.uv.set(vertex.uv.y, TerrainShore.shoreRim(vertex.uv.x, tile));
                         }
                     }
-                    materials.appendPolygon(surface.family(face), polygon,
-                          p -> sampler.sample(p.x, p.y, p.z), spacing);
+                    materials.appendPolygon(surface.family(face), polygon, sampler::sample, spacing);
                 };
                 // The entire bed shares one water plane. Its surface's internal diagonals add no information
                 // here; clipping against them would turn a six-triangle floor into hundreds of slivers. So does a
@@ -202,8 +201,7 @@ final class TerrainSculpt {
     }
 
     /**
-     * A dry vertex's packed data as {@link #sculptVertex} writes it: occlusion; a cliff's rockiness or else the integer
-     * game level; the kind; the tint, or a cliff's fixed texture azimuth where it has one.
+     * The dry vertex stores occlusion, the level or wall profile, the kind, and the tint or fixed wall azimuth.
      */
     static Color shadeColor(BoardRelief.Kind shadeKind, float occlusion, float shadeLevel, float tint, float projection) {
         float kind = switch (shadeKind) {
@@ -216,7 +214,7 @@ final class TerrainSculpt {
             case PIT -> .75f;
             case ROCK -> 1;
         };
-        // A cliff carries its rockiness here; everything else its integer game level.
+        // Walls use a unit interval for rock coverage or position along cast concrete.
         float level = shadeKind.cliff() ? Math.clamp(shadeLevel, 0, 1) : Math.clamp((Math.round(shadeLevel) + 64) / 255f, 0, 1);
         Color data = new Color(occlusion, level, kind, tint);
         if (shadeKind == BoardRelief.Kind.CLIFF && Float.isFinite(projection)) {

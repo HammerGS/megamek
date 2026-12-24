@@ -375,6 +375,33 @@ class GpuBoardMaterialsTest {
     }
 
     @Test
+    void plantCardsRotateBeforeSelectingTheSprigAndKeepEachMeshCutoff() throws Exception {
+        var leaf = material(textures.resolve("terrain/surfaces"), new int[2], new int[2],
+              "uv1_offset=Vector3(0.05, 0.15, 0)", "uv1_scale=Vector3(0.8, 0.6, 1)",
+              "metadata/mmQuarterTurns=3", "metadata/mmMeshCutoffs=Vector3(0.48, 0.55, 0.45)");
+        var card = leaf.card();
+        float[] uv = { 1, .25f, .5f, 2, 0, 1 };
+        card.apply(uv, 1, uv.length, 3);
+        assertArrayEquals(new float[] { 1, .45f, .6f, 2, .85f, .75f }, uv, .0001f);
+        assertEquals(.48f, card.cutoff(0, .5f));
+        assertEquals(.55f, card.cutoff(1, .5f));
+        assertEquals(.45f, card.cutoff(2, .5f));
+        assertEquals(.5f, card.cutoff(TreeLod.IMPOSTOR, .5f));
+    }
+
+    @Test
+    void dryDustRetainsMappedVariationAndLeavesMetalAlone() throws Exception {
+        var ground = material(textures.resolve("terrain/surfaces"), new int[] { 40, 200 }, new int[] { 12, 52 },
+              "roughness=0.5", "metallic=1", "metallic_texture=ExtResource( 2 )",
+              "metallic_texture_channel=2", "metadata/mmDryness=0.5");
+        var surface = GpuMaterialMaps.packPixels(ground, GpuMaterialMaps.Layout.METALLIC_ROUGHNESS);
+        assertEquals(138, surface.value(0, GodotMaterial.GREEN));
+        assertEquals(178, surface.value(1, GodotMaterial.GREEN));
+        assertEquals(12, surface.value(0, GodotMaterial.BLUE));
+        assertArrayEquals(new float[] { 157.5f / 255, 32f / 255, 0 }, GpuMaterialMaps.meanSurface(ground), 1e-6f);
+    }
+
+    @Test
     void authoredRoughnessFollowsGodotsFactorAndMap() throws Exception {
         Path folder = textures.resolve("terrain/surfaces");
         // As in Godot, a white channel at factor 1 is fully rough; nothing falls back to an estimate.
@@ -559,6 +586,61 @@ class GpuBoardMaterialsTest {
     }
 
     @Test
+    void lavaTintChangesSurfaceAndLightWithoutChangingTheCoverageCurve() throws Exception {
+        String name = "terrain/lava/lava-flow";
+        var heat = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        heat.setRGB(0, 0, 0x8080ff40);
+        var opaque = BoardMaterialFiles.channels(heat, 0, 1, 2, -1);
+        BoardMaterialFiles.relief(textures, name, opaque, opaque, opaque);
+        BoardMaterialFiles.heat(textures, name, heat, 2);
+        Path shader = textures.resolve(name + ".gdshader");
+        Files.writeString(shader, Files.readString(shader).replace("void fragment()", """
+              uniform vec4 emission_tint : source_color = vec4(1.0);
+              uniform float emission_power = 1.0;
+              uniform float mask_power = 1.0;
+              void fragment()"""));
+        Path resource = textures.resolve(name + ".tres");
+        Files.writeString(resource, Files.readString(resource) + """
+              shader_parameter/emission_tint = Color(0.5, 1.5, 0, 1)
+              shader_parameter/emission_power = 2
+              shader_parameter/mask_power = 0.5
+              """);
+        var assets = new GpuAssets();
+        var pixels = GpuMaterialMaps.packPixels(assets.definition(name), GpuMaterialMaps.Layout.MOLTEN_HEAT);
+        assertEquals(14, pixels.value(0, 0)); // (128 / 255)^2 * linear(0.5)
+        assertEquals(255, pixels.value(0, 1));
+        assertEquals(0, pixels.value(0, 2));
+        assertEquals(181, pixels.value(0, 3));
+        var light = assets.lavaEmission();
+        assertEquals(28f / 255, light.red(), 1e-7);
+        assertEquals(2, light.green());
+        assertEquals(0, light.blue());
+    }
+
+    @Test
+    void solidCrustUsesOneHeightMapForHotCracksAndTheirWiderGlow() throws Exception {
+        String name = "terrain/lava/lava-crust";
+        var plates = new BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB);
+        for (int x = 0; x < 4; x++) { plates.setRGB(x, 0, 0xff000000 | 32 * x << 16); }
+        BoardMaterialFiles.relief(textures, name, plates, plates, plates);
+        BoardMaterialFiles.heat(textures, name, plates, 1);
+        Path shader = textures.resolve(name + ".gdshader");
+        Files.writeString(shader, Files.readString(shader).replace("void fragment()", """
+              uniform float heat_height = 0.25;
+              uniform float glow_height = 0.5;
+              void fragment()"""));
+        Path resource = textures.resolve(name + ".tres");
+        Files.writeString(resource, Files.readString(resource)
+              .replace("ExtResource(\"emission\")", "ExtResource(\"heightmap\")")
+              .replace("ExtResource(\"glow\")", "ExtResource(\"heightmap\")"));
+        var pixels = GpuMaterialMaps.packPixels(new GpuAssets().definition(name), GpuMaterialMaps.Layout.CRUST_HEAT);
+        for (int x = 0; x < 4; x++) {
+            assertEquals(Math.max(0, 255 - 128 * x), pixels.value(x, 0));
+            assertEquals(255 - 64 * x, pixels.value(x, 3));
+        }
+    }
+
+    @Test
     void modelsTakeEachMapInTheBoardsLayoutForItsGltfRole() throws Exception {
         File folder = textures.resolve("terrain/surfaces").toFile();
         File root = textures.toFile();
@@ -587,7 +669,8 @@ class GpuBoardMaterialsTest {
                 String name = GpuMaterialMaps.name(material, shipped);
                 names.add(name);
                 for (File map : Stream.of(material.albedo(), material.normal(), material.roughnessMap(), material.occlusion(),
-                      material.heightmap(), material.emission(), material.subsurface()).filter(java.util.Objects::nonNull).toList()) {
+                      material.heightmap(), material.emission(), material.opacity(), material.subsurface(),
+                      material.metallicMap()).filter(java.util.Objects::nonNull).toList()) {
                     assertTrue(map.isFile(), map.toString());
                     GpuMaterialMaps.size(map);
                 }

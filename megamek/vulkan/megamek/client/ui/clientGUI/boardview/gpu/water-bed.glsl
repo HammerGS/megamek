@@ -8,7 +8,7 @@ vec3 submergedLight(vec3 lit, vec3 pigment, vec3 scattered, float levels) {
 // A river washes fine soil out of its gravel: the stones come out paler but keep their own warm hue, and the shallows
 // over them take their light and green from it. The beach keeps its sand colour.
 float washedGravel(float levels, float beachSand) {
-    return mix(1.0, mix(3.2, 1.0, beachSand), smoothstep(0.0, .1, levels));
+    return mix(1.0, mix(2.07, 1.0, beachSand), smoothstep(0.0, .1, levels));
 }
 
 // Use the undisturbed footprint across the waterline. Both samples move over the bed in world space.

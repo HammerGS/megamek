@@ -743,7 +743,7 @@ public final class VulkanMaterials implements AutoCloseable {
         board.putFloat((ENVIRONMENT_OFFSET + 1) * Float.BYTES, detailTime);
     }
 
-    /** The ice pipeline has its own maps but reads this command slot's board light lists directly. */
+    /** Ice and magma have their own maps but read this command slot's board light lists directly. */
     public void borrowLights(VulkanMaterials terrain) {
         var lights = terrain == null ? null : terrain.current.params;
         var target = current.board.mapped();

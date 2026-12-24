@@ -32,7 +32,7 @@ class TerrainBlendTest {
             var vertices = List.of(new Vector3(fine ? 16 : 0, 0, 0), new Vector3(fine ? 0 : 16, 0, 0),
                   new Vector3(8, fine ? -6 : 6, 0)).stream()
                   .map(p -> new TerrainVertex(p, Vector3.Z, p.x, fine ? 1 : 2, new Color(1, 1, 1, 1))).toList();
-            blend.appendPolygon(grass, vertices, p -> BoardSurfaceBlend.solid(p.y < 0 ? sand : grass), 2);
+            blend.appendPolygon(grass, vertices, v -> BoardSurfaceBlend.solid(v.position.y < 0 ? sand : grass), 2);
         }
         var segments = new HashMap<List<Float>, Integer>();
         for (var triangles : blend.finish().values()) {
@@ -306,7 +306,7 @@ class TerrainBlendTest {
                     TerrainShore.waterColor(1, p.x * .2f * BoardGeometry.level() - BoardGeometry.hexScale(),
                           TerrainShore.shoreTint(0, 0)))).toList();
         blend.appendPolygon(BoardScene.Surface.SAND, polygon,
-              p -> BoardSurfaceBlend.solid(p.x < 0 ? BoardScene.Surface.SAND : BoardScene.Surface.GRASS), .4f);
+              v -> BoardSurfaceBlend.solid(v.position.x < 0 ? BoardScene.Surface.SAND : BoardScene.Surface.GRASS), .4f);
         int interior = 0;
         for (var triangles : blend.finish().values()) {
             for (var t : triangles) {

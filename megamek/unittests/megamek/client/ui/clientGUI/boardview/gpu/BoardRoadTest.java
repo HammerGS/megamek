@@ -148,6 +148,37 @@ class BoardRoadTest {
     }
 
     @Test
+    void cliffEndsKeepOneTyreProfileAsTheAsphaltBreaksIntoGravel() {
+        for (int d = 0; d < 6; d++) {
+            var scene = BoardScenes.roadScene(false, d, true, false, 3);
+            var tile = scene.tile(BoardScenes.FIRST);
+            var road = BoardRoad.of(scene, tile);
+            var painted = GpuRoads.painted(scene, tile, road);
+            var patches = GpuRoads.patches(scene, tile, painted, road);
+            var asphalt = patches.stream()
+                  .filter(p -> p.texture().equals("roads/asphalt") && p.lift() == GpuRoads.SURFACE_LIFT).toList();
+            assertEquals(1, asphalt.size(), "Splitting the mask leaves a line of grass across the wheel paths");
+            var coat = asphalt.getFirst();
+            assertTrue(coat.fade().wheels() && coat.fade().landing());
+            var mask = GpuRoads.mask(painted, coat);
+            var rim = gate(tile.coords(), d);
+            float join = rim.len() - painted.endDistance(rim.x, rim.y) - BoardBridgeFooting.apronLength();
+            var along = rim.cpy().nor();
+            var across = new Vector3(-rim.y, rim.x, 0).nor();
+            for (float side : new float[] { -1, 0, 1 }) {
+                for (float offset = -1; offset <= 1; offset += .125f) {
+                    var p = along.cpy().scl(join + offset).mulAdd(across, side * BoardRoad.WHEEL_OFFSET);
+                    assertTrue(BoardScenes.maskAlpha(mask, p.x, p.y) > .94f, "Solid pavement through the apron join");
+                }
+            }
+            float cover = BoardScenes.maskAlpha(mask, rim.x, rim.y);
+            assertTrue(cover > 0 && cover < .5f, "Only fragments of pavement reach the cliff edge");
+            assertTrue(patches.stream().anyMatch(p -> p.texture().equals("roads/gravel") && p.fade().landing()
+                  && p.shape().contains(rim.x, rim.y) && GpuRoads.coverage(painted, p, rim.x, rim.y) > cover));
+        }
+    }
+
+    @Test
     void riverCoastRoadWearsOutOnLandBeforeTheBeach() {
         var scene = BoardScenes.scene("unofficial/SimonLandmine/River+Coast/16x17 River+Coast-river+coast-2.board");
         var at = new Coords(5, 7);

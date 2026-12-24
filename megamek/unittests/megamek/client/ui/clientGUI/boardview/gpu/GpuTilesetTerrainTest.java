@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import megamek.common.board.Board;
@@ -213,6 +214,19 @@ class GpuTilesetTerrainTest {
         assertTrue(edge.walls().stream().flatMap(face -> Stream.of(face.a(), face.b(), face.c()))
               .allMatch(point -> point.z <= BoardGeometry.groundZ(scene.tile(north))),
               "The board edge must not grow a solid wall up to the water surface");
+    }
+
+    @Test
+    void isolatedFrozenColumnSuppliesAnIceSheetWithoutRoadsOrProps() {
+        var at = new Coords(0, 0);
+        var tile = BoardScenes.newTile(at, 0, 1, true, 0, BoardScene.Surface.GRASS, List.of(), List.of());
+        var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
+        var prepared = PreparedTerrain.prepareColumns(scene, 0, 0, BoardGeometry.floor(scene), Map.of(),
+              TerrainSettings.capture(), () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks(), null);
+        var sheet = prepared.surfaces().get(at);
+        assertEquals(6, sheet.faces.size());
+        assertTrue(sheet.faces.stream().allMatch(face -> face.finish() == BoardSurface.Finish.ICE));
+        assertEquals(prepared.topography().get(at).top().size(), sheet.faces.size());
     }
 
     @Test

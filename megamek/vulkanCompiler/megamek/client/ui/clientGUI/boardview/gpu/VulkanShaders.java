@@ -40,13 +40,18 @@ public final class VulkanShaders {
               read("terrain-hexes.glsl"), read("terrain-biome-mask.glsl"));
     }
 
+    private static String groundPatches() throws IOException {
+        return read("terrain-hexes.glsl") + "\n" + read("terrain-patches.glsl");
+    }
+
     private static String shocks() throws IOException {
         return read("terrain-shocks.glsl").replace("// SHOCK_SECONDS",
               "#define SHOCK_SECONDS " + GpuArtilleryBlast.SHOCK_SECONDS);
     }
 
     private static String damage() throws IOException {
-        return GpuGroundDamage.SHADER_DEFINES + read("terrain-damage-mask.glsl").replace("// SHOCKS", shocks());
+        return GpuGroundDamage.SHADER_DEFINES + read("board-surface-data.glsl") + "\n"
+              + read("terrain-damage-mask.glsl").replace("// SHOCKS", shocks());
     }
 
     private static String mesh(String file, boolean shadow) throws IOException {
@@ -130,17 +135,18 @@ public final class VulkanShaders {
         if (crust) {
             prefix += "#define CRUST_PASS\n";
             String solid = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", read("magma-solid.glsl"));
+            if (!soil) { solid = groundPatches() + "\n" + solid; }
             source = source.replace("// CRUST_SURFACE", read("board-crust.glsl").replace("// CRUST_MATERIAL", solid));
         }
         if (soil) {
             prefix += "#define SOIL_PASS\n";
             source = source.replace("// SOIL_SURFACE", String.join("\n", biomes(), read("terrain-patterns.glsl"),
-                  read("terrain-beach.glsl"),
+                  read("terrain-patches.glsl"), read("terrain-footprints.glsl"), read("terrain-beach.glsl"),
                   "#define BOARD_HEX_ONLY", read("ground-layer.glsl"), read("coast-timing.glsl"),
                   read("shore-wave.glsl"), read("shore-wetting.glsl"),
                   "#define CROP_HEX_METRES (u_boardScale.x / u_metre)", "#define CROP_KEEP u_cropKeep",
                   "#define CROP_FADE u_cropFade", "#define u_detailScale u_coverParams.z",
-                  "#define MEADOW_SURFACE", read("terrain-vegetation-wind.glsl"),
+                  "#define MEADOW_SURFACE", read("terrain-vegetation-wind.glsl"), read("terrain-meadow.glsl"),
                   read("terrain-crops.glsl"), read("terrain-field-floor.glsl"),
                   "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE, read("terrain-wetland.glsl"),
                   """
@@ -160,8 +166,8 @@ public final class VulkanShaders {
                   read("terrain-tundra-sward.glsl"), read("terrain-tundra.glsl"), read("board-fields.glsl")));
         }
         if (file.equals("map.frag")) {
-            String growth = String.join("\n", biomes(), damage(), read("terrain-beach.glsl"),
-                  read("ground-map.frag").replace("#version 450", ""));
+            String growth = String.join("\n", biomes(), damage(), read("terrain-footprints.glsl"),
+                  read("terrain-beach.glsl"), read("ground-map.frag").replace("#version 450", ""));
             return prefix + source.replace("// MAP_GROWTH", String.join("\n", growth, read("road-mask.glsl"),
                   read("road-track.glsl")));
         }
@@ -173,8 +179,8 @@ public final class VulkanShaders {
         if (file.equals("cover.vert")) {
             String blades = String.join("\n", GroundCoverPlan.BLADE_DEFINES, damage(),
                   "#define CROP_HEIGHT " + GpuBiomeVegetation.CROP_HEIGHT, read("color-space.glsl"),
-                  read("terrain-vegetation-wind.glsl"), read("terrain-meadow.glsl"), read("terrain-tundra-sward.glsl"),
-                  read("terrain-hexes.glsl"), read("terrain-crops.glsl"), read("terrain-grass.glsl"));
+                  read("terrain-vegetation-wind.glsl"), read("terrain-tundra-sward.glsl"),
+                  read("terrain-hexes.glsl"), read("terrain-meadow.glsl"), read("terrain-crops.glsl"), read("terrain-grass.glsl"));
             return prefix + source.replace("// COVER_BLADES", blades);
         }
         if (file.equals("unit.vert") || file.equals("casualty.vert")) {
@@ -215,7 +221,7 @@ public final class VulkanShaders {
                   + "\n" + read("visibility.glsl");
             if (file.equals("mesh.frag") || soil || crust || impostor || file.equals("cover.frag")
                   || file.equals("unit.frag") || file.equals("glass.frag") || file.equals("water.frag")
-                  || file.equals("ice.frag") || iceCoat) {
+                  || file.equals("ice.frag") || file.equals("magma.frag") || iceCoat) {
                 lighting += "\n#define LOCAL_LIGHTS\n" + read("lava-lighting.glsl");
             }
             lighting += "\n" + read("board-lighting.glsl");
@@ -225,8 +231,10 @@ public final class VulkanShaders {
                       + "\n" + read("terrain-patterns.glsl");
             }
             if (!road && file.equals("mesh.frag")) { lighting += "\n" + read("canopy-light.glsl"); }
+            if (file.equals("mesh.frag")) { lighting += "\n" + read("model-fittings.glsl"); }
             if (file.equals("cover.frag")) {
                 lighting += "\n" + read("rain-surface.glsl") + "\n" + read("terrain-ground-color.glsl");
+                lighting += "\n#ifndef REED_PASS\n" + groundPatches() + "\n#endif\n";
                 return prefix + source.replace("// COVER_LIGHTING", lighting);
             }
             if (file.equals("unit.frag")) {
@@ -259,7 +267,8 @@ public final class VulkanShaders {
             if (file.equals("mesh.frag")) { lighting += "\n" + read("model-parallax.glsl"); }
             if (impostor) {
                 prefix += "#define IMPOSTOR_PASS\n";
-                lighting += "\n" + read("rain-surface.glsl") + "\n" + read("tree-crown.glsl")
+                lighting += "\n" + read("board-surface-data.glsl") + "\n" + read("rain-surface.glsl")
+                      + "\n" + read("tree-crown.glsl")
                       + "\n" + read("impostor-sample.glsl")
                       .replace("// IMPOSTOR_FRAMES", read("impostor-frames.glsl"))
                       .replace("in vec3 v_impostorPoint;", "layout(location=2) in vec3 v_impostorPoint;")
@@ -285,6 +294,8 @@ public final class VulkanShaders {
                       + "\n" + read("water-river.glsl");
             } else {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
+                // Scorch follows the same world-space sample across soil, pavement and the road coat.
+                if (!soil && !crust) { lighting += "\n" + groundPatches(); }
                 lighting += "\n" + read("backdrop-clouds.glsl") + "\n" + read("rain-surface.glsl")
                       + "\n" + read("terrain-concrete.glsl")
                       + "\n" + read("terrain-ground-color.glsl") + "\n#define GROUND_DAMAGE_FRAGMENT\n"

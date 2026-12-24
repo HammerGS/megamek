@@ -20,16 +20,14 @@ vec3 authoredPigmentGain(vec3 gain) {
 // Downhill every eased level darkens the ground by an eighth of its reflectance: 12.5% at level -1, building to
 // 50% at level -6 and below, so each level of a deep pit reads apart. A bed under water (dry 0), which its depth
 // already darkens, keeps the gentle .06 above level -1.5.
-vec3 levelGrade(vec3 c, float level, float fungus, float dry) {
+vec3 levelGrade(vec3 c, float level, float extraStops, float dry) {
     if (level == 0.0) return c;
     level = max(level, mix(-1.5, -6.0, dry));
     float up = 6.0 * (1.0 - exp(-max(level, 0.0) / 6.0));
     float down = 6.0 * (1.0 - exp(-max(-level, 0.0) / 6.0));
-    // Every family darkens and warms alike downhill; fungus keeps its stronger, paler lift uphill.
+    // Low ground is darker and warmer. Lift the high ground at the surface's own rate.
     c *= vec3(1.0, 1.0 - .01 * down, 1.0 - .04 * down);
-    float luma = dot(c, vec3(.2126, .7152, .0722));
-    c = mix(vec3(luma), c, 1.0 - fungus * .04 * up);
-    float exposure = exp2(mix(.10, .16, fungus) * up);
+    float exposure = exp2((.10 + extraStops) * up);
     float peak = max(c.r, max(c.g, c.b));
     // Map peak p to e*p/(1+(e-1)*p), with positive derivative even at bright texture samples.
     // The one scalar preserves RGB ratios; it does not clamp separate channels or force a new white ceiling.
@@ -68,9 +66,9 @@ vec3 groundToneOf(bvec4 tests, vec3 albedo, vec3 world, float broad, float fine,
     if (tests.w) {
         // Thin, dry turf in sunny patches and in patches along convex rims, not as a band tracing every edge; lush,
         // dark grass where water gathers below cliffs.
-        float dry = max(smoothstep(.55, .85, broad * .7 + fine * .3) * .5, rim * .45 * smoothstep(.3, .75, fine));
-        gain *= mix(vec3(1.0), vec3(1.25, 1.12, .7), dry);
-        gain *= mix(vec3(1.0), vec3(.78, .95, .82), max(foot * .6, (1.0 - smoothstep(.2, .45, broad)) * .4));
+        float dry = max(smoothstep(.45, .68, broad * .42 + fine * .58) * .6, rim * .45 * smoothstep(.3, .75, fine));
+        gain *= mix(vec3(1.0), vec3(1.25, 1.11, .945), dry);
+        gain *= mix(vec3(1.0), vec3(.76, .895, .81), max(foot * .6, (1.0 - smoothstep(.23, .53, broad)) * .63));
     }
     return albedo * authoredPigmentGain(gain);
 }

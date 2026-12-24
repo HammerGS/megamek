@@ -99,11 +99,6 @@ final class BoardPlanting {
         return visible.size() == tile.features().size() ? tile.features() : visible;
     }
 
-    /** Build a full-detail support on the original ground without retaining its mesh. */
-    BoardSurface support(Coords at) {
-        return new BoardSurface(scene, scene.tile(at));
-    }
-
     float floor(TerrainSettings settings) {
         return floors.computeIfAbsent(settings, each -> each.call(() -> BoardGeometry.floor(scene)));
     }

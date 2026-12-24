@@ -38,7 +38,7 @@ The sibling `mm-data` repository contains:
 | File | Purpose |
 | --- | --- |
 | `data/models/board/mars/*.glb` | Twelve runtime models. |
-| `data/models/board/textures/vegetation/mars/mars-coral-atlas_*` | Shared opaque atlas (Material Maker project `tools/materials/vegetation/mars/mars-coral-atlas`): porous ivory, veined dusty mauve, weathered tubes and dusty basal crust. |
+| `data/models/board/textures/vegetation/mars/mars-coral-atlas.tres` | The shared coral deposit maps from [Coral Mud 01](https://polyhaven.com/a/coral_mud_01), tinted in Material Maker. |
 | `tools/board-models/alien_lods.py` | Builds the mesh levels from the original sculpts in Blender. |
 
 The normal Gradle `stageData` task copies the GLBs and texture into the game's data
@@ -47,14 +47,15 @@ directory.
 Each asset was sculpted at 16,000 triangles (the sculpts are kept in mm-data's git
 history). `alien_lods.py` welds each sculpt, opens the sea fans and lattice slightly
 toward the sky, bakes its crevices (Blender's vertex dirt), sun-bleaching and
-regolith dust on top faces into its corner colours, and decimates it to 3,200 / 820
-/ 96 triangles; the fourth level is the baked impostor (`prepare_tree_lods.py`).
+regolith dust on top faces into its corner colours, and decimates the mesh.
+The fourth level uses the camera-facing quad from `prepare_tree_lods.py`. The game
+projects the third mesh and looks up the original surface maps at draw time.
 Fans have fewer openings at distance, so their topology can simplify while keeping
 a fan silhouette. Every level is grounded at local Z=0 and is 30 board units tall.
 The near meshes have sculpted mineral pits, irregular fan cells and structural
-veins, curved trumpet bodies with rolled mouths, and encrusted bases. Their atlas
-adds small pores, weathering and Martian dust without changing the shared shader. Snow uses the same mineral models on snowy ground; this kit does not
-add separate modeled snow caps or cosmetic cliff/scatter colonies.
+veins, curved trumpet bodies with rolled mouths and encrusted bases. The scan
+adds fine pores. The original vertex colours retain the mineral shading. Snow
+uses the same mineral models on snowy ground.
 
 `BoardMarsCoralTest` covers theme selection and overrides, densities, deterministic
 placement, unchanged rules, road clearance, bare ground, and real GLB loading,

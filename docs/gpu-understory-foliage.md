@@ -19,28 +19,31 @@ LOD selection. Taller woods continue to use the tree catalog.
 
 The meshes and their textures are in the sibling `mm-data` repository:
 
-- `data/models/board/foliage-{family}.glb`: three meshes under the existing
-  `foliage-{family}-lod0`, `-lod1`, `-lod2` node convention, plus the `-lod3`
-  impostor that every plant carries (see
-  [gpu-board-performance.md](gpu-board-performance.md)).
-- `data/models/board/textures/vegetation/shrubs/shrub-{family}_albedo.png`: original, opaque
-  1254 × 1254 botanical atlases.
+- `data/models/board/vegetation/foliage-{family}.glb` and the numbered variants have
+  three mesh levels followed by a `-lod3` quad. The game projects the last mesh and
+  samples the live material at a distance.
+- `data/models/board/textures/vegetation/` holds the original foliage and bark maps.
+  The [board material guide](gpu-board-materials.md) describes leaf selection,
+  opacity and mesh-specific cutoff thresholds.
 
 Tundra's tussocks are tufts of blades in the grass engine ([grass](gpu-grass-rendering.md#tundra-sward)), not models.
 
-## Families and triangle counts
+## Families
 
-| Family | Selection | LOD0 | LOD1 | LOD2 |
-| --- | --- | ---: | ---: | ---: |
-| Temperate | Grass and paved parks | 460 | 236 | 92 |
-| Highland | Elevated grass or tundra | 460 | 236 | 92 |
-| Rocky | Rock theme | 460 | 236 | 92 |
-| Volcanic | Volcanic woods and jungle | 480 | 240 | 96 |
-| Wetland | Swamp, mud, water or dirt | 460 | 236 | 92 |
-| Desert | Desert theme | 478 | 238 | 94 |
-| Jungle | Jungle terrain or tropical theme | 472 | 228 | 96 |
-| Barren | Lunar theme | 456 | 232 | 96 |
-| Snow | Snow terrain or theme | 460 | 236 | 92 |
+| Family | Selection |
+| --- | --- |
+| Temperate | Grass and paved parks |
+| Highland | Elevated grass or tundra |
+| Rocky | Rock theme |
+| Volcanic | Volcanic woods and jungle |
+| Wetland | Swamp, mud, water or dirt |
+| Desert | Desert theme |
+| Jungle | Jungle terrain or tropical theme |
+| Barren | Lunar theme |
+| Snow | Snow terrain or theme |
+
+See `mm-data/data/models/board/README.md` for current mesh budgets. The validator
+`mm-data/tools/validate_board_assets.py` checks the installed models.
 
 The [Mars coral kit](gpu-mars-corals.md) supplies Martian cover at every foliage
 height, including on snow. Volcanic themes likewise retain cinder trees and their
@@ -50,10 +53,9 @@ barren and wetland overrides. Existing light/heavy/ultra-heavy counts and determ
 placement remain shared with the tree path. Foliage is only added for actual woods or
 jungle terrain.
 
-All roots reach local Z=0. LOD0 is 18 units tall; lower LODs share its coordinate system
-and uniform normalization. The smallest cactus LOD is 17.77 units tall. Atlases have
-separate canopy, leaf/skin, bark and accent panels with inset UVs. Each family borrows
-one texture across all parts and LODs. Folded leaf geometry has explicit back faces.
+The three meshes share the same root and scale. Leaf cards use the same supplier
+maps at all levels. Their thresholds account for the number of overlapping sprays.
+Folded leaf geometry has explicit back faces.
 
 ## Desert topology
 

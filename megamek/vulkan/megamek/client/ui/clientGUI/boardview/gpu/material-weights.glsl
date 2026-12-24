@@ -1,6 +1,11 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 float materialBlendWidth() { return .13 + min(.2, pixelMetres * .16); }
 
+// Raised features break through first. Keep both ends of a soft transition exact.
+float heightFeather(float share, float layer, float bed) {
+    return clamp(share + (layer - bed) * 1.5 * share * (1.0 - share), 0.0, 1.0);
+}
+
 // Keep the colour, height and finish of translated top layers on the same pair of samples.
 vec2 materialOffset(vec2 cell) {
     return fract(sin(vec2(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)))) * 43758.5453) * 8.0;

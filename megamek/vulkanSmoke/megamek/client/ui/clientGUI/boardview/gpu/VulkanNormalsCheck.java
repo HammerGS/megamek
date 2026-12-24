@@ -36,8 +36,9 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
             int pixels = view.target().width() * view.target().height();
             compare(mapped, flat, pixels, 0, "normal maps", covered -> Math.max(1, covered / 1000));
             boolean kozice = name.endsWith("Kozice Valley (CDS).board");
-            // Uninitialized cliff samples can change a single highlight between identical frames.
-            for (int frame = 0; frame < (kozice ? 12 : 1); frame++) {
+            // A missing helper normal at a cliff or molten bank can move a highlight between identical frames.
+            boolean molten = board.scene().tiles().stream().anyMatch(tile -> tile.liquid().molten());
+            for (int frame = 0; frame < (kozice || molten ? 12 : 1); frame++) {
                 var replay = check.frame(true);
                 int mismatch = mapped.mismatch(replay);
                 if (mismatch >= 0) {

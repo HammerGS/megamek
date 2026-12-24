@@ -12,12 +12,14 @@ import javax.imageio.ImageIO;
 import megamek.common.Configuration;
 import megamek.common.board.BoardModelBounds;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /**
  * Visual cover of the chosen plants, measured once when a scene is captured, independent of camera and LOD.
- * A plant's crown mask ({@code <name>_crown.png}, mm-data's tools/prepare_tree_lods.py) is its far mesh's coverage
- * from straight above, framed like its XY bounds here. Its alpha retains large crown gaps;
- * closing two-percent gaps groups tiny leaf holes into a crown. Cacti use 85% of their XY box dimensions,
+ * Solid models can supply a measured footprint. Otherwise project the mesh and its cutouts exactly as for
+ * a distant view. Closing two-percent gaps groups
+ * tiny leaf holes into a crown. Cacti use 85% of their XY box dimensions,
  * allowing some space between arms without treating that entire empty rectangle as foliage.
  * Bare trees contribute about fifteen percent visual cover at their normal width; neither twig pixels nor their
  * entire branch envelope gives a readable population. Their contributions accumulate instead of filling twig gaps.
@@ -25,7 +27,7 @@ import megamek.logging.MMLogger;
 final class BoardTreeCoverage {
     private static final MMLogger LOGGER = MMLogger.create(BoardTreeCoverage.class);
     private static final int GRID = 32;
-    /** Matches the crown mask's margin in tools/prepare_tree_lods.py, about the plant's bounds. */
+    /** Leave room for the closing filter around the plant's bounds. */
     private static final float PANEL_MARGIN = 1.04f;
     private static final Map<Source, Crown> CROWNS = new ConcurrentHashMap<>();
 
@@ -175,26 +177,84 @@ final class BoardTreeCoverage {
         File file = new File(source.root(), "models/board/textures/vegetation/impostors/"
               + asset.substring(asset.lastIndexOf('/') + 1) + "_crown.png").getAbsoluteFile();
         float[] bounds = BoardModelBounds.bounds(asset);
-        if (bounds == null) { bounds = new float[] { -3, -3, 0, 3, 3, 30 }; }
+        if (bounds == null) { return new Crown(new float[] { -3, -3, 0, 3, 3, 30 }, null, 6); }
         float span = Math.max(bounds[3] - bounds[0], bounds[4] - bounds[1]) * PANEL_MARGIN;
         if (asset.startsWith("vegetation/cactus")) { return new Crown(bounds, null, span); }
         try {
-            var image = ImageIO.read(file);
-            if (image == null || image.getWidth() != image.getHeight()) { throw new IOException("Expected a square mask"); }
-            int size = image.getHeight();
-            boolean[][] mask = new boolean[size][size];
-            for (int y = 0; y < size; y++) {
-                for (int x = 0; x < size; x++) {
-                    int alpha = image.getRGB(x, y) >>> 24;
-                    mask[y][x] = alpha >= 128;
+            boolean[][] mask;
+            if (file.isFile()) {
+                var image = ImageIO.read(file);
+                if (image == null || image.getWidth() != image.getHeight()) { throw new IOException("Expected a square mask"); }
+                int size = image.getHeight();
+                mask = new boolean[size][size];
+                for (int y = 0; y < size; y++) {
+                    for (int x = 0; x < size; x++) { mask[y][x] = image.getRGB(x, y) >>> 24 >= 128; }
                 }
+            } else {
+                File root = new File(source.root(), "models/board");
+                var levels = RigidGlb.loadLods(RigidGlb.source(root, asset), root.toPath(), TreeLod.IMPOSTOR);
+                mask = footprint((RigidGlb.Data) levels.getLast(), bounds, span);
             }
-            int radius = Math.max(1, Math.round(size * .02f));
+            int radius = Math.max(1, Math.round(mask.length * .02f));
             return new Crown(bounds, filter(filter(mask, radius, true), radius, false), span);
         } catch (IOException | RuntimeException failure) {
-            LOGGER.warn("Cannot measure crown {}: {}; using model XY bounds", asset, failure.getMessage());
+            LOGGER.warn("Cannot measure crown {}: {}. Using model XY bounds", asset, failure.getMessage());
             return new Crown(bounds, null, span);
         }
+    }
+
+    /** Project the last full mesh from overhead, accepting half of four samples per footprint cell. */
+    private static boolean[][] footprint(RigidGlb.Data model, float[] bounds, float span) {
+        int side = 256;
+        BitSet covered = new BitSet(side * side);
+        float x = (bounds[0] + bounds[3]) * .5f, y = (bounds[1] + bounds[4]) * .5f;
+        GeneratedMesh.PartConsumer measure = (material, vertices, indices, frame, normals, mirror) -> {
+            float cutoff = model.alphaTests.getOrDefault(material, 0f) * 255;
+            var finish = model.surfaces.get(material);
+            var mask = cutoff > 0 ? GpuMaterialMaps.board(finish.board()) : null;
+            File opacity = mask == null ? null : mask.opacity();
+            var pixels = mask == null ? null : MaterialPixels.read(opacity != null ? opacity : mask.albedo(), 0);
+            int channel = opacity == null ? GodotMaterial.ALPHA : GodotMaterial.RED;
+            var point = new Vector3();
+            // Each part may share its vertex buffer with other materials, so transform only this triangle's UVs.
+            var projected = new float[12];
+            for (int first = 0; first < indices.length; first += 3) {
+                for (int k = 0; k < 3; k++) {
+                    int v = Short.toUnsignedInt(indices[first + k]) * RigidGlb.STRIDE;
+                    point.set(vertices[v], vertices[v + 1], vertices[v + 2]).mul(frame);
+                    projected[4 * k] = ((point.x - x) / span + .5f) * side;
+                    projected[4 * k + 1] = (.5f - (point.y - y) / span) * side;
+                    projected[4 * k + 2] = vertices[v + 10];
+                    projected[4 * k + 3] = vertices[v + 11];
+                }
+                if (finish.card() != null) { finish.card().apply(projected, 2, projected.length, 4); }
+                TreeSamples.triangle(side, projected[0], projected[1], projected[4], projected[5], projected[8],
+                      projected[9], (sample, u, v, w) -> {
+                          if (pixels != null) {
+                              float s = u * projected[2] + v * projected[6] + w * projected[10];
+                              float t = u * projected[3] + v * projected[7] + w * projected[11];
+                              int at = TreeSamples.coordinate(t, pixels.height()) * pixels.width()
+                                    + TreeSamples.coordinate(s, pixels.width());
+                              if (pixels.value(at, channel) <= cutoff) { return; }
+                          }
+                          covered.set(sample);
+                      });
+            }
+        };
+        var identity = new Matrix4();
+        for (var node : model.nodes) { GeneratedMesh.visit(model, node, identity, measure); }
+        var mask = new boolean[side / 2][side / 2];
+        for (int row = 0; row < mask.length; row++) {
+            for (int col = 0; col < mask.length; col++) {
+                int top = (row * side + col) * 2;
+                int count = 0;
+                for (int i = 0; i < 4; i++) {
+                    if (covered.get(top + i / 2 * side + i % 2)) { count++; }
+                }
+                mask[row][col] = count >= 2;
+            }
+        }
+        return mask;
     }
 
     private static boolean[][] filter(boolean[][] source, int radius, boolean dilate) {

@@ -174,11 +174,11 @@ final class GpuRoads {
         boolean transition = patch.fade() != null && patch.fade().join() != null && !track(patch);
         // Positive: material joins (1, 2) or paint (3). Negative: loose (-1), a paved carriageway's wear (-2), landing
         // asphalt (-3) or aggregate/soil (-4), a loose road's track (-5),
-        // a loose road's grit carried onto a paved one (-7), colony slabs (-8).
+        // worn approach (-6), a loose road's grit carried onto a paved one (-7), colony slabs (-8).
         int finish = slab(patch) ? -8
               : track(patch) ? -5
               : carried(patch) || spill(patch) ? -7
-              : patch.fade() != null && patch.fade().wheels() ? -2
+              : patch.fade() != null && patch.fade().wheels() ? (patch.fade().landing() ? -6 : -2)
               : patch.fade() != null && patch.fade().landing() ? asphalt(patch) ? -3 : -4
               : patch.texture().equals("roads/dirt") || patch.texture().equals("roads/gravel") ? -1
               : paint(patch) ? 3 : 0;
@@ -391,7 +391,7 @@ final class GpuRoads {
     static List<Patch> deckPatches(BoardScene.Tile tile, BoardBridge.Deck deck, BoardRoad road,
           BoardBridgeFooting footing, TerrainLod lod) {
         var patches = deckPatches(tile, deck, road, lod);
-        return footing.bareExits() == 0 ? patches : bare(patches, road, paved(deck.kind()), false);
+        return footing.bareExits() == 0 ? patches : bare(patches, road, paved(deck.kind()), Apron.SPLIT);
     }
 
     /**
@@ -452,7 +452,8 @@ final class GpuRoads {
             patches.add(new Patch(base, "concrete-ground", Color.WHITE, 1, CAST_LIFT, null));
         }
         boolean shore = painted == road && paved(tile.road()) && BoardRoad.shoreEnd(scene, tile) && !slabs(tile, false);
-        var result = painted == road && !shore ? patches : bare(patches, painted, paved(tile.road()), shore);
+        var apron = shore ? Apron.SHORE : bakedCuts == 0 ? Apron.CONTINUOUS : Apron.SPLIT;
+        var result = painted == road && !shore ? patches : bare(patches, painted, paved(tile.road()), apron);
         if (bakedCuts == 0) { return result; }
         result = result.stream().map(p -> p.fade() != null && p.fade().landing() && p.fade().join() == null
               ? new Patch(p.shape(), p.texture(), p.tint(), p.repeat(), p.lift(), p.fade().withCuts(bakedCuts)) : p).toList();
@@ -544,12 +545,14 @@ final class GpuRoads {
         }, 4);
     }
 
+    /** Decks and cuts split the coat. A shore overlaps it, and crumbling asphalt wears out in one piece. */
+    private enum Apron { SPLIT, SHORE, CONTINUOUS }
+
     /** Paint ending on bare ground: a grounded material apron, the road's own paint fading out over it. */
-    private static List<Patch> bare(List<Patch> patches, BoardRoad road, boolean paved, boolean shore) {
+    private static List<Patch> bare(List<Patch> patches, BoardRoad road, boolean paved, Apron kind) {
         float apron = BoardBridgeFooting.apronLength();
         float setback = setback(paved);
         Area landing = road.endZone(apron);
-        boolean dirtApproach = paved && road.joins().stream().anyMatch(j -> road.meets(j) && j.kind() == BoardRoad.Kind.DIRT);
         var result = new ArrayList<Patch>();
         if (paved) {
             float shoulder = BoardRoad.SHOULDER * 3;
@@ -563,7 +566,7 @@ final class GpuRoads {
         for (var patch : patches) {
             Area head = new Area(patch.shape());
             if (paint(patch) || patch.texture().equals("concrete-ground")) {
-                head.subtract(shore ? landing : road.endZone(apron
+                head.subtract(kind == Apron.SHORE ? landing : road.endZone(apron
                       + BoardBridgeFooting.terminalLength() + BoardRelief.metres(.3f) / BoardGeometry.hexScale()));
                 result.add(new Patch(head, patch.texture(), patch.tint(), patch.repeat(), patch.lift(), patch.fade()));
                 continue;
@@ -573,10 +576,11 @@ final class GpuRoads {
             var fade = patch.fade();
             // Keep tyre wear continuous across the start of the apron. Two separately antialiased
             // masks meeting there would leave a straight hairline of grass across the asphalt.
-            if (dirtApproach && asphalt(patch) && fade != null && fade.wheels()) {
+            boolean wear = asphalt(patch) && fade != null && fade.wheels();
+            if (wear && kind == Apron.CONTINUOUS) {
                 fade = Fade.landing(0, -FEATHER, apron - setback, true, null, setback);
                 tail.reset();
-            } else if (shore && asphalt(patch) && fade != null && fade.wheels()) {
+            } else if (wear && kind == Apron.SHORE) {
                 float overlap = (apron - setback) / 2;
                 fade = Fade.landing(0, -FEATHER, overlap, true, null, apron - overlap);
             } else { head.subtract(tail); }
@@ -598,7 +602,6 @@ final class GpuRoads {
     private static List<Patch> patches(Coords coords, BoardScene.Surface family, BoardRoad.Kind kind, int exits,
           BoardRoad road, boolean deck, boolean slabs, HexAppearance.TrafficControl control,
           BoardRoad.Crossing crossing, TerrainLod lod) {
-        boolean sand = family == BoardScene.Surface.SAND;
         boolean snow = family == BoardScene.Surface.SNOW;
         boolean paved = paved(kind);
         // The route's compacted soil continues across biome borders; only its loose verge takes the local cover.
@@ -630,8 +633,8 @@ final class GpuRoads {
         if (paved && !deck && !slabs && family != BoardScene.Surface.CONCRETE) {
             Area verge = road.footprint(BoardRoad.SHOULDER);
             verge.subtract(road.footprint(-FEATHER));
-            // Snow and sand verges fade into the same ground beside the road, so they keep its scale.
-            patches.add(new Patch(verge, snow ? "snow-ground" : sand ? "sand-verge" : "roads/gravel", Color.WHITE,
+            // Sand is a cover beneath the road. Only snow covers the gravel shoulder.
+            patches.add(new Patch(verge, snow ? "snow-ground" : "roads/gravel", Color.WHITE,
                   1, .025f, new Fade(BoardRoad.SHOULDER, -.2f, endFade)));
         }
         // A paved core carries its traffic: the mask gives the shader the heading and lane its wear follows.
@@ -1428,8 +1431,10 @@ final class GpuRoads {
             boolean asphalt = asphalt(patch) || slab(patch);
             float inner = fade.inner() - (asphalt ? (1 - t) * 4 : 0);
             float edge = Math.clamp((outer - sampler.distance(x, y)) / (outer - inner), 0, 1);
-            // Aggregate remains substantial beyond the last asphalt fragments, then separates into grains.
-            if (!asphalt) { t = Math.min(1, t / .6f); }
+            if (!asphalt) {
+                // Compact soil reaches farther than the stones. Let individual stones give way to it.
+                t = Math.min(1, t / (patch.texture().equals("roads/gravel") ? .90f : .69f));
+            }
             return t * t * (3 - 2 * t) * edge;
         }
         float alpha = fade.outer() > fade.inner()

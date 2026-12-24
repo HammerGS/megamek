@@ -2,7 +2,9 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.vulkan.VK11.VK_ACCESS_TRANSFER_WRITE_BIT;
+import static org.lwjgl.vulkan.VK11.VK_IMAGE_ASPECT_DEPTH_BIT;
 import static org.lwjgl.vulkan.VK11.VK_PIPELINE_STAGE_TRANSFER_BIT;
+import static org.lwjgl.vulkan.VK11.vkCmdClearAttachments;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -12,6 +14,9 @@ import java.util.Collections;
 
 import megamek.client.ui.clientGUI.boardview.BoardFieldOfView;
 import megamek.common.board.Coords;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkClearAttachment;
+import org.lwjgl.vulkan.VkClearRect;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.math.Matrix4;
 import org.megamek.render.math.Vector3;
@@ -159,6 +164,16 @@ record VulkanHeatCheck(VulkanBoardSession view, VulkanBuffer readback) {
     private int green(VulkanComposite grade, VulkanTarget target, int red, int green, int blue, float exposure) {
         var cmd = view.commands().begin();
         target.begin(cmd, red / 255f, green / 255f, blue / 255f);
+        // A hot surface reaches the last partial block. Leave the first column at sky depth so that
+        // identical input colour checks both sides of an exposed board edge.
+        try (var stack = MemoryStack.stackPush()) {
+            var surface = VkClearAttachment.calloc(1, stack).aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT);
+            surface.clearValue().depthStencil().depth(.5f);
+            var rect = VkClearRect.calloc(1, stack).layerCount(1);
+            rect.rect().offset().set(1, 0);
+            rect.rect().extent().set(target.width() - 1, target.height());
+            vkCmdClearAttachments(cmd, surface, rect);
+        }
         target.end(cmd);
         var parameters = new float[32];
         parameters[15] = GpuAtmosphere.HEAT_GLOW_STRENGTH;
@@ -166,6 +181,7 @@ record VulkanHeatCheck(VulkanBoardSession view, VulkanBuffer readback) {
         field[20] = exposure;
         grade.drawHeat(cmd, target, parameters, field, null, 0);
         copy(cmd, target);
+        if ((readback.mapped().get(1) & 255) != green) { throw new AssertionError("Heat tinted the backdrop"); }
         return readback.mapped().get((target.width() * target.height() - 1) * 4 + 1) & 255;
     }
 

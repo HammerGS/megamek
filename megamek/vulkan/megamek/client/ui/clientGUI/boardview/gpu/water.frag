@@ -248,7 +248,7 @@ void main() {
     // A coherent crosswind bends short crests over tens of metres. Keep the bending fixed in world
     // space as the wind turns, and filter the actual footprint before any divergent branches.
     vec3 turbulence = textureLod(u_surfaceNoise, rainNoiseAt(p * .035), 0.0).rgb;
-    vec2 bend = (turbulence.gb - .5) * .12;
+    vec2 bend = (turbulence.gb - .5) * (.12 + .22 * running);
     vec2 bendDx = dFdx(bend), bendDy = dFdy(bend);
     LiquidFlow flow = liquidFlow(u_fallTime, FLOW_CYCLE, broad.g);
     vec2 wx = CROSSING * dx, wy = CROSSING * dy;
@@ -256,9 +256,11 @@ void main() {
     vec2 a = liquidFlowUv(p, current, flow, 0, vec2(0.0), 0.0);
     vec2 b = liquidFlowUv(p, current, flow, 1, vec2(0.0), 0.0);
     float preserve = mix(1.0, liquidFlowVariance(flow), flowing);
-    vec4 small = riverSample(CROSSING * a * 3.8 + drift, wx * 3.8, wy * 3.8);
+    vec2 shear = running * .39 * bend;
+    vec2 grainX = 3.8 * (wx + CROSSING * dFdx(shear)), grainY = 3.8 * (wy + CROSSING * dFdy(shear));
+    vec4 small = riverSample(CROSSING * (a + shear) * 3.8 + drift, grainX, grainY);
     if (flowing > 0.0) {
-        vec4 second = riverSample(CROSSING * b * 3.8 + drift, wx * 3.8, wy * 3.8);
+        vec4 second = riverSample(CROSSING * (b + shear) * 3.8 + drift, grainX, grainY);
         small = mix(small, second, flow.weight.y) * preserve;
     }
     small.rg = small.rg * CROSSING;
@@ -369,6 +371,10 @@ void main() {
                     ripple.xyz *= preserve / mix(1.0, u_seaWind.w, flowing);
                 }
             }
+            // Current tears a long train of wind crests into short ripples. Exposed
+            // stretches catch more wind than a lee eddy or the shelter of a bank.
+            float lee = smoothstep(.22, .78, .58 * turbulence.g + .42 * broad.b);
+            ripple.xyz *= 1.0 - running * (.45 + .34 * lee);
             vec2 slope, large;
             float elevation, caps;
             waveSlopes(swell, chop, ripple, energy, lit, flowing, slope, large, elevation, caps);
@@ -399,6 +405,7 @@ void main() {
             float standing = smoothstep(.13, .51, carried.a + .19 * river.rapid.b) * smoothstep(.13, .61, carried.r);
             riffle = max(riffle, standing);
             large += river.rapid.rg * (.61 * running + .31 * riffle);
+            large += river.capillary * (.26 * running * (1.0 - lee));
             slope += riverSlope(river, small.rg, running + .54 * riffle, descent, channel + .32 * riffle,
                   agitation, detail, localWind);
             // Shorten the windward face of current-borne ripples. Leave their travel,
@@ -743,6 +750,20 @@ void main() {
             vec3 kept = waterTransmission(palette, optical);
             waterBody(palette, optical, kept, waterScatter(palette), light, broad.r, crest, river.milk,
                   small.b, running, body, opacity);
+            // Suspended material pools in the shallows of chemical ponds. Follow
+            // the continuous bed depth and move only the fine scum with the surface.
+            if (palette.w > 0.0) {
+                float shoal = 1.0 - smoothstep(.48, 1.89, depth);
+                vec2 pond = p * .091 + .015 * (turbulence.rg + .6 * broad.gb);
+                float flecks = .34 * turbulence.b + .24 * broad.g + .15 * turbulence.r
+                      + .27 * textureLod(u_surfaceNoise, rainNoiseAt(pond), 0.0).g + .20 * small.b;
+                float murk = smoothstep(.37, .82, flecks + .16 * shoal);
+                vec3 suspension = mix(vec3(.48, .67, .78), vec3(1.35, 1.10, .78), shoal);
+                float scum = smoothstep(.68, .87, flecks + .064 * shoal + .23 * small.b + .12 * small.g);
+                vec3 matter = mix(body * suspension, waterShallows(palette) * light * opacity, .42 * murk);
+                matter += vec3(.068, .087, .016) * light * scum * (.25 + .75 * shoal) * opacity;
+                body = mix(body, matter, palette.w * smoothstep(.04, .39, optical));
+            }
             body = mix(body, waterSediment(habitat) * light * opacity, wetShore);
             float behind = max(dot(normalize(-V.xy + 1e-5), normalize(L.xy + 1e-5)), 0.0);
             body += waterShallows(palette) * (sun * (.15 + .85 * behind * behind) * .6 + light * .25)

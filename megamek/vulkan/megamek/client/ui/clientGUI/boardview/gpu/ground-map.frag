@@ -36,7 +36,11 @@ vec4 groundGrowth(vec3 world, vec3 normal, vec3 land) {
     float tundra;
     biomeCoverage(world, 14.0, 0.0, cover, fringe, tundra);
     float meadow = grass * smoothstep(.55, .9, grass) * slope * (1.0 - clamp(dot(cover, vec4(1.0)) + tundra, 0.0, 1.0));
-    if (meadow > 0.0) { loadBeach(owner); }
+    if (meadow > 0.0) {
+        meadow *= 1.0 - woodlandCover(owner, world, up).x;
+        meadow *= 1.0 - foundationWear(foundationDistance(owner, world.xy), world.xy);
+        loadBeach(owner);
+    }
     float level = world.z * u_metre / u_levelHeight;
     if (meadow > 0.0 && u_beachShoreCount > 0.0) {
         meadow *= 1.0 - beachCover(world.xy, level).x * sandOnSlope(up);

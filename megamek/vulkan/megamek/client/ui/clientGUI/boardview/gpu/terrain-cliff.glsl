@@ -1,19 +1,12 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-// The root mat a meadow's turf lip leaves on its two-level bank, lipDepth metres deep: a band of dark organic topsoil,
-// half a metre to a metre, where the turf ends and before the paler subsoil of the face. Its share at belowRim metres.
-const vec3 ROOT_MAT = vec3(.45, .41, .37);
-float rootMat(float belowRim, float lipDepth, float fray) {
-    float edge = .52 * lipDepth, depth = u_levelHeight / u_metre * mix(.08, .16, fray);
-    return 1.0 - smoothstep(edge + .4 * depth, edge + depth, belowRim);
-}
-
 const float FUNGAL_DEBRIS = .3;
+const float SNOW_DEBRIS = .35;
 
 // Each family's cliff roles as data, from the role formulas of naturalMaterialFor.
 // ramp: the ledge-cover smoothstep (low, high), its jitter, and how much a foot deposit raises it.
 // trim: how much rim scour, thin cover (times a rock crest when z is 1) and an arid crest shoulder remove from the cover.
 // kind: x the mantle (0 none, 1 meadow soil, 2 bank soil, 3 arid cap plates), y the foot deposit share, z 1 for a
-// meadow's turf lip and shoulder on two-level banks.
+// meadow's turf lip on earthen banks.
 void cliffFamily(float familyId, out vec4 ramp, out vec4 trim, out vec3 kind) {
     // Rock and lunar.
     ramp = vec4(.4, .96, .55, 0.0); trim = vec4(0.0, .92, 0.0, 0.0); kind = vec3(0.0, 1.0, 0.0);
@@ -24,7 +17,7 @@ void cliffFamily(float familyId, out vec4 ramp, out vec4 trim, out vec3 kind) {
     } else if (isFamily(familyId, 2.0)) { // sand
         ramp = vec4(.38, .94, .45, .15); trim = vec4(.92, 0.0, 0.0, 0.0); kind = vec3(0.0, .55, 0.0);
     } else if (isFamily(familyId, 5.0)) { // snow
-        ramp = vec4(.36, .92, .5, .18); trim = vec4(.85, .88, 1.0, 0.0); kind = vec3(0.0, .35, 0.0);
+        ramp = vec4(.36, .92, .5, .18); trim = vec4(.85, .88, 1.0, 0.0); kind = vec3(0.0, SNOW_DEBRIS, 0.0);
     } else if (isFamily(familyId, DESERT_FAMILY) || isFamily(familyId, MARS_FAMILY)
           || isFamily(familyId, VOLCANO_FAMILY)) {
         ramp = vec4(.38, .96, .22, 0.0); trim = vec4(.9, .92, 0.0, .85); kind = vec3(3.0, .55, 0.0);
@@ -40,11 +33,33 @@ vec4 cliffCoating(float cover, float mantle, float deposit) {
     return roles;
 }
 
+// Wind strips the convex shoulder, leaving tongues of snow between exposed spurs.
+// Evaluate the same field on both sides of the rim, including shallow earthen steps.
+float snowScour(vec3 p, float below, vec3 fields, float pockets) {
+    if (below >= 6.0) { return 0.0; }
+    vec2 swept = TURN * (p.xy + p.z * vec2(.43, .27));
+    float wind = biomeNoise(swept / vec2(5.7, 2.8) + .57 * fields.xy);
+    float chips = GROUND_NOISE(swept / 19.0 + .317).r;
+    float rock = .45 * wind + .28 * pockets + .17 * fields.x + .10 * chips;
+    float reach = 1.4 + 4.6 * smoothstep(.34, .78, rock);
+    return smoothstep(.432, .747, rock) * (1.0 - smoothstep(.1, reach, below));
+}
+
+// The face and the shelf below it share the same pattern of fallen stone.
+// Soil banks retain their mantle. Weathered rock and lunar dust collect chips in pockets.
+float bankScatter(float id, float rock, float pockets) {
+    if (isFamily(id, 0.0) || isFamily(id, 1.0) || isFamily(id, TROPICAL_FAMILY)) { return rock; }
+    if (isFamily(id, 3.0) || isFamily(id, LUNAR_FAMILY)) {
+        return mix(.86 * smoothstep(.34, .68, pockets), 1.0, rock);
+    }
+    return 1.0;
+}
+
 // World distances are metres. The four weights select ground, mantle, foot debris and exposed wall.
 // Resolve the landform independently of the renderer's texture packing and projection.
 vec4 cliffRoles(float familyId, bool fungus, vec3 world, float up, float aboveFoot, float belowRim, float rock, vec3 fields,
       float sediment, float beach, bool sides, float floorMix, float altitude,
-      out float variation, out float foot, out float rim, out float sod, out float capPlates) {
+      out float variation, out float foot, out float rim, out float capPlates) {
     float broad = fields.x, fine = fields.y, region = fields.z;
     float pockets = textureLod(u_surfaceNoise, rainNoiseAt((world.xy + world.z * vec2(.43, .27)) / 92.0 + .57), 0.0).g;
     variation = broad * .4 + fine * .25 + pockets * .35;
@@ -84,7 +99,6 @@ vec4 cliffRoles(float familyId, bool fungus, vec3 world, float up, float aboveFo
               * (1.0 - aged * .55));
         float cover = smoothstep(.76, .97, up) * (1.0 - .90 * thin * (1.0 - growth));
         float mantle = (1.0 - cover) * (1.0 - exposure) * (1.0 - smoothstep(.90, .99, up));
-        sod = 0.0;
         capPlates = 0.0;
         return cliffCoating(cover, mantle, deposit);
     }
@@ -94,42 +108,42 @@ vec4 cliffRoles(float familyId, bool fungus, vec3 world, float up, float aboveFo
     float cover = smoothstep(ramp.x, ramp.y, coverUp + (variation - .5) * ramp.z + deposit * ramp.w);
     cover *= 1.0 - max(trim.x * scour, max(trim.y * thin * mix(1.0, rim * exposure, trim.z), trim.w * shoulder));
     if (isFamily(familyId, 5.0) && sides) {
-        // Snow caps a bank's crest as a ragged cornice; rock breaks out only below it. Rock cliffs keep their edge.
+        // Snow curls over the sheltered parts of a bank.
         float lip = mix(.5, 2.2, fine * .4 + pockets * .6);
         cover = max(cover, (1.0 - smoothstep(lip * .4, lip, belowRim)) * (1.0 - exposure));
+        cover *= 1.0 - snowScour(world, belowRim, fields, pockets);
     }
-    sod = 0.0;
+    if (kind.x > 2.5 || isFamily(familyId, 2.0) || isFamily(familyId, 3.0)
+          || isFamily(familyId, LUNAR_FAMILY)) {
+        // A loose surface coats a bank. Solid stone shows through on steeper faces.
+        cover = max(cover, (1.0 - exposure) * smoothstep(.25, .79, up + .65 * (variation - .5)));
+    }
     if (kind.z > 0.0) {
-        // A meadow's two-level bank keeps a ragged turf lip and broken turf on its intermediate shoulder.
-        float levelMetres = u_levelHeight / u_metre;
-        float twoLevels = 1.0 - smoothstep(.05, .3, abs((aboveFoot + belowRim) / levelMetres - 2.0));
-        IF_MEDIUM(twoLevels > 0.0) {
-            float fray = textureLod(u_surfaceNoise, rainNoiseAt((world.xy + world.z * vec2(.29, .41)) / 28.0 + .217), 0.0).r;
-            float lipDepth = levelMetres * (mix(.2, .65, fine * .45 + pockets * .55) + .14 * (fray - .5));
-            float lip = 1.0 - smoothstep(.05, lipDepth, belowRim);
-            float middle = abs(aboveFoot / levelMetres - 1.0 - (pockets - .5) * .18);
-            float width = mix(.1, .24, fine) * mix(.55, 1.45, fray);
-            float turf = (1.0 - smoothstep(width * .25, width, middle)) * smoothstep(.35, .73, up)
-                  * smoothstep(.22, .55, pockets * .7 + fine * .3);
-            cover = max(cover, max(lip, turf) * twoLevels * (1.0 - exposure));
-            sod = rootMat(belowRim, lipDepth, fray) * twoLevels * (1.0 - exposure) * (1.0 - smoothstep(.85, .97, up));
+        // Grasses can trail down a convex lip, with pockets of turf surviving on gentler banks.
+        // Keep the steep middle as a single face even on a two-level rise.
+        IF_MEDIUM(sides && exposure < 1.0) {
+            float fray = GROUND_NOISE((world.xy + world.z * vec2(.29, .41)) / 28.0 + .217).r;
+            float growth = .50 * pockets + .24 * fine + .26 * fray;
+            float depth = mix(.27, 1.95, smoothstep(.25, .75, growth));
+            float lip = 1.0 - smoothstep(.06, depth, belowRim);
+            float turf = smoothstep(.54, 1.03, up + .60 * (growth - .5));
+            cover = mix(max(lip, turf), cover, exposure);
         }
         // The strip between a beach and a steep meadow bank exposes the bank's own soil below the turf.
         cover *= 1.0 - beach;
-        deposit *= mix(.25, 1.0, rock);
     }
     float worn = kind.z > 0.0 ? cover * aged * .48 : 0.0;
     cover -= worn;
     float mantle = 0.0;
     if (kind.x > .5 && kind.x < 1.5) {
-        mantle = (1.0 - cover) * ((1.0 - exposure) * .9 + rim * .5 * smoothstep(.25, .7, variation));
+        mantle = (1.0 - cover) * (1.0 - exposure + rim * .5 * smoothstep(.25, .7, variation));
     } else if (kind.x > 1.5 && kind.x < 2.5) {
         mantle = (1.0 - cover) * (1.0 - exposure) * (1.0 - smoothstep(.90, .99, up));
     } else if (kind.x > 2.5) {
         mantle = (1.0 - cover) * max(smoothstep(.82, .97, up), rim * smoothstep(.25, .90, up));
     }
     mantle = max(mantle, worn);
-    deposit *= kind.y;
+    deposit *= kind.y * bankScatter(familyId, rock, pockets);
     capPlates = step(2.5, kind.x);
     vec4 roles = cliffCoating(cover, mantle, deposit);
     // Concrete carried onto another surface is loose aggregate, never a second paved slab.

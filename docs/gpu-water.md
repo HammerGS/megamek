@@ -108,7 +108,8 @@ Open-water banks grade down across their existing rows instead of keeping a flat
 shelf with a narrow drop at the water. Mouth stubs use the same grade on both
 sides of each hex seam. This changes vertex heights without adding rows or shore
 searches. Frozen-water banks use the same grade while their ice surface and
-support contour remain fixed; molten banks retain their former profile.
+support contour remain fixed. Level molten banks keep a flat shelf down to a narrow
+lip; beside a short descent lava uses the water's graded bank.
 
 `terrain-sculpt.frag` uses its existing broad/fine material fields to vary the
 soil/gravel margin above the waterline, with a narrower damp strip inside it.
@@ -273,8 +274,8 @@ profile through the mouth. Its exact shared heights take precedence at bends and
 forks. Each spoke stays between the centre and rim heights so that a neighbouring
 chute cannot raise a ridge across a level spillway. On gentle grades the dry
 bank meets the river halfway down and eases back to the plateau over twelve
-metres. Built banks, sheer cliffs, falls and molten channels retain separate
-rim geometry.
+metres. Lava channels share this bank. Built banks, sheer cliffs and falls retain
+separate rim geometry.
 
 For a two-level natural rapid, `BoardSurface.StreamSlope` places two lips in
 each half of the descent, separated by short shelves. Each lip bends across

@@ -122,6 +122,52 @@ class BoardTransitionsTest {
     }
 
     @Test
+    void earthenBanksHaveOneContinuousFallWithoutAnIntermediateShelf() {
+        BoardScenes.withTransitions(true, () -> {
+            Vector3[] edge = edge();
+            Vector3 middle = new Vector3(edge[0]).lerp(edge[1], .5f);
+            for (int step : new int[] { 1, 2 }) {
+                BoardScene scene = scene(step, BoardScene.Surface.GRASS);
+                float[] heights = new float[7];
+                for (int i = 0; i < heights.length; i++) {
+                    var p = new Vector3(middle).mulAdd(edge[2], BoardRelief.metres(i - 3));
+                    heights[i] = UnitLandingSupports.ground(scene, p.x, p.y);
+                    if (i > 0) { assertTrue(heights[i] < heights[i - 1], "The bank must descend toward LOW"); }
+                }
+                float middleDrop = heights[2] - heights[4];
+                float shoulderDrop = (heights[0] - heights[2] + heights[4] - heights[6]) / 2;
+                assertTrue(middleDrop > shoulderDrop, "The steepest part belongs between the rounded ends");
+            }
+        });
+    }
+
+    @Test
+    void theToeShadowFadesFromTheSculptedContactInsteadOfTheHexEdge() {
+        BoardScenes.withTransitions(true, () -> {
+            for (int step : new int[] { 1, 2 }) {
+                BoardScene scene = scene(step, BoardScene.Surface.SNOW);
+                var low = new BoardSurface(scene, scene.tile(LOW));
+                int contacts = 0;
+                for (var face : low.faces) {
+                    if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                    var points = List.of(face.a(), face.b(), face.c());
+                    for (Vector3 toe : points) {
+                        if (low.relief.shade(toe).foot() > .001f) { continue; }
+                        for (Vector3 p : points) {
+                            if (low.relief.shade(p).foot() <= .001f) { continue; }
+                            float metres = (float) Math.hypot(p.x - toe.x, p.y - toe.y) / BoardRelief.metres(1);
+                            assertTrue(low.relief.shade(p).foot() <= metres + .002f,
+                                  "Distance to the foot cannot exceed the distance to a point on it");
+                            contacts++;
+                        }
+                    }
+                }
+                assertTrue(contacts > 0);
+            }
+        });
+    }
+
+    @Test
     void featuresSettleOnTheirOwnTop() {
         BoardScenes.withTransitions(true, () -> {
             BoardScene scene = scene(2, BoardScene.Surface.GRASS);
