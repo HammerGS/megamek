@@ -337,7 +337,8 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
                     }
                     points[i] = p;
                 }
-                BoardBridge.triangle(faces, points[0], points[1], points[2], BoardBridge.Part.PIER);
+                BoardBridge.triangle(faces, points[0], points[1], points[2], BoardBridge.Part.PIER,
+                      part == 1 ? null : BoardBridge.Finish.CONCRETE);
             }
         }
     }
@@ -1163,7 +1164,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
     /** One face of a support's side from p to q (its outside on the right), down to {@code bottom}; see {@link #support}. */
     private static void side(List<BoardBridge.Facet> faces, Vector3 p, Vector3 q, float bottom, BoardBridge.Finish finish) {
         quad(faces, p, new Vector3(p.x, p.y, Math.min(bottom, p.z)), new Vector3(q.x, q.y, Math.min(bottom, q.z)), q,
-              BoardBridge.Part.STRUCTURE, finish);
+              BoardBridge.Part.SIDE, finish);
     }
 
     private static void prism(List<BoardBridge.Facet> faces, Vector3 a, Vector3 b, Vector3 c, Vector3 d,

@@ -372,8 +372,10 @@ final class VulkanGround {
                 sink.textured(owner, f.finish().material(), corners[0], corners[1], corners[2]);
                 continue;
             }
-            // Use the cast finish on the whole parapet, including its cap. The deck's directional paving
-            // grooves otherwise catch the sun on a different face as the time of day changes.
+            if (!deck.natural() && (f.part() == BoardBridge.Part.SIDE || f.part() == BoardBridge.Part.PIER)) {
+                TerrainPanels.bridgeSupport(tile, f, t -> sink.ground(owner, CONCRETE_WALL, t.get(0), t.get(1), t.get(2), null));
+                continue;
+            }
             var layer = material(family, f.part() != BoardBridge.Part.TOP);
             if (mud && (f.part() == BoardBridge.Part.TOP || f.part() == BoardBridge.Part.RIM
                   || f.part() == BoardBridge.Part.SIDE)) {

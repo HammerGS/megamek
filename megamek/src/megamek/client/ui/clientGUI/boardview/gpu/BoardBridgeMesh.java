@@ -57,7 +57,7 @@ final class BoardBridgeMesh {
             dome(faces, contours(island).getFirst());
         }
         if (deck.truss()) {
-            cap(faces, slab, -BoardBridge.SLAB, false, BoardBridge.Part.STRUCTURE, null);
+            cap(faces, slab, -BoardBridge.SLAB, false, BoardBridge.Part.STRUCTURE, BoardBridge.Finish.SOFFIT);
             Area steel = BoardBridgeTruss.append(faces, carriageway, kerbs, deck);
             slabWalls(faces, slab, steel);
         } else {
@@ -83,8 +83,8 @@ final class BoardBridgeMesh {
         Level under = p -> -soffit.depth(p), spring = p -> Math.min(-BoardBridge.SLAB, RING - soffit.depth(p));
         Area ledge = new Area(slab);
         ledge.subtract(web);
-        cap(faces, ledge, -BoardBridge.SLAB, false, BoardBridge.Part.STRUCTURE, null);
-        walls(faces, web, soffit, detailed ? spring : under, p -> -BoardBridge.SLAB);
+        cap(faces, ledge, -BoardBridge.SLAB, false, BoardBridge.Part.STRUCTURE, BoardBridge.Finish.SOFFIT);
+        walls(faces, web, soffit, detailed ? spring : under, p -> -BoardBridge.SLAB, BoardBridge.Finish.SPANDREL);
         if (!detailed) {
             cap(faces, web, deck, under, false);
             return;
@@ -93,7 +93,7 @@ final class BoardBridgeMesh {
         Area shelf = new Area(ring);
         shelf.subtract(web);
         cap(faces, shelf, deck, spring, true);
-        walls(faces, ring, soffit, under, spring);
+        walls(faces, ring, soffit, under, spring, BoardBridge.Finish.CONCRETE);
         cap(faces, ring, deck, under, false);
     }
 
@@ -114,20 +114,21 @@ final class BoardBridgeMesh {
                     var points = piece.stream().map(p -> new Vector3(p.x, p.y, z.at(p))).toList();
                     for (int i = 1; i + 1 < points.size(); i++) {
                         BoardBridge.triangle(faces, points.getFirst(), points.get(up ? i : i + 1), points.get(up ? i + 1 : i),
-                              BoardBridge.Part.STRUCTURE);
+                              BoardBridge.Part.STRUCTURE, up ? BoardBridge.Finish.CONCRETE : BoardBridge.Finish.SOFFIT);
                     }
                 }
             }
         }
     }
 
-    private static void walls(List<BoardBridge.Facet> faces, Area area, BoardBridgeSoffit soffit, Level low, Level high) {
+    private static void walls(List<BoardBridge.Facet> faces, Area area, BoardBridgeSoffit soffit, Level low, Level high,
+          BoardBridge.Finish finish) {
         for (var loop : contours(area)) {
             for (int i = 0; i < loop.size(); i++) {
                 var points = soffit.along(loop.get(i), loop.get((i + 1) % loop.size()));
                 for (int k = 0; k + 1 < points.size(); k++) {
                     Vector3 a = points.get(k), b = points.get(k + 1);
-                    wall(faces, a, b, low.at(a), low.at(b), high.at(a), high.at(b), BoardBridge.Part.STRUCTURE, null);
+                    wall(faces, a, b, low.at(a), low.at(b), high.at(a), high.at(b), BoardBridge.Part.STRUCTURE, finish);
                 }
             }
         }

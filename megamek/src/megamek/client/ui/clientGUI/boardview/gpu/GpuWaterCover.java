@@ -517,8 +517,8 @@ final class GpuWaterCover {
         return true;
     }
 
-    /** Keep the half-space below a plane and retain the outside polygon for subsequent water triangles. */
-    private static List<TerrainVertex> splitCovered(List<TerrainVertex> polygon,
+    /** Keep the half-space below a plane. Append the outside polygon only when the plane splits the face. */
+    static List<TerrainVertex> splitCovered(List<TerrainVertex> polygon,
           Vector3 origin, float nx, float ny, float nz, List<List<TerrainVertex>> outside) {
         // Most clipping planes do not cross this polygon. Keep its vertices instead of allocating two
         // replacement lists for every nearby water triangle; only an actual crossing needs interpolation.

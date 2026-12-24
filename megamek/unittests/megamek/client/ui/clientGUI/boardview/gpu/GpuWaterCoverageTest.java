@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import megamek.common.board.Coords;
@@ -39,6 +40,34 @@ class GpuWaterCoverageTest {
     private static List<TerrainVertex> ground(BoardSurface.Face face) {
         return Stream.of(face.a(), face.b(), face.c())
               .map(p -> new TerrainVertex(p, Vector3.Z, 2, 3, new Color(1, 0, 0, .35f))).toList();
+    }
+
+    @Test
+    void aBridgePierKeepsItsWholeFaceWithTheSplashBandAtTheWaterline() {
+        var scene = BridgeScenes.span(2, true, 1, Set.of(0, 1));
+        for (var at : List.of(BridgeScenes.START, BridgeScenes.START.translated(3))) {
+            var tile = scene.tile(at);
+            float water = BoardGeometry.waterZ(tile);
+            var pieces = new ArrayList<List<TerrainVertex>>();
+            float original = 0;
+            for (var face : BridgeScenes.piers(scene, at)) {
+                if (face.finish() != null) { continue; }
+                original += area(face.a(), face.b(), face.c());
+                TerrainPanels.bridgeSupport(tile, face, pieces::add);
+            }
+            assertTrue(pieces.stream().flatMap(List::stream).anyMatch(v -> Math.abs(v.position.z - water) < .001f),
+                  "Both halves of the pier have a waterline");
+            float drawn = 0;
+            for (var piece : pieces) {
+                drawn += area(piece.get(0).position, piece.get(1).position, piece.get(2).position);
+                assertFalse(piece.stream().anyMatch(v -> v.position.z > water + .001f)
+                      && piece.stream().anyMatch(v -> v.position.z < water - .001f));
+                for (var v : piece) {
+                    assertEquals(v.position.z - water, BoardRelief.metres(v.uv.x), .001f);
+                }
+            }
+            assertEquals(original, drawn, original * .0001f);
+        }
     }
 
     @Test

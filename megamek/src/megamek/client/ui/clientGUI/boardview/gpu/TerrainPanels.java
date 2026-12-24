@@ -1,6 +1,10 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
 import megamek.common.board.Coords;
 import org.megamek.render.math.Color;
 import org.megamek.render.math.Vector3;
@@ -33,6 +37,28 @@ final class TerrainPanels {
             for (var corner : corners) { corner.uv.set(corner.uv.y, corner.uv.x); }
         }
         return corners;
+    }
+
+    /**
+     * Pour the upright supports like the concrete banks. Split the draw face at the waterline before the renderer
+     * clamps height above the foot to zero. Otherwise a submerged foundation stretches the splash band down to the bed.
+     */
+    static void bridgeSupport(BoardScene.Tile tile, BoardBridge.Facet face, Consumer<List<TerrainVertex>> triangle) {
+        var normal = face.normal();
+        var data = TerrainSculpt.shadeColor(BoardRelief.Kind.CLIFF, 1, .5f, .5f, (float) Math.atan2(normal.y, normal.x));
+        float base = BoardGeometry.surfaceZ(tile), top = BoardBridge.deckZ(tile), metre = BoardRelief.metres(1);
+        var corners = List.of(face.a(), face.b(), face.c()).stream().map(p -> new TerrainVertex(p, normal,
+              (p.z - base) / metre, Math.max(0, top - p.z) / metre, data)).toList();
+        if (tile.liquid().present()) {
+            var dry = new ArrayList<List<TerrainVertex>>(1);
+            var wet = GpuWaterCover.splitCovered(corners, new Vector3(0, 0, base), 0, 0, 1, dry);
+            if (!dry.isEmpty()) {
+                GpuWaterCover.fan(dry.getFirst(), triangle);
+                GpuWaterCover.fan(wet, triangle);
+                return;
+            }
+        }
+        triangle.accept(corners);
     }
 
     static TerrainVertex[] liftPanel(BoardElevator.Lift lift, BoardElevator.Part part, BoardSurface.Face face) {

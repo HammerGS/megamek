@@ -184,10 +184,12 @@ authoritative deck plane. It remains a real bridge with the normal CF, height, c
 and one-deck-per-hex rules. An explicit deck or a deck also carrying a road keeps its
 ordinary bridge geometry beneath the maglev.
 
-**Finishes.** A facet names what draws it (`BoardBridge.Finish`: material, repeat, tint and grain), and
-`TerrainPanels.bridgePanel` turns that into vertices for the board and for a falling span alike. Concrete parts take
-`structures/common/bridge-concrete`. Facets without a finish, a concrete deck's top and a rock arch, keep the ground's
-own materials.
+**Finishes.** `TerrainPanels.bridgePanel` applies a facet's material, repeat, tint and grain to both the standing
+deck and a falling span. The arch ring, deck edges and parapets share `structures/common/cast-concrete`. A broader,
+darker repeat on the recessed spandrel outlines the ring. The underside uses `structures/common/bridge-concrete`.
+The deck top and natural arches keep the ground's own materials. Abutment walls and pier shafts use the poured
+bank finish. `TerrainPanels.bridgeSupport` splits their draw triangles at the waterline so the splash band follows
+the surface independently of river depth.
 
 **Standard.** A built span with no other design is a concrete arch bridge. Square posts and two rails stand on each
 kerb, with a heavier post wherever the deck does not join another of its design. Below, a spandrel set back in the

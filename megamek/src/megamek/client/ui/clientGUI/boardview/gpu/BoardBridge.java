@@ -201,7 +201,8 @@ final class BoardBridge {
     private record Material(BoardScene.Surface surface, BoardDecoration.Colours truss) { }
 
     /**
-     * STRUCTURE: a built deck's concrete, or whatever its finish names. PIER: the concrete piers under the deck's joints
+     * SIDE: a natural arch's flank or a poured abutment wall. STRUCTURE: a built deck's precast concrete, or whatever
+     * its finish names. PIER: the concrete piers under the deck's joints
      * ({@link BoardBridgeFooting#pier}), never a walkable level. STEEL: a truss's or a military bridge's steelwork.
      */
     enum Part { TOP, RIM, SIDE, SOFFIT, STRUCTURE, PIER, STEEL }
@@ -213,15 +214,17 @@ final class BoardBridge {
      * world's axes.
      */
     record Finish(String material, float metres, Color colour, Vector3 grain) {
-        static final Finish CONCRETE = new Finish("structures/common/bridge-concrete", 8, Color.WHITE, null);
+        static final Finish CONCRETE = new Finish(TerrainPanels.RETAINING_CONCRETE, 3.6f, Color.WHITE, null);
+        static final Finish SPANDREL = new Finish(TerrainPanels.RETAINING_CONCRETE, 4.8f, new Color(.56f, .57f, .59f, 1), null);
+        static final Finish SOFFIT = new Finish("structures/common/bridge-concrete", 3.6f, new Color(.46f, .46f, .47f, 1), null);
 
         static Finish steel(Color colour) { return new Finish(TerrainPanels.BRIDGE_STEEL, 3, colour, null); }
     }
 
-    /** {@code finish}: null for the ground's own rock or concrete, as a rock arch and a built deck's top have. */
+    /** A null finish uses the ground's rock or concrete, including poured abutments and pier shafts. */
     record Facet(Vector3 a, Vector3 b, Vector3 c, Vector3 normal, Part part, Finish finish) {
         Facet {
-            if (finish == null && (part == Part.STRUCTURE || part == Part.PIER)) { finish = Finish.CONCRETE; }
+            if (finish == null && part == Part.STRUCTURE) { finish = Finish.CONCRETE; }
         }
         Facet(Vector3 a, Vector3 b, Vector3 c, Vector3 normal, Part part) { this(a, b, c, normal, part, null); }
     }
