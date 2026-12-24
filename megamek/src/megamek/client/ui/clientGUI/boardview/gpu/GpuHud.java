@@ -1108,7 +1108,7 @@ final class GpuHud implements GpuBoardHud {
 
     /**
      * The local movement turn of a unit the HUD plans for. Other movement (aerospace, vector movement, charge or DFA
-     * gears; plan A.7 G20) keeps MegaMek's own keys except for the flight dock's Undo.
+     * gears; plan A.7 G20) keeps MegaMek's own keys except for the flight dock's turns and Undo.
      */
     static boolean planning(Inputs inputs) {
         return GpuBoardClicks.planning(inputs.frame());
@@ -1139,7 +1139,9 @@ final class GpuHud implements GpuBoardHud {
         boolean moving = planning(inputs);
         boolean locked = state.turnLocked(status);
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
-        boolean flightUndo = !locked && swingMovement(inputs) && move.traits().flight() != null && move.canUndo();
+        boolean flying = status.myTurn() && phase.isMovement() && !locked && move.active()
+              && move.traits().flight() != null;
+        boolean flightUndo = flying && move.cancellable() && move.canUndo();
         boolean firing = status.myTurn() && phase.isFiring() && !locked;
         GpuMovePlan.Mode mode = binds.contains(KeyCommandBind.MOVE_MODE_WALK) ? GpuMovePlan.Mode.WALK
               : binds.contains(KeyCommandBind.MOVE_MODE_RUN) ? GpuMovePlan.Mode.RUN
@@ -1202,7 +1204,8 @@ final class GpuHud implements GpuBoardHud {
             return false;
         } else if (moving && mode != null) {
             source.moves().setMode(mode);
-        } else if (moving && (binds.contains(KeyCommandBind.TURN_LEFT) || binds.contains(KeyCommandBind.TURN_RIGHT))) {
+        } else if ((moving || flying)
+              && (binds.contains(KeyCommandBind.TURN_LEFT) || binds.contains(KeyCommandBind.TURN_RIGHT))) {
             source.moves().turn(binds.contains(KeyCommandBind.TURN_LEFT) ? -1 : 1);
         } else if (status.myTurn() && phase.isDeployment() && !locked && deployTurns()
               && (binds.contains(KeyCommandBind.TURN_LEFT) || binds.contains(KeyCommandBind.TURN_RIGHT))) {

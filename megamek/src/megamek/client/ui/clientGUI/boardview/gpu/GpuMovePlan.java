@@ -1057,10 +1057,15 @@ final class GpuMovePlan implements AutoCloseable {
             if (path.getFinalCoords() == null) {
                 return;
             }
-            if (faceManeuver(md, (path.getFinalFacing() + (direction < 0 ? 5 : 1)) % 6)) {
+            // A second key press can reach the EDT before the dock shows the first turn.
+            GpuFlight flight = flight(path.getEntity(), path, key(md), false);
+            if (flight != null && !(direction < 0 ? flight.turnLeft() : flight.turnRight()).able()) {
                 return;
             }
-            turnEnd(md, (path.getFinalFacing() + (direction < 0 ? 5 : 1)) % 6);
+            int wanted = (path.getFinalFacing() + (direction < 0 ? 5 : 1)) % 6;
+            if (!faceManeuver(md, wanted)) {
+                turnEnd(md, wanted);
+            }
         });
     }
 

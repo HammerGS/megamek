@@ -339,6 +339,21 @@ class GpuHudInputTest {
     }
 
     @Test
+    void flightTurnKeysUseTheDockCommandEvenBeforeTheFirstStep() {
+        var actor = GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true);
+        var status = GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, actor.id(), 1, actor);
+        var flight = new GpuFlight(1, 1, 1, 0, 5, 8, 16);
+        var move = GpuHudFixtures.with(GpuHudFixtures.move(false, List.of()), Map.of("traits",
+              new GpuMovePlan.Traits(false, false, true, 5, false, flight)));
+        update(status, GpuHudFixtures.panels(move, GpuPhysicalOptions.Snapshot.EMPTY), null);
+
+        tap(Keys.A, KeyEvent.VK_A, CTRL_DOWN_MASK);
+        tap(Keys.D, KeyEvent.VK_D, CTRL_DOWN_MASK);
+        verify(moves).turn(-1);
+        verify(moves).turn(1);
+    }
+
+    @Test
     void flightBackspaceUsesTheDockUndoButControlBackspaceStillSteps() {
         var actor = GpuHudFixtures.unit(GpuHudFixtures.FIRST, OWN, true, true);
         var status = GpuHudFixtures.status(3, GamePhase.MOVEMENT, true, actor.id(), 1, actor);
