@@ -380,6 +380,27 @@ class GpuMovePlanTest {
     }
 
     @Test
+    void groundMapFlightRejectsEarlyAndRepeatedTurns() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            plan.turn(-1);
+            assertTrue(stepTypes(moving).isEmpty());
+
+            flyTo(moving, new Coords(4, 4));
+            GpuFlight flight = shown(moving).traits().flight();
+            plan.turn(1);
+            plan.turn(1);
+            Snapshot turned = shown(moving);
+            assertEquals(1, turned.facing());
+            assertEquals(flight.turnRight().cost(), turned.cost());
+            assertFalse(turned.traits().flight().turnRight().able());
+            plan.undo();
+            assertEquals(0, shown(moving).facing());
+        }
+    }
+
+    @Test
     void standardSpaceFlightTurnsAfterOneHexAndFliesTheRemainingVelocity() throws Exception {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
             Entity fighter = spaceFighter(moving, false);
@@ -388,6 +409,8 @@ class GpuMovePlanTest {
             assertEquals(5, flight.owed().size());
             assertEquals(new Coords(4, 7), flight.space().end());
             assertFalse(flight.turnRight().able());
+            plan.turn(1);
+            assertTrue(stepTypes(moving).isEmpty());
             plan.advanceSpace(false);
             flight = shown(moving).traits().flight();
             assertTrue(flight.turnRight().able());
@@ -630,6 +653,26 @@ class GpuMovePlanTest {
                         && path.getLastStep().getPosition().equals(coast.translated(0)) && path.getFinalFacing() == 0));
         } finally {
             Game.rulesManager = rules;
+        }
+    }
+
+    @Test
+    void vectorRotationAtMaximumThrustKeepsTheLastLegalFacingAndDrift() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            spaceFighter(moving, true);
+            GpuMovePlan plan = plan(moving);
+            int max = shown(moving).traits().flight().max();
+            for (int i = 0; i < max; i++) {
+                plan.turn(1);
+            }
+            Snapshot full = shown(moving);
+            assertEquals(max, full.cost());
+            assertFalse(full.traits().flight().turnRight().able());
+            plan.turn(1);
+            Snapshot after = shown(moving);
+            assertTrue(after.legal());
+            assertEquals(full.facing(), after.facing());
+            assertEquals(full.traits().flight(), after.traits().flight());
         }
     }
 
