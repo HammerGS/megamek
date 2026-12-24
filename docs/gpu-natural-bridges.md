@@ -122,6 +122,14 @@ in, fading out within 60 degrees of a mouth or corner lying below it, which keep
 (`BoardNaturalBridge.reach`); at the rim the mouth keeps the bank's own top. Its spokes' inner rings keep the radii of a
 spoke ending at the hex edge, so the fan never folds between a long mouth spoke and a short free one.
 
+Where the banks on both sides of a closed corner differ in height, the ground between them slopes along the edge they
+share and ends raggedly at the corner. The ramp is a plane towards one bank only and would cross that slope, over it in
+one place and under it in another. `BoardNaturalBridge.onSlope` carries the slope's own section on across the corner: the
+rock covers the ground's ragged end, dips under the unbroken slope behind it and eases into the ramp within six metres.
+`BoardBankClip.divide` gives the top the points it needs there, halving its longest edges and turning the edges between
+the halves (Delaunay's rule) so no needle is left to stand on end. A ramping top is shaded as the ground's inclines are,
+so the slope's soil and worn lip run on over the rock. The distant details keep the plain ramp.
+
 At a level bank, the walking surface keeps the bank's height through the entrance rather than eroding
 below its lip. The bank owns the top inside its actual scalloped outline wherever the span's top lies on the bank's
 level; those top facets are clipped there, avoiding coplanar overlap. Where the span's top climbs above that level

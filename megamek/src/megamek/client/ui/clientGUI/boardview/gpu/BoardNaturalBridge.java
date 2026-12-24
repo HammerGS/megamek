@@ -10,8 +10,11 @@ import java.awt.geom.Path2D;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Stream;
 
 import megamek.client.ui.clientGUI.boardview.gpu.BoardBridge.Facet;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardBridge.Part;
@@ -29,6 +32,10 @@ final class BoardNaturalBridge {
 
     /** How far, in metres, a corner joint's edge runs on into the ground's corner, past its rounded-off cliff. */
     private static final float CORNER_DEPTH = 9;
+    /** How far, in metres, behind a corner two grounds share the slope joining them runs unbroken by its cliff. */
+    private static final float SLOPE_END = 6.5f;
+    /** Metres over which a span's top turns from its ramp to that slope: before the corner, and past either side of it. */
+    private static final float SLOPE_EASE = 6;
     /** The rubble a collapsed span leaves, as its terrain layout draws it ({@link #broken}). */
     private static final String RUBBLE = "scenery/rubble/";
     /** Radians over which the deck's centre blends the rim heights its spokes carry (see {@link #blend}). */
@@ -380,6 +387,18 @@ final class BoardNaturalBridge {
                 facets = underAnchor(facets, tile.coords(), d, center.z, BoardGeometry.groundZ(next));
             }
         }
+        for (int d = 0; d < 6 && !fullHex && lod.compareTo(TerrainLod.DISTANT) < 0; d++) {
+            var first = scene.tile(tile.coords().translated(d));
+            var second = scene.tile(tile.coords().translated((d + 1) % 6));
+            if (!closes(scene, tile, d) || joined(tile, first, d) || joined(tile, second, (d + 1) % 6)) { continue; }
+            if (support(tile, first, d) != support(tile, second, (d + 1) % 6)) {
+                var corner = BoardGeometry.corner(tile.coords(), 0, Math.floorMod(1 - d, 6));
+                var along = new Vector3(corner).sub(BoardGeometry.center(tile.coords(), 0));
+                along.z = 0;
+                facets = onSlope(facets, corner, along.nor(), ground(scene, tile, d, surfaces, lod),
+                      lod == TerrainLod.FULL ? 1.5f : 3);
+            }
+        }
         return BoardBridge.shape(fullHex ? deck.surface() : shell(deck.surface()), level,
               fullHex ? facets : outsideBanks(scene, tile, facets, new Area(bankTops), level * BoardGeometry.level()));
     }
@@ -441,7 +460,7 @@ final class BoardNaturalBridge {
             }
         }
         // Each point's lift, kept per place so every facet sharing the point moves it alike.
-        var lifts = new java.util.HashMap<Vector3, Float>();
+        var lifts = new HashMap<Vector3, Float>();
         for (var face : split) {
             for (var v : new Vector3[] { face.a(), face.b(), face.c() }) {
                 float past = (BoardGeometry.share(coords, d, v.x, v.y) - 1) * apothem;
@@ -468,11 +487,8 @@ final class BoardNaturalBridge {
                 if (face.part() != Part.TOP && face.part() != Part.RIM) { continue; }
                 Vector3[] q = raise(face, lifts);
                 if (q == null) { continue; }
-                var normal = new Vector3(q[1]).sub(q[0]).crs(new Vector3(q[2]).sub(q[0]));
-                if (normal.len2() < 1e-12f) { continue; }
-                normal.nor();
-                if (normal.dot(face.normal()) < 0) { normal.scl(-1); }
-                if (normal.z >= .55f) { continue; }
+                var normal = normal(face, q);
+                if (normal.isZero() || normal.z >= .55f) { continue; }
                 for (var v : new Vector3[] { face.a(), face.b(), face.c() }) {
                     Float l = lifts.get(v);
                     if (l != null && l > 0) {
@@ -483,6 +499,11 @@ final class BoardNaturalBridge {
             }
             if (!changed) { break; }
         }
+        return raised(split, lifts);
+    }
+
+    /** The facets with their points at their lifts. */
+    private static ArrayList<Facet> raised(List<Facet> split, Map<Vector3, Float> lifts) {
         var raised = new ArrayList<Facet>(split.size());
         for (var face : split) {
             Vector3[] q = raise(face, lifts);
@@ -490,22 +511,27 @@ final class BoardNaturalBridge {
                 raised.add(face);
                 continue;
             }
-            var normal = new Vector3(q[1]).sub(q[0]).crs(new Vector3(q[2]).sub(q[0]));
-            if (normal.len2() < 1e-12f) { continue; }
-            normal.nor();
-            if (normal.dot(face.normal()) < 0) { normal.scl(-1); }
-            raised.add(new Facet(q[0], q[1], q[2], normal, face.part(), face.finish()));
+            var normal = normal(face, q);
+            if (!normal.isZero()) { raised.add(new Facet(q[0], q[1], q[2], normal, face.part(), face.finish())); }
         }
         return raised;
     }
 
-    /** {@code face}'s points with their lifts ({@link #underAnchor}); null when none of them is lifted. */
+    /** The normal of {@code face} with its points moved to {@code q}: a top still faces up; zero without an area. */
+    private static Vector3 normal(Facet face, Vector3[] q) {
+        var normal = new Vector3(q[1]).sub(q[0]).crs(new Vector3(q[2]).sub(q[0]));
+        if (normal.len2() < 1e-12f) { return normal.setZero(); }
+        boolean top = face.part() == Part.TOP || face.part() == Part.RIM;
+        return normal.scl((top ? normal.z : normal.dot(face.normal())) < 0 ? -1 : 1).nor();
+    }
+
+    /** {@code face}'s points with their lifts ({@link #raised}); null when none of them is lifted. */
     private static Vector3[] raise(Facet face, Map<Vector3, Float> lifts) {
         Vector3[] q = { new Vector3(face.a()), new Vector3(face.b()), new Vector3(face.c()) };
         boolean moved = false;
         for (var v : q) {
             Float l = lifts.get(v);
-            if (l != null && l > 0) {
+            if (l != null && l != 0) {
                 v.z += l;
                 moved = true;
             }
@@ -949,14 +975,7 @@ final class BoardNaturalBridge {
             if (atFirst != atSecond) {
                 // Between grounds of different heights the slope joining them runs through the corner: the rock meets
                 // it there, rather than standing out of it at their mean height.
-                var banks = new ArrayList<BoardSurface.Face>();
-                for (var ground : List.of(first, second)) {
-                    var surface = surfaces.computeIfAbsent(ground.coords(), c -> new BoardSurface(scene, ground, lod));
-                    List<BoardSurface.Face> faces;
-                    synchronized (surface) { faces = surface.walls(scene, BoardGeometry.floor(scene), surfaces); }
-                    banks.addAll(surface.foundation());
-                    banks.addAll(faces);
-                }
+                var banks = ground(scene, tile, d, surfaces, lod);
                 float slope = BoardSurface.sampleHeight(banks, vertex.x, vertex.y, vertex.z);
                 vertex.z = Math.clamp(slope, Math.min(atFirst, atSecond), Math.max(atFirst, atSecond));
                 var mouth = atFirst < atSecond ? mouths.get(d) : mouths.get(e);
@@ -1009,6 +1028,67 @@ final class BoardNaturalBridge {
         mouth.removeAll(new ArrayList<>(near.subList(0, beyond)));
         if (joinsFirst) { mouth.addFirst(cut); } else { mouth.addLast(cut); }
         return null;
+    }
+
+    /**
+     * The walkable ground as drawn on both sides of the corner between directions d and d + 1: the two tops and the
+     * slope joining them, without the cliffs falling away from either.
+     */
+    private static List<BoardSurface.Face> ground(BoardScene scene, BoardScene.Tile tile, int d,
+          Map<Coords, BoardSurface> surfaces, TerrainLod lod) {
+        var faces = new ArrayList<BoardSurface.Face>();
+        for (int i = 0; i < 2; i++) {
+            var bank = scene.tile(tile.coords().translated((d + i) % 6));
+            int across = (d + (i == 0 ? 2 : 5)) % 6;
+            var surface = surfaces.computeIfAbsent(bank.coords(), c -> new BoardSurface(scene, bank, lod));
+            List<BoardSurface.Face> walls;
+            synchronized (surface) { walls = surface.walls(scene, BoardGeometry.floor(scene), surfaces); }
+            Stream.concat(surface.foundation().stream(), walls.stream()).filter(face -> switch (face.finish()) {
+                case TOP -> true;
+                case CAP, WALL -> face.landEdge() >= 0 && BoardGeometry.edgeDirection(face.landEdge()) == across;
+                default -> false;
+            }).forEach(faces::add);
+        }
+        return faces;
+    }
+
+    /**
+     * The facets with their top continuing the slope that joins the two grounds beside {@code corner}. A ramp is a plane
+     * towards one bank and cuts across that slope, standing over it in one place and under it in another. The slope runs
+     * along the edge the grounds share, in the direction {@code along}: the rock carries its section on past its ragged
+     * end, covers that end, dips under the unbroken slope behind it and eases into the ramp on the other side.
+     * {@code step}: how finely, in metres, the top follows.
+     */
+    private static ArrayList<Facet> onSlope(List<Facet> facets, Vector3 corner, Vector3 along,
+          List<BoardSurface.Face> ground, float step) {
+        float m = BoardRelief.metres(1);
+        var near = new BoardTacticalGeometry.Faces(ground.stream().filter(face -> Vector2.dst(face.a().x, face.a().y,
+              corner.x + SLOPE_END * m * along.x, corner.y + SLOPE_END * m * along.y) < 3 * SLOPE_EASE * m).toList());
+        var lifts = new HashMap<Vector3, Float>();
+        Function<Vector3, Float> lift = p -> {
+            float u = ((p.x - corner.x) * along.x + (p.y - corner.y) * along.y) / m;
+            float across = Math.abs((p.x - corner.x) * along.y - (p.y - corner.y) * along.x) / m;
+            float ease = (1 - BoardRelief.smooth(-u / SLOPE_EASE)) * (1 - BoardRelief.smooth(across / SLOPE_EASE - 1));
+            if (ease == 0) { return 0f; }
+            float height = Float.NEGATIVE_INFINITY;
+            for (float at = Math.max(u, 0); ; at = Math.min(at + 1, SLOPE_END)) {
+                height = Math.max(height, BoardSurface.sampleHeight(near, p.x + (at - u) * m * along.x,
+                      p.y + (at - u) * m * along.y, Float.NEGATIVE_INFINITY));
+                if (at >= SLOPE_END) { break; }
+            }
+            // Rock already under the ground behind the corner stays there.
+            if (!Float.isFinite(height) || u > SLOPE_END && p.z <= height) { return 0f; }
+            float dip = BANK_INSET + Math.clamp((u - SLOPE_END) * .4f, 0, .5f);
+            return (height - dip * m - p.z) * ease;
+        };
+        // Under the unbroken slope the rock is out of sight: it needs no finer faces there.
+        var split = BoardBankClip.divide(facets, step * m, p -> (p.x - corner.x) * along.x + (p.y - corner.y) * along.y
+              < (SLOPE_END + 1) * m && Math.abs(lifts.computeIfAbsent(p, lift)) > .01f * m);
+        for (var face : split) {
+            if (face.part() != Part.TOP && face.part() != Part.RIM) { continue; }
+            for (var p : List.of(face.a(), face.b(), face.c())) { lifts.computeIfAbsent(p, lift); }
+        }
+        return raised(split, lifts);
     }
 
     // The corner sits on the slope, but a straight edge back to its lower mouth can cut across

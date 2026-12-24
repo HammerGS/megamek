@@ -695,6 +695,45 @@ class BoardNaturalBridgeTest {
     }
 
     /**
+     * Between banks of different heights the ground slopes along the edge they share, up to the span's corner. The span's
+     * ramp crosses that slope: it stood over a metre above the ground's ragged end in one place and left an open slit
+     * under it in another. Walking the slope's level lines from the bank onto the rock now meets no step.
+     */
+    @ParameterizedTest
+    @CsvSource({ "2609", "1013" })
+    void theSlopeBetweenTwoBanksRunsOnAcrossTheCorner(String hex) throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var tile = scene.tile(new Coords(Integer.parseInt(hex.substring(0, 2)) - 1,
+              Integer.parseInt(hex.substring(2)) - 1));
+        float m = BoardRelief.metres(1);
+        var corner = BoardGeometry.corner(tile.coords(), 0, 4);
+        var along = new Vector3(corner).sub(BoardGeometry.center(tile.coords(), 0)).nor();
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE)) {
+            var surfaces = new HashMap<Coords, BoardSurface>();
+            var shape = BoardNaturalBridge.build(scene, tile, BoardBridge.deck(scene, tile), lod, surfaces);
+            var ground = new ArrayList<BoardSurface.Face>();
+            for (int d : List.of(3, 4)) {
+                var bank = surfaces.get(tile.coords().translated(d));
+                ground.addAll(bank.foundation());
+                ground.addAll(bank.walls(scene, BoardGeometry.floor(scene), surfaces));
+            }
+            for (int across = -6; across <= 6; across++) {
+                float before = Float.NaN;
+                for (float u = 7; u >= -2; u -= .25f) {
+                    var p = new Vector3(corner).mulAdd(along, u * m).add(-along.y * across * m, along.x * across * m, 0);
+                    p.z = 100 * m;
+                    float rock = p.z - (float) Math.sqrt(shape.hit(new Ray(p, new Vector3(0, 0, -1))));
+                    float height = Math.max(rock, BoardSurface.sampleHeight(ground, p.x, p.y, Float.NEGATIVE_INFINITY)) / m;
+                    if (u < 7) {
+                        assertEquals(before, height, .2f, lod + " step " + u + " m behind the corner, " + across + " m aside");
+                    }
+                    before = height;
+                }
+            }
+        }
+    }
+
+    /**
      * A deck ramping up to a higher bank is one plane rising towards it, its free edges climbing with it: no top facet
      * of Kozice 2609 (ramping to the level-3 mesa 2510) or of the 1012/1013 arch (to its level-5 banks) is steeper than
      * 60 degrees at any detail, where a fan of spokes of very different lengths used to fold into a dark slot.

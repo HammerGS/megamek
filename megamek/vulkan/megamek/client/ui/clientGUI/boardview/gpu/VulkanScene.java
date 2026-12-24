@@ -1124,11 +1124,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void arch(Coords owner, int family, BoardBridge.Facet face, Map<Vector3, Vector3> normals,
-          Set<Vector3> top) {
+          Set<Vector3> top, float crest) {
         boolean rim = face.part() == BoardBridge.Part.RIM;
+        boolean ramp = face.part() == BoardBridge.Part.TOP;
         boolean profile = planting.needsProfile();
         if (!rim && !profile) {
-            triangle(owner, VulkanGround.material(family, true), face.a(), face.b(), face.c(),
+            triangle(owner, VulkanGround.material(family, !ramp), face.a(), face.b(), face.c(),
                   normals.get(face.a()), normals.get(face.b()), normals.get(face.c()), null);
             return;
         }
@@ -1136,11 +1137,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (!prepareFace(face.a(), face.b(), face.c())) { return; }
         if (!rim) {
             // Continue the bank's exposed strata under the span. No soil cap or talus at the soffit.
+            // A ramp carries the incline beside it: soil, with its worn lip at the crest.
             int packed = cliffPalette(family, family, family, family);
             for (var p : List.of(face.a(), face.b(), face.c())) {
                 var n = normals.get(p);
                 float light = 1 + .19f * Math.min(0, n.z);
-                cliffPoint(p, new BoardRelief.Shade(n, BoardRelief.Kind.CLIFF, light, 1, 99, 99, .5f), packed);
+                cliffPoint(p, ramp ? new BoardRelief.Shade(n, BoardRelief.Kind.CLIFF, light, 0, 99, (crest - p.z) / metres, 1)
+                      : new BoardRelief.Shade(n, BoardRelief.Kind.CLIFF, light, 1, 99, 99, .5f), packed);
             }
             return;
         }
