@@ -36,6 +36,14 @@ class VulkanDeviceSelectionTest {
     }
 
     @Test
+    void storageBufferLimitsAreComparedAsUnsignedVulkanValues() {
+        assertFalse(VulkanDevice.supportsStorageBuffers(0));
+        assertFalse(VulkanDevice.supportsStorageBuffers(VulkanInstancePass.STORAGE_COUNT - 1));
+        assertTrue(VulkanDevice.supportsStorageBuffers(VulkanInstancePass.STORAGE_COUNT));
+        assertTrue(VulkanDevice.supportsStorageBuffers(-1));
+    }
+
+    @Test
     void packedSdrCanReplaceAnUnavailableEightBitBlitWithoutAnotherDisplayTransform() {
         int rgb = VK_FORMAT_A2R10G10B10_UNORM_PACK32, bgr = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
         try (var stack = MemoryStack.stackPush()) {

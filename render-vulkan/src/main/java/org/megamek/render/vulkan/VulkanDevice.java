@@ -211,6 +211,11 @@ public final class VulkanDevice implements AutoCloseable {
         };
     }
 
+    /** Vulkan reports its limits as unsigned: a driver without one gives 0xFFFFFFFF, which Java reads as -1. */
+    static boolean supportsStorageBuffers(int limit) {
+        return Integer.compareUnsigned(limit, VulkanInstancePass.STORAGE_COUNT) >= 0;
+    }
+
     private void select(String preference, IntPredicate preferredVendor) {
         try (var stack = MemoryStack.stackPush()) {
             var count = stack.ints(0);
@@ -228,8 +233,8 @@ public final class VulkanDevice implements AutoCloseable {
                 var limits = properties.limits();
                 if (!properties.deviceNameString().toLowerCase(Locale.ROOT).contains(preference)
                       || properties.apiVersion() < VK_API_VERSION_1_1
-                      || limits.maxPerStageDescriptorStorageBuffers() < VulkanInstancePass.STORAGE_COUNT
-                      || limits.maxDescriptorSetStorageBuffers() < VulkanInstancePass.STORAGE_COUNT) { continue; }
+                      || !supportsStorageBuffers(limits.maxPerStageDescriptorStorageBuffers())
+                      || !supportsStorageBuffers(limits.maxDescriptorSetStorageBuffers())) { continue; }
                 int index = queueIndex(candidate);
                 if (index < 0) { continue; }
                 var supported = extensions(candidate);
