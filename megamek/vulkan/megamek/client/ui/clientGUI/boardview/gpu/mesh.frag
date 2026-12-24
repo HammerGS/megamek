@@ -219,6 +219,10 @@ vec4 contactPatches(vec4 shares, ivec4 ids, vec3 n) {
     }
     return patches;
 }
+
+vec4 contactWeights(vec4 coverage, vec4 height) {
+    return mix(materialWeights(coverage, height * .45 + groundContact), coverage, groundGradient);
+}
 #endif
 // SOIL_SURFACE
 #ifdef SOIL_PASS
@@ -268,18 +272,11 @@ void preparePalette(vec3 n) {
     if (molten) { raw = crustCoverage; }
 #endif
 #ifdef SOIL_PASS
-    // Slot zero carries the local substrate. Wind exposes the same patches on both sides
-    // of the bank. Fade them below the waterline, where the bed keeps its sediment.
-    if (ids.x != 2 && ids.x < 12 && raw.x > 0.0 && any(equal(ids.yzw, ivec3(2)))) {
-        float dry = bankProfile.y < 0.0 ? smoothstep(-.4, 0.0, bankProfile.x) : 1.0;
-        scour = vec4(equal(ids, ivec4(2))) * sandExposure(world.xy / u_metre)
-              * smoothstep(0.0, .06, raw.x) * dry;
-    }
     if (!topOnly && texCoord.x < 0.0) {
         prepareCliff(ids, n, raw);
         return;
     }
-    raw = groundFringe(ids, raw);
+    raw = surfaceCover(ids, raw);
 #endif
     paletteSlots = ivec4(palette & 63, surface.xyz);
     paletteCoverage = raw / max(dot(raw, vec4(1.0)), .00001);
@@ -467,7 +464,7 @@ vec4 mixedGround(vec2 projected, int axis, mat2 grad, out vec4 color, out vec3 o
     else
 #endif
     {
-        weights = mix(materialWeights(coverage, height * .45 + groundContact), coverage, groundGradient);
+        weights = contactWeights(coverage, height);
 #ifdef SOIL_PASS
         // Transfer the shaded material, including normal, finish, rain response and vegetation.
         weights = scouredGround(weights);
@@ -1169,7 +1166,7 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
             if (plane == 3) {
                 ivec4 ids = terrainFamilies(int(-1.0 - surface.w));
                 prepareCliffPair(ids, n, world / u_metre, cliff.extraShares);
-                cliff.gradient = 1.0;
+                groundGradient = 1.0;
             }
             amount *= plane < 3 ? 1.0 - cliff.extraWeight : cliff.extraWeight;
         }

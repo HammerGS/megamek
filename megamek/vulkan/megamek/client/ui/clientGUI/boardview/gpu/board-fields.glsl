@@ -134,8 +134,6 @@ vec3 desertFinish(out vec2 xy) {
 struct Cliff {
     ivec2 indices;
     float share;
-    float gradient;
-    float contactNoise;
     vec4 rock;
     vec4 exposed;
     vec4 extraShares;
@@ -279,6 +277,25 @@ void prepareCliffPair(ivec4 ids, vec3 n, vec3 p, vec4 raw) {
     }
 }
 
+// A sand deposit can straddle two different substrates. At that contact the
+// owner of the triangle changes slot zero, but the exposed ground must not change.
+vec4 surfaceCover(ivec4 ids, vec4 raw) {
+    raw = groundFringe(ids, raw);
+    if (ids.x == 2 || ids.x >= 12 || !any(equal(ids.yzw, ivec3(2)))) { return raw; }
+    vec4 sand = vec4(equal(ids, ivec4(2)));
+    vec4 ground = raw * (1.0 - sand);
+    float support = dot(ground, vec4(1.0));
+    float dry = bankProfile.y < 0.0 ? smoothstep(-.4, 0.0, bankProfile.x) : 1.0;
+    float exposure = sandExposure(world.xy / u_metre) * smoothstep(0.0, .06, support) * dry;
+    if (dot(step(vec4(.0001), ground), vec4(1.0)) > 1.0) {
+        // Resolve the opening before the bank groups layers into pairs.
+        vec4 exposed = raw * sand * exposure;
+        return raw - exposed + ground * (dot(exposed, vec4(1.0)) / support);
+    }
+    if (raw.x > 0.0) { scour = sand * exposure; }
+    return raw;
+}
+
 vec4 scouredGround(vec4 weights) {
     vec4 exposed = weights * scour;
     weights -= exposed;
@@ -292,18 +309,12 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
         float tongue = .7 * biomeNoise(p.xy / 5.3 + vec2(37, -23)) + .3 * biomeNoise(p.xy / 1.7 + vec2(-11, 29));
         raw -= min(raw, lowerCover) * smoothstep(0.0, FOOT_METRES * (.2 + .8 * tongue), bankProfile.z);
     }
-    raw = groundFringe(ids, raw);
-    // Sand and its substrate can land in different pairs. Transfer scoured grains
-    // before grouping at multi-way contacts, just as on level ground.
+    raw = surfaceCover(ids, raw);
     bool crowded = dot(step(vec4(.0001), raw), vec4(1.0)) > 2.0;
-    if (crowded) {
-        raw = scouredGround(raw);
-        scour = vec4(0.0);
-    }
     groundFields = groundPatches(p);
     prepareCliffPair(ids, n, p, raw);
     vec4 shares = raw / max(dot(raw, vec4(1.0)), .00001);
-    cliff.gradient = coverGradient(shares, ids);
+    groundGradient = coverGradient(shares, ids);
     cliff.extraWeight = 0.0;
     if (crowded) {
         vec4 rest = shares;
@@ -315,12 +326,12 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
         // At a tie either family can change pairs. Fade the two-way height contrast
         // into the continuous authored shares before that exchange.
         float third = max(max(rest.x, rest.y), max(rest.z, rest.w));
-        cliff.gradient = mix(cliff.gradient, 1.0, smoothstep(0.0, max(.0001, shares[cliff.indices.y]), third));
+        groundGradient = mix(groundGradient, 1.0, smoothstep(0.0, max(.0001, shares[cliff.indices.y]), third));
     }
-    if (cliff.share > 0.0 && cliff.gradient < 1.0) {
-        // Orient the contact by family so swapping the leading cover does not invert its noise.
-        float noise = GROUND_NOISE((p.xy + p.z * vec2(.47, .29)) / 9.5).b;
-        cliff.contactNoise = (noise - .5) * (ids[cliff.indices.x] < ids[cliff.indices.y] ? .3 : -.3);
+    if (cliff.share > 0.0 && groundGradient < 1.0) {
+        // Keep the ground's world-space patches as the two leading families change order on a bank.
+        vec4 patches = contactPatches(shares, ids, n);
+        groundContact = vec4(patches[cliff.indices.x], patches[cliff.indices.y], 0.0, 0.0);
     }
 }
 
@@ -331,10 +342,10 @@ vec4 cliffWeights(vec4 height, float axisWeight) {
           * step(vec4(.0001), raw);
     weights /= max(weights.xxzz + weights.yyww, vec4(.00001));
     float t = cliff.share;
-    if (t > 0.0 && cliff.gradient < 1.0) {
-        float relief = dot(weights.zw, height.zw) - dot(weights.xy, height.xy);
-        float contact = smoothstep(.4, .6, cliff.share + relief * .45 + cliff.contactNoise);
-        t = mix(contact, cliff.share, cliff.gradient);
+    if (t > 0.0 && groundGradient < 1.0) {
+        // Each family's pair of layers contributes one height to the same contact as on level ground.
+        vec4 relief = vec4(dot(weights.xy, height.xy), dot(weights.zw, height.zw), 0.0, 0.0);
+        t = contactWeights(vec4(1.0 - t, t, 0.0, 0.0), relief).y;
     }
     if (cliff.share > 0.0) {
         // Continue the same openings across the rounded lip into the cut.
