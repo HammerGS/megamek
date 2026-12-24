@@ -132,6 +132,11 @@ vec4 cliffRoles(float familyId, bool fungus, vec3 world, float up, float aboveFo
         // The strip between a beach and a steep meadow bank exposes the bank's own soil below the turf.
         cover *= 1.0 - beach;
     }
+    if (kind.z > 0.0 || isFamily(familyId, 3.0)) {
+        // A ledge halfway up a rock wall is too narrow for turf or gravel. Its foot and rim keep theirs.
+        cover *= 1.0 - exposure * smoothstep(2.8, 5.2, aboveFoot) * smoothstep(.8, 2.4, belowRim)
+              * (1.0 - smoothstep(.94, .99, up));
+    }
     float worn = kind.z > 0.0 ? cover * aged * .48 : 0.0;
     cover -= worn;
     float mantle = 0.0;
