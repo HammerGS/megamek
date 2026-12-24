@@ -6,7 +6,7 @@ layout(location=0) out vec3 world;
 layout(location=1) out vec3 direction;
 layout(location=2) out vec2 v_coverData;
 layout(location=3) out vec3 pigment;
-layout(location=4) flat out vec2 v_coverRoot;
+layout(location=4) flat out vec3 v_coverRoot; // xy in metres and the positive meadow level at the root
 layout(location=5) flat out uint objectID;
 layout(location=6) out vec3 lightPosition;
 
@@ -42,7 +42,7 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vec4 color;
     if (!grassBlade(bladePoint, world, direction, color)) { return; }
-    vec2 uv = (v_coverRoot * u_worldMetre - u_groundMap.xy) * u_groundMap.z;
+    vec2 uv = (v_coverRoot.xy * u_worldMetre - u_groundMap.xy) * u_groundMap.z;
     objectID = textureLod(u_groundOwner, uv, 0.0).r;
     if (objectID == 0u) { return; }
     pigment = color.rgb;

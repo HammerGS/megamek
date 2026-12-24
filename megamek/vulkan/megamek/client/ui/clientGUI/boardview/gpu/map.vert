@@ -14,8 +14,9 @@ layout(location=1) out vec3 direction;
 layout(location=2) out vec4 weights;
 layout(location=3) flat out vec2 maskRegion;
 layout(location=4) flat out uint owner;
+layout(location=5) out float drySoil;
 
-// The map needs just three shares from each ground layer: grass, earth and snow.
+// Grass, earth and snow come from the layer. The palette also identifies dry soil in mixed grassland.
 vec3 land(int layer) {
     if (layer < 0 || layer >= 64) { return vec3(0.0); }
     int flags = int(u_land[layer / 4][layer % 4]);
@@ -34,6 +35,7 @@ void main() {
     }
     world = structure ? boardPoint(place, turn, extra, recordData, position) : position;
     direction = normal;
+    drySoil = 0.0;
     vec4 surface = paint || water || structure ? material : terrainMaterial(material, uv.x);
     bool road = !paint && !water && !structure && surface.z < 0.0;
     // A low-altitude cloud deck has a picking ID but cannot inherit layer zero's grass.
@@ -49,6 +51,8 @@ void main() {
     } else if (surface.w < 0.0) {
         // Mixed ground uses palette slots. Resolve their layers once per vertex.
         ivec4 slots = ivec4(int(-1.0 - surface.w) & 63, surface.xyz);
+        ivec4 families = terrainFamilies(int(-1.0 - surface.w));
+        drySoil = dot(color, vec4(equal(families, ivec4(int(u_aridGravel.y)))));
         vec3 shares = vec3(0.0);
         for (int i = 0; i < 4; i++) { shares += color[i] * land(int(u_terrain[slots[i]].x)); }
         weights = vec4(shares, dot(color, vec4(1.0)));

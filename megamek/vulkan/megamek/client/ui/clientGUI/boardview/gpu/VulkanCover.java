@@ -129,8 +129,8 @@ final class VulkanCover implements AutoCloseable {
         for (var layer : plan.layers) {
             var kind = layer.kind;
             if (!plan.has(kind)) { continue; }
-            int candidates = candidates(kind);
             for (int lod = 0; lod < kind.templates.length; lod++) {
+                int candidates = kind.candidates(lod);
                 var ribbon = kind.templates[lod];
                 first[kind.ordinal() * 2 + lod] = indices;
                 vertices += candidates * ribbon.vertices();
@@ -146,9 +146,10 @@ final class VulkanCover implements AutoCloseable {
         var elements = data.slice(indexBytes, data.capacity() - indexBytes).order(data.order()).asShortBuffer();
         for (var layer : plan.layers) {
             if (!plan.has(layer.kind)) { continue; }
-            for (var ribbon : layer.kind.templates) {
+            for (int lod = 0; lod < layer.kind.templates.length; lod++) {
+                var ribbon = layer.kind.templates[lod];
                 float[] src = ribbon.points();
-                int count = candidates(layer.kind);
+                int count = layer.kind.candidates(lod);
                 for (int rank = 0; rank < count; rank++) {
                     int base = points.position() / GroundCoverPlan.Ribbon.STRIDE;
                     for (int i = 0; i < src.length; i += GroundCoverPlan.Ribbon.STRIDE) {
@@ -159,14 +160,6 @@ final class VulkanCover implements AutoCloseable {
                 }
             }
         }
-    }
-
-    private static int candidates(GroundCoverPlan.Kind kind) {
-        return switch (kind) {
-            case GRASS, WHEAT -> GroundCoverPlan.TILE_BLADES;
-            case TUSSOCK -> GroundCoverPlan.TUFTS * GroundCoverPlan.TUFT_BLADES;
-            case MAIZE -> 2 * GroundCoverPlan.CROP_CELLS * GroundCoverPlan.CROP_CELLS;
-        };
     }
 
     /** Preserve row order and holes in the growth map. Equal densities on different rows can now share one draw. */
@@ -181,7 +174,7 @@ final class VulkanCover implements AutoCloseable {
             float[] runs = layer.runs.items;
             for (int i = 0; i < layer.instances.size; i++) {
                 int x = (int) runs[3 * i], y = (int) runs[3 * i + 1], drawn = (int) runs[3 * i + 2];
-                if (drawn > candidates(layer.kind)) { throw new IllegalStateException("Invalid tile density"); }
+                if (drawn > layer.kind.candidates(lod)) { throw new IllegalStateException("Invalid tile density"); }
                 int count = layer.instances.items[i] / drawn;
                 draws.add(start, index, stride * drawn, tiles.size / 2, count);
                 for (int j = 0; j < count; j++) { tiles.add(x + j, y); }

@@ -30,6 +30,15 @@ vec3 biomeNoiseGradient(vec2 p) {
     return vec3(mix(lower, upper, t.y), mix(h.y - h.x, h.w - h.z, t.y) * dt.x, (upper - lower) * dt.y);
 }
 
+// Stands persist between patches of hardpan. The planting map and the ground surface
+// use the same metre-scale openings. Neither cover can give up more than its share.
+float meadowShift(vec2 p, float grass, float soil) {
+    vec2 scatter = vec2(biomeNoise(p / .94), biomeNoise(p / .49 + 3.5));
+    float clump = biomeNoise((p + 1.7 * scatter) / 4.7);
+    float field = dot(scatter, vec2(.27, .23)) + .50 * clump;
+    return min(grass, soil) * 1.60 * (smoothstep(.28, .72, field) - .5);
+}
+
 // BoardSurfaceBlend.sandExposure: sparse windows through windblown sand into the local substrate. This field
 // also selects grass roots on the CPU, so living tufts occupy exposed turf instead of the uninterrupted drifts.
 float sandExposure(vec2 metres) {

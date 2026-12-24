@@ -279,7 +279,7 @@ void preparePalette(vec3 n) {
         prepareCliff(ids, n, raw);
         return;
     }
-    raw = snowFringe(ids, raw);
+    raw = groundFringe(ids, raw);
 #endif
     paletteSlots = ivec4(palette & 63, surface.xyz);
     paletteCoverage = raw / max(dot(raw, vec4(1.0)), .00001);
@@ -2078,7 +2078,7 @@ void main() {
         }
         float snow = (flags & 4) != 0 ? smoothstep(.45, .7, dot(base.rgb, vec3(.2126, .7152, .0722))) : 0.0;
         // Higher turf dries out. Dust also makes the lunar highlands paler than the low plains.
-        float extraStops = .14 * meadow + .34 * lunar;
+        float extraStops = MEADOW_STOPS * meadow + .34 * lunar;
         vec3 graded = levelGrade(base.rgb, level, extraStops, dry);
         base.rgb = snow > 0.0 ? mix(graded, snowLevelGrade(base.rgb, level), snow) : graded;
         // Only the clipped bed receives the sediment and submerged colour treatment.

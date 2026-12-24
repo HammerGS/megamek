@@ -16,12 +16,14 @@ final class GroundCoverPlan {
     /** The ranks a hex's worth of candidates span: a blade stands while its rank is below its density times these. */
     static final int RANKS_PER_HEX = 4096;
     /**
-     * Tiles are squares of this many metres. A tile holds this many grass or wheat candidates, 7 a square metre;
-     * {@link #TUFTS} tufts of {@link #TUFT_BLADES} blades each; and maize in {@link #CROP_CELLS} cells a side, each too
-     * small for more than two plants, which then stand side by side in one row.
+     * An eight-metre square holds seven tall blades or wheat stalks per square metre, plus shorter grass up close.
+     * Tundra fills {@link #TUFTS} tufts of {@link #TUFT_BLADES} blades. Each maize cell holds up to two plants.
      */
     static final float TILE_METRES = 8;
     static final int TILE_BLADES = 448, TUFTS = 2, TUFT_BLADES = 112, CROP_CELLS = 5;
+    // Two rounds of leaves in each of the four half-metre cells around a tall clump.
+    private static final int SHORT_PASSES = 8;
+    private static final float SHORT_PIXELS = 2390;
     /** Projected pixels per hex over which grass blades grow in. */
     static final float START_PIXELS = 120, FULL_PIXELS = 500;
     /**
@@ -34,7 +36,7 @@ final class GroundCoverPlan {
 
     // Each strip gives its part, then pairs of (coarse, fine) fractions starting at the root.
     // Repeated coarse knots collapse onto the same edge. Keep wheat's ear knots on their side of WHEAT_EAR.
-    private static final float[][] GRASS = { { 0, 0, 0, 0, .25f, .5f, .5f, .5f, .75f } };
+    private static final float[][] GRASS = { { 0, 0, 0, 0, .25f, .5f, .5f, .5f, .80f, .5f, .91f } };
     private static final float[][] TUSSOCK = { { 10, 0, 0, 0, .25f, .5f, .5f, .5f, .75f } };
     private static final float[][] WHEAT = { { 1, 0, 0, 0, .45f, .8f, .8f, .96f, .83f, .96f, .96f } };
     private static final float[][] MAIZE = {
@@ -55,6 +57,7 @@ final class GroundCoverPlan {
           + "\n#define CROP_ROW_HALF_WIDTH " + GpuBiomeVegetation.ROW_HALF_WIDTH
           + "\n#define CROP_STALK_REACH " + GpuBiomeVegetation.STALK_REACH
           + "\n#define BLADE_FINE_START " + FINE_START + "\n#define BLADE_FINE_FULL " + FINE_FULL
+          + "\n#define GRASS_SHORT_PASSES " + SHORT_PASSES + ".0\n#define GRASS_SHORT_PIXELS " + SHORT_PIXELS
           + "\n#define GRASS_MAX_HEIGHT " + MAX_HEIGHT_FRACTION + "\n";
 
     /** One vec4 per vertex, in the order consumed by terrain-grass.glsl. */
@@ -88,11 +91,23 @@ final class GroundCoverPlan {
 
     /** What a kind's tiles draw: its templates, the hexes it can grow on, and the instances a tile needs at a size. */
     enum Kind {
-        GRASS(GroundCoverPlan.GRASS), TUSSOCK(GroundCoverPlan.TUSSOCK), WHEAT(GroundCoverPlan.WHEAT), MAIZE(GroundCoverPlan.MAIZE);
+        GRASS(GroundCoverPlan.GRASS, TILE_BLADES),
+        TUSSOCK(GroundCoverPlan.TUSSOCK, TUFTS * TUFT_BLADES),
+        WHEAT(GroundCoverPlan.WHEAT, TILE_BLADES),
+        MAIZE(GroundCoverPlan.MAIZE, 2 * CROP_CELLS * CROP_CELLS);
 
         final Ribbon[] templates;
+        private final int perTile;
 
-        Kind(float[][] strips) { templates = new Ribbon[] { ribbon(strips, false), ribbon(strips, true) }; }
+        Kind(float[][] strips, int perTile) {
+            templates = new Ribbon[] { ribbon(strips, false), ribbon(strips, true) };
+            this.perTile = perTile;
+        }
+
+        // Short grass appears well after the fine template takes over. Space is shared by all kinds and both sizes.
+        int candidates(int lod) {
+            return this == GRASS && lod != 0 ? perTile * (1 + SHORT_PASSES) : perTile;
+        }
 
         /** Whether a hex can grow it, or lend its ground to a neighbour that does (a blend reaches across an edge). */
         boolean grows(BoardScene.Tile tile) {
@@ -108,11 +123,11 @@ final class GroundCoverPlan {
         /** The instances a tile draws where a hex is {@code pixels} wide: a prefix by rank. */
         int drawn(float pixels, BoardSwitches switches) {
             return switch (this) {
-                case GRASS -> (int) Math.ceil(TILE_BLADES * switches.get(BoardSwitch.MEADOW_SHARE) * density(pixels));
+                case GRASS -> (int) Math.ceil(perTile * switches.get(BoardSwitch.MEADOW_SHARE) * density(pixels));
                 case TUSSOCK -> TUFTS * (int) Math.ceil(TUFT_BLADES * tuftDensity(pixels));
-                case WHEAT -> (int) Math.ceil(TILE_BLADES
+                case WHEAT -> (int) Math.ceil(perTile
                       * GpuBiomeVegetation.cropDensity(BoardFields.Crop.WHEAT, pixels, switches));
-                case MAIZE -> (int) Math.ceil(2 * CROP_CELLS * CROP_CELLS
+                case MAIZE -> (int) Math.ceil(perTile
                       * GpuBiomeVegetation.cropDensity(BoardFields.Crop.MAIZE, pixels, switches));
             };
         }
@@ -174,8 +189,8 @@ final class GroundCoverPlan {
     private final float[] view = new float[42], keptView = new float[42];
 
     private static float density(float pixels) {
-        float t = Math.clamp((pixels - START_PIXELS) / (FULL_PIXELS - START_PIXELS), 0, 1);
-        return t * t * (3 - 2 * t);
+        return BoardRelief.smooth((pixels - START_PIXELS) / (FULL_PIXELS - START_PIXELS))
+              + SHORT_PASSES * BoardRelief.smooth((pixels - FULL_PIXELS) / (SHORT_PIXELS - FULL_PIXELS));
     }
 
     /** The share of a tussock's blades standing at this projected size (terrain-grass.glsl). */

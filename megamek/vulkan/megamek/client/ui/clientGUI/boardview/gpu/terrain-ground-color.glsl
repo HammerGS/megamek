@@ -4,6 +4,7 @@
 // SURFACE_NOISE
 // The second repeat of every map is 2.37 times larger and turned by 34 degrees.
 const mat2 TURN = mat2(.8253, .5646, -.5646, .8253);
+const float MEADOW_STOPS = .14;
 const vec3 TROPICAL_GROUND = vec3(.13, .15, .065);
 
 // The inherited pigment controls multiplied display RGB before the former gamma-2.2 lighting boundary.
@@ -64,11 +65,10 @@ vec3 groundToneOf(bvec4 tests, vec3 albedo, vec3 world, float broad, float fine,
         gain *= mix(vec3(1.0), vec3(.92, .82, .77), smoothstep(.55, .8, region * .6 + fine * .4) * .3);
     }
     if (tests.w) {
-        // Thin, dry turf in sunny patches and in patches along convex rims, not as a band tracing every edge; lush,
-        // dark grass where water gathers below cliffs.
-        float dry = max(smoothstep(.45, .68, broad * .42 + fine * .58) * .6, rim * .45 * smoothstep(.3, .75, fine));
-        gain *= mix(vec3(1.0), vec3(1.25, 1.11, .945), dry);
-        gain *= mix(vec3(1.0), vec3(.76, .895, .81), max(foot * .6, (1.0 - smoothstep(.23, .53, broad)) * .63));
+        // Exposed rims dry faster. The foot of a bank stays greener.
+        float dry = rim * smoothstep(.3, .75, fine);
+        gain = mix(.96, 1.04, fine) * mix(vec3(1.0), vec3(1.17, 1.07, .97), dry);
+        gain *= mix(vec3(1.0), vec3(.76, .905, .89), foot * .55);
     }
     return albedo * authoredPigmentGain(gain);
 }

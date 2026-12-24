@@ -113,6 +113,21 @@ class BoardBiomeTest {
     }
 
     @Test
+    void mixedGroundCoverFitsTheSharedIndexBufferAtFullDensity() {
+        var high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
+        int vertices = 0;
+        for (var kind : GroundCoverPlan.Kind.values()) {
+            for (int lod = 0; lod < kind.templates.length; lod++) {
+                float pixels = lod == 0 ? Math.nextDown(GroundCoverPlan.FINE_START) : Float.MAX_VALUE;
+                int capacity = kind.candidates(lod);
+                assertTrue(kind.drawn(pixels, high) <= capacity, kind + " exceeds its tile");
+                vertices += capacity * kind.templates[lod].vertices();
+            }
+        }
+        assertTrue(vertices <= 65_536, "A mixed board overflows the unsigned 16-bit cover indices");
+    }
+
+    @Test
     void aPavedBoardKeepsItsSurfaceProfileWithoutPlantingGrass() {
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.CONCRETE, 0, -1, 0));
         var plan = new GroundCoverPlan();

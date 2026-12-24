@@ -10,6 +10,8 @@ float cutBank(float up) {
     return 1.0 - smoothstep(.925, .996, up);
 }
 
+vec3 groundNormal(vec3 n, vec2 xy, int axis);
+
 // Read the second layer only where its tallest grains can reach the surface. At lower quality the board
 // has no mantle slot and the entire draw skips this work. Both layers use the same world-space projection.
 float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face, float wear, inout vec4 base,
@@ -29,14 +31,17 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
     if (bankProfile.y < 0.0) { soil *= smoothstep(GRAVEL_LINE, -.07, bankProfile.x); }
     float exposed = soil;
     soil = max(soil, wear);
+    float fade = bankProfile.y > 0.0 ? 2.4 * slope * (1.0 - slope) : 0.0;
     float best = 2.0 * soil - 1.0 + 1.52 * soil * (1.0 - soil) * (1.0 - base.a);
-    if (soil <= .02 || best <= -materialBlendWidth() - 1e-4) { return 0.0; }
+    if (soil <= .02 || (fade <= 0.0 && best <= -materialBlendWidth() - 1e-4)) { return 0.0; }
     vec4 entry = u_terrain[int(u_mantleSlot)];
     vec3 uv = vec3(worldMetres.xy * vec2(entry.y, -entry.y), entry.x);
     mat2 soilGrad = grad * entry.y;
     GroundPatch soilUVs = groundPatch(uv);
     vec4 ground = patchRead(albedoMap, soilUVs, soilGrad);
     float share = materialWeights(vec4(1.0 - soil, soil, 0.0, 0.0), vec4(base.a, ground.a, 0.0, 0.0)).y;
+    // At a dry cut mix some exposed earth through the turf before the bare bank.
+    share = mix(share, heightFeather(soil, ground.a, base.a), fade);
     // Fade back into trampled grass between exposed stones along walls and kerbs.
     share *= 1.0 - 1.7 * (soil - exposed) * (1.0 - soil);
     if (share > 0.0) {
@@ -46,9 +51,7 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
         vec2 xy;
         orm = mix(orm, patchFinish(soilUVs, soilGrad, xy) * vec3(1.0, entry.zw), amount);
         if (u_normalMaps > .5) {
-            xy = xy * 2.0 - 1.0;
-            vec3 soilNormal = vec3(face.x + xy.x, face.y - xy.y, face.z * sqrt(max(0.0, 1.0 - dot(xy, xy))));
-            N = normalize(mix(N, normalize(soilNormal), amount));
+            N = normalize(mix(N, normalize(groundNormal(face, xy, 2)), amount));
         }
     }
     return share;
@@ -177,6 +180,18 @@ vec4 snowFringe(ivec4 ids, vec4 raw) {
     return raw * mix(vec4((1.0 - kept) / (1.0 - cover)), vec4(kept / cover), snow);
 }
 
+vec4 groundFringe(ivec4 ids, vec4 raw) {
+    raw = snowFringe(ids, raw);
+    // Dry grassland breaks into clumps. Exchange only the two painted surfaces,
+    // preserving the other layers and the total weight on both sides of a bank.
+    vec4 grassMask = vec4(equal(ids, ivec4(0)));
+    vec4 soilMask = vec4(equal(ids, ivec4(int(DESERT_FAMILY))));
+    float grass = dot(raw, grassMask), soil = dot(raw, soilMask);
+    if (min(grass, soil) <= .0001) { return raw; }
+    float amount = meadowShift(world.xy / u_metre, grass, soil);
+    return raw + amount * raw * (grassMask / grass - soilMask / soil);
+}
+
 float coverGradient(vec4 shares, ivec4 ids) {
     float tropical = dot(shares, vec4(equal(ids, ivec4(int(TROPICAL_FAMILY)))));
     return mix(.55, 1.0, bankProfile.w) * (1.0 - bankProfile.w * smoothstep(0.0, .15, tropical));
@@ -277,7 +292,7 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
         float tongue = .7 * biomeNoise(p.xy / 5.3 + vec2(37, -23)) + .3 * biomeNoise(p.xy / 1.7 + vec2(-11, 29));
         raw -= min(raw, lowerCover) * smoothstep(0.0, FOOT_METRES * (.2 + .8 * tongue), bankProfile.z);
     }
-    raw = snowFringe(ids, raw);
+    raw = groundFringe(ids, raw);
     // Sand and its substrate can land in different pairs. Transfer scoured grains
     // before grouping at multi-way contacts, just as on level ground.
     bool crowded = dot(step(vec4(.0001), raw), vec4(1.0)) > 2.0;
@@ -390,22 +405,16 @@ vec3 cliffFinish(vec3 uv, mat2 grad, float blend, out vec2 normal) {
     return a;
 }
 
-// Flat, bent blades lying below the moving meadow. A root sends three narrow leaves
-// across the turf. Taper both ends and integrate the width over a pixel before fading.
-float meadowThatch(vec2 point, float pixel) {
-    float seed = biomeHash(ivec2(floor(point)));
-    vec3 n = fract(seed * vec3(13.71, 165.3, 7654.3));
-    vec2 p = fract(point) - .5 + (n.xy - .5) * .08;
-    vec2 axis = normalize(vec2(n.z - .5, seed - .5) + .00001);
-    p = vec2(dot(p, axis), dot(p, vec2(-axis.y, axis.x)));
-    float t = clamp(.5 + 1.37 * p.x, .0, 1.0);
-    float arch = 4.0 * t * (1.0 - t);
-    vec3 line = (n - .5) * arch * .35 + vec3(-.16, .0, .13) * t;
-    vec3 d = abs(p.y - line);
-    float width = .033 * arch;
-    vec3 coverage = clamp((width - d) / pixel + .5, .0, min(1.0, 2.0 * width / pixel));
-    float brightness = dot(coverage, n * 1.72 - .58 + .53 * (t - .5));
-    return clamp(brightness, -.54, 1.1);
+// Short shadows under the clumps. Both sizes use their blades' own root placement.
+float tuftShadow(vec2 p, float stand, bool small) {
+    vec3 tuft = meadowTuft(ivec2(floor(p)), small);
+    vec2 d = fract(p) - tuft.xy;
+    float height = meadowVigour(stand, tuft.z);
+    vec2 shade = normalize(u_light[2].xyz).xy * (.10 + .29 * height);
+    vec2 relative = d - shade * clamp(dot(d, shade) / max(.001, dot(shade, shade)), 0.0, 1.0);
+    float contact = 1.0 - smoothstep(.016, .29, length(relative));
+    vec2 edge = abs(fract(p) - .5);
+    return contact * (1.0 - smoothstep(.38, .50, max(edge.x, edge.y))) * (.19 + .56 * height);
 }
 
 float grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields, float foot, float wear,
@@ -414,25 +423,30 @@ float grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 field
     // contribution, then lay the individual bent blades over it at close range.
     float lit = smoothstep(.845, .988, orm.r) - .523;
     float layer = (1.0 - smoothstep(.045, .18, pixelMetres)) * smoothstep(.54, .96, face.z);
-    float light;
-    float stand = meadowCover(worldMetres.xy, light);
-    vec3 color = turf.rgb * (1.0 + layer * .68 * lit);
-    color *= light * mix(vec3(.68, .84, .80), vec3(1.08, 1.045, .93), stand);
+    vec2 meadow = meadowCover(worldMetres.xy);
+    float stand = meadow.y;
+    vec3 color = turf.rgb * (1.0 + layer * .82 * lit);
+    // Resolve the flattened stems below the clumps with the photograph's own normals and finish.
+    if (pixelMetres < .034 && u_coverParams.w >= 0.0 && face.z > .54) {
+        vec4 entry = u_terrain[int(u_coverParams.w)];
+        float weight = (1.0 - smoothstep(.008, .034, pixelMetres)) * smoothstep(.54, .96, face.z);
+        float scale = 2.62 * entry.y;
+        vec3 uv = vec3(worldMetres.xy * vec2(scale, -scale), entry.x);
+        mat2 nearGrad = grad * scale;
+        GroundPatch under = groundPatch(uv);
+        vec3 stems = patchRead(albedoMap, under, nearGrad).rgb;
+        vec2 xy;
+        vec3 finish = patchFinish(under, nearGrad, xy) * vec3(1.0, entry.zw);
+        color = mix(color, stems * turf.a * (1.0 + 1.01 * (smoothstep(.76, .988, finish.r) - .603)), weight);
+        orm = mix(orm, finish, weight * turf.a);
+        if (u_normalMaps > .5) { N = normalize(mix(N, normalize(groundNormal(face, xy, 2)), weight * turf.a)); }
+    }
+    color *= meadowTint(meadow);
     if (pixelMetres < .13 && face.z > .54) {
         float detail = (1.0 - smoothstep(.032, .13, pixelMetres)) * smoothstep(.54, .96, face.z);
         vec2 p = worldMetres.xy;
-        vec3 tuft = meadowTuft(ivec2(floor(p)));
-        vec2 d = fract(p) - tuft.xy;
-        vec2 shade = normalize(u_light[2].xyz).xy * (.08 + .125 * tuft.z);
-        vec2 shadowOffset = d - shade * clamp(dot(d, shade) / max(.001, dot(shade, shade)), 0.0, 1.0);
-        float contact = 1.0 - smoothstep(.01, .25, length(shadowOffset));
-        vec2 edge = abs(fract(p) - .5);
-        contact *= 1.0 - smoothstep(.38, .50, max(edge.x, edge.y));
-        color *= 1.0 - contact * detail * (.12 + .48 * meadowVigour(stand, tuft.z));
-        float px = max(pixelMetres, .003);
-        float straw = meadowThatch(p * 1.46, px * 1.46) + meadowThatch(TURN * p * 1.95, px * 1.95)
-              + meadowThatch((p * TURN) * 1.12, px * 1.12);
-        color *= 1.0 + detail * clamp(straw * vec3(.87, .84, .70) - .06, -.66, 1.38);
+        float contact = tuftShadow(p, stand, false) + .49 * tuftShadow(2.0 * p, stand, true);
+        color *= 1.0 - detail * min(.76, contact);
     }
     float share = 0.0;
     if (texCoord.x >= 0.0 && u_mantleSlot >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > GRAVEL_LINE)) {
@@ -669,12 +683,7 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
     // Each material uses the same first repeat for relief, with world +X and -Y as tangent axes.
     vec2 xy;
     vec3 finish = patchFinish(fineSoil, grad, xy);
-    vec3 soilNormal = face;
-    if (u_normalMaps > .5) {
-        xy = xy * 2.0 - 1.0;
-        float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
-        soilNormal = normalize(vec3(face.x + xy.x, face.y - xy.y, face.z * z));
-    }
+    vec3 soilNormal = u_normalMaps > .5 ? normalize(groundNormal(face, xy, 2)) : face;
     if (fringe.x > 0.0) {
         FieldFloor field = fieldFloor(worldMetres.xy, dx.xy, dy.xy, pixelMetres, V.z,
               cover.x, fringe.x, broad, grain, base.a, height);
