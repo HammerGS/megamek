@@ -104,6 +104,19 @@ class BoardIceTest {
     }
 
     @Test
+    void frozenLandKeepsTheBankAndSublevelMaterialsUnderTheIce() {
+        var scene = BoardScenes.scene(c -> BoardScenes.newTile(c, c.equals(BoardScenes.CENTER) ? 0 : -1,
+              -1, true, 0, BoardScene.Surface.LUNAR, List.of(), List.of()));
+        var upper = scene.tile(BoardScenes.CENTER);
+        assertTrue(BoardSurfaceBlend.naturalBank(upper), "Keep the lunar slope under the coating");
+        assertFalse(BoardSurfaceBlend.natural(upper), "The frozen top stays covered");
+        var plan = new GroundCoverPlan();
+        plan.survey(scene);
+        assertTrue(plan.needsProfile());
+        assertEquals(1 << BoardScene.Surface.LUNAR.ordinal(), plan.lowerFamilies());
+    }
+
+    @Test
     void levelFrozenBanksRiseToTheSlabButOpenLeadsStayAtWaterHeight() {
         var board = Board.createEmptyBoard(3, 3);
         var center = new Coords(1, 1);

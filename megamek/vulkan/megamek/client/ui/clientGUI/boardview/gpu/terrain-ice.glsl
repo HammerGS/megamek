@@ -69,7 +69,8 @@ vec3 iceBorder(vec2 world, float z, bool fringe, bool glazed) {
     vec4 support = owner.x >= 0 ? boardHex(owner) : vec4(0.0);
     float own = owner.x >= 0 ? support.a * 255.0 - 64.0 : 1e4;
     // Low G alone is the aqueous palette: higher bits are coverage metadata.
-    bool ownWet = (int(support.g * 255.0 + .5) & 15) != 0 || (int(support.b * 255.0 + .5) & 3) == 2;
+    int ownKind = int(support.b * 255.0 + .5) & 3;
+    bool ownWet = (int(support.g * 255.0 + .5) & 15) != 0 || ownKind == 2;
     if (ownWet && z < own * u_iceLevel - u_iceWaterline) return vec3(-1e4, -1e4, 0.0);
     float ice = 1e4, soft = 1e4, hard = 1e4, glaze = 0.0;
     for (int i = 0; i < 9; i++) {
@@ -81,10 +82,12 @@ vec3 iceBorder(vec2 world, float z, bool fringe, bool glazed) {
         float level = tile.a * 255.0 - 64.0;
         float distance = biomeHexDistance(world - boardHexCenter(x, y));
         bool wet = (int(tile.g * 255.0 + .5) & 15) != 0 || kind == 2;
-        bool iced = fringe ? (kind == 1 || glazed && kind == 3) && level == own : kind != 0;
-        if (iced) {
+        // The uphill draw extends into the lower hex. Both draws must see the same broken edge there.
+        // Ice can span a change in level only when both sides are frozen.
+        bool iced = fringe ? kind == 1 || glazed && kind == 3 : kind != 0;
+        if (iced && (level == own || ownKind != 0)) {
             if (distance < ice) { ice = distance; glaze = kind == 3 ? 1.0 : 0.0; }
-        } else if (fringe || !wet && level == own) {
+        } else if (!wet && level == own) {
             soft = min(soft, distance);
         } else {
             hard = min(hard, distance);
@@ -397,7 +400,7 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
     // Land ice and glaze over their support: the ground shows darker and cooler beneath bare ice, and more plainly where the
     // ice thins toward a broken edge. Deep inside it no ground ran: a flat tone stands for it.
     // Ease from the shaded bank to the opaque core over the first metres inside a continuous sheet.
-    float core = interior ? smoothstep(1.4, 8.5, min(border.x, border.y - .4)) : 0.0;
+    float core = thin < .5 ? smoothstep(1.4, 8.5, min(border.x, border.y - .4)) : 0.0;
     vec3 ground = ICE_GROUND * lit * core;
     vec3 beneath = ground * mix(vec3(.55, .63, .70), vec3(.80, .85, .88), thin);
     float glazing = mix(.45 + .25 * cloudy, .08 + .3 * cracks, thin) * mix(.35, 1.0, thickness);

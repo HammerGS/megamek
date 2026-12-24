@@ -385,7 +385,7 @@ final class GroundCoverPlan {
             riverbed |= TerrainShore.clearWater(hex) || hex.frozen() && hex.water();
             // Tinted lakes still need the bed profile and sublevel floor, even without a clear river.
             boolean water = TerrainShore.openWater(hex) != null;
-            if (water || BoardSurfaceBlend.natural(hex) || hex.surface() == BoardScene.Surface.CONCRETE) {
+            if (water || BoardSurfaceBlend.naturalBank(hex) || hex.surface() == BoardScene.Surface.CONCRETE) {
                 profiled = true;
                 if (hex.floor() < 0) { lowerFamilies |= hex.groundCover().mask(); }
             }

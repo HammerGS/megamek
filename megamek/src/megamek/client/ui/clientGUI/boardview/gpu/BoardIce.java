@@ -10,15 +10,20 @@ final class BoardIce {
     }
 
     /**
-     * A dry tile beside ice at its level draws its side of their jagged shared border: 4 beside frozen land, 5 also
-     * beside detected black ice, which only paved ground carries. The ice shader finds the border itself.
+     * Dry land draws its side of the broken edge (4), including the foot of a slope owned by the higher tile.
+     * Pavement also carries detected black ice (5). The shader finds the border from the ground under each point.
      */
     private static int fringe(BoardScene scene, BoardScene.Tile tile, boolean paved) {
         if (scene == null || tile.frozen() || tile.blackIce() || tile.liquid().present()) { return 0; }
         for (int direction = 0; direction < 6; direction++) {
             var other = scene.neighbor(tile, direction);
-            if (other == null || other.liquid().present() || other.elevation() != tile.elevation()) { continue; }
-            if (other.frozen() || paved && other.blackIce()) { return paved ? 5 : 4; }
+            if (other == null || other.liquid().present()) { continue; }
+            boolean level = other.elevation() == tile.elevation();
+            if (level && paved && other.blackIce()) { return 5; }
+            if (!other.frozen()) { continue; }
+            if (level || (other.elevation() < tile.elevation() && BoardGeometry.tuning().stepsBetweenTops())) {
+                return paved ? 5 : 4;
+            }
         }
         return 0;
     }
