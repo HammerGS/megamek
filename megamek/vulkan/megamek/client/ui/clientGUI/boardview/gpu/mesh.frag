@@ -897,18 +897,11 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
         xy = mix(vec2(.5), xy, .52);
         grain.rgb *= authoredPigmentGain(vec3(1.11, 1.04, .94));
     } else if (plates) {
-        if (mineral) {
-            // Dust collects in the relief first while the raised faces catch the sun.
-            weight = smoothstep(.1, .92, want + (grain.a - base.a - .25) * .76 * want * (1.0 - want));
-            float fissure = 1.0 - smoothstep(.14, .65, grain.a);
-            vec3 tone = basalt ? vec3(.911, .945, .981) : vec3(.948, .918, .876);
-            grain.rgb *= authoredPigmentGain(tone) * (1.0 - (basalt ? .34 : .19) * fissure);
-        } else {
-            // Desert dust lies over the pan. Its cracks show as a faint trace, and the sand takes over without an edge.
-            weight = .75 * smoothstep(.04, .95, want);
-            finish = mix(orm, finish, .35);
-            xy = mix(vec2(.5), xy, .35);
-        }
+        // Dust collects in the relief first while the raised faces catch the sun.
+        weight = smoothstep(.1, .92, want + (grain.a - base.a - .25) * .76 * want * (1.0 - want));
+        float fissure = 1.0 - smoothstep(.14, .65, grain.a);
+        vec3 tone = basalt ? vec3(.911, .945, .981) : vec3(.948, .918, .876);
+        grain.rgb *= authoredPigmentGain(tone) * (1.0 - (basalt ? .34 : .19) * fissure);
     } else {
         weight = materialWeights(vec4(1.0 - want, want, 0.0, 0.0), vec4(base.a, grain.a, 0.0, 0.0)).y;
         if (apron == 5) { weight = mix(weight, smoothstep(.34, .82, want), .52); }

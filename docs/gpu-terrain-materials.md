@@ -493,7 +493,7 @@ Terrain surface names combine the family with the role. The top uses `ground`, t
 `floor`, loose deposits use `debris`, and steeper features use `bank`, `cap` or `cliff`.
 
 `temperate-cliff` is shared by grassland, dirt, rock, concrete, snow and tropical terrain.
-Sand and desert use `arid-cliff`. The desert rim exposes pale plates of cracked mud
+Sand and desert use `arid-cliff`. The desert rim exposes pale sandstone slabs
 where the sand thins out. The face material, cap and loose boulder can have
 different sources. The arid boulder uses `arid-stone` at 2.6 m. The volcanic wall uses
 cracked columns and the rim uses pitted stone. Lunar dust, sand and rock each have
@@ -526,7 +526,6 @@ on the surviving colony share. Refer to the manifest for the complete list of sp
 | Every ground, debris, bank, cliff and cap map not listed below | 12 |
 | Cast concrete wall map | 12; panel joints have their own constructed dimensions |
 | Fungal ground / fungal floor / rock floor | 22 / 24 / 24 |
-| Desert cap | 20 |
 | Tundra ground dry / wet / mat / crust | 48 / 48 / 24 / 28 |
 | Tree-pit mulch / mud / ground scorch / scorch detail | 1 / 64 / 64 / 1 |
 | Loose arid stone / colony road slabs | 2.6 / 10.8 |
