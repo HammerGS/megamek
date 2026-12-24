@@ -111,6 +111,27 @@ class BoardWaterSlopeTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE)
+    void descendingLavaSharesTheBankOfTheSameWaterStream(TerrainLod lod) {
+        BoardScene lava = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Lava Fall.board"));
+        var upper = new Coords(5, 9);
+        var lower = new Coords(4, 9);
+        int edge = Math.floorMod(1 - upper.direction(lower), 6);
+        for (BoardScene scene : List.of(lava, BoardWaterfallTest.withWater(lava))) {
+            var high = new BoardSurface(scene, scene.tile(upper), lod);
+            var low = new BoardSurface(scene, scene.tile(lower), lod);
+            assertTrue(BoardSurface.waterSlope(high.tile, low.tile));
+            int shared = 0;
+            for (int k : new int[] { edge, (edge + 1) % 6 }) {
+                if (!high.relief.sharedStreamBank(k)) { continue; }
+                assertSharedBank(high, low, edge, k);
+                shared++;
+            }
+            assertTrue(shared > 0, high.tile.liquid().kind() + " must slope down to the ground of hex 0609");
+        }
+    }
+
     private static void checkDescendingBankContacts(BoardScene scene, TerrainLod lod) {
         float floor = BoardGeometry.floor(scene);
         int checked = 0;

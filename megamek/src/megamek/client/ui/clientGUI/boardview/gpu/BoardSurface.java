@@ -3026,10 +3026,11 @@ final class BoardSurface {
         float fraction = Math.min(1, BoardRelief.SHORE_LIP * BoardGeometry.hexScale() / Math.max(distance, .0001f));
         Vector3 lip = new Vector3(waterline).lerp(boundary, fraction);
         boolean graded = !form.liquid().molten();
-        if (graded && index % SHORE_SEGMENTS == 0) {
+        if (index % SHORE_SEGMENTS == 0) {
             int edge = index / SHORE_SEGMENTS, before = (edge + 5) % 6;
-            graded = (!mouth(edge) || relief.gradedBankMouth(edge))
-                  && (!mouth(before) || relief.gradedBankMouth(before));
+            graded = relief.sharedStreamBank(edge) || graded
+                  && (!mouth(edge) || relief.gradedBankMouth(edge, edge))
+                  && (!mouth(before) || relief.gradedBankMouth(before, edge));
         }
         // The wall snapshot precedes sculpting: its mouth ends must follow the same grade as the rendered bank.
         lip.z = graded ? center.z - (center.z - waterline.z) * (1 - fraction) : center.z;

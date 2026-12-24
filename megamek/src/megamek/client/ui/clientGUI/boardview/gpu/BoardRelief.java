@@ -1212,14 +1212,14 @@ final class BoardRelief {
             gradedContact = slopingWater && bankTop > waterTop && !anyPinned
                   ? waterTop * BoardGeometry.level() : Float.NaN;
             // A short descent has a single bank across the mouth. The third hex can be at either pool's
-            // level or between them. Keep built banks, falls, high cliffs and molten channels on their own rims.
+            // level or between them. Keep built banks, falls and high cliffs on their own rims.
             BoardSurface.StreamSlope slope = null;
             Rock bank = null;
             if (slopingWater && naturalBank && !anyPinned && bankTop <= waterTop) {
                 Site land = !around[0].liquid() ? around[0] : !around[1].liquid() ? around[1] : around[2];
                 Site a = around[0] == land ? around[1] : around[0];
                 Site b = around[2] == land ? around[1] : around[2];
-                if (!a.molten() && !b.molten() && !a.road() && !b.road() && !wetCliff(land, a)
+                if (!a.road() && !b.road() && !wetCliff(land, a)
                       && !wetCliff(land, b) && bankTop >= Math.min(a.level(), b.level())) {
                     slope = BoardSurface.StreamSlope.between(scene, scene.tile(a.coords()), scene.tile(b.coords()));
                     bank = ROCKS[land.family()];
@@ -4461,7 +4461,7 @@ final class BoardRelief {
             // shoulder stays level out to its lining, just above the water.
             lip.add(lip(boundary, waterline[(index + waterline.length - 1) % waterline.length], w,
                   waterline[(index + 1) % waterline.length], (b.x - w.x) * f, (b.y - w.y) * f,
-                  canal || self.molten() && !quenches(e) ? base : lerp(w.z, b.z, f)));
+                  canal ? base : self.molten() && !quenches(e) ? b.z : lerp(w.z, b.z, f)));
             lipParameters.add(first + k / (float) perEdge);
             inner.add(w);
             innerParameters.add(first + k / (float) perEdge);
@@ -4701,7 +4701,7 @@ final class BoardRelief {
             ramp = (float) Math.hypot(x - contact.x, y - contact.y);
             shadeMouth(end, contact, end.stream.normal(contact.x, contact.y), ramp);
         }
-        if (!gradedBankMouth(edge)) { ramp = Math.min(SHORE_LIP * BoardGeometry.hexScale(), ramp); }
+        if (!gradedBankMouth(edge, before ? edge + 1 : edge)) { ramp = Math.min(SHORE_LIP * BoardGeometry.hexScale(), ramp); }
         // A canal's shoulder stays level along the mouth's edge out to its lining (both canals alike).
         if (canalHex()) { ramp = Math.min(LINING_LIP * BoardGeometry.hexScale(), ramp); }
         ramp = Math.max(1e-4f, ramp);
@@ -4740,8 +4740,9 @@ final class BoardRelief {
         shades.put(p, new Shade(normal, Kind.GROUND, .96f, self.level(), gap, gap, tint));
     }
 
-    /** Both sides of a mouth retain the narrow lip where a molten bank needs its original profile. */
-    boolean gradedBankMouth(int edge) {
+    /** Both sides of a mouth retain a molten bank's narrow lip, except where the bank at corner k descends with the flow. */
+    boolean gradedBankMouth(int edge, int k) {
+        if (sharedStreamBank(k)) { return true; }
         BoardScene.Tile across = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(edge)));
         return !tile.liquid().molten() && (across == null || !across.liquid().molten());
     }
