@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -103,6 +104,34 @@ class GpuMoveConfirmTest {
             hud.click(chip.find("move-confirm-facing-4"));
             verify(chip.moves).faceAt(FIRST, AT, BOARD.boardId(), 4);
             assertTrue(chip.ran.isEmpty());
+        });
+    }
+
+    @Test
+    void flightRingPreviewsOnlyLegalHeadingsAndReplacesTheSideButtons() {
+        GpuHudTestStage.run(hud -> {
+            Chip chip = new Chip(hud);
+            var move = GpuHudFixtures.with(flight(null), Map.of("planner", false,
+                  "facingCosts", List.of(0, 2, -1, -1, -1, 2)));
+            var at = move.route().getLast().coords();
+            chip.camera.center(BoardGeometry.center(at, 0));
+            chip.camera.camera.zoom = BoardGeometry.width() / 96;
+            chip.camera.update();
+            var inputs = chip.show(move, GpuHud.HudView.EMPTY, chip.command(DONE_ID, false),
+                  chip.command(MoveCommand.MOVE_TURN.getCmd(), true));
+            assertFalse(chip.find("move-confirm-turn-left").isVisible());
+            assertFalse(chip.find("move-confirm-turn-right").isVisible());
+            assertEquals(at, chip.state.facingPreview.at());
+            hud.move(chip.find("move-confirm-facing-3"));
+            chip.confirm.update(inputs);
+            assertEquals(0, chip.state.facingPreview.facing());
+            hud.click(chip.find("move-confirm-facing-3"));
+            org.mockito.Mockito.verifyNoInteractions(chip.moves);
+            hud.move(chip.find("move-confirm-facing-1"));
+            chip.confirm.update(inputs);
+            assertEquals(1, chip.state.facingPreview.facing());
+            hud.click(chip.find("move-confirm-facing-1"));
+            verify(chip.moves).faceFlightAt(FIRST, at, BOARD.boardId(), 1);
         });
     }
 
@@ -353,8 +382,11 @@ class GpuMoveConfirmTest {
                           Map.of("space", space, "turnLeft", turn, "turnRight", turn));
                     var traits = new GpuMovePlan.Traits(false, false, false, 0, false, flight, true, false, -1,
                           List.of(), false);
+                    var costs = new ArrayList<>(List.of(1, 2, 3, 4, 3, 2));
+                    Collections.rotate(costs, example.facing());
                     var move = GpuHudFixtures.with(GpuHudFixtures.move(true, List.of()),
-                          Map.of("walkedOn", true, "facing", example.facing(), "traits", traits));
+                          Map.of("walkedOn", true, "facing", example.facing(), "traits", traits,
+                                "facingCosts", placing ? List.of() : costs));
                     when(chip.source.walkOnEntry()).thenReturn(new GpuBoardSource.WalkOnEntry(FIRST, placing
                           ? GpuBoardSource.EntryStage.SETTING_UP : GpuBoardSource.EntryStage.ENTERED, true));
                     var inputs = chip.show(move, view, chip.command(DONE_ID, true), chip.command(SKIP_ID, false),
@@ -373,9 +405,17 @@ class GpuMoveConfirmTest {
                         assertTrue(done.y > GpuNameplates.project(chip.camera.camera, route.arrow().tip()).y);
                     }
                     assertEquals(example.labels(), projected.stream().map(GpuBoardTags.Tag::text).toList());
-                    var blocked = new ArrayList<>(List.of(done, rect,
-                          GpuHudTestStage.bounds(chip.find("move-confirm-turn-left")),
-                          GpuHudTestStage.bounds(chip.find("move-confirm-turn-right"))));
+                    var blocked = new ArrayList<>(List.of(done, rect));
+                    if (placing) {
+                        blocked.add(GpuHudTestStage.bounds(chip.find("move-confirm-turn-left")));
+                        blocked.add(GpuHudTestStage.bounds(chip.find("move-confirm-turn-right")));
+                    } else {
+                        for (int side = 0; side < 6; side++) {
+                            Actor arrow = chip.find("move-confirm-facing-" + side);
+                            assertTrue(UiTestStage.shown(arrow));
+                            blocked.add(GpuHudTestStage.bounds(arrow));
+                        }
+                    }
                     if (example == brake) {
                         var point = GpuNameplates.project(chip.camera.camera, BoardGeometry.center(example.unpowered(), 0));
                         assertFalse(done.contains(point.x, point.y));

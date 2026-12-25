@@ -88,8 +88,11 @@ final class GpuFacingRing extends Group {
         var status = frame.status();
         var actor = GpuHudState.unit(status, status.actorId());
         var move = frame.panels().move();
-        return actor != null && actor.groundFacing() && (status.phase().isDeployment()
-              || status.phase().isMovement() && move.traits().flight() == null && (move.planner() || move.setsUpEntry()));
+        if (actor == null) { return false; }
+        if (status.phase().isDeployment()) { return actor.groundFacing(); }
+        if (!status.phase().isMovement()) { return false; }
+        return move.traits().flight() != null ? !move.facingCosts().isEmpty()
+              : actor.groundFacing() && (move.planner() || move.setsUpEntry());
     }
 
     void beginFrame(BoardSource.Frame next) {
@@ -176,10 +179,11 @@ final class GpuFacingRing extends Group {
         shown = !fixed && hover >= 0 && arrows[hover].cost >= 0 ? hover : facing;
         state.facingPreview = new Preview(frame.status().actorId(), at, shown, standing, aiming);
         int cost = deploying ? 0 : move.cost();
-        boolean free = deploying || move.facingCosts().stream().allMatch(mp -> mp == cost);
+        boolean flight = !deploying && move.traits().flight() != null;
+        boolean free = deploying || move.facingCosts().stream().allMatch(mp -> mp == cost || (flight && mp < 0));
         caption.setVisible(locked || hover >= 0 || free && prominent);
         if (caption.isVisible()) {
-            int side = hover < 0 || fixed && free ? facing : hover;
+            int side = hover < 0 || fixed && free && !flight ? facing : hover;
             String direction = GpuHudKit.facing(side);
             int total = arrows[side].cost;
             String heading = side == facing
@@ -187,7 +191,7 @@ final class GpuFacingRing extends Group {
                   : text(fixed ? "GpuBoard.hud.facing.choose" : "GpuBoard.hud.facing.preview", direction);
             label.setText(UiTheme.upper(total < 0 ? text("GpuBoard.hud.facing.blocked", direction)
                   : free ? text("GpuBoard.hud.facing.free", heading)
-                  : text("GpuBoard.hud.facing.total", heading, total)));
+                  : text(flight ? "GpuBoard.hud.facing.thrust" : "GpuBoard.hud.facing.total", heading, total)));
             label.setColor(total < 0 ? UiTheme.AMBER : UiTheme.MINT);
             caption.pack();
             float width = caption.getWidth(), height = caption.getHeight();
@@ -259,6 +263,8 @@ final class GpuFacingRing extends Group {
                     int board = frame.scene().boardId();
                     if (frame.status().phase().isDeployment()) {
                         source.facePlaced(actor, at, board, side);
+                    } else if (frame.panels().move().traits().flight() != null) {
+                        source.moves().faceFlightAt(actor, at, board, side);
                     } else {
                         source.moves().faceAt(actor, at, board, side);
                     }

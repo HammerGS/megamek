@@ -401,6 +401,31 @@ class GpuMovePlanTest {
     }
 
     @Test
+    void flightRingOnlyOffersReachableHeadingsAtTheCurrentHex() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectFighter(moving, 1, new Coords(4, 12));
+            GpuMovePlan plan = plan(moving);
+            assertTrue(shown(moving).facingCosts().isEmpty());
+            Coords at = new Coords(4, 4);
+            flyTo(moving, at);
+            Snapshot ready = shown(moving);
+            assertEquals(List.of(0, 0, -1, -1, -1, 0), ready.facingCosts());
+            plan.faceFlightAt(fighter.getId(), at, 0, 2);
+            plan.faceFlightAt(fighter.getId(), at.translated(0), 0, 1);
+            plan.faceFlightAt(fighter.getId(), at, 1, 1);
+            plan.faceFlightAt(fighter.getId() + 1, at, 0, 1);
+            assertEquals(ready.route(), shown(moving).route());
+            plan.faceFlightAt(fighter.getId(), at, 0, 5);
+            Snapshot turned = shown(moving);
+            assertEquals(5, turned.facing());
+            assertEquals(0, turned.cost());
+            assertTrue(turned.facingCosts().isEmpty());
+            plan.undo();
+            assertEquals(ready.route(), shown(moving).route());
+        }
+    }
+
+    @Test
     void standardSpaceFlightTurnsAfterOneHexAndFliesTheRemainingVelocity() throws Exception {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
             Entity fighter = spaceFighter(moving, false);
@@ -409,13 +434,17 @@ class GpuMovePlanTest {
             assertEquals(5, flight.owed().size());
             assertEquals(new Coords(4, 7), flight.space().end());
             assertFalse(flight.turnRight().able());
+            assertTrue(shown(moving).facingCosts().isEmpty());
             plan.turn(1);
             assertTrue(stepTypes(moving).isEmpty());
             plan.advanceSpace(false);
             flight = shown(moving).traits().flight();
             assertTrue(flight.turnRight().able());
             assertEquals(4, flight.togo());
-            plan.turn(1);
+            Snapshot ready = shown(moving);
+            assertEquals(2, ready.facingCosts().get(1));
+            assertEquals(4, ready.facingCosts().get(2));
+            plan.faceFlightAt(fighter.getId(), ready.destination(), 0, 1);
             GpuFlight turned = shown(moving).traits().flight();
             assertEquals(flight.turnRight().cost(), turned.thrust());
             Coords end = fighter.getPosition().translated(0).translated(1, 4);
@@ -657,17 +686,46 @@ class GpuMovePlanTest {
     }
 
     @Test
+    void vectorRingRotatesAtTheProjectedEndWithoutChangingMomentumAndUndoesAsOneOrder() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, true);
+            GpuMovePlan plan = plan(moving);
+            Snapshot before = shown(moving);
+            var coast = before.traits().flight().space();
+            assertEquals(List.of(0, 1, 2, 3, 2, 1), before.facingCosts());
+            plan.faceFlightAt(fighter.getId(), fighter.getPosition(), 0, 3);
+            assertTrue(stepTypes(moving).isEmpty());
+            plan.faceFlightAt(fighter.getId(), coast.end(), 0, 3);
+            Snapshot turned = shown(moving);
+            assertEquals(3, turned.facing());
+            assertEquals(3, turned.cost());
+            assertEquals(coast.end(), turned.destination());
+            assertEquals(coast.drift(), turned.traits().flight().space().drift());
+            assertEquals(coast.end().translated(3), turned.traits().flight().space().next());
+            plan.undo();
+            assertTrue(stepTypes(moving).isEmpty());
+            assertEquals(before.traits().flight(), shown(moving).traits().flight());
+        }
+    }
+
+    @Test
     void vectorRotationAtMaximumThrustKeepsTheLastLegalFacingAndDrift() throws Exception {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
             spaceFighter(moving, true);
             GpuMovePlan plan = plan(moving);
             int max = shown(moving).traits().flight().max();
-            for (int i = 0; i < max; i++) {
+            for (int i = 0; i < max - 1; i++) {
                 plan.turn(1);
             }
+            Snapshot last = shown(moving);
+            assertEquals(-1, last.facingCosts().get((last.facing() + 2) % 6));
+            plan.faceFlightAt(last.entityId(), last.destination(), 0, (last.facing() + 2) % 6);
+            assertEquals(max - 1, shown(moving).cost());
+            plan.turn(1);
             Snapshot full = shown(moving);
             assertEquals(max, full.cost());
             assertFalse(full.traits().flight().turnRight().able());
+            assertTrue(full.facingCosts().isEmpty());
             plan.turn(1);
             Snapshot after = shown(moving);
             assertTrue(after.legal());
@@ -1627,6 +1685,10 @@ class GpuMovePlanTest {
             plan.turn(-1);
             assertEquals((split.facing() + 1) % 6, shown(moving).facing(), "A turn back replaces one");
             assertEquals(length + 5, onSwing(() -> moving.display.getPlannedMovement().length()));
+            assertEquals(java.util.Collections.nCopies(6, used), split.facingCosts());
+            plan.faceFlightAt(split.entityId(), split.destination(), 0, (split.facing() + 3) % 6);
+            assertEquals((split.facing() + 3) % 6, shown(moving).facing());
+            assertEquals(used, shown(moving).cost());
 
             plan.undo();
             assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()), "One Undo takes it back");

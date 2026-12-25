@@ -57,7 +57,9 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
           BoardScene.Unit moving, int hoveredUnit, GpuFacingRing.Preview preview) {
         boolean plotted = !move.route().isEmpty();
         boolean attacking = move.attacks().shown() != null;
-        if (!plotted && !attacking && preview != null && preview.aiming()) { return null; }
+        if (!plotted && !attacking && move.traits().flight() == null && preview != null && preview.aiming()) {
+            return null;
+        }
         List<GpuMovePlan.Step> steps = plotted ? move.route()
               : attacking || hoveredUnit == Entity.NONE ? move.hover() : List.of();
         GpuFlight flight = move.traits().flight();
